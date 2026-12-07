@@ -1,0 +1,155 @@
+<UserControl
+    x:Class="GimboBackup.App.Views.ReportsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="clr-namespace:GimboBackup.App.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:l="clr-namespace:GimboBackup.App"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
+    d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+    mc:Ignorable="d">
+    <DockPanel Margin="0,0,24,20">
+        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Zustand und Ergebnisse als HTML-Seite: zum Ansehen im Browser, Drucken oder Weitergeben.', 'Status and results as an HTML page: to view in a browser, print or share.'}" Symbol="DocumentBulletList24" Title="{l:T 'Berichte', 'Reports'}" Tone="Info">
+            <ui:Button Command="{Binding OpenReportFolderCommand}" Content="{l:T 'Ordner öffnen', 'Open folder'}" Icon="{ui:SymbolIcon FolderOpen24}" />
+        </c:UiPageHeader>
+
+        <!--  Bericht erstellen  -->
+        <TextBlock DockPanel.Dock="Top" Style="{StaticResource UiGroupTitle}" Text="{l:T 'Bericht erstellen', 'Create a report'}" />
+        <UniformGrid DockPanel.Dock="Top" Margin="0,0,-12,0" Columns="3">
+            <Border Margin="0,0,12,0" Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                        <c:UiIconBadge Size="36" Symbol="DataPie24" Tone="Purple" />
+                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource H2}" Text="{l:T 'Gesamtbericht', 'Overall report'}" />
+                    </StackPanel>
+                    <ui:Button DockPanel.Dock="Bottom" Margin="0,12,0,0" HorizontalAlignment="Stretch" Appearance="Primary" Command="{Binding ReportOverallCommand}" Content="{l:T 'Gesamtbericht erstellen', 'Create overall report'}" Icon="{ui:SymbolIcon DocumentAdd24}" />
+                    <Border DockPanel.Dock="Bottom" Height="36" Margin="0,12,0,0" Padding="12,0" Style="{StaticResource Inset}">
+                        <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                            <ui:SymbolIcon Margin="0,0,8,0" FontSize="16" Symbol="Storage24" />
+                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Body}" Text="{Binding ReportOverallHint}" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Margin="0,10,0,0" Style="{StaticResource Muted}" Text="{l:T 'Alle Laufwerke auf einen Blick: Fragmentierung, Gesundheit, Empfehlung, Karten und die letzten Läufe.', 'All drives at a glance: fragmentation, health, advice, maps and the latest runs.'}" TextWrapping="Wrap" />
+                </DockPanel>
+            </Border>
+            <Border Margin="0,0,12,0" Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                        <c:UiIconBadge Size="36" Symbol="HardDrive20" Tone="Accent" />
+                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource H2}" Text="{l:T 'Laufwerksbericht', 'Drive report'}" />
+                    </StackPanel>
+                    <ui:Button DockPanel.Dock="Bottom" Margin="0,12,0,0" HorizontalAlignment="Stretch" Appearance="Primary" Command="{Binding ReportForDriveCommand}" Content="{l:T 'Laufwerksbericht erstellen', 'Create drive report'}" Icon="{ui:SymbolIcon DocumentAdd24}" />
+                    <ComboBox DockPanel.Dock="Bottom" Margin="0,12,0,0" DisplayMemberPath="Name" ItemsSource="{Binding Drives}" SelectedItem="{Binding ReportDrive}" />
+                    <TextBlock Margin="0,10,0,0" Style="{StaticResource Muted}" Text="{l:T 'Ein Laufwerk im Detail: Karte, SMART-Werte, die am stärksten zersplitterten Dateien und sein Verlauf.', 'One drive in detail: map, SMART values, the most fragmented files and its history.'}" TextWrapping="Wrap" />
+                </DockPanel>
+            </Border>
+            <Border Margin="0,0,12,0" Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                        <c:UiIconBadge Size="36" Symbol="History24" Tone="Info" />
+                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource H2}" Text="{l:T 'Laufbericht', 'Run report'}" />
+                    </StackPanel>
+                    <ui:Button DockPanel.Dock="Bottom" Margin="0,12,0,0" HorizontalAlignment="Stretch" Appearance="Primary" Command="{Binding ReportRunsCommand}" Content="{l:T 'Laufbericht erstellen', 'Create run report'}" Icon="{ui:SymbolIcon DocumentAdd24}" />
+                    <ComboBox DockPanel.Dock="Bottom" Margin="0,12,0,0" DisplayMemberPath="Text" ItemsSource="{Binding RunRanges}" SelectedItem="{Binding SelectedRunRange}" />
+                    <TextBlock Margin="0,10,0,0" Style="{StaticResource Muted}" Text="{l:T 'Was in einem Zeitraum passiert ist: Läufe, verschobene Daten, gesenkte Fragmentierung, je Laufwerk.', 'What happened in a period: runs, data moved, fragmentation reduced, per drive.'}" TextWrapping="Wrap" />
+                </DockPanel>
+            </Border>
+        </UniformGrid>
+
+        <Grid Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="340" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!--  Gespeicherte Berichte  -->
+            <DockPanel>
+                <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Gespeicherte Berichte', 'Saved reports'}" />
+                <TextBlock Margin="0,0,4,0" HorizontalAlignment="Right" VerticalAlignment="Bottom" Style="{StaticResource Muted}" Text="{Binding ReportSummary}" Padding="0,0,0,8" />
+            </DockPanel>
+            <Border Grid.Row="1" Padding="8" Style="{StaticResource Card}">
+                <Grid>
+                    <StackPanel Margin="0,32" HorizontalAlignment="Center" VerticalAlignment="Top" Visibility="{Binding Reports.Count, Converter={x:Static c:UiConverters.ZeroVisible}}">
+                        <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="DocumentBulletList24" Tone="Neutral" />
+                        <TextBlock Margin="0,12,0,0" HorizontalAlignment="Center" Style="{StaticResource H2}" Text="{l:T 'Noch keine Berichte', 'No reports yet'}" />
+                        <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Erstelle oben einen Bericht oder lass nach jedem Lauf einen speichern.', 'Create a report above or have one saved after every run.'}" />
+                    </StackPanel>
+                    <ListBox x:Name="ReportList" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UiListItem}" ItemsSource="{Binding Reports}" MouseDoubleClick="OnReportDoubleClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ReportRow}">
+                                <Grid Margin="0,0,8,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <c:UiIconBadge Size="32" Symbol="{Binding Symbol}" Tone="{Binding Tone}" />
+                                    <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Style="{StaticResource Muted}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}" />
+                                    </StackPanel>
+                                    <c:UiChip Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center" Text="{Binding KindText}" Tone="{Binding Tone}" />
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal">
+                                        <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.OpenReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Open24}" ToolTip="{l:T 'Im Browser öffnen', 'Open in browser'}" />
+                                        <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.ShowReportInFolderCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="{l:T 'Im Ordner zeigen', 'Show in folder'}" />
+                                        <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.DeleteReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'In den Papierkorb', 'Move to recycle bin'}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!--  Optionen  -->
+            <TextBlock Grid.Column="2" Style="{StaticResource UiGroupTitle}" Text="{l:T 'Optionen', 'Options'}" />
+            <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Margin="0,0,0,8" Style="{StaticResource Card}">
+                        <DockPanel>
+                            <ui:ToggleSwitch DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ReportAutoSave}" />
+                            <c:UiIconBadge DockPanel.Dock="Left" Size="32" Symbol="SaveSync20" Tone="Ok" VerticalAlignment="Top" />
+                            <StackPanel Margin="12,0,0,0">
+                                <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{l:T 'Nach jedem Lauf speichern', 'Save after every run'}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Legt je Laufwerk einen Bericht ab, auch bei automatischen Läufen.', 'Stores a report per drive, also for automatic runs.'}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Margin="0,0,0,8" Style="{StaticResource Card}">
+                        <DockPanel>
+                            <ui:ToggleSwitch DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ReportOpenAfter}" />
+                            <c:UiIconBadge DockPanel.Dock="Left" Size="32" Symbol="Open24" Tone="Accent" VerticalAlignment="Top" />
+                            <StackPanel Margin="12,0,0,0">
+                                <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{l:T 'Nach dem Erstellen öffnen', 'Open after creating'}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Zeigt einen neuen Bericht gleich im Browser.', 'Shows a new report in the browser right away.'}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <c:UiIconBadge DockPanel.Dock="Left" Size="32" Symbol="Folder24" Tone="Warn" VerticalAlignment="Top" />
+                                <StackPanel Margin="12,0,0,0">
+                                    <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{l:T 'Speicherort', 'Location'}" />
+                                    <TextBlock Style="{StaticResource Muted}" Text="{Binding ReportFolderDisplay}" TextWrapping="Wrap" ToolTip="{Binding ReportFolder}" />
+                                </StackPanel>
+                            </DockPanel>
+                            <StackPanel Margin="44,10,0,0" Orientation="Horizontal">
+                                <ui:Button Command="{Binding ChooseReportFolderCommand}" Content="{l:T 'Ändern …', 'Change …'}" Icon="{ui:SymbolIcon FolderSwap24}" />
+                                <ui:Button Margin="8,0,0,0" Command="{Binding ResetReportFolderCommand}" Content="{l:T 'Standard', 'Default'}" Icon="{ui:SymbolIcon ArrowReset24}" Visibility="{Binding ReportFolderIsDefault, Converter={StaticResource NotVis}}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

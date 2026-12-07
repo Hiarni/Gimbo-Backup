@@ -1,0 +1,200 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'app/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versionsnummer fuer ein Release, z.B. v1.0.0 (leer = nur bauen)'
+        required: false
+        default: ''
+
+# Ein neuer Push bricht den alten Lauf desselben Zweigs ab; Tag-Builds und Releases von Hand laufen immer zu Ende.
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.version || 'ci' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Versionsnummer pruefen (Tag oder Eingabe muss zur Version im Projekt passen)
+        id: version
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version != '' && inputs.version || github.ref_name }}
+        run: |
+          $tag = $env:VERSION
+          if (-not ($tag -match '^v(\d+\.\d+\.\d+)(-[0-9A-Za-z][0-9A-Za-z.-]*)?$')) { throw "Versionsnummer '$tag' passt nicht zum Muster vX.Y.Z oder vX.Y.Z-zusatz" }
+          $ver = $tag.Substring(1)
+          $base = $Matches[1]
+          [xml]$proj = Get-Content 'app/src/GimboBackup.App/GimboBackup.App.csproj' -Raw -Encoding utf8
+          $projVer = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
+          if (-not $projVer) { throw 'Keine <Version> in GimboBackup.App.csproj' }
+          if ($ver -ne $projVer -and $base -ne $projVer) { throw "Tag $tag passt nicht zur Version $projVer in GimboBackup.App.csproj" }
+          # Ab Version 1 ist jedes Release ein normales GitHub-Release (auch Betas, damit es als „Latest“ erscheint);
+          # nur 0.x mit Zusatz (z. B. v0.9.1-beta) war eine Vorabversion.
+          $major = [int]$base.Split('.')[0]
+          $pre = if ($tag.Contains('-') -and $major -lt 1) { 'true' } else { 'false' }
+          "version=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "Version $tag passt zu $projVer (Vorabversion: $pre)"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Kern testen
+        timeout-minutes: 15
+        run: dotnet test app/tests/GimboBackup.Core.Tests -c Release --logger "console;verbosity=normal"
+
+      - name: Programm bauen (eine EXE, ohne Installation)
+        timeout-minutes: 15
+        run: >
+          dotnet publish app/src/GimboBackup.App -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -p:DebugType=none -o publish
+
+      - name: EXE mit Leerzeichen benennen und ZIP packen
+        shell: pwsh
+        run: |
+          Rename-Item 'publish\GimboBackup.exe' 'Gimbo Backup.exe'
+          Copy-Item 'LICENSE' 'publish\LICENSE.txt'
+          Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
+          Compress-Archive -Path 'publish\Gimbo Backup.exe', 'publish\LICENSE.txt', 'publish\THIRD-PARTY-NOTICES.txt' -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal
+          Get-Item 'publish\Gimbo Backup.exe', 'Gimbo-Backup.zip' | Format-Table Name, Length
+
+      - name: Oberflaeche mit Demodaten abfotografieren (Deutsch und Englisch)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          foreach ($lang in 'de', 'en') {
+            $shots = Join-Path $PWD "screenshots\$lang"
+            $p = Start-Process -FilePath 'publish\Gimbo Backup.exe' -ArgumentList '--screenshots', "`"$shots`"", '--lang', $lang -PassThru
+            if (-not $p.WaitForExit(300000)) { $p.Kill($true); throw "Programm haengt ($lang)" }
+            if (Test-Path "$shots\FEHLER.txt") { Get-Content "$shots\FEHLER.txt"; throw "Fehler in der Oberflaeche ($lang)" }
+            if ($p.ExitCode -ne 0) { throw "Exit-Code $($p.ExitCode) ($lang)" }
+            Get-ChildItem $shots | Format-Table Name, Length
+          }
+
+      # Fuer ein Release muss die ZIP ankommen (der Release-Job holt sie hier ab), sonst darf das Hochladen scheitern.
+      - uses: actions/upload-artifact@v7
+        continue-on-error: ${{ steps.version.outputs.version == '' }}
+        with:
+          name: Gimbo-Backup
+          path: Gimbo-Backup.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: Screenshots
+          path: screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  release:
+    needs: windows
+    if: needs.windows.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 15
+    # Nur hier Schreibrecht: Release anlegen bzw. die Datei ersetzen.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: Gimbo-Backup
+
+      - name: Release mit der EXE anlegen (Versions-Tag oder Eingabe beim manuellen Start)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.windows.outputs.version }}
+          PRERELEASE: ${{ needs.windows.outputs.prerelease }}
+        run: |
+          # Notizen aus CHANGELOG.md (Deutsch) und CHANGELOG.en.md (Englisch), Abschnitt "## X.Y.Z"
+          $ver = $env:VERSION -replace '^v', ''
+          # Hauptpunkte ("- ") und den aufklappbaren Block <details> ... </details> mit den Fehlerbehebungen
+          function Get-Section($file) {
+            $on = $false; $d = $false
+            foreach ($line in Get-Content $file -Encoding utf8) {
+              if ($line -match '^## ') { $on = ($line.Trim() -eq "## $ver"); continue }
+              if ($on -and $line -match '^<details>') { $d = $true }
+              if ($on -and -not $d -and $line -match '^- ') { $line -replace '^- ', '* ' }
+              if ($on -and $line -match '^</details>') { $d = $false }
+            }
+          }
+          function Get-FixBlock($file) {
+            $on = $false; $d = $false
+            foreach ($line in Get-Content $file -Encoding utf8) {
+              if ($line -match '^## ') { $on = ($line.Trim() -eq "## $ver"); continue }
+              if ($on -and $line -match '^<details>') { $d = $true }
+              if ($on -and $d) { $line }
+              if ($on -and $line -match '^</details>') { $d = $false }
+            }
+          }
+          function Get-Fixes($block) { if ($block.Count -gt 0) { $block; '' } }
+          $de = @(Get-Section 'CHANGELOG.md')
+          $en = @(Get-Section 'CHANGELOG.en.md')
+          $defix = @(Get-FixBlock 'CHANGELOG.md')
+          $enfix = @(Get-FixBlock 'CHANGELOG.en.md')
+          $rows = { param($b) @($b | Where-Object { $_ -match '^\| <' }).Count }
+          if ($de.Count -eq 0 -or $de.Count -ne $en.Count -or (& $rows $defix) -ne (& $rows $enfix)) {
+            Write-Output "::error::$ver fehlt in CHANGELOG.md/CHANGELOG.en.md oder die Punkte passen nicht zusammen."
+            exit 1
+          }
+          $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/main"
+          $notes = @(
+            '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> Deutsch', ''
+            $de
+            ''
+            Get-Fixes $defix
+            'ZIP entpacken, `Gimbo Backup.exe` starten (fragt nach Administratorrechten). Oder mit winget: `winget install Hiarni.GimboBackup` (sobald Microsoft die Version freigegeben hat).', ''
+            '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> English', ''
+            $en
+            ''
+            Get-Fixes $enfix
+            'Unzip and run `Gimbo Backup.exe` (asks for administrator rights). Or with winget: `winget install Hiarni.GimboBackup` (once Microsoft has approved the version).', ''
+            '---', ''
+            "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Anleitung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Guide]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"
+          ) -join "`n"
+          [IO.File]::WriteAllText((Join-Path $PWD 'notes.md'), $notes, [Text.UTF8Encoding]::new($false))
+          $zip = "Gimbo-Backup-$env:VERSION.zip"
+          Copy-Item 'Gimbo-Backup.zip' $zip
+          # Gibt es das Release schon (z. B. erneuter Lauf), nur die Datei ersetzen; Text und Tag bleiben unverändert.
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            "Release $env:VERSION gibt es schon: ersetze $zip"
+            gh release upload "$env:VERSION" $zip --clobber
+          } else {
+            $extra = @()
+            if ($env:PRERELEASE -eq 'true') { $extra += '--prerelease' }
+            gh release create "$env:VERSION" $zip --target "${{ github.sha }}" --title "Gimbo Backup $env:VERSION" --notes-file notes.md @extra
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release scheiterte (Exit-Code $LASTEXITCODE)" }

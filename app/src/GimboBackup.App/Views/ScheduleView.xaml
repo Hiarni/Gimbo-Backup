@@ -1,0 +1,133 @@
+<UserControl
+    x:Class="GimboBackup.App.Views.ScheduleView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="clr-namespace:GimboBackup.App.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:l="clr-namespace:GimboBackup.App"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
+    d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+    mc:Ignorable="d">
+    <UserControl.Resources>
+        <Style x:Key="Num" BasedOn="{StaticResource {x:Type TextBox}}" TargetType="TextBox">
+            <Setter Property="Width" Value="90" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
+        <Grid x:Name="Layout" Margin="0,0,24,24" HorizontalAlignment="Left">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="ColGap" Width="20" />
+                <ColumnDefinition x:Name="ColRight" Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <c:UiPageHeader Grid.ColumnSpan="3" Subtitle="{l:T 'Gimbo pflegt die Laufwerke von selbst: nach Plan oder wenn der PC gerade nicht gebraucht wird.', 'Gimbo maintains the drives on its own: on schedule or when the PC is not in use.'}" Symbol="CalendarClock24" Title="{l:T 'Zeitplan und Automatik', 'Schedule and automation'}" Tone="Accent">
+                <ui:Button Appearance="Primary" Command="{Binding RunAutomaticNowCommand}" Content="{l:T 'Jetzt automatisch pflegen', 'Maintain automatically now'}" Icon="{ui:SymbolIcon Flash24}" ToolTip="{l:T 'Was nötig ist: HDDs optimieren, SSDs TRIM, nur auf den gewählten Laufwerken', 'What is needed: optimize HDDs, TRIM SSDs, on the chosen drives only'}" />
+            </c:UiPageHeader>
+
+            <!--  Linke Spalte: wann gepflegt wird  -->
+            <StackPanel Grid.Row="1" Grid.Column="0">
+                <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Zeitplan', 'Schedule'}" />
+                <c:SettingCard Description="{l:T 'Gimbo pflegt zur gewählten Zeit die Laufwerke unten: HDDs optimieren, SSDs per TRIM. Läuft über die Windows-Aufgabenplanung, auch wenn Gimbo geschlossen ist. War der PC aus, wird der Termin beim nächsten Start nachgeholt; im Akkubetrieb startet nichts.', 'At the chosen time Gimbo maintains the drives below: optimizing HDDs, TRIM for SSDs. Runs through Windows Task Scheduler, even when Gimbo is closed. If the PC was off, the run is made up at the next start; nothing starts on battery.'}" Header="{l:T 'Nach Zeitplan pflegen', 'Maintain on schedule'}" Icon="CalendarClock24" Tone="Accent">
+                    <ui:ToggleSwitch IsChecked="{Binding ScheduleEnabled}" />
+                </c:SettingCard>
+                <c:SettingCard Header="{l:T 'Wie oft', 'How often'}" Icon="ArrowRepeatAll24" IsEnabled="{Binding ScheduleEnabled}" Tone="Info">
+                    <StackPanel Orientation="Horizontal">
+                        <ComboBox Width="190" SelectedIndex="{Binding ScheduleFrequencyIndex}">
+                            <ComboBoxItem Content="{l:T 'Täglich', 'Daily'}" />
+                            <ComboBoxItem Content="{l:T 'Wöchentlich', 'Weekly'}" />
+                            <ComboBoxItem Content="{l:T 'Monatlich', 'Monthly'}" />
+                        </ComboBox>
+                        <TextBlock Margin="14,0,8,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'um', 'at'}" />
+                        <TextBox Width="80" Text="{Binding ScheduleTime, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" ToolTip="{l:T 'Uhrzeit, z. B. 03:00', 'Time, e.g. 03:00'}" />
+                    </StackPanel>
+                </c:SettingCard>
+                <c:SettingCard Header="{l:T 'An diesen Tagen', 'On these days'}" Icon="CalendarLtr24" IsEnabled="{Binding ScheduleEnabled}" Tone="Info" Visibility="{Binding IsWeekly, Converter={StaticResource Vis}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ToggleButton Content="{l:T 'Mo', 'Mon'}" IsChecked="{Binding Mon}" Style="{StaticResource DayToggle}" />
+                        <ToggleButton Content="{l:T 'Di', 'Tue'}" IsChecked="{Binding Tue}" Style="{StaticResource DayToggle}" />
+                        <ToggleButton Content="{l:T 'Mi', 'Wed'}" IsChecked="{Binding Wed}" Style="{StaticResource DayToggle}" />
+                        <ToggleButton Content="{l:T 'Do', 'Thu'}" IsChecked="{Binding Thu}" Style="{StaticResource DayToggle}" />
+                        <ToggleButton Content="{l:T 'Fr', 'Fri'}" IsChecked="{Binding Fri}" Style="{StaticResource DayToggle}" />
+                        <ToggleButton Content="{l:T 'Sa', 'Sat'}" IsChecked="{Binding Sat}" Style="{StaticResource DayToggle}" />
+                        <ToggleButton Content="{l:T 'So', 'Sun'}" IsChecked="{Binding Sun}" Style="{StaticResource DayToggle}" />
+                    </StackPanel>
+                </c:SettingCard>
+                <c:SettingCard Header="{l:T 'Am Tag im Monat', 'On day of the month'}" Icon="CalendarLtr24" IsEnabled="{Binding ScheduleEnabled}" Tone="Info" Visibility="{Binding IsMonthly, Converter={StaticResource Vis}}">
+                    <TextBox Width="80" Text="{Binding ScheduleMonthDay, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" />
+                </c:SettingCard>
+                <c:UiInfoBar Margin="0,2,0,4" Symbol="Info24" Text="{Binding ScheduleStatus}" Tone="Info" />
+                <c:SettingCard Description="{Binding WindowsDefragHint}" Header="{l:T 'Windows optimiert zusätzlich nach eigenem Plan', 'Windows also optimizes on its own schedule'}" Icon="Desktop24" Tone="Warn">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding WindowsDefragState}" />
+                        <ui:ToggleSwitch IsChecked="{Binding WindowsDefragOn}" />
+                    </StackPanel>
+                </c:SettingCard>
+                <c:UiInfoBar Margin="0,2,0,4" Symbol="Warning24" Text="{Binding MaintenanceGapText}" Tone="Warn" />
+
+                <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Im Leerlauf', 'When idle'}" />
+                <c:SettingCard Description="{l:T 'Wird der PC eine Weile nicht benutzt, pflegt Gimbo die Laufwerke unten. Höchstens einmal am Tag, nur am Netzteil und nicht während Spielen oder Filmen im Vollbild. Gimbo muss dafür laufen, etwa im Infobereich.', 'When the PC has not been used for a while, Gimbo maintains the drives below. At most once a day, only on mains power and not while games or videos run full screen. Gimbo has to be running for this, for example in the notification area.'}" Header="{l:T 'Automatisch pflegen, wenn der PC nicht benutzt wird', 'Maintain automatically when the PC is not in use'}" Icon="Sleep24" Tone="Purple">
+                    <ui:ToggleSwitch IsChecked="{Binding IdleAutomation}" />
+                </c:SettingCard>
+                <c:SettingCard Header="{l:T 'Leerlauf ab', 'Idle after'}" Icon="Timer24" IsEnabled="{Binding IdleAutomation}" Tone="Purple">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox Style="{StaticResource Num}" Text="{Binding IdleMinutes, UpdateSourceTrigger=LostFocus}" />
+                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Minuten', 'minutes'}" />
+                    </StackPanel>
+                </c:SettingCard>
+            </StackPanel>
+
+            <!--  Rechte Spalte: was die Automatik tut  -->
+            <StackPanel x:Name="RightCol" Grid.Row="1" Grid.Column="2">
+                <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Was die Automatik tut', 'What automation does'}" />
+                <c:SettingCard Description="{l:T 'Ist eine HDD weniger fragmentiert, lässt die Automatik sie in Ruhe. Das spart unnötiges Schreiben.', 'If an HDD is less fragmented, automation leaves it alone. This avoids needless writing.'}" Header="{l:T 'HDDs optimieren ab', 'Optimize HDDs from'}" Icon="Flash24" Tone="Accent">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox Style="{StaticResource Num}" Text="{Binding AutoMinFragmentation, UpdateSourceTrigger=LostFocus}" />
+                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T '% Fragmentierung', '% fragmentation'}" />
+                    </StackPanel>
+                </c:SettingCard>
+                <c:SettingCard Description="{l:T 'TRIM teilt der SSD mit, welche Bereiche frei sind, das hält sie schnell. Gimbo nutzt dafür die Laufwerksoptimierung von Windows.', 'TRIM tells the SSD which areas are free, which keeps it fast. Gimbo uses the Windows drive optimizer for this.'}" Header="{l:T 'SSDs per TRIM pflegen', 'Maintain SSDs with TRIM'}" Icon="FlashFlow24" Tone="Info">
+                    <ui:ToggleSwitch IsChecked="{Binding AutoTrimSsd}" />
+                </c:SettingCard>
+                <c:SettingCard Description="{l:T 'Bewegt jemand Maus oder Tastatur, hält ein automatischer Lauf an und macht weiter, sobald der PC wieder unbenutzt ist.', 'When someone uses the mouse or keyboard, an automatic run pauses and continues once the PC is unused again.'}" Header="{l:T 'Pausieren, solange jemand am PC arbeitet', 'Pause while someone works on the PC'}" Icon="Person24" Tone="Warn">
+                    <ui:ToggleSwitch IsChecked="{Binding Settings.PauseWhenUserActive}" />
+                </c:SettingCard>
+                <c:SettingCard Description="{l:T 'Auch wenn niemand Maus oder Tastatur benutzt: Läuft ein Programm im Vollbild, wartet der automatische Lauf.', 'Even when nobody uses the mouse or keyboard: while a program runs full screen, the automatic run waits.'}" Header="{l:T 'Auch bei Spielen und Filmen im Vollbild pausieren', 'Also pause during full-screen games and videos'}" Icon="Games24" Tone="Warn">
+                    <ui:ToggleSwitch IsChecked="{Binding Settings.PauseOnFullscreen}" />
+                </c:SettingCard>
+                <c:SettingCard Description="{l:T 'Automatische Läufe lassen anderen Programmen beim Lesen und Schreiben den Vortritt. Der PC bleibt flott, der Lauf dauert etwas länger.', 'Automatic runs give other programs priority for reading and writing. The PC stays responsive, the run takes a little longer.'}" Header="{l:T 'Automatische Läufe schonend im Hintergrund', 'Gentle background priority for automatic runs'}" Icon="LeafTwo24" Tone="Ok">
+                    <ui:ToggleSwitch IsChecked="{Binding Settings.BackgroundPriority}" />
+                </c:SettingCard>
+                <c:SettingCard Description="{l:T 'Die Automatik pflegt auch Laufwerke mit auffälligen Gesundheitswerten, statt sie jedes Mal zu überspringen. Laufwerke mit kritischen Werten bleiben immer ausgenommen; startest du von Hand, fragt Gimbo weiter nach.', 'Automation also maintains drives whose health values show warnings instead of skipping them every time. Drives with critical values are always excluded; when you start a run by hand Gimbo still asks.'}" Header="{l:T 'Auch Laufwerke mit auffälligen Gesundheitswerten pflegen', 'Also maintain drives with health warnings'}" Icon="HeartPulse24" Tone="Warn">
+                    <ui:ToggleSwitch IsChecked="{Binding AutoDespiteHealthWarning}" />
+                </c:SettingCard>
+                <c:SettingCard Description="{l:T 'Welche Laufwerke die Automatik pflegt. USB-Laufwerke nur, wenn sie hier angehakt sind; Laufwerke mit kritischen Gesundheitswerten nie, auffällige nur mit der Option darüber.', 'Which drives automation maintains. USB drives only if they are ticked here; drives with critical health values never, those with warnings only with the option above.'}" Header="{l:T 'Laufwerke', 'Drives'}" Icon="Storage24" Tone="Neutral" Wide="True">
+                    <ItemsControl ItemsSource="{Binding AutoDriveChoices}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:AutoDriveChoice}">
+                                <CheckBox Margin="0,0,18,0" Content="{Binding Name}" IsChecked="{Binding IsOn}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </c:SettingCard>
+                <TextBlock Margin="2,10,0,0" Style="{StaticResource Muted}">
+                    <Run Text="{l:T 'Letzter automatischer Lauf:', 'Last automatic run:'}" />
+                    <Run Text="{Binding LastAutoRunText, Mode=OneWay}" />
+                </TextBlock>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

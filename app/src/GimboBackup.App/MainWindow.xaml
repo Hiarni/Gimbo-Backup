@@ -1,0 +1,111 @@
+<ui:FluentWindow
+    x:Class="GimboBackup.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:l="clr-namespace:GimboBackup.App"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:views="clr-namespace:GimboBackup.App.Views"
+    xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
+    Title="Gimbo Backup"
+    Width="1380"
+    Height="880"
+    MinWidth="1120"
+    MinHeight="680"
+    d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+    ExtendsContentIntoTitleBar="True"
+    Icon="pack://application:,,,/Assets/GimboBackup.ico"
+    WindowBackdropType="Mica"
+    WindowCornerPreference="Round"
+    WindowStartupLocation="CenterScreen"
+    mc:Ignorable="d">
+    <ui:FluentWindow.Resources>
+        <!-- Navigationsleiste: Symbol, Text darunter, Markierung links (wie die kompakte Navigation von Windows) -->
+        <Style x:Key="Nav" TargetType="RadioButton">
+            <Setter Property="Width" Value="68" />
+            <Setter Property="Height" Value="58" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid>
+                            <Border x:Name="Bd" Margin="4,0" Background="Transparent" CornerRadius="6" />
+                            <Border x:Name="Pill" Width="3" Height="18" Margin="4,0,0,0" HorizontalAlignment="Left" Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="1.5" Visibility="Collapsed" />
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ui:SymbolIcon x:Name="Ico" HorizontalAlignment="Center" FontSize="20" Foreground="{TemplateBinding Foreground}" Symbol="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                                <TextBlock Margin="0,3,0,0" HorizontalAlignment="Center" FontSize="10.5" Foreground="{TemplateBinding Foreground}" Text="{TemplateBinding Content}" />
+                            </StackPanel>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <Setter TargetName="Ico" Property="Filled" Value="True" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </ui:FluentWindow.Resources>
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="Gimbo Backup">
+            <ui:TitleBar.Icon>
+                <ui:ImageIcon Source="pack://application:,,,/Assets/icon-32.png" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="76" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Navigation -->
+            <DockPanel Margin="4,4,4,12">
+                <StackPanel DockPanel.Dock="Bottom">
+                    <RadioButton x:Name="NavSettings" Content="{l:T 'Optionen', 'Settings'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Settings24}" ToolTip="{l:T 'Einstellungen', 'Settings'}" Checked="OnNav" />
+                    <RadioButton Content="{l:T 'Beenden', 'Exit'}" GroupName="exit" IsChecked="False" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Power24}" ToolTip="{l:T 'Programm beenden', 'Exit the program'}" Click="OnExit" />
+                </StackPanel>
+                <StackPanel>
+                    <RadioButton x:Name="NavDrives" Content="{l:T 'Laufwerke', 'Drives'}" GroupName="nav" IsChecked="True" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Storage24}" ToolTip="{l:T 'Laufwerke: Karte, Zustand, Optimieren', 'Drives: map, status, optimize'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavSchedule" Content="{l:T 'Zeitplan', 'Schedule'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.CalendarClock24}" ToolTip="{l:T 'Zeitplan und Automatik', 'Schedule and automation'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavHistory" Content="{l:T 'Verlauf', 'History'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.History24}" ToolTip="{l:T 'Verlauf aller Läufe', 'History of all runs'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavReports" Content="{l:T 'Berichte', 'Reports'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.DocumentBulletList24}" ToolTip="{l:T 'Berichte erstellen und ansehen', 'Create and view reports'}" Checked="OnNav" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Inhalt -->
+            <Grid Grid.Column="1" Margin="8,4,0,0">
+                <views:DrivesView x:Name="DrivesPage" />
+                <views:ScheduleView x:Name="SchedulePage" Visibility="Collapsed" />
+                <views:HistoryView x:Name="HistoryPage" Visibility="Collapsed" />
+                <views:ReportsView x:Name="ReportsPage" Visibility="Collapsed" />
+                <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
+
+                <!-- Hinweis ohne Administratorrechte -->
+                <ui:InfoBar
+                    Margin="0,0,24,16"
+                    VerticalAlignment="Bottom"
+                    IsClosable="False"
+                    IsOpen="{Binding CanWork, Converter={StaticResource Not}}"
+                    Message="{l:T 'Gimbo Backup braucht Administratorrechte, um Laufwerke zu lesen und zu ordnen. Bitte über die EXE starten und die Rückfrage bestätigen.', 'Gimbo Backup needs administrator rights to read and organize drives. Please start it via the EXE and confirm the prompt.'}"
+                    Severity="Warning"
+                    Title="{l:T 'Keine Administratorrechte', 'No administrator rights'}" />
+            </Grid>
+        </Grid>
+    </Grid>
+</ui:FluentWindow>
