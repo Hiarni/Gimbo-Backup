@@ -57,6 +57,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             src.Owned.Add(alloc);
             src.Allocation = alloc;
             if (options.SkipPageFiles) ExcludePageFiles(p, shadow, alloc, src);
+            ExcludeShadowStorage(p, shadow, alloc, src);
             return src;
         }
         catch
@@ -85,6 +86,34 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             src.Notes.Add(L.T($"{p.Display}: {name} ausgelassen ({Fmt.Bytes(clusters * alloc.ClusterSize)}).",
                               $"{p.Display}: {name} skipped ({Fmt.Bytes(clusters * alloc.ClusterSize)})."));
         }
+    }
+
+    /// <summary>
+    /// Speicherbereich der Schattenkopien („System Volume Information\…{3808876b-c176-4e48-b7ae-04046e6cc752}“): Windows legt ihn
+    /// vor der Kopie an, in der Kopie gilt er darum als belegt, enthält aber nur alten freien Platz (auch gelöschte Dateien).
+    /// Er gehört nie in eine Sicherung und wird wie freier Platz behandelt (genullt bzw. nicht gespeichert).
+    /// </summary>
+    private static void ExcludeShadowStorage(PlannedPartition p, ShadowCopy shadow, WindowsVolumeAllocation alloc, PartitionSource src)
+    {
+        IEnumerable<string> files;
+        try { files = Directory.EnumerateFiles(shadow.DeviceObject + "\\System Volume Information\\", "*{3808876b-c176-4e48-b7ae-04046e6cc752}").ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        long clusters = 0;
+        foreach (var f in files)
+        {
+            try
+            {
+                if (FileExtents.Query(f) is { Count: > 0 } ext)
+                {
+                    src.Excluded.AddRange(ext);
+                    clusters += ext.Sum(e => e.Count);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        if (clusters > 0)
+            src.Notes.Add(L.T($"{p.Display}: Speicher der Schattenkopien ausgelassen ({Fmt.Bytes(clusters * alloc.ClusterSize)}).",
+                              $"{p.Display}: shadow copy storage skipped ({Fmt.Bytes(clusters * alloc.ClusterSize)})."));
     }
 
     protected override void Dispose(bool disposing)

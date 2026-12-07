@@ -168,13 +168,60 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
             throw new IOException(L.T($"{Name}: Die Partitionstabelle wurde nicht wie gewünscht übernommen ({diff}). Es wurden keine Daten geschrieben.",
                                       $"{Name}: The partition table was not applied as requested ({diff}). No data was written."));
 
-        // Neue Volumes tauchen kurz nach dem Layout auf: sperren, bevor Windows ein Dateisystem darauf einhängt
-        for (int i = 0; i < 6; i++)
+        // Neue Volumes tauchen kurz nach dem Layout auf, teils mehrmals hintereinander. Hängt Windows dabei ein Dateisystem
+        // ein, schreibt es (Protokoll, Kennzeichen) mitten in die Wiederherstellung. Darum ist die Platte beim Schreiben und
+        // Prüfen offline (nur für diese Sitzung): dann gibt es keine Volumes, und Rohzugriffe auf die Platte gehen weiter.
+        if (!TakeOffline(log))
         {
-            Thread.Sleep(250);
-            _locks.LockDisk(_identity.Number, true, log);
+            // Offline nicht möglich: Volumes sperren, auch solche, die Windows danach noch einmal neu anlegt
+            for (int i = 0; i < 12; i++)
+            {
+                Thread.Sleep(250);
+                _locks.LockDisk(_identity.Number, true, log);
+            }
         }
         return actual;
+    }
+
+    private bool _offline;
+
+    /// <summary>Platte vorübergehend offline nehmen und warten, bis ihre Volumes verschwunden sind.</summary>
+    private bool TakeOffline(IRunLog? log)
+    {
+        if (!SetOffline(true)) return false;
+        _offline = true;
+        Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
+        for (int i = 0; i < 40; i++)
+        {
+            if (!DiskCatalog.ReadVolumesOnly().Any(v => v.Extents.Any(e => e.Disk == _identity.Number)))
+            {
+                log.Info(L.T($"{Name}: während des Schreibens offline (keine Laufwerke eingehängt).", $"{Name}: offline while writing (no volumes mounted)."));
+                return true;
+            }
+            Thread.Sleep(250);
+        }
+        // Volumes bleiben sichtbar: wieder online und auf Sperren ausweichen
+        BringOnline();
+        return false;
+    }
+
+    private void BringOnline()
+    {
+        if (!_offline) return;
+        SetOffline(false);
+        _offline = false;
+        Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
+    }
+
+    private bool SetOffline(bool offline)
+    {
+        // SET_DISK_ATTRIBUTES: Version@0 (=40), Persist@4 (0: nur bis zum Neustart), Attributes@8, AttributesMask@16 (1 = offline)
+        byte* set = stackalloc byte[40];
+        new Span<byte>(set, 40).Clear();
+        *(int*)set = 40;
+        *(ulong*)(set + 8) = offline ? 1UL : 0UL;
+        *(ulong*)(set + 16) = 1;
+        return Native.DeviceIoControl(_handle, Native.IOCTL_DISK_SET_DISK_ATTRIBUTES, set, 40, null, 0, out _, 0);
     }
 
     private void Ioctl(uint code, byte[] input, string what)
@@ -187,12 +234,15 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
     public void Complete(IRunLog? log)
     {
         Device.Flush();
+        BringOnline();
         _locks.Dispose();
         Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
     }
 
     public void Dispose()
     {
+        // Auch nach einem Fehler nicht offline zurücklassen
+        try { BringOnline(); } catch { }
         _locks.Dispose();
         Device.Dispose();
         _handle.Dispose();

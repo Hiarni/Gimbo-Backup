@@ -21,10 +21,18 @@ public sealed unsafe class VolumeLockSet : IDisposable
     /// <summary>
     /// Sperrt das Volume. Lässt es sich nicht sperren (Dateien offen), wird es mit force zwangsweise ausgehängt (offene
     /// Dateien anderer Programme werden ungültig) und erneut gesperrt.
+    /// Nach einer neuen Partitionstabelle legt Windows Volumes unter demselben GUID-Pfad teils mehrmals neu an; eine Sperre
+    /// auf das alte Gerät schützt das neue nicht. Darum zählt eine Sperre nur, solange ihr Handle noch zum Volume gehört.
     /// </summary>
     public void Lock(string guidPath, string display, bool force, IRunLog? log)
     {
-        if (IsLocked(guidPath)) return;
+        int existing = _locks.FindIndex(l => string.Equals(l.Volume, guidPath, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+        {
+            if (StillPresent(_locks[existing].Handle)) return;
+            _locks[existing].Handle.Dispose();
+            _locks.RemoveAt(existing);
+        }
         string dev = Native.VolumeDevicePath(guidPath);
         var h = Native.CreateFile(dev, Native.GENERIC_READ | Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, 0, Native.OPEN_EXISTING, 0, 0);
         if (h.IsInvalid)
@@ -52,6 +60,16 @@ public sealed unsafe class VolumeLockSet : IDisposable
         Native.DeviceIoControl(h, Native.FSCTL_DISMOUNT_VOLUME, null, 0, null, 0, out _, 0);
         _locks.Add((guidPath, h));
         log.Info(L.T($"{display} gesperrt und ausgehängt.", $"{display} locked and dismounted."));
+    }
+
+    /// <summary>Gehört das Handle noch zu einem vorhandenen Volume-Gerät? (Bei einem entfernten Gerät scheitert jede Abfrage.)</summary>
+    private static bool StillPresent(SafeFileHandle h)
+    {
+        if (h.IsClosed || h.IsInvalid) return false;
+        byte* buf = stackalloc byte[64];
+        if (Native.DeviceIoControl(h, Native.IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, null, 0, buf, 64, out _, 0)) return true;
+        // ERROR_MORE_DATA: mehrere Bereiche (gestreut), das Gerät ist aber da
+        return Marshal.GetLastPInvokeError() == Native.ERROR_MORE_DATA;
     }
 
     private static bool TryLock(SafeFileHandle h, int tries)
