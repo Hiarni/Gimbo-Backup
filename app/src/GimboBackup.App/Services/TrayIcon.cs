@@ -263,12 +263,12 @@ public sealed class TrayIcon : IDisposable
         {
             var s = _host.State();
             var tip = App.Title + " – " + s.PhaseText;
-            // Fortschritt auch ohne Karte (Sprachausgabe, Darüberfahren), bei mehreren Laufwerken mit ihrer Zahl
+            // Fortschritt auch ohne Karte (Sprachausgabe, Darüberfahren), bei mehreren Aufgaben mit ihrer Zahl
             if (s.Phase is TrayPhase.Running or TrayPhase.Paused)
             {
                 var p = double.IsNaN(s.ListPercent) ? 0 : Math.Clamp(s.ListPercent, 0, 100);
                 tip += " · " + Math.Floor(p).ToString("0", L.Culture) + " %";
-                if (s.Slots.Count > 1) tip += " · " + L.T($"{s.Slots.Count} Laufwerke", $"{s.Slots.Count} drives");
+                if (s.Slots.Count > 1) tip += " · " + L.T($"{s.Slots.Count} Aufgaben", $"{s.Slots.Count} tasks");
             }
             _shell.Tip = tip;
         }

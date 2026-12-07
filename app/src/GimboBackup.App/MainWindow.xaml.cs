@@ -23,13 +23,9 @@ public partial class MainWindow
         // erst jetzt steht der Bildschirm fest, auf dem das Fenster erscheint
         SourceInitialized += (_, _) => FitToWorkArea(place: true);
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => FitToWorkArea(place: false), DispatcherPriority.Background);
-        Services.FileDrop.Enable(this, paths => FilesDropped?.Invoke(paths));
     }
 
     public MainViewModel Vm { get; }
-
-    /// <summary>Dateien oder Ordner wurden ins Fenster gezogen.</summary>
-    public Action<string[]>? FilesDropped { get; set; }
 
     /// <summary>Schließen versteckt das Fenster im Infobereich (falls gewünscht und möglich), sonst beendet es.</summary>
     public Func<bool>? CanHideToTray { get; set; }
@@ -38,32 +34,33 @@ public partial class MainWindow
 
     public bool ReallyClose { get; set; }
 
-    public string CurrentPage { get; private set; } = "drives";
+    public string CurrentPage { get; private set; } = "overview";
 
     public void ShowPage(string page)
     {
         CurrentPage = page;
-        DrivesPage.Visibility = page == "drives" ? Visibility.Visible : Visibility.Collapsed;
-        SchedulePage.Visibility = page == "schedule" ? Visibility.Visible : Visibility.Collapsed;
+        OverviewPage.Visibility = page == "overview" ? Visibility.Visible : Visibility.Collapsed;
+        JobsPage.Visibility = page == "jobs" ? Visibility.Visible : Visibility.Collapsed;
+        RestorePage.Visibility = page == "restore" ? Visibility.Visible : Visibility.Collapsed;
+        RescuePage.Visibility = page == "rescue" ? Visibility.Visible : Visibility.Collapsed;
         HistoryPage.Visibility = page == "history" ? Visibility.Visible : Visibility.Collapsed;
-        ReportsPage.Visibility = page == "reports" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
-        var nav = page switch { "schedule" => NavSchedule, "history" => NavHistory, "reports" => NavReports, "settings" => NavSettings, _ => NavDrives };
+        var nav = page switch { "jobs" => NavJobs, "restore" => NavRestore, "rescue" => NavRescue, "history" => NavHistory, "settings" => NavSettings, _ => NavOverview };
         if (nav.IsChecked != true) nav.IsChecked = true;
-        if (page == "drives") Vm.SettingsChanged(); // Einstellungen evtl. geändert: Hinweise auf der Laufwerksseite auffrischen
-        if (page == "schedule") Vm.LoadAutoDrives();
+        if (page == "restore") Vm.OpenRestorePage();
+        if (page == "rescue") _ = Vm.OpenRescuePageAsync();
         if (page == "history") Vm.LoadHistory();
-        if (page == "reports") Vm.LoadReports();
-        if (page == "settings") _ = Vm.LoadOthersAsync();
+        if (page == "overview") Vm.RefreshOverview();
     }
 
     private void OnNav(object sender, RoutedEventArgs e)
     {
-        if (DrivesPage == null || Vm == null) return; // beim Laden des Fensters
-        if (sender == NavDrives) ShowPage("drives");
-        else if (sender == NavSchedule) ShowPage("schedule");
+        if (OverviewPage == null || Vm == null) return; // beim Laden des Fensters
+        if (sender == NavOverview) ShowPage("overview");
+        else if (sender == NavJobs) ShowPage("jobs");
+        else if (sender == NavRestore) ShowPage("restore");
+        else if (sender == NavRescue) ShowPage("rescue");
         else if (sender == NavHistory) ShowPage("history");
-        else if (sender == NavReports) ShowPage("reports");
         else if (sender == NavSettings) ShowPage("settings");
     }
 

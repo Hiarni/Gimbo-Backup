@@ -4,7 +4,7 @@ namespace GimboBackup.App.Views;
 
 /// <summary>
 /// Einstellungen, dynamisch (siehe <see cref="PageLayout"/>): schmal eine Spalte über die ganze Breite,
-/// breit zwei Spalten (links Programm, rechts Laufwerke).
+/// breit zwei Spalten (links Programm, rechts Läufe).
 /// </summary>
 public partial class SettingsView : UserControl
 {

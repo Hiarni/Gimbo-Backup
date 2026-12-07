@@ -6,7 +6,7 @@ using GimboBackup.Core.Util;
 namespace GimboBackup.Core.Automation;
 
 /// <summary>Konsolenprogramme von Windows (schtasks, sc, fsutil, chkdsk, defrag) starten und ihre Ausgabe richtig lesen.</summary>
-internal static class ConsoleTool
+public static class ConsoleTool
 {
     [DllImport("kernel32.dll")]
     private static extern uint GetOEMCP();

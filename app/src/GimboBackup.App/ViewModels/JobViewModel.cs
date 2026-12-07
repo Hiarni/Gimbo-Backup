@@ -1,0 +1,294 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using GimboBackup.App.Controls;
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+using Wpf.Ui.Controls;
+
+namespace GimboBackup.App.ViewModels;
+
+/// <summary>Zustand einer Aufgabe in der Oberfläche.</summary>
+public enum JobState
+{
+    Idle,
+    Queued,
+    Running,
+    Paused,
+    Done,
+    Warning,
+    Failed,
+}
+
+/// <summary>Eine Aufgabe in Liste, Übersicht und Detailansicht, mit dem Zustand ihres laufenden Laufs.</summary>
+public sealed partial class JobViewModel : ObservableObject
+{
+    private readonly MainViewModel _owner;
+
+    public JobViewModel(MainViewModel owner, BackupJob job)
+    {
+        _owner = owner;
+        Job = job;
+        Pause.Changed += paused => App.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (State is JobState.Running or JobState.Paused) State = paused ? JobState.Paused : JobState.Running;
+        });
+    }
+
+    public BackupJob Job { get; private set; }
+
+    public Guid Id => Job.Id;
+
+    // ---------------- Lauf ----------------
+
+    /// <summary>Pause für den laufenden Lauf (bleibt über Läufe hinweg dasselbe Objekt).</summary>
+    public PauseGate Pause { get; } = new();
+
+    internal CancellationTokenSource? Cts { get; set; }
+
+    /// <summary>Wer den laufenden oder wartenden Lauf ausgelöst hat.</summary>
+    internal string Trigger { get; set; } = "manual";
+
+    internal DateTime RunStart { get; set; }
+
+    /// <summary>Von der Automatik angehalten (Benutzung, Vollbild, Akku), nicht vom Nutzer.</summary>
+    internal bool AutoPaused { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(IsRunning), nameof(StateText), nameof(StateTone), nameof(StateSymbol), nameof(PauseSymbol), nameof(PauseText), nameof(StatusLine))]
+    private JobState _state = JobState.Idle;
+
+    [ObservableProperty] private double _progress;
+    [ObservableProperty] private bool _indeterminate;
+    [ObservableProperty] private string _phaseText = "";
+    [ObservableProperty] private string _currentItem = "";
+    [ObservableProperty] private string _speedText = "";
+    [ObservableProperty] private string _remainingText = "";
+
+    /// <summary>Geschätzte Restzeit in Sekunden (0: unbekannt), für den Infobereich.</summary>
+    public double RemainingSeconds { get; set; }
+    [ObservableProperty] private string _amountText = "";
+
+    /// <summary>Läuft, wartet oder ist angehalten.</summary>
+    public bool IsBusy => State is JobState.Running or JobState.Paused or JobState.Queued;
+
+    public bool IsRunning => State is JobState.Running or JobState.Paused;
+
+    public string StateText => State == JobState.Idle && Job.LastOutcome is { } o ? OutcomeText(o) : UiConverters.TextOf(State);
+
+    public UiTone StateTone => State == JobState.Idle ? LastTone : UiConverters.ToneOf(State);
+
+    public SymbolRegular StateSymbol => State == JobState.Idle ? LastSymbol : UiConverters.SymbolOf(State);
+
+    public SymbolRegular PauseSymbol => State == JobState.Paused ? SymbolRegular.Play24 : SymbolRegular.Pause24;
+
+    public string PauseText => State == JobState.Paused ? L.T("Fortsetzen", "Resume") : L.T("Pause", "Pause");
+
+    /// <summary>Kurzzeile unter dem Namen: was gerade passiert oder wie es zuletzt ausging.</summary>
+    public string StatusLine => State switch
+    {
+        JobState.Queued => L.T("Wartet, bis ein anderer Lauf fertig ist", "Waiting for another run to finish"),
+        JobState.Running or JobState.Paused => PhaseText,
+        _ => Job.LastRun == default ? L.T("Noch nie gelaufen", "Never run yet") : $"{LastRunText} · {Job.LastSummary}",
+    };
+
+    // ---------------- Beschreibung ----------------
+
+    public string Name => Job.Name;
+
+    public bool Enabled => Job.Enabled;
+
+    public bool IsImage => Job.Kind == JobKind.Image;
+
+    public bool IsSync => Job.Kind == JobKind.Sync;
+
+    public string KindText => Job.Kind == JobKind.Image
+        ? Job.Image.Sources.Any(s => s.Kind == ImageSourceKind.System) ? L.T("System-Abbild", "System image") : L.T("Laufwerks-Abbild", "Drive image")
+        : Job.Sync.Mode switch
+        {
+            SyncMode.Mirror => L.T("Spiegeln", "Mirror"),
+            SyncMode.Update => L.T("Ergänzen", "Update"),
+            _ => L.T("In beide Richtungen", "Two-way"),
+        };
+
+    public SymbolRegular KindSymbol => Job.Kind == JobKind.Image
+        ? Job.Image.Sources.Any(s => s.Kind == ImageSourceKind.System) ? SymbolRegular.ShieldCheckmark24 : SymbolRegular.Storage24
+        : Job.Sync.Mode == SyncMode.TwoWay ? SymbolRegular.ArrowSync24 : SymbolRegular.FolderSync24;
+
+    public UiTone KindTone => Job.Kind == JobKind.Image ? UiTone.Accent : Job.Sync.Mode == SyncMode.TwoWay ? UiTone.Purple : UiTone.Info;
+
+    public string SourceText => Job.Kind == JobKind.Image
+        ? string.Join(", ", Job.Image.Sources.Select(s => s.Kind == ImageSourceKind.System ? L.T("Windows (alles zum Starten)", "Windows (everything to boot)") : s.Label))
+        : string.Join("\n", Job.Sync.Pairs.Select(p => p.Source));
+
+    public string TargetText => Job.Kind == JobKind.Image ? Job.Image.Target : string.Join("\n", Job.Sync.Pairs.Select(p => p.Target));
+
+    /// <summary>„C:\Users\… → E:\Sicherung“ in einer Zeile (erste Quelle, bei mehreren mit Zahl).</summary>
+    public string RouteText
+    {
+        get
+        {
+            if (Job.Kind == JobKind.Image) return $"{SourceText}  →  {Job.Image.Target}";
+            var p = Job.Sync.Pairs.FirstOrDefault();
+            if (p == null) return L.T("Keine Ordner gewählt", "No folders chosen");
+            string more = Job.Sync.Pairs.Count > 1 ? L.T($"  (+{Job.Sync.Pairs.Count - 1} weitere)", $"  (+{Job.Sync.Pairs.Count - 1} more)") : "";
+            return $"{p.Source}  {(Job.Sync.Mode == SyncMode.TwoWay ? "⇄" : "→")}  {p.Target}{more}";
+        }
+    }
+
+    public string ScheduleText => Job.Enabled ? ScheduleMath.Describe(Job.Schedule) : L.T("Ausgeschaltet", "Turned off");
+
+    public DateTime? NextRun => Job.Enabled ? ScheduleMath.Next(Job.Schedule, DateTime.Now) : null;
+
+    public string NextRunText => NextRun is { } n ? Relative(n) : Job.Enabled && ScheduleMath.NeedsRunningApp(Job.Schedule) ? ScheduleText : "—";
+
+    public string LastRunText => Job.LastRun == default ? L.T("noch nie", "never") : Relative(Job.LastRun);
+
+    public string LastSuccessText => Job.LastSuccess == default ? L.T("noch nie", "never") : Relative(Job.LastSuccess);
+
+    /// <summary>Ist die letzte erfolgreiche Sicherung zu alt (Warnschwelle der Aufgabe)?</summary>
+    public bool IsStale => Job.Enabled && Job.WarnAfterDays > 0 && (Job.LastSuccess == default
+        ? DateTime.Now - Job.Created > TimeSpan.FromDays(Job.WarnAfterDays)
+        : DateTime.Now - Job.LastSuccess > TimeSpan.FromDays(Job.WarnAfterDays));
+
+    private UiTone LastTone => Job.LastOutcome switch
+    {
+        RunOutcome.Success => IsStale ? UiTone.Warn : UiTone.Ok,
+        RunOutcome.Warning => UiTone.Warn,
+        RunOutcome.Failed => UiTone.Error,
+        RunOutcome.Cancelled or RunOutcome.Skipped => UiTone.Neutral,
+        _ => UiTone.Neutral,
+    };
+
+    private SymbolRegular LastSymbol => Job.LastOutcome switch
+    {
+        RunOutcome.Success => IsStale ? SymbolRegular.Clock24 : SymbolRegular.CheckmarkCircle24,
+        RunOutcome.Warning => SymbolRegular.Warning24,
+        RunOutcome.Failed => SymbolRegular.ErrorCircle24,
+        _ => SymbolRegular.Circle24,
+    };
+
+    public static string OutcomeText(RunOutcome o) => o switch
+    {
+        RunOutcome.Success => L.T("erfolgreich", "succeeded"),
+        RunOutcome.Warning => L.T("mit Hinweisen", "with warnings"),
+        RunOutcome.Failed => L.T("fehlgeschlagen", "failed"),
+        RunOutcome.Cancelled => L.T("abgebrochen", "cancelled"),
+        _ => L.T("ausgelassen", "skipped"),
+    };
+
+    /// <summary>Optionen der Aufgabe in kurzen Stichworten (Detailansicht).</summary>
+    public IReadOnlyList<string> Highlights
+    {
+        get
+        {
+            var list = new List<string>();
+            if (Job.Kind == JobKind.Image)
+            {
+                var i = Job.Image;
+                list.Add(L.T("Nur belegter Platz, Schattenkopie", "Used space only, shadow copy"));
+                list.Add(i.Compression switch { 0 => L.T("Ohne Komprimierung", "No compression"), 2 => L.T("Starke Komprimierung", "Strong compression"), _ => L.T("Schnelle Komprimierung", "Fast compression") });
+                if (i.Encrypt) list.Add(L.T("Verschlüsselt (AES-256)", "Encrypted (AES-256)"));
+                list.Add(RetentionText(i.Retention));
+                if (i.VerifyAfterBackup) list.Add(L.T("Nach jeder Sicherung prüfen", "Verify after every backup"));
+            }
+            else
+            {
+                var s = Job.Sync;
+                list.Add(s.Compare == CompareMethod.Content ? L.T("Vergleich nach Inhalt", "Compare by content") : L.T("Vergleich nach Zeit und Größe", "Compare by time and size"));
+                list.Add(s.Deletion switch
+                {
+                    DeletionHandling.Versioning => L.T($"Alte Fassungen {s.VersionKeepDays} Tage aufheben", $"Keep old versions for {s.VersionKeepDays} days"),
+                    DeletionHandling.RecycleBin => L.T("Gelöschtes in den Papierkorb", "Deleted items to the recycle bin"),
+                    _ => L.T("Endgültig löschen", "Delete permanently"),
+                });
+                if (s.DetectMoves) list.Add(L.T("Erkennt verschobene Dateien", "Detects moved files"));
+                if (s.UseShadowCopy) list.Add(L.T("Auch geöffnete Dateien (Schattenkopie)", "Open files too (shadow copy)"));
+                if (s.MaxDeletePercent > 0) list.Add(L.T($"Löschbremse ab {s.MaxDeletePercent} %", $"Deletion brake from {s.MaxDeletePercent} %"));
+            }
+            return list;
+        }
+    }
+
+    public static string RetentionText(Core.Repo.RetentionPolicy r)
+    {
+        if (r.KeepLast + r.KeepDaily + r.KeepWeekly + r.KeepMonthly + r.KeepYearly == 0) return L.T("Alle Stände behalten", "Keep all backups");
+        var parts = new List<string>();
+        if (r.KeepDaily > 0) parts.Add(L.T($"{r.KeepDaily} Tage", $"{r.KeepDaily} days"));
+        if (r.KeepWeekly > 0) parts.Add(L.T($"{r.KeepWeekly} Wochen", $"{r.KeepWeekly} weeks"));
+        if (r.KeepMonthly > 0) parts.Add(L.T($"{r.KeepMonthly} Monate", $"{r.KeepMonthly} months"));
+        if (r.KeepYearly > 0) parts.Add(L.T($"{r.KeepYearly} Jahre", $"{r.KeepYearly} years"));
+        return L.T("Aufbewahren: ", "Keep: ") + string.Join(" · ", parts);
+    }
+
+    /// <summary>„in 2 Std.“, „heute 20:00“, „vor 3 Tagen“ …</summary>
+    public static string Relative(DateTime t)
+    {
+        var now = DateTime.Now;
+        var d = t - now;
+        string hm = t.ToString("HH:mm", CultureInfo.InvariantCulture);
+        if (d.TotalSeconds > 0)
+        {
+            if (d.TotalMinutes < 60) return L.T($"in {Math.Max(1, (int)Math.Ceiling(d.TotalMinutes))} min", $"in {Math.Max(1, (int)Math.Ceiling(d.TotalMinutes))} min");
+            if (t.Date == now.Date) return L.T($"heute {hm}", $"today {hm}");
+            if (t.Date == now.Date.AddDays(1)) return L.T($"morgen {hm}", $"tomorrow {hm}");
+            if (d.TotalDays < 7) return t.ToString(L.German ? "dddd HH:mm" : "dddd HH:mm", L.Culture);
+            return t.ToString(L.German ? "d. MMM HH:mm" : "MMM d HH:mm", L.Culture);
+        }
+        d = -d;
+        if (d.TotalMinutes < 1) return L.T("gerade eben", "just now");
+        if (d.TotalMinutes < 60) return L.T($"vor {(int)d.TotalMinutes} min", $"{(int)d.TotalMinutes} min ago");
+        if (t.Date == now.Date) return L.T($"heute {hm}", $"today {hm}");
+        if (t.Date == now.Date.AddDays(-1)) return L.T($"gestern {hm}", $"yesterday {hm}");
+        if (d.TotalDays < 30) return L.T($"vor {(int)d.TotalDays} Tagen", $"{(int)d.TotalDays} days ago");
+        return t.ToString(L.German ? "d. MMM yyyy" : "MMM d, yyyy", L.Culture);
+    }
+
+    // ---------------- Bestand (vom Sicherungsspeicher) ----------------
+
+    [ObservableProperty] private int _snapshotCount;
+    [ObservableProperty] private long _storedBytes;
+    [ObservableProperty] private long _protectedBytes;
+
+    public string StoredText => StoredBytes > 0 ? Fmt.Bytes(StoredBytes) : "—";
+
+    partial void OnStoredBytesChanged(long value) => OnPropertyChanged(nameof(StoredText));
+
+    // ---------------- Befehle ----------------
+
+    [RelayCommand]
+    private void Run() => _ = _owner.RunJobAsync(this, "manual");
+
+    [RelayCommand]
+    private void TogglePause()
+    {
+        if (Pause.IsPaused) Pause.Resume();
+        else Pause.Pause();
+    }
+
+    [RelayCommand]
+    private void Stop() => _owner.StopJob(this);
+
+    [RelayCommand]
+    private void Edit() => _owner.EditJob(this);
+
+    [RelayCommand]
+    private void Delete() => _owner.DeleteJob(this);
+
+    [RelayCommand]
+    private void Duplicate() => _owner.DuplicateJob(this);
+
+    [RelayCommand]
+    private void Select() => _owner.ShowJob(this);
+
+    /// <summary>Neue Fassung der Aufgabe übernehmen (nach dem Bearbeiten oder nach einem Lauf).</summary>
+    public void Update(BackupJob job)
+    {
+        Job = job;
+        Refresh();
+    }
+
+    /// <summary>Alle abgeleiteten Texte neu melden (Zeiten laufen weiter, Sprache, Ergebnis).</summary>
+    public void Refresh() => OnPropertyChanged(string.Empty);
+}

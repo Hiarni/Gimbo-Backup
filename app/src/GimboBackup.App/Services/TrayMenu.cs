@@ -36,9 +36,8 @@ internal static class TrayMenu
         menu.Items.Add(open);
         if (!s.Active)
         {
-            // wie „Jetzt automatisch pflegen“ im Fenster: nur die Laufwerke der Automatik und nur, was nötig ist
-            var start = Item(L.T("Jetzt automatisch pflegen", "Maintain automatically now"), SymbolRegular.Flash24, host.Start, s.CanStart);
-            start.ToolTip = L.T("Was nötig ist: HDDs optimieren, SSDs TRIM, nur auf den gewählten Laufwerken", "What is needed: optimize HDDs, TRIM SSDs, on the chosen drives only");
+            var start = Item(L.T("Alle Aufgaben jetzt sichern", "Back up all tasks now"), SymbolRegular.ArrowSync24, host.Start, s.CanStart);
+            start.ToolTip = L.T("Startet jede eingeschaltete Aufgabe einmal", "Starts every enabled task once");
             menu.Items.Add(start);
         }
         else
@@ -66,7 +65,7 @@ internal static class TrayMenu
         menu.Items.Add(after);
         menu.Items.Add(new Separator());
 
-        menu.Items.Add(Item(L.T("Zeitplan …", "Schedule …"), SymbolRegular.CalendarClock24, host.OpenTargetFolder));
+        menu.Items.Add(Item(L.T("Aufgaben …", "Tasks …"), SymbolRegular.TaskListLtr24, host.OpenTargetFolder));
         menu.Items.Add(Item(L.T("Verlauf …", "History …"), SymbolRegular.History24, host.OpenLog));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(L.T("Beenden", "Exit"), SymbolRegular.Power24, host.Exit));

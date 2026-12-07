@@ -81,30 +81,22 @@
                     <RadioButton Content="{l:T 'Beenden', 'Exit'}" GroupName="exit" IsChecked="False" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Power24}" ToolTip="{l:T 'Programm beenden', 'Exit the program'}" Click="OnExit" />
                 </StackPanel>
                 <StackPanel>
-                    <RadioButton x:Name="NavDrives" Content="{l:T 'Laufwerke', 'Drives'}" GroupName="nav" IsChecked="True" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Storage24}" ToolTip="{l:T 'Laufwerke: Karte, Zustand, Optimieren', 'Drives: map, status, optimize'}" Checked="OnNav" />
-                    <RadioButton x:Name="NavSchedule" Content="{l:T 'Zeitplan', 'Schedule'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.CalendarClock24}" ToolTip="{l:T 'Zeitplan und Automatik', 'Schedule and automation'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavOverview" Content="{l:T 'Übersicht', 'Overview'}" GroupName="nav" IsChecked="True" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Home24}" ToolTip="{l:T 'Ist alles gesichert?', 'Is everything backed up?'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavJobs" Content="{l:T 'Aufgaben', 'Tasks'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.TaskListLtr24}" ToolTip="{l:T 'Sicherungsaufgaben anlegen, starten, bearbeiten', 'Create, start and edit backup tasks'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavRestore" Content="{l:T 'Zurückholen', 'Restore'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.ArrowCounterclockwise24}" ToolTip="{l:T 'Dateien und Laufwerke wiederherstellen', 'Restore files and drives'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavRescue" Content="{l:T 'Rettung', 'Rescue'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.UsbStick24}" ToolTip="{l:T 'Rettungsstick und Starteintrag für den Notfall', 'Rescue stick and boot entry for emergencies'}" Checked="OnNav" />
                     <RadioButton x:Name="NavHistory" Content="{l:T 'Verlauf', 'History'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.History24}" ToolTip="{l:T 'Verlauf aller Läufe', 'History of all runs'}" Checked="OnNav" />
-                    <RadioButton x:Name="NavReports" Content="{l:T 'Berichte', 'Reports'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.DocumentBulletList24}" ToolTip="{l:T 'Berichte erstellen und ansehen', 'Create and view reports'}" Checked="OnNav" />
                 </StackPanel>
             </DockPanel>
 
             <!-- Inhalt -->
             <Grid Grid.Column="1" Margin="8,4,0,0">
-                <views:DrivesView x:Name="DrivesPage" />
-                <views:ScheduleView x:Name="SchedulePage" Visibility="Collapsed" />
+                <views:OverviewView x:Name="OverviewPage" />
+                <views:JobsView x:Name="JobsPage" Visibility="Collapsed" />
+                <views:RestoreView x:Name="RestorePage" Visibility="Collapsed" />
+                <views:RescueView x:Name="RescuePage" Visibility="Collapsed" />
                 <views:HistoryView x:Name="HistoryPage" Visibility="Collapsed" />
-                <views:ReportsView x:Name="ReportsPage" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
-
-                <!-- Hinweis ohne Administratorrechte -->
-                <ui:InfoBar
-                    Margin="0,0,24,16"
-                    VerticalAlignment="Bottom"
-                    IsClosable="False"
-                    IsOpen="{Binding CanWork, Converter={StaticResource Not}}"
-                    Message="{l:T 'Gimbo Backup braucht Administratorrechte, um Laufwerke zu lesen und zu ordnen. Bitte über die EXE starten und die Rückfrage bestätigen.', 'Gimbo Backup needs administrator rights to read and organize drives. Please start it via the EXE and confirm the prompt.'}"
-                    Severity="Warning"
-                    Title="{l:T 'Keine Administratorrechte', 'No administrator rights'}" />
             </Grid>
         </Grid>
     </Grid>

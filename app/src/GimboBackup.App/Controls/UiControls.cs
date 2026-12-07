@@ -172,6 +172,10 @@ public sealed class UiSection : ContentControl
 [System.Windows.Markup.ContentProperty(nameof(Action))]
 public sealed class UiInfoBar : Border
 {
+    // Ohne Inhalt immer zugeklappt; eine gebundene Sichtbarkeit (z. B. „nur wenn nicht beschäftigt“) bleibt dabei erhalten.
+    static UiInfoBar() => VisibilityProperty.OverrideMetadata(typeof(UiInfoBar), new FrameworkPropertyMetadata(Visibility.Visible, null,
+        (d, v) => ((UiInfoBar)d).HasContent ? v : Visibility.Collapsed));
+
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(nameof(Text), typeof(string), typeof(UiInfoBar),
         new PropertyMetadata("", (d, _) => ((UiInfoBar)d).Update()));
 
@@ -210,12 +214,13 @@ public sealed class UiInfoBar : Border
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(_text, 1);
-        Grid.SetColumn(_rich, 1);
+        var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        body.Children.Add(_rich);
+        body.Children.Add(_text);
+        Grid.SetColumn(body, 1);
         Grid.SetColumn(_action, 2);
         grid.Children.Add(_badge);
-        grid.Children.Add(_text);
-        grid.Children.Add(_rich);
+        grid.Children.Add(body);
         grid.Children.Add(_action);
         Child = grid;
         Update();
@@ -244,12 +249,17 @@ public sealed class UiInfoBar : Border
     /// <summary>Zahlen und Einzelheiten hinter dem Titel als ruhige Chips (brechen bei wenig Platz um).</summary>
     public IReadOnlyList<string>? Parts { get => (IReadOnlyList<string>?)GetValue(PartsProperty); set => SetValue(PartsProperty, value); }
 
+    private bool HasContent => AlwaysVisible || !string.IsNullOrWhiteSpace(Title) || !string.IsNullOrWhiteSpace(Text);
+
     private void Update()
     {
         bool rich = !string.IsNullOrWhiteSpace(Title);
-        Visibility = AlwaysVisible || rich || !string.IsNullOrWhiteSpace(Text) ? Visibility.Visible : Visibility.Collapsed;
+        bool parts = Parts?.Any(p => !string.IsNullOrWhiteSpace(p)) == true;
+        CoerceValue(VisibilityProperty);
         _text.Text = Text;
-        _text.Visibility = rich ? Visibility.Collapsed : Visibility.Visible;
+        // Titel mit Chips ersetzt den Text; Titel ohne Chips steht fett über dem Text
+        _text.Visibility = !string.IsNullOrWhiteSpace(Text) && (!rich || !parts) ? Visibility.Visible : Visibility.Collapsed;
+        _text.Margin = rich ? new Thickness(0, 0, 0, 4) : new Thickness(0, 4, 0, 4);
         _rich.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
         _rich.Children.Clear();
         if (rich)

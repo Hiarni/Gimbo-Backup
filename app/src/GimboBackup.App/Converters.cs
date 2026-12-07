@@ -94,8 +94,14 @@ public sealed class FractionWidthConverter : IMultiValueConverter
 /// <summary>Auswahlknöpfe an eine Zahl binden (z. B. Kästchengröße 7, 10, 15).</summary>
 public sealed class EqualsConverter : IValueConverter
 {
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
-        value?.ToString() == parameter?.ToString();
+    /// <summary>Sichtbar/zugeklappt statt wahr/falsch (für Visibility, etwa die Schritte im Editor).</summary>
+    public bool AsVisibility { get; set; }
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        bool eq = value?.ToString() == parameter?.ToString();
+        return AsVisibility ? (eq ? Visibility.Visible : Visibility.Collapsed) : eq;
+    }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
     {
@@ -106,24 +112,23 @@ public sealed class EqualsConverter : IValueConverter
     }
 }
 
-/// <summary>SMART-Zustand → Ton und kurzer Text.</summary>
-public static class SmartConverters
+/// <summary>Sichtbar, wenn eine Aufzählung leer ist (Hinweis über einer leeren, gefilterten Liste).</summary>
+public static class EmptyConverters
 {
-    public static readonly IValueConverter Tone = new Fn(v => v switch
-    {
-        Core.Health.SmartStatus.Bad => Controls.UiTone.Error,
-        Core.Health.SmartStatus.Warn => Controls.UiTone.Warn,
-        Core.Health.SmartStatus.Info => Controls.UiTone.Info,
-        _ => Controls.UiTone.Ok,
-    });
+    public static readonly IValueConverter EmptyVisible = new Fn(v => v is System.Collections.IEnumerable e && !e.GetEnumerator().MoveNext() ? Visibility.Visible : Visibility.Collapsed);
 
-    public static readonly IValueConverter Text = new Fn(v => v switch
+    private sealed class Fn(Func<object?, object> f) : IValueConverter
     {
-        Core.Health.SmartStatus.Bad => Core.Util.L.T("kritisch", "critical"),
-        Core.Health.SmartStatus.Warn => Core.Util.L.T("auffällig", "attention"),
-        Core.Health.SmartStatus.Info => Core.Util.L.T("Hinweis", "note"),
-        _ => "OK",
-    });
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => f(value);
+
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+    }
+}
+
+/// <summary>Wahr bei 0 (z. B. Fortschritt noch unbekannt: Balken läuft unbestimmt).</summary>
+public static class ZeroConverters
+{
+    public static readonly IValueConverter IsZero = new Fn(v => v switch { double d => d <= 0, int i => i == 0, _ => true });
 
     private sealed class Fn(Func<object?, object> f) : IValueConverter
     {

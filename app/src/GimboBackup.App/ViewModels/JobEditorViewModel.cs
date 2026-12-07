@@ -1,0 +1,650 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using GimboBackup.App.Services;
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Repo;
+using GimboBackup.Core.Util;
+using Wpf.Ui.Controls;
+
+namespace GimboBackup.App.ViewModels;
+
+// Laden setzt Felder direkt, damit keine Vorgaben (OnKindIndexChanged) und kein „Name geändert“ ausgelöst werden.
+#pragma warning disable MVVMTK0034
+
+/// <summary>Ordnerpaar im Editor (Quelle → Ziel).</summary>
+public sealed partial class PairRow : ObservableObject
+{
+    [ObservableProperty] private string _source = "";
+    [ObservableProperty] private string _target = "";
+
+    public string? TargetVolumeId { get; set; }
+
+    public string? SourceVolumeId { get; set; }
+}
+
+/// <summary>Ein Laufwerk zum Ankreuzen als Abbild-Quelle.</summary>
+public sealed partial class SourceRow(VolumeChoice volume, DiskChoice disk) : ObservableObject
+{
+    public VolumeChoice Volume { get; } = volume;
+
+    public DiskChoice Disk { get; } = disk;
+
+    [ObservableProperty] private bool _isChecked;
+
+    public string Display => Volume.Display;
+
+    public string Detail => $"{Disk.Model} · {Volume.Detail}";
+
+    public double UsedFraction => Volume.UsedFraction;
+}
+
+/// <summary>
+/// Neue Aufgabe anlegen oder bearbeiten, in vier Schritten: Art, Was und wohin, Wann, Optionen. Beim Bearbeiten sind alle
+/// Schritte frei wählbar, beim Anlegen geht es mit „Weiter“ der Reihe nach.
+/// </summary>
+public sealed partial class JobEditorViewModel : ObservableObject
+{
+    private readonly IMachine _machine;
+    private readonly BackupJob _job;
+
+    public JobEditorViewModel(BackupJob? job, string? preset, IMachine machine, IReadOnlyList<string> existingNames)
+    {
+        _machine = machine;
+        IsNew = job == null;
+        _existing = existingNames.Where(n => job == null || !n.Equals(job.Name, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        _job = job ?? new BackupJob();
+        Volumes = machine.Volumes();
+        Load(_job);
+        if (IsNew)
+        {
+            Step = 0;
+            KindIndex = preset switch { "drive" => 1, "mirror" => 2, "versions" => 3, _ => 0 };
+            if (preset != null) Step = 1;
+        }
+        else
+        {
+            Step = 1;
+        }
+        _ = LoadDisksAsync();
+    }
+
+    private readonly List<string> _existing;
+
+    public bool IsNew { get; }
+
+    public string Title => IsNew ? L.T("Neue Aufgabe", "New task") : L.T($"Aufgabe bearbeiten: {_job.Name}", $"Edit task: {_job.Name}");
+
+    public IReadOnlyList<VolumeChoice> Volumes { get; }
+
+    // ---------------- Schritte ----------------
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFirstStep), nameof(IsLastStep), nameof(NextText))]
+    private int _step;
+
+    public bool IsFirstStep => Step == 0 || (!IsNew && Step == 1);
+
+    public bool IsLastStep => Step == 3;
+
+    public string NextText => IsLastStep ? (IsNew ? L.T("Aufgabe anlegen", "Create task") : L.T("Speichern", "Save")) : L.T("Weiter", "Next");
+
+    [ObservableProperty] private string _error = "";
+
+    /// <summary>Art: 0 System-Abbild, 1 Laufwerk-Abbild, 2 Ordner spiegeln, 3 Ordner mit Versionen.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsImage), nameof(IsSync), nameof(IsSystem), nameof(KindTitle), nameof(KindHint), nameof(CanRealTime))]
+    private int _kindIndex;
+
+    partial void OnKindIndexChanged(int value)
+    {
+        if (!IsNew) return;
+        // sinnvolle Vorgaben je Art (nur beim Anlegen)
+        switch (value)
+        {
+            case 0:
+                DefaultName(L.T("Windows-System", "Windows system"));
+                TriggerIndex = (int)TriggerKind.Weekly;
+                Time = "12:30";
+                break;
+            case 1:
+                DefaultName(L.T("Laufwerk sichern", "Back up drive"));
+                TriggerIndex = (int)TriggerKind.Weekly;
+                break;
+            case 2:
+                DefaultName(L.T("Ordner spiegeln", "Mirror folders"));
+                ModeIndex = 0;
+                DeletionIndex = (int)DeletionHandling.Versioning;
+                TriggerIndex = (int)TriggerKind.Interval;
+                break;
+            default:
+                DefaultName(L.T("Ordner mit Versionen", "Folders with versions"));
+                ModeIndex = 1;
+                DeletionIndex = (int)DeletionHandling.Versioning;
+                VersionKeepDays = 90;
+                TriggerIndex = (int)TriggerKind.RealTime;
+                break;
+        }
+        if (value is 0 or 1 && TriggerIndex == (int)TriggerKind.RealTime) TriggerIndex = (int)TriggerKind.Weekly;
+    }
+
+    private void DefaultName(string name)
+    {
+        if (_nameTouched) return;
+        _name = name;
+        OnPropertyChanged(nameof(Name));
+    }
+
+    public bool IsImage => KindIndex <= 1;
+
+    public bool IsSync => KindIndex >= 2;
+
+    public bool IsSystem => KindIndex == 0;
+
+    public bool CanRealTime => IsSync;
+
+    public string KindTitle => KindIndex switch
+    {
+        0 => L.T("Windows-System sichern", "Back up the Windows system"),
+        1 => L.T("Laufwerk oder Platte sichern", "Back up a drive or disk"),
+        2 => L.T("Ordner spiegeln", "Mirror folders"),
+        _ => L.T("Ordner mit Versionen sichern", "Back up folders with versions"),
+    };
+
+    public string KindHint => KindIndex switch
+    {
+        0 => L.T("Ein Abbild von allem, was Windows zum Starten braucht. Nach einem Plattendefekt oder Totalausfall ist der PC damit in wenigen Minuten wieder wie vorher.",
+                 "An image of everything Windows needs to boot. After a disk failure or total loss, the PC is back to how it was in minutes."),
+        1 => L.T("Ein Abbild ausgewählter Laufwerke, mit allen Dateien, Rechten und Freigaben. Jede weitere Sicherung speichert nur, was sich geändert hat.",
+                 "An image of selected drives, with all files, permissions and shares. Each further backup stores only what has changed."),
+        2 => L.T("Das Ziel wird eine genaue Kopie der Quelle. Gelöschte und überschriebene Dateien landen vorher im Versionsordner.",
+                 "The target becomes an exact copy of the source. Deleted and overwritten files go to the versions folder first."),
+        _ => L.T("Neue und geänderte Dateien kommen ins Ziel, ältere Fassungen bleiben erhalten. Im Ziel wird nie etwas gelöscht.",
+                 "New and changed files go to the target, older versions are kept. Nothing is ever deleted in the target."),
+    };
+
+    [RelayCommand]
+    private void ChooseKind(string index)
+    {
+        KindIndex = int.Parse(index, CultureInfo.InvariantCulture);
+        Step = 1;
+    }
+
+    [RelayCommand]
+    private void GoTo(string step)
+    {
+        int s = int.Parse(step, CultureInfo.InvariantCulture);
+        if (IsNew && s > Step && Validate(Step) is { } e)
+        {
+            Error = e;
+            OnPropertyChanged(nameof(Step)); // Schrittknopf links zurück auf den aktuellen Schritt
+            return;
+        }
+        Error = "";
+        Step = s;
+    }
+
+    [RelayCommand]
+    private void Back()
+    {
+        Error = "";
+        if (Step > 0) Step--;
+    }
+
+    /// <summary>Weiter bzw. Speichern; true, wenn das Fenster mit Speichern schließen soll.</summary>
+    public bool Next()
+    {
+        if (Validate(Step) is { } e)
+        {
+            Error = e;
+            return false;
+        }
+        Error = "";
+        if (!IsLastStep)
+        {
+            Step++;
+            return false;
+        }
+        for (int s = 1; s <= 3; s++)
+        {
+            if (Validate(s) is { } err)
+            {
+                Error = err;
+                Step = s;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ---------------- Allgemein ----------------
+
+    private bool _nameTouched;
+
+    [ObservableProperty] private string _name = "";
+
+    partial void OnNameChanged(string value) => _nameTouched = true;
+
+    [ObservableProperty] private bool _enabled = true;
+    [ObservableProperty] private string _beforeCommand = "";
+    [ObservableProperty] private string _afterCommand = "";
+    [ObservableProperty] private int _warnAfterDays = 7;
+
+    // ---------------- Abbild ----------------
+
+    public ObservableCollection<SourceRow> ImageSources { get; } = new();
+
+    [ObservableProperty] private string _imageTarget = "";
+    [ObservableProperty] private int _compressionIndex = 1;
+    [ObservableProperty] private bool _encrypt;
+    [ObservableProperty] private string _password = "";
+    [ObservableProperty] private string _passwordRepeat = "";
+    [ObservableProperty] private bool _savePassword = true;
+    [ObservableProperty] private bool _verifyAfterBackup = true;
+    [ObservableProperty] private bool _skipPageFiles = true;
+    [ObservableProperty] private int _deepVerifyWeeks = 4;
+    [ObservableProperty] private int _keepLast = 3;
+    [ObservableProperty] private int _keepDaily = 7;
+    [ObservableProperty] private int _keepWeekly = 4;
+    [ObservableProperty] private int _keepMonthly = 6;
+    [ObservableProperty] private int _keepYearly = 1;
+
+    /// <summary>Beim Bearbeiten ist schon ein Kennwort gespeichert (Feld leer lassen = beibehalten).</summary>
+    public bool HasStoredPassword { get; private set; }
+
+    public string SystemDiskText { get; private set; } = "";
+
+    private async Task LoadDisksAsync()
+    {
+        var disks = await _machine.DisksAsync();
+        var chosen = _job.Image.Sources.Where(s => s.Kind == ImageSourceKind.Volume).Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        ImageSources.Clear();
+        foreach (var d in disks)
+            foreach (var v in d.Volumes)
+                ImageSources.Add(new SourceRow(v, d) { IsChecked = chosen.Contains(v.Id) });
+        var sys = disks.FirstOrDefault(d => d.IsSystem);
+        SystemDiskText = sys == null ? "" : $"{sys.Model} · {Fmt.Bytes(sys.Size)} · " + L.T("EFI, Windows und Wiederherstellung", "EFI, Windows and recovery");
+        OnPropertyChanged(nameof(SystemDiskText));
+    }
+
+    // ---------------- Abgleich ----------------
+
+    public ObservableCollection<PairRow> Pairs { get; } = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTwoWay))]
+    private int _modeIndex;
+
+    public bool IsTwoWay => ModeIndex == (int)SyncMode.TwoWay;
+    [ObservableProperty] private int _compareIndex;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UsesVersions))]
+    private int _deletionIndex = (int)DeletionHandling.Versioning;
+
+    public bool UsesVersions => DeletionIndex == (int)DeletionHandling.Versioning;
+
+    [ObservableProperty] private int _versionKeepDays = 30;
+    [ObservableProperty] private int _versionKeepCount = 10;
+    [ObservableProperty] private int _conflictIndex = (int)ConflictPolicy.KeepBoth;
+    [ObservableProperty] private bool _detectMoves = true;
+    [ObservableProperty] private bool _useShadowCopy = true;
+    [ObservableProperty] private bool _verifyCopies;
+    [ObservableProperty] private bool _copyPermissions;
+    [ObservableProperty] private int _maxDeletePercent = 50;
+    [ObservableProperty] private int _bandwidthMb;
+    [ObservableProperty] private string _excludeText = "";
+    [ObservableProperty] private string _includeText = "";
+    [ObservableProperty] private bool _skipHidden;
+    [ObservableProperty] private bool _skipSystem = true;
+    [ObservableProperty] private bool _skipJunk = true;
+
+    [RelayCommand]
+    private void AddPair() => Pairs.Add(new PairRow());
+
+    [RelayCommand]
+    private void RemovePair(PairRow? p)
+    {
+        if (p != null && Pairs.Count > 1) Pairs.Remove(p);
+    }
+
+    [RelayCommand]
+    private static void BrowseSource(PairRow? p)
+    {
+        if (p != null && PickFolder(p.Source) is { } f) p.Source = f;
+    }
+
+    [RelayCommand]
+    private static void BrowseTarget(PairRow? p)
+    {
+        if (p != null && PickFolder(p.Target) is { } f) p.Target = f;
+    }
+
+    [RelayCommand]
+    private void BrowseImageTarget()
+    {
+        if (PickFolder(ImageTarget) is { } f) ImageTarget = f;
+    }
+
+    [RelayCommand]
+    private void PickTargetVolume(VolumeChoice? v)
+    {
+        if (v != null) ImageTarget = Path.Combine(v.Root, "Gimbo Backup");
+    }
+
+    private static string? PickFolder(string current)
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = L.T("Ordner wählen", "Choose folder"),
+            InitialDirectory = Directory.Exists(current) ? current : "",
+        };
+        return dlg.ShowDialog() == true ? dlg.FolderName : null;
+    }
+
+    // ---------------- Zeitplan ----------------
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTime), nameof(ShowDays), nameof(ShowMonthDay), nameof(ShowInterval), nameof(ShowIdle), nameof(ShowGap),
+        nameof(ShowRealTime), nameof(ShowTimedOptions), nameof(ScheduleHint), nameof(SchedulePreview))]
+    private int _triggerIndex = (int)TriggerKind.Weekly;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SchedulePreview))] private string _time = "20:00";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SchedulePreview))] private int _monthDay = 1;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SchedulePreview))] private int _intervalHours = 4;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SchedulePreview))] private int _idleMinutes = 10;
+    [ObservableProperty] private int _minHoursBetween = 12;
+    [ObservableProperty] private int _realTimeDelaySeconds = 10;
+    [ObservableProperty] private bool _wakeToRun;
+    [ObservableProperty] private bool _catchUp = true;
+    [ObservableProperty] private bool _notOnBattery = true;
+
+    /// <summary>Wochentage Mo–So (Index 0 = Montag).</summary>
+    public ObservableCollection<DayToggle> Days { get; } = new();
+
+    private TriggerKind Trigger => (TriggerKind)TriggerIndex;
+
+    public bool ShowTime => Trigger is TriggerKind.Daily or TriggerKind.Weekly or TriggerKind.Monthly or TriggerKind.Interval;
+
+    public bool ShowDays => Trigger == TriggerKind.Weekly;
+
+    public bool ShowMonthDay => Trigger == TriggerKind.Monthly;
+
+    public bool ShowInterval => Trigger == TriggerKind.Interval;
+
+    public bool ShowIdle => Trigger == TriggerKind.Idle;
+
+    public bool ShowGap => Trigger is TriggerKind.Idle or TriggerKind.DriveConnected or TriggerKind.Logon;
+
+    public bool ShowRealTime => Trigger == TriggerKind.RealTime;
+
+    public bool ShowTimedOptions => ShowTime;
+
+    public string ScheduleHint => Trigger switch
+    {
+        TriggerKind.Manual => L.T("Läuft nur, wenn du sie startest (Knopf, Infobereich oder Befehlszeile).", "Runs only when you start it (button, tray or command line)."),
+        TriggerKind.Logon => L.T("Läuft eine Minute nach dem Anmelden bei Windows.", "Runs one minute after signing in to Windows."),
+        TriggerKind.Idle => L.T("Läuft, wenn der PC so lange nicht benutzt wurde. Gimbo Backup muss dafür laufen (Infobereich).", "Runs when the PC has not been used for this long. Gimbo Backup must be running (tray)."),
+        TriggerKind.DriveConnected => L.T("Läuft, sobald die Zielplatte angeschlossen wird, ideal für externe USB-Platten. Gimbo Backup muss dafür laufen.", "Runs as soon as the target drive is connected, ideal for external USB drives. Gimbo Backup must be running."),
+        TriggerKind.RealTime => L.T("Gleicht Änderungen kurz nach dem Speichern ab. Gimbo Backup muss dafür laufen (Infobereich).", "Syncs changes shortly after saving. Gimbo Backup must be running (tray)."),
+        _ => L.T("Die Windows-Aufgabenplanung startet die Aufgabe, auch wenn Gimbo Backup geschlossen ist.", "Windows Task Scheduler starts the task, even when Gimbo Backup is closed."),
+    };
+
+    public string SchedulePreview
+    {
+        get
+        {
+            var s = BuildSchedule();
+            var next = ScheduleMath.Next(s, DateTime.Now);
+            return next == null ? ScheduleMath.Describe(s) : ScheduleMath.Describe(s) + " · " + L.T("nächster Lauf ", "next run ") + JobViewModel.Relative(next.Value);
+        }
+    }
+
+    // ---------------- Laden und Speichern ----------------
+
+    private void Load(BackupJob j)
+    {
+        _name = j.Name;
+        Enabled = j.Enabled;
+        BeforeCommand = j.BeforeCommand;
+        AfterCommand = j.AfterCommand;
+        WarnAfterDays = j.WarnAfterDays;
+        if (j.Kind == JobKind.Image)
+        {
+            _kindIndex = j.Image.Sources.Any(s => s.Kind == ImageSourceKind.System) || !IsNew && j.Image.Sources.Count == 0 ? 0 : 1;
+            if (IsNew) _kindIndex = 0;
+        }
+        else
+        {
+            _kindIndex = j.Sync.Mode == SyncMode.Update ? 3 : 2;
+        }
+        var i = j.Image;
+        ImageTarget = i.Target;
+        CompressionIndex = i.Compression;
+        Encrypt = i.Encrypt;
+        HasStoredPassword = i.ProtectedPassword != null;
+        SavePassword = !i.Encrypt || i.ProtectedPassword != null;
+        VerifyAfterBackup = i.VerifyAfterBackup;
+        SkipPageFiles = i.SkipPageFiles;
+        DeepVerifyWeeks = i.DeepVerifyWeeks;
+        (KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly) = (i.Retention.KeepLast, i.Retention.KeepDaily, i.Retention.KeepWeekly, i.Retention.KeepMonthly, i.Retention.KeepYearly);
+
+        var s = j.Sync;
+        foreach (var p in s.Pairs) Pairs.Add(new PairRow { Source = p.Source, Target = p.Target, TargetVolumeId = p.TargetVolumeId, SourceVolumeId = p.SourceVolumeId });
+        if (Pairs.Count == 0) Pairs.Add(new PairRow());
+        _modeIndex = (int)s.Mode;
+        CompareIndex = (int)s.Compare;
+        DeletionIndex = (int)s.Deletion;
+        VersionKeepDays = s.VersionKeepDays;
+        VersionKeepCount = s.VersionKeepCount;
+        ConflictIndex = (int)s.Conflicts;
+        DetectMoves = s.DetectMoves;
+        UseShadowCopy = s.UseShadowCopy;
+        VerifyCopies = s.VerifyCopies;
+        CopyPermissions = s.CopyPermissions;
+        MaxDeletePercent = s.MaxDeletePercent;
+        BandwidthMb = (int)(s.BandwidthLimit / (1 << 20));
+        ExcludeText = string.Join(Environment.NewLine, s.Filter.Exclude);
+        IncludeText = string.Join(Environment.NewLine, s.Filter.Include);
+        SkipHidden = s.Filter.SkipHidden;
+        SkipSystem = s.Filter.SkipSystem;
+        SkipJunk = s.Filter.SkipJunk;
+
+        var sc = j.Schedule;
+        _triggerIndex = (int)sc.Kind;
+        _time = sc.Time;
+        _monthDay = sc.MonthDay;
+        _intervalHours = sc.IntervalHours;
+        _idleMinutes = sc.IdleMinutes;
+        MinHoursBetween = sc.MinHoursBetween;
+        RealTimeDelaySeconds = sc.RealTimeDelaySeconds;
+        WakeToRun = sc.WakeToRun;
+        CatchUp = sc.CatchUp;
+        NotOnBattery = sc.NotOnBattery;
+        // Montag zuerst; DayOfWeek: 0 = Sonntag
+        string[] names = L.German ? ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        for (int d = 0; d < 7; d++)
+        {
+            int dow = (d + 1) % 7;
+            var t = new DayToggle(names[d], dow, sc.Days.Contains(dow));
+            t.PropertyChanged += (_, _) => OnPropertyChanged(nameof(SchedulePreview));
+            Days.Add(t);
+        }
+        if (IsNew) OnKindIndexChanged(_kindIndex);
+        _nameTouched = !IsNew;
+    }
+
+    private JobSchedule BuildSchedule() => new()
+    {
+        Kind = (TriggerKind)TriggerIndex,
+        Time = ScheduleMath.TimeOf(new JobSchedule { Time = Time }).ToString("HH:mm", CultureInfo.InvariantCulture),
+        Days = Days.Where(d => d.IsChecked).Select(d => d.DayOfWeek).Order().ToList(),
+        MonthDay = Math.Clamp(MonthDay, 1, 28),
+        IntervalHours = Math.Clamp(IntervalHours, 1, 168),
+        IdleMinutes = Math.Clamp(IdleMinutes, 1, 240),
+        MinHoursBetween = Math.Clamp(MinHoursBetween, 0, 744),
+        RealTimeDelaySeconds = Math.Clamp(RealTimeDelaySeconds, 2, 3600),
+        WakeToRun = WakeToRun,
+        CatchUp = CatchUp,
+        NotOnBattery = NotOnBattery,
+    };
+
+    /// <summary>Fehler im Schritt oder null.</summary>
+    private string? Validate(int step)
+    {
+        switch (step)
+        {
+            case 1:
+                if (Name.Trim().Length == 0) return L.T("Bitte gib der Aufgabe einen Namen.", "Please give the task a name.");
+                if (_existing.Contains(Name.Trim(), StringComparer.CurrentCultureIgnoreCase)) return L.T("Es gibt schon eine Aufgabe mit diesem Namen.", "A task with this name already exists.");
+                if (IsImage)
+                {
+                    if (!IsSystem && !ImageSources.Any(s => s.IsChecked)) return L.T("Bitte mindestens ein Laufwerk zum Sichern wählen.", "Please choose at least one drive to back up.");
+                    if (ImageTarget.Trim().Length == 0) return L.T("Bitte ein Ziel für die Sicherung wählen.", "Please choose a target for the backup.");
+                    if (!IsValidPath(ImageTarget)) return L.T("Das Ziel ist kein gültiger Ordner.", "The target is not a valid folder.");
+                    string? targetRoot = Root(ImageTarget);
+                    var sources = IsSystem ? Volumes.Where(v => v.IsSystem) : ImageSources.Where(s => s.IsChecked).Select(s => s.Volume);
+                    if (targetRoot != null && sources.Any(v => v.Root.Equals(targetRoot, StringComparison.OrdinalIgnoreCase)))
+                        return L.T("Das Ziel darf nicht auf einem Laufwerk liegen, das gesichert wird. Nimm am besten eine zweite oder externe Platte.", "The target must not be on a drive that is being backed up. Ideally use a second or external drive.");
+                }
+                else
+                {
+                    var pairs = Pairs.Where(p => p.Source.Trim().Length + p.Target.Trim().Length > 0).ToList();
+                    if (pairs.Count == 0) return L.T("Bitte mindestens einen Quell- und Zielordner angeben.", "Please enter at least one source and target folder.");
+                    foreach (var p in pairs)
+                    {
+                        if (!IsValidPath(p.Source) || !IsValidPath(p.Target)) return L.T("Bitte bei jedem Paar Quelle und Ziel als vollständigen Ordner angeben.", "Please enter source and target of every pair as a full folder path.");
+                        string a = Full(p.Source), b = Full(p.Target);
+                        if (a.Equals(b, StringComparison.OrdinalIgnoreCase)) return L.T("Quelle und Ziel sind derselbe Ordner.", "Source and target are the same folder.");
+                        if (b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase) || a.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase))
+                            return L.T("Quelle und Ziel dürfen nicht ineinander liegen.", "Source and target must not be inside each other.");
+                    }
+                }
+                return null;
+            case 2:
+                if (Trigger == TriggerKind.Weekly && !Days.Any(d => d.IsChecked)) return L.T("Bitte mindestens einen Wochentag wählen.", "Please choose at least one weekday.");
+                if (ShowTime && !TimeOnly.TryParse(Time, CultureInfo.InvariantCulture, out _)) return L.T("Bitte die Uhrzeit als SS:MM angeben, z. B. 20:00.", "Please enter the time as HH:MM, e.g. 20:00.");
+                if (Trigger == TriggerKind.RealTime && IsImage) return L.T("Echtzeit gibt es nur für Ordner.", "Real time is only available for folders.");
+                return null;
+            case 3:
+                if (IsImage && Encrypt)
+                {
+                    bool keep = HasStoredPassword && Password.Length == 0;
+                    if (!keep && Password.Length < 8) return L.T("Das Kennwort braucht mindestens 8 Zeichen.", "The password needs at least 8 characters.");
+                    if (!keep && Password != PasswordRepeat) return L.T("Die beiden Kennwörter sind verschieden.", "The two passwords differ.");
+                }
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    private static bool IsValidPath(string p)
+    {
+        try { return Path.IsPathFullyQualified(p.Trim()) && p.IndexOfAny(Path.GetInvalidPathChars()) < 0; }
+        catch { return false; }
+    }
+
+    private static string Full(string p) => Path.GetFullPath(p.Trim()).TrimEnd('\\');
+
+    private static string? Root(string p)
+    {
+        try { return Path.GetPathRoot(Path.GetFullPath(p.Trim())); }
+        catch { return null; }
+    }
+
+    /// <summary>Die fertige Aufgabe (nach erfolgreichem <see cref="Next"/>).</summary>
+    public BackupJob Build()
+    {
+        var j = _job;
+        j.Name = Name.Trim();
+        j.Enabled = Enabled;
+        j.BeforeCommand = BeforeCommand.Trim();
+        j.AfterCommand = AfterCommand.Trim();
+        j.WarnAfterDays = Math.Clamp(WarnAfterDays, 0, 365);
+        j.Schedule = BuildSchedule();
+        if (IsImage)
+        {
+            j.Kind = JobKind.Image;
+            var i = j.Image;
+            i.Sources = IsSystem
+                ? [new ImageSource { Kind = ImageSourceKind.System, Label = Volumes.FirstOrDefault(v => v.IsSystem)?.Display ?? "Windows" }]
+                : ImageSources.Where(s => s.IsChecked).Select(s => new ImageSource { Kind = ImageSourceKind.Volume, Id = s.Volume.Id, Label = s.Volume.Display }).ToList();
+            i.Target = Full(ImageTarget);
+            i.TargetVolumeId = VolumeIdFor(i.Target);
+            i.Compression = Math.Clamp(CompressionIndex, 0, 2);
+            i.Encrypt = Encrypt;
+            if (!Encrypt) i.ProtectedPassword = null;
+            else if (Password.Length > 0) i.ProtectedPassword = SavePassword ? Dpapi.Protect(Password) : null;
+            else if (!SavePassword) i.ProtectedPassword = null;
+            i.VerifyAfterBackup = VerifyAfterBackup;
+            i.SkipPageFiles = SkipPageFiles;
+            i.DeepVerifyWeeks = Math.Clamp(DeepVerifyWeeks, 0, 52);
+            i.Retention = new RetentionPolicy
+            {
+                KeepLast = Math.Clamp(KeepLast, 1, 100), KeepDaily = Math.Clamp(KeepDaily, 0, 365), KeepWeekly = Math.Clamp(KeepWeekly, 0, 260),
+                KeepMonthly = Math.Clamp(KeepMonthly, 0, 240), KeepYearly = Math.Clamp(KeepYearly, 0, 50),
+            };
+        }
+        else
+        {
+            j.Kind = JobKind.Sync;
+            var s = j.Sync;
+            s.Pairs = Pairs.Where(p => p.Source.Trim().Length > 0).Select(p =>
+            {
+                string target = Full(p.Target);
+                return new FolderPair { Source = Full(p.Source), Target = target, TargetVolumeId = VolumeIdFor(target), SourceVolumeId = VolumeIdFor(Full(p.Source)) };
+            }).ToList();
+            s.Mode = (SyncMode)Math.Clamp(ModeIndex, 0, 2);
+            s.Compare = (CompareMethod)Math.Clamp(CompareIndex, 0, 1);
+            s.Deletion = (DeletionHandling)Math.Clamp(DeletionIndex, 0, 2);
+            s.VersionKeepDays = Math.Clamp(VersionKeepDays, 0, 3650);
+            s.VersionKeepCount = Math.Clamp(VersionKeepCount, 0, 1000);
+            s.Conflicts = (ConflictPolicy)Math.Clamp(ConflictIndex, 0, 3);
+            s.DetectMoves = DetectMoves;
+            s.UseShadowCopy = UseShadowCopy;
+            s.VerifyCopies = VerifyCopies;
+            s.CopyPermissions = CopyPermissions;
+            s.MaxDeletePercent = Math.Clamp(MaxDeletePercent, 0, 100);
+            s.BandwidthLimit = Math.Max(0, BandwidthMb) * (1L << 20);
+            s.Filter.Exclude = Lines(ExcludeText);
+            s.Filter.Include = Lines(IncludeText);
+            s.Filter.SkipHidden = SkipHidden;
+            s.Filter.SkipSystem = SkipSystem;
+            s.Filter.SkipJunk = SkipJunk;
+        }
+        JobStore.Normalize(j);
+        return j;
+    }
+
+    /// <summary>Volume-Kennung nur für Wechseldatenträger (deren Buchstabe sich ändern kann); feste Platten behalten den Pfad.</summary>
+    private string? VolumeIdFor(string path)
+    {
+        string? root = Root(path);
+        if (root == null || root.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+        var v = Volumes.FirstOrDefault(x => x.Root.Equals(root, StringComparison.OrdinalIgnoreCase));
+        return v is { IsRemovable: true } && v.Id.StartsWith(@"\\?\Volume", StringComparison.OrdinalIgnoreCase) ? v.Id : null;
+    }
+
+    private static List<string> Lines(string text) =>
+        text.Split('\n').Select(l => l.Trim().Trim('"')).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    public static IReadOnlyList<(string Key, string Title, string Text, SymbolRegular Symbol)> Kinds =>
+    [
+        ("0", L.T("Windows-System", "Windows system"), L.T("Abbild von allem zum Starten", "Image of everything to boot"), SymbolRegular.ShieldCheckmark24),
+        ("1", L.T("Laufwerk oder Platte", "Drive or disk"), L.T("Abbild ausgewählter Laufwerke", "Image of selected drives"), SymbolRegular.Storage24),
+        ("2", L.T("Ordner spiegeln", "Mirror folders"), L.T("Genaue Kopie, immer aktuell", "Exact copy, always current"), SymbolRegular.FolderSync24),
+        ("3", L.T("Ordner mit Versionen", "Folders with versions"), L.T("Ältere Fassungen bleiben", "Older versions are kept"), SymbolRegular.History24),
+    ];
+}
+
+/// <summary>Wochentag-Knopf im Zeitplan.</summary>
+public sealed partial class DayToggle(string label, int dayOfWeek, bool isChecked) : ObservableObject
+{
+    public string Label { get; } = label;
+
+    public int DayOfWeek { get; } = dayOfWeek;
+
+    [ObservableProperty] private bool _isChecked = isChecked;
+}

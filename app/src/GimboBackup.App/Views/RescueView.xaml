@@ -1,0 +1,70 @@
+<UserControl
+    x:Class="GimboBackup.App.Views.RescueView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="clr-namespace:GimboBackup.App.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:l="clr-namespace:GimboBackup.App"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:s="clr-namespace:GimboBackup.App.Services"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
+    d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+    mc:Ignorable="d">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,24,20">
+            <c:UiPageHeader Subtitle="{l:T 'Damit du Windows auch dann zurückholen kannst, wenn es nicht mehr startet oder die Platte getauscht ist.', 'So you can restore Windows even if it no longer starts or the disk has been replaced.'}" Symbol="UsbStick24" Title="{l:T 'Rettung', 'Rescue'}" Tone="Warn" />
+
+            <!-- So funktioniert es -->
+            <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="240">
+                <Border Style="{StaticResource Panel}" Margin="0">
+                    <StackPanel>
+                        <c:UiIconBadge HorizontalAlignment="Left" Size="40" Symbol="UsbStick24" Tone="Warn" />
+                        <TextBlock Margin="0,12,0,4" Style="{StaticResource H2}" Text="{l:T '1. Rettung bereitlegen', '1. Prepare rescue'}" />
+                        <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Einmal einen USB-Stick einrichten oder den Starteintrag anlegen. Beides enthält eine schlanke Windows-Umgebung mit Gimbo Backup.', 'Set up a USB stick once or create the boot entry. Both contain a lean Windows environment with Gimbo Backup.'}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Panel}" Margin="0">
+                    <StackPanel>
+                        <c:UiIconBadge HorizontalAlignment="Left" Size="40" Symbol="Power24" Tone="Accent" />
+                        <TextBlock Margin="0,12,0,4" Style="{StaticResource H2}" Text="{l:T '2. Im Notfall davon starten', '2. Boot from it in an emergency'}" />
+                        <TextBlock Style="{StaticResource Muted}" Text="{l:T 'PC vom Stick starten (Bootmenü, meist F12, F11 oder F8) oder beim Einschalten „Gimbo Backup Rettung“ wählen.', 'Boot the PC from the stick (boot menu, usually F12, F11 or F8) or choose “Gimbo Backup Rescue” when switching on.'}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Panel}" Margin="0">
+                    <StackPanel>
+                        <c:UiIconBadge HorizontalAlignment="Left" Size="40" Symbol="ArrowCounterclockwise24" Tone="Ok" />
+                        <TextBlock Margin="0,12,0,4" Style="{StaticResource H2}" Text="{l:T '3. Stand wählen, fertig', '3. Pick a restore point, done'}" />
+                        <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Gimbo findet deine Sicherungen auf allen angeschlossenen Platten und schreibt Windows samt Starteinträgen zurück, auch auf eine neue, größere Platte.', 'Gimbo finds your backups on all connected drives and writes Windows back including boot entries, even to a new, larger disk.'}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </c:AdaptiveGrid>
+
+            <c:UiInfoBar Margin="0,0,0,12" Symbol="Warning24" Text="{Binding RescueNote}" Tone="Warn" Visibility="{Binding WinReAvailable, Converter={StaticResource NotVis}}" />
+
+            <!-- laufende Aktion -->
+            <Border Style="{StaticResource Panel}" Visibility="{Binding RescueBusy, Converter={StaticResource Vis}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="{Binding RescueBusyText}" />
+                    <ProgressBar Height="6" Margin="0,10,0,0" IsIndeterminate="{Binding RescueProgress, Converter={x:Static l:ZeroConverters.IsZero}}" Maximum="1" Value="{Binding RescueProgress}" />
+                </StackPanel>
+            </Border>
+            <c:UiInfoBar Margin="0,0,0,12" Symbol="Info24" Text="{Binding RescueStatus}" Tone="Info" Visibility="{Binding RescueBusy, Converter={StaticResource NotVis}}" />
+
+            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Starteintrag auf diesem PC', 'Boot entry on this PC'}" />
+            <c:SettingCard Description="{l:T 'Fügt dem Bootmenü von Windows den Eintrag „Gimbo Backup Rettung“ hinzu (etwa 600 MB auf der Systemplatte). Am schnellsten, solange die Platte selbst noch funktioniert.', 'Adds the entry “Gimbo Backup Rescue” to the Windows boot menu (about 600 MB on the system disk). Fastest, as long as the disk itself still works.'}" Header="{l:T 'Rettung im Bootmenü', 'Rescue in the boot menu'}" Icon="Power24" IsEnabled="{Binding RescueBusy, Converter={StaticResource Not}}" Tone="Accent">
+                <ui:ToggleSwitch IsChecked="{Binding RescueBootEntry}" />
+            </c:SettingCard>
+
+            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Rettungsstick', 'Rescue stick'}" />
+            <c:SettingCard Description="{Binding RescueCreatedText}" Header="{l:T 'USB-Stick als Rettungsstick einrichten', 'Set up a USB stick as rescue stick'}" Icon="UsbStick24" IsEnabled="{Binding RescueBusy, Converter={StaticResource Not}}" Tone="Warn">
+                <StackPanel Orientation="Horizontal">
+                    <ComboBox Width="250" Margin="0,0,8,0" DisplayMemberPath="Display" ItemsSource="{Binding RescueSticks}" SelectedItem="{Binding RescueStick}" />
+                    <ui:Button Appearance="Primary" Command="{Binding CreateRescueUsbCommand}" Content="{l:T 'Erstellen', 'Create'}" Icon="{ui:SymbolIcon Flash24}" />
+                </StackPanel>
+            </c:SettingCard>
+            <TextBlock Margin="2,4,0,0" Style="{StaticResource Faint}" Text="{l:T 'Ab 1 GB. Der Stick wird dabei gelöscht. Er startet jeden PC mit UEFI, auch einen neuen, und hält ein paar Jahre: Gimbo erinnert dich, wenn er nach einem großen Windows-Update erneuert werden sollte.', 'From 1 GB. The stick is erased. It boots any UEFI PC, even a new one, and lasts for years: Gimbo reminds you when it should be renewed after a major Windows update.'}" TextWrapping="Wrap" />
+            <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{l:T 'Kein Stick in der Liste? Stecke ihn ein, die Liste aktualisiert sich beim nächsten Öffnen der Seite.', 'No stick in the list? Plug it in, the list refreshes the next time you open this page.'}" TextWrapping="Wrap" Visibility="{Binding RescueSticks.Count, Converter={x:Static c:UiConverters.ZeroVisible}}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

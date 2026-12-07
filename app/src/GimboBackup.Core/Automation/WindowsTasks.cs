@@ -1,0 +1,221 @@
+using System.Globalization;
+using System.Security;
+using System.Text;
+using GimboBackup.Core.Jobs;
+
+namespace GimboBackup.Core.Automation;
+
+/// <summary>
+/// Autostart und Zeitpläne über die Windows-Aufgabenplanung. Weil das Programm Administratorrechte braucht, startet es so ohne
+/// UAC-Abfrage („mit höchsten Rechten“). Jede Aufgabe mit festen Terminen bekommt einen eigenen Eintrag
+/// „\Gimbo Backup\Aufgabe &lt;Id&gt;“, der auch läuft, wenn Gimbo nicht geöffnet ist, auf Wunsch den PC weckt und verpasste
+/// Termine nachholt. In der Beschreibung steht eine Signatur der Einstellungen; so erkennt Gimbo veraltete Einträge.
+/// </summary>
+public static class WindowsTasks
+{
+    public const string Folder = @"\Gimbo Backup\";
+    public const string AutostartName = Folder + "Autostart";
+    private const string JobPrefix = Folder + "Aufgabe ";
+
+    public static string JobTaskName(Guid id) => JobPrefix + id.ToString("N")[..12];
+
+    public static string? SetAutostart(bool enabled, bool minimized, string exePath)
+    {
+        if (!enabled) return Delete(AutostartName);
+        return Create(AutostartName, LogonXml(exePath, minimized ? "--tray" : "", "Startet Gimbo Backup mit Windows / Starts Gimbo Backup with Windows", 20));
+    }
+
+    /// <summary>Eintrag einer Aufgabe anlegen, erneuern oder entfernen (keine festen Termine/aus = entfernen). Rückgabe: Fehlertext oder null.</summary>
+    public static string? SetJob(BackupJob job, string exePath, bool force = false)
+    {
+        string name = JobTaskName(job.Id);
+        string? xml = DesiredXml(job, exePath);
+        if (xml == null) return Delete(name);
+        if (!force && ReadSignature(name) == Signature(job, exePath)) return null;
+        return Create(name, xml);
+    }
+
+    public static string? RemoveJob(Guid id) => Delete(JobTaskName(id));
+
+    /// <summary>Einträge von Aufgaben entfernen, die es nicht mehr gibt (z. B. gelöscht, während die Aufgabenplanung hing).</summary>
+    public static void RemoveOrphans(IEnumerable<Guid> existing)
+    {
+        var keep = existing.Select(JobTaskName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (code, output) = ConsoleTool.Run("schtasks.exe", "/Query /FO CSV /NH", 20000);
+        if (code != 0) return;
+        foreach (var line in output.Split('\n'))
+        {
+            var cols = line.Split("\",\"");
+            if (cols.Length == 0) continue;
+            string tn = cols[0].Trim().Trim('"');
+            if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn)) Delete(tn);
+        }
+    }
+
+    public static bool Exists(string name) => Run($"/Query /TN \"{name}\"", out _) == 0;
+
+    /// <summary>Gewünschter Eintrag; null, wenn die Aufgabe keinen braucht.</summary>
+    internal static string? DesiredXml(BackupJob job, string exe)
+    {
+        if (!job.Enabled) return null;
+        var s = job.Schedule;
+        string args = $"--run {job.Id:N} --trigger schedule";
+        string desc = $"Gimbo Backup: {job.Name} · gimbo-sig:{Signature(job, exe)}";
+        if (s.Kind == TriggerKind.Logon) return LogonXml(exe, $"--run {job.Id:N} --trigger logon", desc, 60);
+        if (!ScheduleMath.IsTimed(s)) return null;
+        return CalendarXml(job, exe, args, desc);
+    }
+
+    /// <summary>Kurzer Fingerabdruck der Einstellungen, die den Eintrag bestimmen (Art, Zeit, Tage, Wecken, Akku, Programmpfad, Name).</summary>
+    internal static string Signature(BackupJob job, string exe)
+    {
+        var s = job.Schedule;
+        string raw = string.Join("|", job.Enabled, s.Kind, s.Time, string.Join(",", s.Days.Distinct().Order()), s.MonthDay, s.IntervalHours,
+            s.WakeToRun, s.CatchUp, s.NotOnBattery, exe.ToLowerInvariant(), job.Name, 2);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16].ToLowerInvariant();
+    }
+
+    private static string? ReadSignature(string name)
+    {
+        var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{name}\" /XML", 15000);
+        if (code != 0) return null;
+        int i = xml.IndexOf("gimbo-sig:", StringComparison.Ordinal);
+        return i < 0 || i + 26 > xml.Length ? null : xml.Substring(i + 10, 16);
+    }
+
+    private static string? Delete(string name)
+    {
+        if (!Exists(name)) return null;
+        return Run($"/Delete /TN \"{name}\" /F", out var o) == 0 ? null : o.Trim();
+    }
+
+    private static string? Create(string name, string xml)
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"gimbo-backup-task-{Guid.NewGuid():N}.xml");
+        try
+        {
+            File.WriteAllText(file, xml, new UnicodeEncoding(false, true));
+            return Run($"/Create /TN \"{name}\" /XML \"{file}\" /F", out var o) == 0 ? null : o.Trim();
+        }
+        finally
+        {
+            try { File.Delete(file); } catch { }
+        }
+    }
+
+    private static int Run(string args, out string output)
+    {
+        (int code, output) = ConsoleTool.Run("schtasks.exe", args, 15000);
+        return code;
+    }
+
+    private static string User => SecurityElement.Escape(Environment.UserDomainName + "\\" + Environment.UserName);
+
+    private static string Header(string description) => $"""
+        <?xml version="1.0" encoding="UTF-16"?>
+        <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+          <RegistrationInfo>
+            <Author>Gimbo Backup</Author>
+            <Description>{SecurityElement.Escape(description)}</Description>
+          </RegistrationInfo>
+        """;
+
+    private static string Principal => $"""
+          <Principals>
+            <Principal id="Author">
+              <UserId>{User}</UserId>
+              <LogonType>InteractiveToken</LogonType>
+              <RunLevel>HighestAvailable</RunLevel>
+            </Principal>
+          </Principals>
+        """;
+
+    private static string Action(string exe, string args) => $"""
+          <Actions Context="Author">
+            <Exec>
+              <Command>"{SecurityElement.Escape(exe)}"</Command>
+              <Arguments>{SecurityElement.Escape(args)}</Arguments>
+              <WorkingDirectory>{SecurityElement.Escape(Path.GetDirectoryName(exe) ?? "")}</WorkingDirectory>
+            </Exec>
+          </Actions>
+        </Task>
+        """;
+
+    private static string B(bool v) => v ? "true" : "false";
+
+    internal static string CalendarXml(BackupJob job, string exe, string args, string desc)
+    {
+        var s = job.Schedule;
+        var time = ScheduleMath.TimeOf(s);
+        var start = DateTime.Today.Add(time.ToTimeSpan()).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        string trigger = s.Kind switch
+        {
+            TriggerKind.Daily => "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>",
+            TriggerKind.Monthly => $"<ScheduleByMonth><DaysOfMonth><Day>{Math.Clamp(s.MonthDay, 1, 28)}</Day></DaysOfMonth><Months>{string.Concat(Months.Select(m => $"<{m} />"))}</Months></ScheduleByMonth>",
+            TriggerKind.Interval => "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>",
+            _ => $"<ScheduleByWeek><DaysOfWeek>{string.Concat((s.Days.Count > 0 ? s.Days : [1]).Distinct().Order().Select(d => $"<{Days[Math.Clamp(d, 0, 6)]} />"))}</DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>",
+        };
+        // Intervall: täglich ab der Uhrzeit, innerhalb des Tages alle n Stunden wiederholen
+        string repetition = s.Kind == TriggerKind.Interval
+            ? $"<Repetition><Interval>PT{Math.Clamp(s.IntervalHours, 1, 23)}H</Interval><Duration>P1D</Duration><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>"
+            : "";
+        return Header(desc) + $"""
+              <Triggers>
+                <CalendarTrigger>
+                  {repetition}
+                  <StartBoundary>{start}</StartBoundary>
+                  <Enabled>true</Enabled>
+                  {trigger}
+                </CalendarTrigger>
+              </Triggers>
+            """ + Principal + $"""
+              <Settings>
+                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <DisallowStartIfOnBatteries>{B(s.NotOnBattery)}</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowHardTerminate>true</AllowHardTerminate>
+                <StartWhenAvailable>{B(s.CatchUp)}</StartWhenAvailable>
+                <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+                <IdleSettings>
+                  <StopOnIdleEnd>false</StopOnIdleEnd>
+                  <RestartOnIdle>false</RestartOnIdle>
+                </IdleSettings>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+                <Enabled>true</Enabled>
+                <Hidden>false</Hidden>
+                <RunOnlyIfIdle>false</RunOnlyIfIdle>
+                <WakeToRun>{B(s.WakeToRun)}</WakeToRun>
+                <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                <Priority>7</Priority>
+              </Settings>
+            """ + Action(exe, args);
+    }
+
+    internal static string LogonXml(string exe, string args, string desc, int delaySeconds) =>
+        Header(desc) + $"""
+              <Triggers>
+                <LogonTrigger>
+                  <Enabled>true</Enabled>
+                  <UserId>{User}</UserId>
+                  <Delay>PT{delaySeconds}S</Delay>
+                </LogonTrigger>
+              </Triggers>
+            """ + Principal + """
+              <Settings>
+                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowHardTerminate>true</AllowHardTerminate>
+                <StartWhenAvailable>false</StartWhenAvailable>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+                <Enabled>true</Enabled>
+                <Hidden>false</Hidden>
+                <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                <Priority>7</Priority>
+              </Settings>
+            """ + Action(exe, args);
+
+    private static readonly string[] Days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+    private static readonly string[] Months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+}

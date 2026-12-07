@@ -249,9 +249,11 @@ public sealed class BackupJob
 
     public bool Enabled { get; set; } = true;
 
-    public SyncSettings? Sync { get; set; }
+    /// <summary>Einstellungen für den Abgleich (immer vorhanden, damit ein Wechsel der Art im Editor nichts verliert).</summary>
+    public SyncSettings Sync { get; set; } = new();
 
-    public ImageSettings? Image { get; set; }
+    /// <summary>Einstellungen für Abbilder (immer vorhanden).</summary>
+    public ImageSettings Image { get; set; } = new();
 
     public JobSchedule Schedule { get; set; } = new();
 

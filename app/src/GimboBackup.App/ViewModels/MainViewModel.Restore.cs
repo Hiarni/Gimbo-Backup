@@ -1,0 +1,415 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using GimboBackup.App.Controls;
+using GimboBackup.App.Services;
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Repo;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+using Wpf.Ui.Controls;
+
+namespace GimboBackup.App.ViewModels;
+
+// Der Starteintrag wird nach dem Abfragen still gesetzt (ohne erneut anzulegen oder zu entfernen).
+#pragma warning disable MVVMTK0034
+
+/// <summary>Ein Sicherungsstand in der Zeitleiste.</summary>
+public sealed class SnapshotRow(SnapshotInfo info, bool newest)
+{
+    public SnapshotInfo Info { get; } = info;
+
+    public string Id => Info.Id;
+
+    public bool IsNewest { get; } = newest;
+
+    public string DateText => Info.Created.ToString(L.German ? "ddd, d. MMM yyyy · HH:mm" : "ddd, MMM d, yyyy · HH:mm", L.Culture);
+
+    public string AgeText => JobViewModel.Relative(Info.Created);
+
+    public string SizeText => L.T($"{Fmt.Bytes(Info.TotalBytes)} gesichert · {Fmt.Bytes(Info.StoredBytes)} neu gespeichert", $"{Fmt.Bytes(Info.TotalBytes)} backed up · {Fmt.Bytes(Info.StoredBytes)} newly stored");
+
+    public bool Pinned => Info.Pinned;
+
+    public string Note => Info.Note ?? "";
+}
+
+/// <summary>Eine Partition eines Sicherungsstands.</summary>
+public sealed class PartitionRow(DiskImage disk, PartitionImage p)
+{
+    public DiskImage Disk { get; } = disk;
+
+    public PartitionImage Partition { get; } = p;
+
+    public string Display => (Partition.Letter is { Length: > 0 } l ? l + " " : "") + (Partition.Label is { Length: > 0 } n ? n : Partition.Role switch
+    {
+        "Efi" => L.T("EFI-Systempartition", "EFI system partition"),
+        "Msr" => L.T("Reserviert (MSR)", "Reserved (MSR)"),
+        "Recovery" => L.T("Wiederherstellung", "Recovery"),
+        _ => L.T($"Partition {Partition.Number}", $"Partition {Partition.Number}"),
+    });
+
+    public string Detail => $"{Partition.FileSystem ?? L.T("roh", "raw")} · {Fmt.Bytes(Partition.Length)} · " + L.T($"{Fmt.Bytes(Partition.UsedBytes)} belegt", $"{Fmt.Bytes(Partition.UsedBytes)} used");
+
+    public double UsedFraction => Partition.Length <= 0 ? 0 : Math.Clamp(Partition.UsedBytes / (double)Partition.Length, 0, 1);
+
+    public SymbolRegular Symbol => Partition.IsWindows ? SymbolRegular.Desktop24 : Partition.Role switch
+    {
+        "Efi" or "Msr" => SymbolRegular.Key24,
+        "Recovery" => SymbolRegular.ArrowCounterclockwise24,
+        _ => SymbolRegular.Storage24,
+    };
+
+    public UiTone Tone => Partition.IsWindows ? UiTone.Accent : Partition.Role is "Basic" ? UiTone.Info : UiTone.Neutral;
+
+    /// <summary>Hat ein lesbares Dateisystem und lässt sich durchsuchen.</summary>
+    public bool CanBrowse => Partition.FileSystem is "NTFS" or "FAT32" or "exFAT" or "ReFS";
+}
+
+/// <summary>Wiederherstellen: Stände der Abbild-Aufgaben, Dateien durchsuchen, Laufwerke zurückschreiben, Versionen der Ordner.</summary>
+public sealed partial class MainViewModel
+{
+    public IEnumerable<JobViewModel> ImageJobs => Jobs.Where(j => j.IsImage);
+
+    public IEnumerable<JobViewModel> VersionJobs => Jobs.Where(j => j.IsSync && j.Job.Sync.Deletion == DeletionHandling.Versioning);
+
+    public ObservableCollection<SnapshotRow> Snapshots { get; } = new();
+
+    public ObservableCollection<PartitionRow> Partitions { get; } = new();
+
+    [ObservableProperty] private JobViewModel? _restoreJob;
+    [ObservableProperty] private SnapshotRow? _selectedSnapshot;
+    [ObservableProperty] private SnapshotManifest? _manifest;
+    [ObservableProperty] private string _restoreStatus = "";
+    [ObservableProperty] private bool _snapshotsLoading;
+
+    // laufende Aktion auf der Seite (Prüfen, Einbinden, Wiederherstellen)
+    [ObservableProperty] private bool _restoreBusy;
+    [ObservableProperty] private string _restoreBusyText = "";
+    [ObservableProperty] private double _restoreProgress;
+    [ObservableProperty] private string _restoreProgressText = "";
+    private CancellationTokenSource? _restoreCts;
+    private readonly PauseGate _restorePause = new();
+
+    /// <summary>Öffnet den Dialog zum Wiederherstellen. Rückgabe: Auftrag oder null (abgebrochen).</summary>
+    public Func<JobViewModel, SnapshotRow, SnapshotManifest, PartitionRow?, RestoreRequest?>? RestoreDialog { get; set; }
+
+    public string ManifestText => Manifest == null ? "" : L.T(
+        $"{Manifest.Machine} · {Manifest.OsVersion} · gesichert in {Fmt.Duration(TimeSpan.FromSeconds(Manifest.Seconds))}",
+        $"{Manifest.Machine} · {Manifest.OsVersion} · backed up in {Fmt.Duration(TimeSpan.FromSeconds(Manifest.Seconds))}");
+
+    public string DiskText => Manifest?.Disks.FirstOrDefault() is { } d
+        ? $"{L.T("Platte", "Disk")} {d.Number} · {d.Model} · {Fmt.Bytes(d.Size)} · {d.Style}" + (d.Partial ? L.T(" · nur ausgewählte Partitionen", " · selected partitions only") : "")
+        : "";
+
+    public bool HasSnapshot => SelectedSnapshot != null;
+
+    public bool IsSystemSnapshot => Manifest?.Disks.Any(d => d.IsSystem) == true;
+
+    partial void OnRestoreJobChanged(JobViewModel? value) => _ = LoadSnapshotsAsync();
+
+    partial void OnSelectedSnapshotChanged(SnapshotRow? value)
+    {
+        OnPropertyChanged(nameof(HasSnapshot));
+        _ = LoadManifestAsync(value);
+    }
+
+    partial void OnManifestChanged(SnapshotManifest? value)
+    {
+        OnPropertyChanged(nameof(ManifestText));
+        OnPropertyChanged(nameof(DiskText));
+        OnPropertyChanged(nameof(IsSystemSnapshot));
+    }
+
+    /// <summary>Seite geöffnet: Liste der Aufgaben auffrischen, erste Abbild-Aufgabe wählen.</summary>
+    public void OpenRestorePage()
+    {
+        OnPropertyChanged(nameof(ImageJobs));
+        OnPropertyChanged(nameof(VersionJobs));
+        if (RestoreJob == null || !Jobs.Contains(RestoreJob)) RestoreJob = ImageJobs.FirstOrDefault();
+        else _ = LoadSnapshotsAsync();
+    }
+
+    private async Task LoadSnapshotsAsync()
+    {
+        var job = RestoreJob;
+        Snapshots.Clear();
+        Partitions.Clear();
+        Manifest = null;
+        SelectedSnapshot = null;
+        RestoreStatus = "";
+        if (job == null) return;
+        SnapshotsLoading = true;
+        try
+        {
+            var list = await Catalog.ListAsync(job.Job);
+            if (job != RestoreJob) return;
+            bool first = true;
+            foreach (var s in list)
+            {
+                Snapshots.Add(new SnapshotRow(s, first));
+                first = false;
+            }
+            SelectedSnapshot = Snapshots.FirstOrDefault();
+            if (Snapshots.Count == 0)
+                RestoreStatus = AutoTriggers.TargetPresent(job.Job)
+                    ? L.T("Für diese Aufgabe gibt es noch keinen Sicherungsstand.", "There is no backup for this task yet.")
+                    : L.T($"Das Ziel {job.Job.Image.Target} ist nicht erreichbar. Schließe die Platte an.", $"The target {job.Job.Image.Target} is not reachable. Connect the drive.");
+        }
+        catch (Exception ex)
+        {
+            RestoreStatus = ex is WrongPasswordException
+                ? L.T("Das Passwort passt nicht zu diesem Sicherungsspeicher.", "The password does not match this backup store.")
+                : ex.Message;
+        }
+        finally
+        {
+            SnapshotsLoading = false;
+        }
+    }
+
+    private async Task LoadManifestAsync(SnapshotRow? row)
+    {
+        Partitions.Clear();
+        Manifest = null;
+        if (row == null || RestoreJob == null) return;
+        try
+        {
+            var m = await Catalog.ManifestAsync(RestoreJob.Job, row.Id);
+            if (row != SelectedSnapshot) return;
+            Manifest = m;
+            if (m == null) return;
+            foreach (var d in m.Disks)
+                foreach (var p in d.Partitions)
+                    Partitions.Add(new PartitionRow(d, p));
+        }
+        catch (Exception ex)
+        {
+            RestoreStatus = ex.Message;
+        }
+    }
+
+    /// <summary>Lässt eine Aktion mit Fortschritt auf der Seite laufen (eine zur Zeit).</summary>
+    private async Task<RunResult?> RestoreActionAsync(string text, Func<IProgress<RunProgress>, CancellationToken, Task<RunResult>> action)
+    {
+        if (RestoreBusy) return null;
+        RestoreBusy = true;
+        RestoreBusyText = text;
+        RestoreProgress = 0;
+        RestoreProgressText = "";
+        _restoreCts = new CancellationTokenSource();
+        _restorePause.Resume();
+        var progress = new Progress<RunProgress>(p =>
+        {
+            RestoreProgress = p.Fraction;
+            RestoreProgressText = $"{PhaseName(p.Phase)}" + (p.Total > 0 ? $" · {Fmt.Percent(p.Fraction, 0)}" : "") + (p.Speed > 0 ? $" · {Fmt.Speed(p.Speed)}" : "");
+        });
+        try
+        {
+            var r = await action(progress, _restoreCts.Token);
+            RestoreStatus = r.Summary;
+            return r;
+        }
+        catch (OperationCanceledException)
+        {
+            RestoreStatus = L.T("Abgebrochen", "Cancelled");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            RestoreStatus = ex.Message;
+            Dialog.Info(ex.Message, DialogKind.Warning);
+            return null;
+        }
+        finally
+        {
+            RestoreBusy = false;
+            _restoreCts.Dispose();
+            _restoreCts = null;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelRestoreAction() => _restoreCts?.Cancel();
+
+    [RelayCommand]
+    private async Task BrowseSnapshotAsync(PartitionRow? part)
+    {
+        if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
+        int disk = part?.Disk.Number ?? Manifest?.Disks.FirstOrDefault()?.Number ?? 0;
+        IReadOnlyList<string> paths = [];
+        await RestoreActionAsync(L.T("Sicherungsstand wird eingebunden …", "Mounting backup …"), async (p, ct) =>
+        {
+            paths = await Catalog.MountAsync(job.Job, snap.Id, disk, p, ct);
+            return new RunResult(RunOutcome.Success, paths.Count == 0
+                ? L.T("Keine lesbare Partition gefunden.", "No readable partition found.")
+                : L.T($"Eingebunden als {string.Join(", ", paths)} (nur lesen). Dateien einfach herauskopieren.", $"Mounted as {string.Join(", ", paths)} (read-only). Simply copy files out."));
+        });
+        string? open = part?.Partition.Letter is { } l ? paths.FirstOrDefault() : paths.FirstOrDefault();
+        if (open != null && !Demo)
+        {
+            try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{open}\"") { UseShellExecute = true }); } catch { }
+        }
+    }
+
+    [RelayCommand]
+    private async Task UnmountAllAsync()
+    {
+        await Catalog.UnmountAllAsync();
+        RestoreStatus = L.T("Alle eingebundenen Sicherungen wurden getrennt.", "All mounted backups were detached.");
+    }
+
+    [RelayCommand]
+    private async Task RestorePartitionAsync(PartitionRow? part)
+    {
+        if (RestoreJob is not { } job || SelectedSnapshot is not { } snap || Manifest is not { } m) return;
+        if (RestoreDialog?.Invoke(job, snap, m, part) is not { } request) return;
+        var notes = await Catalog.CheckRestoreAsync(job.Job, snap.Id, request);
+        var stop = notes.FirstOrDefault(n => n.StartsWith('!'));
+        if (stop != null)
+        {
+            Dialog.Info(stop[1..], DialogKind.Warning);
+            return;
+        }
+        var r = await RestoreActionAsync(request.Kind == RestoreKind.Vhdx ? L.T("Wird als VHDX ausgegeben …", "Exporting as VHDX …") : L.T("Wird wiederhergestellt …", "Restoring …"),
+            (p, ct) => Catalog.RestoreAsync(job.Job, snap.Id, request, p, _restorePause, ct));
+        if (r != null) Raise(new Notice(r.Outcome == RunOutcome.Success ? NoticeKind.Done : NoticeKind.Warning, L.T("Wiederherstellen", "Restore"), r.Summary));
+    }
+
+    [RelayCommand]
+    private async Task VerifySnapshotAsync()
+    {
+        if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
+        var r = await RestoreActionAsync(L.T("Sicherungsstand wird geprüft …", "Verifying backup …"), (p, ct) => Catalog.VerifyAsync(job.Job, snap.Id, true, p, ct));
+        if (r != null) Raise(new Notice(r.Outcome == RunOutcome.Success ? NoticeKind.Done : NoticeKind.Error, L.T("Prüfung", "Verification"), r.Summary));
+    }
+
+    [RelayCommand]
+    private async Task TogglePinAsync()
+    {
+        if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
+        await Catalog.PinAsync(job.Job, snap.Id, !snap.Pinned);
+        string id = snap.Id;
+        await LoadSnapshotsAsync();
+        SelectedSnapshot = Snapshots.FirstOrDefault(s => s.Id == id) ?? Snapshots.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    private async Task DeleteSnapshotAsync()
+    {
+        if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
+        if (!Dialog.Ask(L.T($"Sicherungsstand vom {snap.DateText} endgültig löschen?\n\nDaten, die nur in diesem Stand stecken, sind danach weg. Andere Stände bleiben vollständig.",
+                            $"Permanently delete the backup from {snap.DateText}?\n\nData that only exists in this backup will be gone. Other backups stay complete."), DialogKind.Warning, defaultNo: true)) return;
+        await Catalog.DeleteAsync(job.Job, snap.Id);
+        await LoadSnapshotsAsync();
+        _ = LoadStatsAsync(job);
+    }
+
+    [RelayCommand]
+    private void OpenVersions(JobViewModel? job)
+    {
+        if (job == null) return;
+        var pair = job.Job.Sync.Pairs.FirstOrDefault();
+        if (pair == null) return;
+        string folder = job.Job.Sync.VersionFolder.Length > 0 ? job.Job.Sync.VersionFolder : Path.Combine(pair.Target, ".gimbo-versionen");
+        if (!Directory.Exists(folder))
+        {
+            Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{folder}", $"There are no older versions yet.\n\n{folder}"));
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true }); } catch { }
+    }
+
+    // ---------------- Rettung ----------------
+
+    public IRescueBuilder RescueBuilder { get; init; } = new DemoRescue();
+
+    [ObservableProperty] private bool _rescueBootEntry;
+    [ObservableProperty] private string _rescueNote = "";
+    [ObservableProperty] private bool _winReAvailable = true;
+    [ObservableProperty] private VolumeChoice? _rescueStick;
+    [ObservableProperty] private bool _rescueBusy;
+    [ObservableProperty] private string _rescueBusyText = "";
+    [ObservableProperty] private double _rescueProgress;
+    [ObservableProperty] private string _rescueStatus = "";
+
+    public ObservableCollection<VolumeChoice> RescueSticks { get; } = new();
+
+    public string RescueCreatedText => Settings.RescueCreated == default
+        ? L.T("Noch kein Rettungsstick erstellt", "No rescue stick created yet")
+        : L.T($"Zuletzt erstellt {JobViewModel.Relative(Settings.RescueCreated)}", $"Last created {JobViewModel.Relative(Settings.RescueCreated)}");
+
+    public async Task OpenRescuePageAsync()
+    {
+        RescueSticks.Clear();
+        foreach (var v in Machine.Volumes().Where(v => v.IsRemovable && v.Size is > 900L << 20 and < 300L << 30)) RescueSticks.Add(v);
+        RescueStick ??= RescueSticks.FirstOrDefault();
+        if (RescueStick != null && !RescueSticks.Contains(RescueStick)) RescueStick = RescueSticks.FirstOrDefault();
+        try
+        {
+            var st = await RescueBuilder.StateAsync();
+            _rescueBootEntry = st.BootEntry;
+            OnPropertyChanged(nameof(RescueBootEntry));
+            WinReAvailable = st.WinReAvailable;
+            RescueNote = st.WinReNote;
+        }
+        catch (Exception ex)
+        {
+            RescueNote = ex.Message;
+        }
+        OnPropertyChanged(nameof(RescueCreatedText));
+    }
+
+    partial void OnRescueBootEntryChanged(bool value) => _ = SetBootEntryAsync(value);
+
+    private async Task SetBootEntryAsync(bool on)
+    {
+        if (RescueBusy) return;
+        await RescueActionAsync(on ? L.T("Starteintrag wird angelegt …", "Creating boot entry …") : L.T("Starteintrag wird entfernt …", "Removing boot entry …"),
+            (p, ct) => RescueBuilder.SetBootEntryAsync(on, p, ct));
+        var st = await RescueBuilder.StateAsync();
+        _rescueBootEntry = st.BootEntry;
+        Settings.RescueBootEntry = st.BootEntry;
+        Settings.Save();
+        OnPropertyChanged(nameof(RescueBootEntry));
+    }
+
+    [RelayCommand]
+    private async Task CreateRescueUsbAsync()
+    {
+        if (RescueStick is not { } stick) return;
+        if (!Dialog.Ask(L.T($"Der Stick {stick.Display} ({Fmt.Bytes(stick.Size)}) wird gelöscht und als Rettungsstick eingerichtet. Alle Daten darauf gehen verloren.\n\nFortfahren?",
+                            $"The stick {stick.Display} ({Fmt.Bytes(stick.Size)}) will be erased and set up as a rescue stick. All data on it will be lost.\n\nContinue?"), DialogKind.Warning, defaultNo: true)) return;
+        var r = await RescueActionAsync(L.T("Rettungsstick wird erstellt …", "Creating rescue stick …"), (p, ct) => RescueBuilder.CreateUsbAsync(stick, p, ct));
+        if (r?.Outcome == RunOutcome.Success)
+        {
+            Settings.RescueCreated = DateTime.Now;
+            Settings.Save();
+            OnPropertyChanged(nameof(RescueCreatedText));
+        }
+        if (r != null) Raise(new Notice(r.Outcome == RunOutcome.Success ? NoticeKind.Done : NoticeKind.Error, L.T("Rettungsstick", "Rescue stick"), r.Summary));
+    }
+
+    private async Task<RunResult?> RescueActionAsync(string text, Func<IProgress<RunProgress>, CancellationToken, Task<RunResult>> action)
+    {
+        RescueBusy = true;
+        RescueBusyText = text;
+        RescueProgress = 0;
+        try
+        {
+            var r = await action(new Progress<RunProgress>(p => RescueProgress = p.Fraction), CancellationToken.None);
+            RescueStatus = r.Summary;
+            return r;
+        }
+        catch (Exception ex)
+        {
+            RescueStatus = ex.Message;
+            return null;
+        }
+        finally
+        {
+            RescueBusy = false;
+        }
+    }
+}

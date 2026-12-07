@@ -25,7 +25,7 @@ public sealed record TraySlot(string File, double Percent, bool Indeterminate, d
             var parts = new List<string>();
             if (Speed > 0) parts.Add(Speed.ToString("N1", L.Culture) + "×");
             if (Fps.Length > 0) parts.Add(Fps);
-            if (EtaSeconds > 0 && !double.IsNaN(EtaSeconds)) parts.Add(L.T("noch ", "") + Fmt.Time(EtaSeconds) + L.T("", " left"));
+            if (EtaSeconds >= 1 && !double.IsNaN(EtaSeconds)) parts.Add(L.T("noch ", "") + Fmt.Time(EtaSeconds) + L.T("", " left"));
             return string.Join(" · ", parts);
         }
     }
@@ -52,6 +52,9 @@ public sealed record TrayState
     public double ListPercent { get; init; }
     public int Done { get; init; }
     public int Total { get; init; }
+
+    /// <summary>Davon in der Warteschlange.</summary>
+    public int Waiting { get; init; }
     public double? RemainingSeconds { get; init; }
     public IReadOnlyList<TraySlot> Slots { get; init; } = [];
 
@@ -94,10 +97,10 @@ public sealed record TrayState
     {
         get
         {
-            var files = L.T($"{N(Done)} von {N(Total)} {(Total == 1 ? "Laufwerk" : "Laufwerken")}", $"{N(Done)} of {N(Total)} {(Total == 1 ? "drive" : "drives")}");
-            if (Total <= 0) files = L.T($"{N(Done)} erledigt", $"{N(Done)} done");
-            var busy = Slots.Count;
-            return busy > 1 ? files + " · " + L.T($"{busy} gleichzeitig", $"{busy} at once") : files;
+            int waiting = Math.Clamp(Waiting, 0, Total);
+            int running = Math.Max(0, Total - waiting);
+            var text = L.T($"{N(running)} {(running == 1 ? "Aufgabe läuft" : "Aufgaben laufen")}", $"{N(running)} {(running == 1 ? "task running" : "tasks running")}");
+            return waiting > 0 ? text + " · " + L.T($"{N(waiting)} {(waiting == 1 ? "wartet" : "warten")}", $"{N(waiting)} queued") : text;
         }
     }
 
@@ -114,9 +117,10 @@ public sealed record TrayState
     public string MenuStatus => Phase switch
     {
         TrayPhase.Ready => L.T("Bereit", "Ready") + (Profile.Length > 0 ? " · " + Profile : ""),
-        TrayPhase.Paused => L.T($"Pausiert · {N(Done)} / {N(Total)}", $"Paused · {N(Done)} / {N(Total)}"),
+        TrayPhase.Paused => L.T("Pausiert", "Paused"),
         TrayPhase.Starting => L.T("Startet …", "Starting …"),
-        _ => (Stage.Length > 0 ? Stage : L.T("Läuft", "Running")) + $" · {N(Done)} / {N(Total)}",
+        TrayPhase.Waiting => L.T("Wartet", "Waiting"),
+        _ => (Stage.Length > 0 ? Stage : L.T("Läuft", "Running")) + (Total > 1 ? L.T($" · {N(Total)} Aufgaben", $" · {N(Total)} tasks") : ""),
     };
 
     private static string N(int n) => n.ToString("N0", Fmt.De);
