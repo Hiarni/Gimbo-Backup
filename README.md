@@ -1,0 +1,86 @@
+<div align="center">
+
+<img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> <b>Deutsch</b> &nbsp;·&nbsp; <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> <a href="README.en.md">English</a>
+
+<img src="docs/icon.png" width="112" alt="Gimbo Backup">
+
+# Gimbo Backup
+
+**Sichert Windows und deine Ordner in einem Programm: System-Abbild und Ordner-Abgleich.**
+
+Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, ergänzen oder in beide Richtungen · Versionen · Zeitplan, Echtzeit und USB-Platte · Dateien einzeln zurückholen
+
+[Download](../../releases) · [Schnellstart](#schnellstart) · [Funktionen](#funktionen) · [Änderungen](CHANGELOG.md)
+
+<sub>Windows 10/11 (64 Bit) · NTFS, FAT32, exFAT · Deutsch und Englisch · hell und dunkel</sub>
+
+</div>
+
+![Übersicht](docs/screenshots/uebersicht.png)
+
+## Schnellstart
+
+1. ZIP aus [Releases](../../releases) entpacken und `Gimbo Backup.exe` starten. Es fragt nach Administratorrechten, die braucht es für Abbilder und Schattenkopien.
+2. **Neue Aufgabe**: *Windows-System* oder *Laufwerk oder Platte* für ein Abbild, *Ordner spiegeln* oder *Ordner mit Versionen* für Dokumente, Bilder, Projekte.
+3. Ziel wählen (zweite oder externe Platte, Netzwerkordner), dann wann: von Hand, nach Zeitplan, in Echtzeit oder sobald die USB-Platte angesteckt wird.
+4. Fertig. Die Übersicht zeigt auf einen Blick, ob alles gesichert ist, und erinnert, wenn eine Sicherung überfällig ist.
+
+> Zeigt Windows eine SmartScreen-Warnung: *Weitere Informationen* → *Trotzdem ausführen*.
+
+## Funktionen
+
+| Bereich | Was es tut |
+|---|---|
+| **System-Abbild** | Sichert Windows im laufenden Betrieb über Schattenkopien: EFI, Windows, Wiederherstellung, auf Wunsch weitere Laufwerke oder ganze Platten. Nur belegte Bereiche, gelöschte Dateien und Auslagerungsdatei bleiben draußen |
+| **Sicherungsspeicher** | Jeder Stand ist vollständig, gespeichert wird aber nur, was neu ist. Komprimiert, auf Wunsch mit Kennwort verschlüsselt (AES). Alte Stände räumt die Aufbewahrung auf (letzte, täglich, wöchentlich, monatlich, jährlich), wichtige lassen sich anheften |
+| **Prüfung** | Nach jeder Sicherung werden die neuen Daten geprüft, in einstellbarem Abstand der ganze Speicher |
+| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen, mehrere Ordnerpaare je Aufgabe, Filter. Gelöschtes und Überschriebenes kommt erst in den Versionsordner. Geöffnete Dateien werden über eine Schattenkopie gelesen |
+| **Sicherheitsbremse** | Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach. Ein automatischer Lauf ändert dann nichts |
+| **Zurückholen** | Einen Stand als Laufwerk einbinden und Dateien einzeln herauskopieren, eine Partition oder ganze Platte zurückschreiben (mit Sicherheitsprüfung vorher und Prüfung danach) oder als VHDX ausgeben. Ältere Fassungen von Ordnern öffnen |
+| **Automatik** | Täglich, wöchentlich, monatlich, alle paar Stunden, beim Anmelden, im Leerlauf, in Echtzeit oder sobald das Ziel angeschlossen wird. Über die Windows-Aufgabenplanung ohne Rückfrage nach Administratorrechten, verpasste Termine werden nachgeholt |
+| **Schonend** | Automatische Läufe mit niedriger Priorität, Pause im Akkubetrieb, bei Vollbild oder solange jemand am PC arbeitet, mehrere Aufgaben gleichzeitig oder nacheinander, danach auf Wunsch Energiesparen oder Herunterfahren |
+| **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
+| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Befehlszeile |
+
+**Rettung:** Ein Rettungsstick und der Starteintrag „Gimbo Backup Rettung“ folgen in einer der nächsten Versionen. Damit lässt sich
+das System zurückschreiben, wenn Windows nicht mehr startet. Bis dahin lassen sich Abbilder durchsuchen, auf eine andere Platte
+zurückschreiben oder als VHDX ausgeben.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/zurueckholen.png" alt="Zurückholen"><br><sub><b>Zurückholen · Stände, Laufwerke, Dateien</b></sub></td>
+<td width="50%"><img src="docs/screenshots/aufgaben.png" alt="Aufgaben"><br><sub><b>Aufgaben</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/editor-system.png" alt="Windows-System sichern"><br><sub><b>Neue Aufgabe · Windows-System</b></sub></td>
+<td width="50%"><img src="docs/screenshots/editor-ordner.png" alt="Ordner spiegeln"><br><sub><b>Neue Aufgabe · Ordner</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/editor-zeitplan.png" alt="Zeitplan"><br><sub><b>Wann gesichert wird</b></sub></td>
+<td width="50%"><img src="docs/screenshots/verlauf.png" alt="Verlauf"><br><sub><b>Verlauf aller Läufe</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/einstellungen.png" alt="Einstellungen"><br><sub><b>Einstellungen</b></sub></td>
+<td width="50%"><img src="docs/screenshots/uebersicht-hell.png" alt="Helles Design"><br><sub><b>Helles Design</b></sub></td>
+</tr>
+</table>
+
+## Befehlszeile
+
+| Befehl | Was passiert |
+|---|---|
+| `"Gimbo Backup.exe" --run "Windows-System"` | Startet eine Aufgabe (Name oder Kennung) |
+| `"Gimbo Backup.exe" --run-all` | Startet alle aktiven Aufgaben |
+| `"Gimbo Backup.exe" --list` | Listet die Aufgaben mit dem letzten Ergebnis |
+
+Läuft Gimbo schon, übernimmt das offene Fenster den Auftrag.
+
+<p align="center"><img src="docs/banner.png" width="760" alt="Gimbo Backup"></p>
+
+## Lizenz und Rechtliches
+
+- [MIT-Lizenz](LICENSE) © 2026 Hiarni. Verwendete Bibliotheken und ihre Lizenzen: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), auch im Programm unter *Einstellungen → Updates und Info*.
+- Bereitgestellt ohne Gewähr. Prüfe Sicherungen regelmäßig und bewahre wichtige Daten an mehr als einem Ort auf.
+- Microsoft und Windows sind Marken der Microsoft-Unternehmensgruppe. Gimbo Backup steht in keiner Verbindung zu Microsoft.

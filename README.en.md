@@ -1,0 +1,85 @@
+<div align="center">
+
+<img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> <a href="README.md">Deutsch</a> &nbsp;·&nbsp; <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> <b>English</b>
+
+<img src="docs/icon.png" width="112" alt="Gimbo Backup">
+
+# Gimbo Backup
+
+**Backs up Windows and your folders in one program: system image and folder sync.**
+
+Image of the running Windows · only new data is stored · mirror, update or two-way folders · versions · schedule, real time and USB drive · restore single files
+
+[Download](../../releases) · [Quick start](#quick-start) · [Features](#features) · [Changelog](CHANGELOG.en.md)
+
+<sub>Windows 10/11 (64-bit) · NTFS, FAT32, exFAT · English and German · light and dark</sub>
+
+</div>
+
+![Overview](docs/screenshots/en/uebersicht.png)
+
+## Quick start
+
+1. Unzip the ZIP from [Releases](../../releases) and run `Gimbo Backup.exe`. It asks for administrator rights, which images and shadow copies need.
+2. **New task**: *Windows system* or *Drive or disk* for an image, *Mirror folders* or *Folders with versions* for documents, pictures, projects.
+3. Pick a target (second or external drive, network folder), then when: manually, on a schedule, in real time or as soon as the USB drive is plugged in.
+4. Done. The overview shows at a glance whether everything is backed up and reminds you when a backup is overdue.
+
+> If Windows shows a SmartScreen warning: *More info* → *Run anyway*.
+
+## Features
+
+| Area | What it does |
+|---|---|
+| **System image** | Backs up the running Windows through shadow copies: EFI, Windows, recovery, and optionally other drives or whole disks. Only used areas; deleted files and the page file stay out |
+| **Backup store** | Every snapshot is complete, but only new data is stored. Compressed, optionally encrypted with a password (AES). Retention removes old snapshots (last, daily, weekly, monthly, yearly), important ones can be pinned |
+| **Verification** | After every backup the new data is verified, the whole store at an adjustable interval |
+| **Folder sync** | Mirror, update or two-way, several folder pairs per task, filters. Deleted and overwritten files go to the versions folder first. Open files are read through a shadow copy |
+| **Safety brake** | If a run would delete an unusual amount, Gimbo asks first. An automatic run then changes nothing |
+| **Restore** | Mount a snapshot as a drive and copy single files, write back a partition or a whole disk (safety check before, verification after) or export it as VHDX. Open older versions of folders |
+| **Automation** | Daily, weekly, monthly, every few hours, at sign-in, when idle, in real time or as soon as the target is connected. Through Windows Task Scheduler without an administrator prompt, missed runs are caught up |
+| **Gentle** | Automatic runs at low priority, pause on battery, in full screen or while someone is using the PC, several tasks at once or one after another, then sleep or shut down if you like |
+| **Notifications** | Windows notifications, reminders for overdue backups, optionally to your phone. History of all runs with log |
+| **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), command line |
+
+**Rescue:** A rescue USB stick and the boot entry “Gimbo Backup Rescue” follow in one of the next versions. They let you write the
+system back when Windows no longer starts. Until then, images can be browsed, written back to another disk or exported as VHDX.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/zurueckholen.png" alt="Restore"><br><sub><b>Restore · snapshots, drives, files</b></sub></td>
+<td width="50%"><img src="docs/screenshots/en/aufgaben.png" alt="Tasks"><br><sub><b>Tasks</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/editor-system.png" alt="Back up the Windows system"><br><sub><b>New task · Windows system</b></sub></td>
+<td width="50%"><img src="docs/screenshots/en/editor-ordner.png" alt="Mirror folders"><br><sub><b>New task · folders</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/editor-zeitplan.png" alt="Schedule"><br><sub><b>When to back up</b></sub></td>
+<td width="50%"><img src="docs/screenshots/en/verlauf.png" alt="History"><br><sub><b>History of all runs</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/einstellungen.png" alt="Settings"><br><sub><b>Settings</b></sub></td>
+<td width="50%"><img src="docs/screenshots/en/uebersicht-hell.png" alt="Light theme"><br><sub><b>Light theme</b></sub></td>
+</tr>
+</table>
+
+## Command line
+
+| Command | What happens |
+|---|---|
+| `"Gimbo Backup.exe" --run "Windows system"` | Starts a task (name or ID) |
+| `"Gimbo Backup.exe" --run-all` | Starts all enabled tasks |
+| `"Gimbo Backup.exe" --list` | Lists the tasks with their last result |
+
+If Gimbo is already running, the open window takes over the command.
+
+<p align="center"><img src="docs/banner.png" width="760" alt="Gimbo Backup"></p>
+
+## License and legal
+
+- [MIT License](LICENSE) © 2026 Hiarni. Libraries used and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), also in the program under *Settings → Updates and about*.
+- Provided without warranty. Verify your backups regularly and keep important data in more than one place.
+- Microsoft and Windows are trademarks of the Microsoft group of companies. Gimbo Backup is not affiliated with Microsoft.
