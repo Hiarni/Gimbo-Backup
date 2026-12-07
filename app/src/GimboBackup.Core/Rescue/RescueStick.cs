@@ -1,0 +1,227 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using GimboBackup.Core.Disks;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Rescue;
+
+/// <summary>
+/// Richtet einen USB-Stick als Rettungsstick ein: löschen, eine FAT32-Partition (startet auf jedem UEFI-PC), Startmanager von
+/// diesem Windows, eigenes Startmenü mit nur dem Rettungs-Eintrag, das Rettungs-Abbild. Danach wird das Abbild vom Stick
+/// zurückgelesen und verglichen.
+/// </summary>
+public static class RescueStick
+{
+    /// <summary>Darüber formatiert Windows kein FAT32: größere Sticks bekommen eine Partition dieser Größe.</summary>
+    private const long MaxFat32 = 32000L << 20;
+
+    /// <summary>Darf diese Platte ein Rettungsstick werden? null = ja, sonst der Grund. allowVirtual nur für den Echttest mit VHDX.</summary>
+    public static string? Refusal(DiskInfo disk, long wimSize, bool allowVirtual = false)
+    {
+        if (disk.IsSystem) return L.T("Auf dieser Platte läuft Windows.", "Windows runs on this disk.");
+        if (disk.HasPageFile) return L.T("Auf dieser Platte liegt die Auslagerungsdatei.", "The page file is on this disk.");
+        if (!disk.IsRemovable && disk.Bus != "USB" && !(allowVirtual && disk.IsVirtual)) return L.T("Das ist kein USB-Stick.", "This is not a USB stick.");
+        if (disk.IsWriteProtected) return L.T("Der Stick ist schreibgeschützt.", "The stick is write-protected.");
+        if (disk.Size < wimSize + (200L << 20)) return L.T($"Der Stick ist zu klein, gebraucht werden mindestens {Fmt.Bytes(wimSize + (200L << 20))}.", $"The stick is too small, at least {Fmt.Bytes(wimSize + (200L << 20))} is needed.");
+        return null;
+    }
+
+    public static async Task<string> CreateAsync(DiskIdentity expected, string wim, RescueBuildStamp stamp, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct, bool allowVirtual = false)
+    {
+        // Unmittelbar vor dem Löschen: ist es noch derselbe Stick?
+        var catalog = DiskCatalog.Read();
+        var disk = catalog.Disk(expected.Number);
+        if (disk == null || disk.Size != expected.Size || disk.Serial.Trim() != expected.Serial.Trim() || disk.Model != expected.Model)
+            throw new IOException(L.T("Der Stick wurde abgezogen oder gewechselt. Bitte die Seite neu öffnen.", "The stick was removed or changed. Please reopen the page."));
+        long wimSize = new FileInfo(wim).Length;
+        if (Refusal(disk, wimSize, allowVirtual) is { } why) throw new IOException(why);
+        string sdi = RescueBootEntry.BootSdi() ?? throw new IOException(L.T("boot.sdi fehlt in Windows\\Boot.", "boot.sdi is missing in Windows\\Boot."));
+        var efiSource = EfiBootSource(catalog) ?? throw new IOException(L.T("Der UEFI-Startmanager von Windows wurde nicht gefunden.", "The Windows UEFI boot manager was not found."));
+        if (stamp.WinloadEfi.Length == 0) throw new IOException(L.T("Der UEFI-Lader fehlt in der Wiederherstellungsumgebung.", "The UEFI loader is missing in the recovery environment."));
+
+        // 1. Stick löschen und formatieren
+        string letter = FreeLetter() ?? throw new IOException(L.T("Kein Laufwerksbuchstabe frei.", "No drive letter available."));
+        log.Info(L.T($"Stick {disk.Model} ({Fmt.Bytes(disk.Size)}) löschen und als {letter} formatieren", $"Erasing stick {disk.Model} ({Fmt.Bytes(disk.Size)}) and formatting as {letter}"));
+        progress?.Report(new RunProgress(RunPhase.Prepare, 0, 0));
+        string size = disk.Size > MaxFat32 + (64L << 20) ? " size=" + (MaxFat32 >> 20).ToString(CultureInfo.InvariantCulture) : "";
+        string script = string.Join("\r\n",
+            "select disk " + disk.Number.ToString(CultureInfo.InvariantCulture),
+            "clean",
+            "convert mbr",
+            "create partition primary" + size,
+            "format fs=fat32 quick label=" + RescueNames.StickLabel,
+            "active",
+            "assign letter=" + letter[0],
+            "exit") + "\r\n";
+        string scriptFile = Path.Combine(Path.GetTempPath(), "gimbo-stick-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(scriptFile, script);
+        try
+        {
+            await SystemTools.RunCheckedAsync("diskpart.exe", ["/s", scriptFile], TimeSpan.FromMinutes(10), log, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            RescueImageBuilder.TryDelete(scriptFile);
+        }
+        string root = letter + "\\";
+        for (int i = 0; i < 40 && !Directory.Exists(root); i++) await Task.Delay(250, ct).ConfigureAwait(false);
+        if (!Directory.Exists(root)) throw new IOException(L.T($"Der formatierte Stick erscheint nicht als {letter}.", $"The formatted stick does not appear as {letter}."));
+
+        // 2. Startdateien (UEFI, wenn vorhanden auch BIOS)
+        string msBoot = Path.Combine(root, @"EFI\Microsoft\Boot");
+        CopyTree(efiSource.Folder, msBoot, f => !Path.GetFileName(f).StartsWith("BCD", StringComparison.OrdinalIgnoreCase));
+        string winBoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Boot");
+        if (!efiSource.FromEsp)
+        {
+            CopyTree(Path.Combine(winBoot, "Fonts"), Path.Combine(msBoot, "Fonts"), _ => true);
+            CopyTree(Path.Combine(winBoot, "Resources"), Path.Combine(msBoot, "Resources"), _ => true);
+        }
+        Directory.CreateDirectory(Path.Combine(root, @"EFI\Boot"));
+        File.Copy(efiSource.BootManager, Path.Combine(root, @"EFI\Boot\bootx64.efi"), true);
+        Directory.CreateDirectory(Path.Combine(root, "boot"));
+        File.Copy(sdi, Path.Combine(root, @"boot\boot.sdi"), true);
+        await WriteStoreAsync(Path.Combine(msBoot, "BCD"), stamp.WinloadEfi, log, ct).ConfigureAwait(false);
+        string pcat = Path.Combine(winBoot, @"PCAT\bootmgr");
+        if (File.Exists(pcat) && stamp.WinloadExe.Length > 0)
+        {
+            File.Copy(pcat, Path.Combine(root, "bootmgr"), true);
+            CopyTree(Path.Combine(winBoot, "Fonts"), Path.Combine(root, @"boot\Fonts"), _ => true);
+            await WriteStoreAsync(Path.Combine(root, @"boot\BCD"), stamp.WinloadExe, log, ct).ConfigureAwait(false);
+        }
+
+        // 3. Rettungs-Abbild (der größte Teil der Zeit), dann vom Stick zurücklesen und vergleichen
+        Directory.CreateDirectory(Path.Combine(root, "sources"));
+        string target = Path.Combine(root, @"sources\boot.wim");
+        log.Info(L.T($"Rettungs-Abbild auf den Stick schreiben ({Fmt.Bytes(wimSize)})", $"Writing rescue image to the stick ({Fmt.Bytes(wimSize)})"));
+        await CopyWriteThroughAsync(wim, target, (d, t) => progress?.Report(new RunProgress(RunPhase.Copy, d, t)), ct).ConfigureAwait(false);
+        log.Info(L.T("Stick prüfen", "Verifying stick"));
+        string a = RescueImageBuilder.HashFile(wim);
+        string b = HashUncached(target, (d, t) => progress?.Report(new RunProgress(RunPhase.Verify, d, t)), ct);
+        if (a != b) throw new IOException(L.T("Beim Zurücklesen vom Stick stimmten die Daten nicht. Der Stick ist vermutlich defekt.", "The data did not match when reading back from the stick. The stick is probably faulty."));
+        File.WriteAllText(Path.Combine(root, "Gimbo Backup Rettung.txt"), L.T(
+            "Rettungsstick von Gimbo Backup.\r\nZum Starten den PC einschalten und im Bootmenü (meist F12, F11 oder F8) diesen Stick wählen.\r\n",
+            "Gimbo Backup rescue stick.\r\nTo start, switch on the PC and choose this stick in the boot menu (usually F12, F11 or F8).\r\n"));
+        log.Info(L.T($"Rettungsstick {letter} fertig und geprüft.", $"Rescue stick {letter} ready and verified."));
+        return letter;
+    }
+
+    /// <summary>Eigenes Startmenü für den Stick: nur der Rettungs-Eintrag, ohne Wartezeit.</summary>
+    private static async Task WriteStoreAsync(string store, string winload, IRunLog? log, CancellationToken ct)
+    {
+        string e = RescueNames.BootEntryId, o = RescueNames.RamdiskOptionsId;
+        string ramdisk = $"ramdisk=[boot]\\sources\\boot.wim,{o}";
+        var to = TimeSpan.FromMinutes(1);
+        Task<string> B(params string[] a) => SystemTools.RunCheckedAsync("bcdedit.exe", ["/store", store, .. a], to, log, ct);
+        await SystemTools.RunCheckedAsync("bcdedit.exe", ["/createstore", store], to, log, ct).ConfigureAwait(false);
+        await B("/create", "{bootmgr}", "/d", "Gimbo Backup");
+        await B("/set", "{bootmgr}", "device", "boot");
+        await B("/set", "{bootmgr}", "timeout", "0");
+        await B("/create", o, "/d", RescueNames.EntryName, "/device");
+        await B("/set", o, "ramdisksdidevice", "boot");
+        await B("/set", o, "ramdisksdipath", @"\boot\boot.sdi");
+        await B("/create", e, "/d", RescueNames.EntryName, "/application", "osloader");
+        await B("/set", e, "device", ramdisk);
+        await B("/set", e, "osdevice", ramdisk);
+        await B("/set", e, "path", winload);
+        await B("/set", e, "systemroot", @"\Windows");
+        await B("/set", e, "winpe", "yes");
+        await B("/set", e, "detecthal", "yes");
+        await B("/set", "{bootmgr}", "default", e);
+        await B("/set", "{bootmgr}", "displayorder", e);
+    }
+
+    private sealed record EfiSource(string Folder, string BootManager, bool FromEsp);
+
+    /// <summary>
+    /// Startmanager, mit dem dieser PC gerade startet (EFI-Partition): passt sicher zu seinem Secure Boot. Sonst der aus Windows\Boot\EFI.
+    /// </summary>
+    private static EfiSource? EfiBootSource(DiskCatalogSnapshot catalog)
+    {
+        foreach (var d in catalog.Disks.Where(d => d.IsSystem))
+        {
+            foreach (var p in d.Partitions.Where(p => p.Role == PartitionRole.Efi && p.Volume != null))
+            {
+                try
+                {
+                    string folder = Path.Combine(p.Volume!.GuidPath, @"EFI\Microsoft\Boot");
+                    string mgr = Path.Combine(folder, "bootmgfw.efi");
+                    if (File.Exists(mgr)) return new EfiSource(folder, mgr, true);
+                }
+                catch
+                {
+                    // EFI-Partition nicht lesbar: auf Windows\Boot ausweichen
+                }
+            }
+        }
+        string win = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Boot\EFI");
+        string m = Path.Combine(win, "bootmgfw.efi");
+        return File.Exists(m) ? new EfiSource(win, m, false) : null;
+    }
+
+    private static void CopyTree(string from, string to, Func<string, bool> include)
+    {
+        if (!Directory.Exists(from)) return;
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from))
+            if (include(f)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+        foreach (var d in Directory.GetDirectories(from))
+            CopyTree(d, Path.Combine(to, Path.GetFileName(d)), include);
+    }
+
+    private static async Task CopyWriteThroughAsync(string from, string to, Action<long, long> progress, CancellationToken ct)
+    {
+        const int Buffer = 4 << 20;
+        await using var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, Buffer, FileOptions.SequentialScan | FileOptions.Asynchronous);
+        await using var dst = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, Buffer, FileOptions.WriteThrough | FileOptions.Asynchronous);
+        long total = src.Length, done = 0;
+        dst.SetLength(total);
+        var buf = new byte[Buffer];
+        int n;
+        while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+        {
+            await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+            done += n;
+            progress(done, total);
+        }
+        await dst.FlushAsync(ct).ConfigureAwait(false);
+        dst.Flush(true);
+    }
+
+    /// <summary>SHA-256 einer Datei, am Zwischenspeicher vorbei vom Gerät gelesen (FILE_FLAG_NO_BUFFERING).</summary>
+    private static unsafe string HashUncached(string path, Action<long, long> progress, CancellationToken ct)
+    {
+        const int Chunk = 4 << 20;
+        using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, (FileOptions)0x20000000);
+        long total = RandomAccess.GetLength(h), pos = 0;
+        using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        void* mem = NativeMemory.AlignedAlloc(Chunk, 4096);
+        try
+        {
+            var span = new Span<byte>(mem, Chunk);
+            while (pos < total)
+            {
+                ct.ThrowIfCancellationRequested();
+                int n = RandomAccess.Read(h, span, pos);
+                if (n <= 0) break;
+                int use = (int)Math.Min(n, total - pos);
+                sha.AppendData(span[..use]);
+                pos += use;
+                progress(pos, total);
+            }
+        }
+        finally
+        {
+            NativeMemory.AlignedFree(mem);
+        }
+        return Convert.ToHexString(sha.GetHashAndReset());
+    }
+
+    private static string? FreeLetter()
+    {
+        uint used = Native.GetLogicalDrives();
+        for (int i = 25; i >= 3; i--)
+            if ((used & (1u << i)) == 0) return (char)('A' + i) + ":";
+        return null;
+    }
+}

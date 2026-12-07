@@ -19,4 +19,5 @@
 - Retention by days, weeks, months and years, pin snapshots, verification after every backup
 - Mirror, update or two-way folders, with versions folder and a safety brake for unusually many deletions
 - Restore: browse a snapshot as a drive, write back a partition or disk, export as VHDX
+- Rescue: rescue stick and boot entry “Gimbo Backup Rescue” bring Windows back even if it no longer starts or the disk has been replaced
 - Schedule, real time, idle and “as soon as the target is connected”, gentle in the background, notifications also to your phone

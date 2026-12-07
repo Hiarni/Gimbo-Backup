@@ -66,4 +66,28 @@
     <ProjectReference Include="..\GimboBackup.Core\GimboBackup.Core.csproj" />
   </ItemGroup>
 
+  <!--
+    Rettungswerkzeug (eigenständige EXE für die Windows-Wiederherstellungsumgebung) mit in die EXE packen. Veröffentlicht wird nur,
+    wenn sich Werkzeug oder Kern geändert haben (das dauert etwas).
+  -->
+  <PropertyGroup>
+    <RescueProject>..\GimboBackup.Rescue\GimboBackup.Rescue.csproj</RescueProject>
+    <RescuePublishDir>$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)rescue\$(Configuration)\</RescuePublishDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RescueInputs Include="..\GimboBackup.Rescue\**\*.cs;..\GimboBackup.Rescue\*.csproj;..\GimboBackup.Rescue\app.manifest;..\GimboBackup.Core\**\*.cs;..\GimboBackup.Core\*.csproj" Exclude="..\**\obj\**;..\**\bin\**" />
+  </ItemGroup>
+
+  <Target Name="PublishRescueTool" BeforeTargets="BeforeBuild" Inputs="@(RescueInputs)" Outputs="$(RescuePublishDir)GimboRescue.exe">
+    <MSBuild Projects="$(RescueProject)" Targets="Restore" RemoveProperties="PublishReadyToRun;OutDir;OutputPath;TargetFramework;SelfContained" Properties="Configuration=Release;RuntimeIdentifier=win-x64;MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
+    <MSBuild Projects="$(RescueProject)" Targets="Publish" RemoveProperties="PublishReadyToRun;OutDir;OutputPath;TargetFramework;SelfContained" Properties="Configuration=Release;RuntimeIdentifier=win-x64;PublishDir=$(RescuePublishDir)" />
+  </Target>
+
+  <Target Name="EmbedRescueTool" BeforeTargets="PrepareForBuild" AfterTargets="PublishRescueTool">
+    <ItemGroup>
+      <EmbeddedResource Include="$(RescuePublishDir)GimboRescue.exe" LogicalName="GimboRescue.exe" Condition="Exists('$(RescuePublishDir)GimboRescue.exe')" />
+    </ItemGroup>
+  </Target>
+
 </Project>

@@ -1,0 +1,217 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using GimboBackup.Core.Disks;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Rescue;
+
+/// <summary>
+/// Baut das Rettungs-Abbild: Kopie der Windows-Wiederherstellungsumgebung, darin das Rettungswerkzeug, das statt des
+/// Wiederherstellungsmenüs startet. Arbeitet mit DISM in einem eigenen Ordner; das Original von Windows bleibt unberührt.
+/// Ein fertiges Abbild wird wiederverwendet, solange Quelle, Werkzeug und Einstellungen gleich sind.
+/// </summary>
+public sealed class RescueImageBuilder(string workDir)
+{
+    public string WorkDir { get; } = workDir;
+
+    public string WimPath => Path.Combine(WorkDir, "boot.wim");
+
+    private string StampPath => Path.Combine(WorkDir, "boot.json");
+
+    private string MountDir => Path.Combine(WorkDir, "mount");
+
+    private string TempWim => Path.Combine(WorkDir, "boot.tmp.wim");
+
+    private static readonly TimeSpan DismTimeout = TimeSpan.FromMinutes(30);
+
+    /// <summary>Standard-Arbeitsordner (ohne Leerzeichen, für DISM und den Starteintrag unproblematisch).</summary>
+    public static string DefaultWorkDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GimboBackup", "Rettung");
+
+    /// <summary>Liefert ein aktuelles Abbild (baut es, wenn nötig). Fortschritt 0 bis 1 in <see cref="RunProgress.Fraction"/>.</summary>
+    public async Task<RescueBuildStamp> EnsureAsync(string toolExe, RescueConfig config, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct)
+    {
+        var winre = WinRe.Locate();
+        if (!winre.Found || winre.WimPath == null) throw new IOException(winre.Note);
+        var src = new FileInfo(winre.WimPath);
+        var stamp = new RescueBuildStamp
+        {
+            SourceSize = src.Length,
+            SourceTime = src.LastWriteTimeUtc,
+            ToolHash = HashFile(toolExe),
+            ConfigHash = HashConfig(config),
+        };
+        if (ReadStamp() is { } old && File.Exists(WimPath) && old.SourceSize == stamp.SourceSize && old.SourceTime == stamp.SourceTime
+            && old.ToolHash == stamp.ToolHash && old.ConfigHash == stamp.ConfigHash && old.WinloadEfi.Length + old.WinloadExe.Length > 0)
+        {
+            log.Info(L.T("Rettungs-Abbild ist aktuell, wird wiederverwendet.", "Rescue image is up to date and reused."));
+            progress?.Report(new RunProgress(RunPhase.Done, 1, 1));
+            return old;
+        }
+
+        Directory.CreateDirectory(WorkDir);
+        long need = src.Length * 2 + (400L << 20);
+        string root = Path.GetPathRoot(WorkDir)!;
+        if (Native.GetDiskFreeSpaceEx(root, out ulong free, out _, out _) && (long)free < need)
+            throw new IOException(L.T($"Zu wenig Platz auf {root.TrimEnd('\\')}: für die Rettung werden etwa {Fmt.Bytes(need)} vorübergehend gebraucht.",
+                                      $"Not enough space on {root.TrimEnd('\\')}: the rescue temporarily needs about {Fmt.Bytes(need)}."));
+
+        await DiscardStaleMountAsync(log, ct).ConfigureAwait(false);
+        TryDelete(TempWim);
+
+        // 1. Kopie der Wiederherstellungsumgebung (0–25 %)
+        log.Info(L.T($"Windows-Wiederherstellungsumgebung kopieren ({Fmt.Bytes(src.Length)})", $"Copying Windows recovery environment ({Fmt.Bytes(src.Length)})"));
+        await CopyWithProgressAsync(src.FullName, TempWim, (d, t) => progress?.Report(new RunProgress(RunPhase.Copy, d / 4, t)), ct).ConfigureAwait(false);
+        File.SetAttributes(TempWim, FileAttributes.Normal);
+
+        // 2. Einhängen (25–45 %)
+        progress?.Report(new RunProgress(RunPhase.Prepare, 25, 100));
+        Directory.CreateDirectory(MountDir);
+        string dismLog = Path.Combine(WorkDir, "dism.log");
+        await SystemTools.RunCheckedAsync("dism.exe", ["/English", "/Mount-Image", "/ImageFile:" + TempWim, "/Index:1", "/MountDir:" + MountDir, "/LogPath:" + dismLog],
+            DismTimeout, log, ct).ConfigureAwait(false);
+        bool committed = false;
+        try
+        {
+            // 3. Werkzeug und Start einbauen (45–50 %)
+            progress?.Report(new RunProgress(RunPhase.Copy, 45, 100));
+            string folder = Path.Combine(MountDir, RescueNames.ImageFolder);
+            Directory.CreateDirectory(folder);
+            WritePrivileged(Path.Combine(folder, RescueNames.ToolExe), File.ReadAllBytes(toolExe));
+            WritePrivileged(Path.Combine(folder, RescueNames.ConfigFile), config.ToJson());
+            // Statt des Wiederherstellungsmenüs startet das Rettungswerkzeug; das Menü bleibt von dort aus erreichbar.
+            WritePrivileged(Path.Combine(MountDir, "Windows", "System32", "winpeshl.ini"),
+                Encoding.ASCII.GetBytes("[LaunchApps]\r\n%SYSTEMDRIVE%\\" + RescueNames.ImageFolder + "\\" + RescueNames.ToolExe + "\r\n"));
+            stamp.WinloadEfi = FirstExisting(MountDir, @"Windows\System32\winload.efi", @"Windows\System32\boot\winload.efi") ?? "";
+            stamp.WinloadExe = FirstExisting(MountDir, @"Windows\System32\winload.exe", @"Windows\System32\boot\winload.exe") ?? "";
+            if (stamp.WinloadEfi.Length + stamp.WinloadExe.Length == 0)
+                throw new IOException(L.T("In der Wiederherstellungsumgebung fehlt der Windows-Lader (winload).", "The Windows loader (winload) is missing in the recovery environment."));
+
+            // 4. Übernehmen (50–100 %)
+            progress?.Report(new RunProgress(RunPhase.Commit, 50, 100));
+            log.Info(L.T("Rettungs-Abbild schreiben", "Writing rescue image"));
+            await SystemTools.RunCheckedAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Commit", "/LogPath:" + dismLog],
+                DismTimeout, log, ct).ConfigureAwait(false);
+            committed = true;
+        }
+        finally
+        {
+            if (!committed)
+                await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, CancellationToken.None).ConfigureAwait(false);
+        }
+        TryDeleteDir(MountDir);
+        File.Move(TempWim, WimPath, overwrite: true);
+        File.WriteAllBytes(StampPath, JsonSerializer.SerializeToUtf8Bytes(stamp, RescueJson.Default.RescueBuildStamp));
+        log.Info(L.T($"Rettungs-Abbild fertig ({Fmt.Bytes(new FileInfo(WimPath).Length)})", $"Rescue image ready ({Fmt.Bytes(new FileInfo(WimPath).Length)})"));
+        progress?.Report(new RunProgress(RunPhase.Done, 100, 100));
+        return stamp;
+    }
+
+    /// <summary>Gebautes Abbild und Arbeitsordner entfernen (Starteintrag und Stick haben eigene Kopien).</summary>
+    public async Task CleanAsync(IRunLog? log)
+    {
+        await DiscardStaleMountAsync(log, CancellationToken.None).ConfigureAwait(false);
+        TryDeleteDir(WorkDir);
+    }
+
+    private RescueBuildStamp? ReadStamp()
+    {
+        try { return File.Exists(StampPath) ? JsonSerializer.Deserialize(File.ReadAllBytes(StampPath), RescueJson.Default.RescueBuildStamp) : null; }
+        catch { return null; }
+    }
+
+    /// <summary>Ein abgebrochener Lauf kann das Abbild eingehängt zurücklassen: verwerfen, sonst scheitert das nächste Einhängen.</summary>
+    private async Task DiscardStaleMountAsync(IRunLog? log, CancellationToken ct)
+    {
+        if (!Directory.Exists(MountDir)) return;
+        if (Directory.EnumerateFileSystemEntries(MountDir).Any())
+        {
+            log.Info(L.T("Altes eingehängtes Rettungs-Abbild verwerfen", "Discarding old mounted rescue image"));
+            var r = await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, ct).ConfigureAwait(false);
+            if (!r.Ok) await SystemTools.RunAsync("dism.exe", ["/English", "/Cleanup-Mountpoints"], DismTimeout, ct).ConfigureAwait(false);
+            if (Directory.EnumerateFileSystemEntries(MountDir).Any())
+                throw new IOException(L.T("Ein altes Rettungs-Abbild ist noch eingehängt. Bitte den PC neu starten und es dann noch einmal versuchen.",
+                                          "An old rescue image is still mounted. Please restart the PC and try again."));
+        }
+        TryDeleteDir(MountDir);
+    }
+
+    private static string? FirstExisting(string root, params string[] rel)
+    {
+        foreach (var r in rel)
+            if (File.Exists(Path.Combine(root, r))) return "\\" + r;
+        return null;
+    }
+
+    /// <summary>
+    /// Schreibt eine Datei auch dort, wo das Abbild nur TrustedInstaller Schreibrechte gibt: mit dem Wiederherstellungs-Recht
+    /// (FILE_FLAG_BACKUP_SEMANTICS) gilt die Zugriffsliste nicht.
+    /// </summary>
+    internal static unsafe void WritePrivileged(string path, byte[] data)
+    {
+        try
+        {
+            File.WriteAllBytes(path, data);
+            return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        Native.EnsureBackupPrivileges();
+        const uint GENERIC_WRITE = 0x40000000, CREATE_ALWAYS = 2, FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+        using var h = Native.CreateFile(@"\\?\" + Path.GetFullPath(path), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_FLAG_BACKUP_SEMANTICS, 0);
+        if (h.IsInvalid) throw Native.Error(path);
+        using var fs = new FileStream(h, FileAccess.Write);
+        fs.Write(data);
+    }
+
+    internal static async Task CopyWithProgressAsync(string from, string to, Action<long, long>? progress, CancellationToken ct)
+    {
+        const int Buffer = 4 << 20;
+        await using var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, Buffer, FileOptions.SequentialScan | FileOptions.Asynchronous);
+        await using var dst = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, Buffer, FileOptions.Asynchronous);
+        long total = src.Length, done = 0;
+        dst.SetLength(total);
+        var buf = new byte[Buffer];
+        int n;
+        while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+        {
+            await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+            done += n;
+            progress?.Invoke(done, total);
+        }
+        await dst.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    internal static string HashFile(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(fs));
+    }
+
+    private static string HashConfig(RescueConfig config)
+    {
+        var created = config.Created;
+        config.Created = default;
+        try { return Convert.ToHexString(SHA256.HashData(config.ToJson())); }
+        finally { config.Created = created; }
+    }
+
+    internal static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); } } catch { }
+    }
+
+    internal static void TryDeleteDir(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path)) return;
+            foreach (var f in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(path, true);
+        }
+        catch { }
+    }
+}

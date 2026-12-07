@@ -352,9 +352,15 @@ public sealed partial class MainViewModel
 
     public ObservableCollection<VolumeChoice> RescueSticks { get; } = new();
 
+    private string? _rescueSource;
+
     public string RescueCreatedText => Settings.RescueCreated == default
         ? L.T("Noch kein Rettungsstick erstellt", "No rescue stick created yet")
-        : L.T($"Zuletzt erstellt {JobViewModel.Relative(Settings.RescueCreated)}", $"Last created {JobViewModel.Relative(Settings.RescueCreated)}");
+        : L.T($"Zuletzt erstellt {JobViewModel.Relative(Settings.RescueCreated)}", $"Last created {JobViewModel.Relative(Settings.RescueCreated)}")
+          + (RescueStickOutdated ? L.T(" · Windows hat seine Wiederherstellungsumgebung seitdem erneuert, bitte neu erstellen", " · Windows has renewed its recovery environment since, please create it again") : "");
+
+    /// <summary>Die Wiederherstellungsumgebung von Windows hat sich seit dem Erstellen des Sticks geändert.</summary>
+    public bool RescueStickOutdated => Settings.RescueCreated != default && Settings.RescueSource != null && _rescueSource != null && Settings.RescueSource != _rescueSource;
 
     public async Task OpenRescuePageAsync()
     {
@@ -369,6 +375,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(RescueBootEntry));
             WinReAvailable = st.WinReAvailable;
             RescueNote = st.WinReNote;
+            _rescueSource = st.Source;
         }
         catch (Exception ex)
         {
@@ -401,6 +408,7 @@ public sealed partial class MainViewModel
         if (r?.Outcome == RunOutcome.Success)
         {
             Settings.RescueCreated = DateTime.Now;
+            Settings.RescueSource = _rescueSource ?? (await RescueBuilder.StateAsync()).Source;
             Settings.Save();
             OnPropertyChanged(nameof(RescueCreatedText));
         }

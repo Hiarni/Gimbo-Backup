@@ -8,7 +8,7 @@
 
 **Sichert Windows und deine Ordner in einem Programm: System-Abbild und Ordner-Abgleich.**
 
-Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, ergänzen oder in beide Richtungen · Versionen · Zeitplan, Echtzeit und USB-Platte · Dateien einzeln zurückholen
+Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, ergänzen oder in beide Richtungen · Versionen · Zeitplan, Echtzeit und USB-Platte · Dateien einzeln zurückholen · Rettungsstick
 
 [Download](../../releases) · [Schnellstart](#schnellstart) · [Funktionen](#funktionen) · [Änderungen](CHANGELOG.md)
 
@@ -36,15 +36,17 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Prüfung** | Nach jeder Sicherung werden die neuen Daten geprüft, in einstellbarem Abstand der ganze Speicher |
 | **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen, mehrere Ordnerpaare je Aufgabe, Filter. Gelöschtes und Überschriebenes kommt erst in den Versionsordner. Geöffnete Dateien werden über eine Schattenkopie gelesen |
 | **Sicherheitsbremse** | Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach. Ein automatischer Lauf ändert dann nichts |
+| **Rettung** | Rettungsstick oder Starteintrag „Gimbo Backup Rettung“ im Bootmenü: startet eine schlanke Windows-Umgebung, findet die Sicherungen auf allen Platten (auch im Netzwerk, BitLocker-Laufwerke lassen sich entsperren) und schreibt Windows zurück, auch auf eine neue Platte |
 | **Zurückholen** | Einen Stand als Laufwerk einbinden und Dateien einzeln herauskopieren, eine Partition oder ganze Platte zurückschreiben (mit Sicherheitsprüfung vorher und Prüfung danach) oder als VHDX ausgeben. Ältere Fassungen von Ordnern öffnen |
 | **Automatik** | Täglich, wöchentlich, monatlich, alle paar Stunden, beim Anmelden, im Leerlauf, in Echtzeit oder sobald das Ziel angeschlossen wird. Über die Windows-Aufgabenplanung ohne Rückfrage nach Administratorrechten, verpasste Termine werden nachgeholt |
 | **Schonend** | Automatische Läufe mit niedriger Priorität, Pause im Akkubetrieb, bei Vollbild oder solange jemand am PC arbeitet, mehrere Aufgaben gleichzeitig oder nacheinander, danach auf Wunsch Energiesparen oder Herunterfahren |
 | **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
 | **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Befehlszeile |
 
-**Rettung:** Ein Rettungsstick und der Starteintrag „Gimbo Backup Rettung“ folgen in einer der nächsten Versionen. Damit lässt sich
-das System zurückschreiben, wenn Windows nicht mehr startet. Bis dahin lassen sich Abbilder durchsuchen, auf eine andere Platte
-zurückschreiben oder als VHDX ausgeben.
+**Rettung bereitlegen:** Unter *Rettung* einmal einen USB-Stick einrichten (ab 1 GB) oder den Starteintrag einschalten. Im Notfall
+den PC davon starten (Bootmenü, meist F12, F11 oder F8), Sicherung und Stand wählen, Zielplatte bestätigen, fertig. Die Rettung baut
+auf der Wiederherstellungsumgebung von Windows auf und bringt so die Treiber dieses PCs mit. Ist Windows mit BitLocker verschlüsselt,
+bitte den Stick nehmen.
 
 ## Screenshots
 

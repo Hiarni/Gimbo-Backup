@@ -19,4 +19,5 @@
 - Aufbewahrung nach Tagen, Wochen, Monaten und Jahren, Stände anheften, Prüfung nach jeder Sicherung
 - Ordner spiegeln, ergänzen oder in beide Richtungen, mit Versionsordner und Sicherheitsbremse bei ungewöhnlich vielen Löschungen
 - Zurückholen: Stand als Laufwerk durchsuchen, Partition oder Platte zurückschreiben, als VHDX ausgeben
+- Rettung: Rettungsstick und Starteintrag „Gimbo Backup Rettung“ holen Windows zurück, auch wenn es nicht mehr startet oder die Platte getauscht ist
 - Zeitplan, Echtzeit, Leerlauf und „sobald das Ziel angeschlossen wird“, schonend im Hintergrund, Hinweise auch aufs Handy

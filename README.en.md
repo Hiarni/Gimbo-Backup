@@ -8,7 +8,7 @@
 
 **Backs up Windows and your folders in one program: system image and folder sync.**
 
-Image of the running Windows · only new data is stored · mirror, update or two-way folders · versions · schedule, real time and USB drive · restore single files
+Image of the running Windows · only new data is stored · mirror, update or two-way folders · versions · schedule, real time and USB drive · restore single files · rescue stick
 
 [Download](../../releases) · [Quick start](#quick-start) · [Features](#features) · [Changelog](CHANGELOG.en.md)
 
@@ -36,14 +36,16 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Verification** | After every backup the new data is verified, the whole store at an adjustable interval |
 | **Folder sync** | Mirror, update or two-way, several folder pairs per task, filters. Deleted and overwritten files go to the versions folder first. Open files are read through a shadow copy |
 | **Safety brake** | If a run would delete an unusual amount, Gimbo asks first. An automatic run then changes nothing |
+| **Rescue** | Rescue stick or the boot entry “Gimbo Backup Rescue” in the boot menu: starts a lean Windows environment, finds the backups on all disks (also on the network, BitLocker drives can be unlocked) and writes Windows back, even to a new disk |
 | **Restore** | Mount a snapshot as a drive and copy single files, write back a partition or a whole disk (safety check before, verification after) or export it as VHDX. Open older versions of folders |
 | **Automation** | Daily, weekly, monthly, every few hours, at sign-in, when idle, in real time or as soon as the target is connected. Through Windows Task Scheduler without an administrator prompt, missed runs are caught up |
 | **Gentle** | Automatic runs at low priority, pause on battery, in full screen or while someone is using the PC, several tasks at once or one after another, then sleep or shut down if you like |
 | **Notifications** | Windows notifications, reminders for overdue backups, optionally to your phone. History of all runs with log |
 | **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), command line |
 
-**Rescue:** A rescue USB stick and the boot entry “Gimbo Backup Rescue” follow in one of the next versions. They let you write the
-system back when Windows no longer starts. Until then, images can be browsed, written back to another disk or exported as VHDX.
+**Prepare the rescue:** Under *Rescue*, set up a USB stick once (from 1 GB) or turn on the boot entry. In an emergency, boot the PC
+from it (boot menu, usually F12, F11 or F8), choose backup and restore point, confirm the target disk, done. The rescue is built on
+the Windows recovery environment and so brings this PC's drivers along. If Windows is encrypted with BitLocker, please use the stick.
 
 ## Screenshots
 

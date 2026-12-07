@@ -102,6 +102,9 @@ public sealed class AppSettings
     /// <summary>Wann das Rettungsmedium zuletzt erstellt wurde (Hinweis, wenn Windows seitdem groß aktualisiert wurde).</summary>
     public DateTime RescueCreated { get; set; }
 
+    /// <summary>Stand der Windows-Wiederherstellungsumgebung beim Erstellen des Sticks (Größe und Zeit), um eine Erneuerung zu erkennen.</summary>
+    public string? RescueSource { get; set; }
+
     // ---------------- Fenster ----------------
 
     public Guid? LastJob { get; set; }

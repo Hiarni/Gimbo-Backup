@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Rettungswerkzeug: läuft in der Windows-Wiederherstellungsumgebung (WinRE), dort gibt es kein .NET. Darum eigenständig
+    (self-contained), auf das Nötige gekürzt (trimmed) und als eine Datei. Die App bettet die fertige EXE ein und baut sie beim
+    Erstellen von Starteintrag oder Rettungsstick in eine Kopie von WinRE ein.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>GimboRescue</AssemblyName>
+    <RootNamespace>GimboBackup.Rescue</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Gimbo Backup</Product>
+    <AssemblyTitle>Gimbo Backup Rettung</AssemblyTitle>
+    <Company>Hiarni</Company>
+    <Copyright>Copyright © 2026 Hiarni</Copyright>
+    <ApplicationIcon>..\GimboBackup.App\Assets\GimboBackup.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <IsAotCompatible>true</IsAotCompatible>
+    <DebugType>none</DebugType>
+    <!-- WinRE bringt kein ICU mit: Sprach- und Zahlenformate über die Windows-eigenen NLS-Funktionen -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <EventSourceSupport>false</EventSourceSupport>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GimboBackup.Core\GimboBackup.Core.csproj" />
+  </ItemGroup>
+
+</Project>
