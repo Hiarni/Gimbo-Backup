@@ -23,7 +23,10 @@ public sealed partial class MainViewModel
         (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(App).Assembly)?.InformationalVersion
          ?? typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?").Split('+')[0];
 
-    /// <summary>Reiter der Einstellungen: 0 Allgemein, 1 Sichern, 2 Hinweise, 3 Über.</summary>
+    /// <summary>
+    /// Offener Reiter der Einstellungen (0 Start und Fenster, 1 Arbeitsweise, 2 Hinweise und Darstellung, 3 Updates und Info).
+    /// Bleibt nur, solange Gimbo läuft, und wird nicht gespeichert: nach jedem Start beginnen die Einstellungen beim ersten Reiter.
+    /// </summary>
     [ObservableProperty] private int _settingsTab;
 
     // ---------------- Zusammengefasste Auswahl (ein Feld statt mehrerer Schalter) ----------------
@@ -54,18 +57,35 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>Updates: 0 automatisch installieren, 1 nur melden, 2 nicht suchen.</summary>
-    public int UpdateModeIndex
+    /// <summary>Einmal am Tag auf GitHub nach einer neuen Version sehen.</summary>
+    public bool UpdateCheck
     {
-        get => !Settings.UpdateCheck ? 2 : Settings.AutoUpdate ? 0 : 1;
+        get => Settings.UpdateCheck;
         set
         {
-            Settings.UpdateCheck = value < 2;
-            Settings.AutoUpdate = value == 0;
+            Settings.UpdateCheck = value;
             Settings.Save();
             OnPropertyChanged();
         }
     }
+
+    /// <summary>Gefundene Versionen ohne Rückfrage installieren (sobald kein Lauf aktiv ist, mit geprüfter Prüfsumme).</summary>
+    public bool AutoInstallUpdates
+    {
+        get => Settings.AutoUpdate;
+        set
+        {
+            Settings.AutoUpdate = value;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Fenster auf die ursprüngliche Größe und mittig auf seinen Bildschirm zurücksetzen (erledigt das Fenster).</summary>
+    public event Action? ResetWindowRequested;
+
+    [RelayCommand]
+    private void ResetWindow() => ResetWindowRequested?.Invoke();
 
     // ---------------- Darstellung ----------------
 

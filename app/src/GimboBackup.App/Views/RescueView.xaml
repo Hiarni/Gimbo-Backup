@@ -52,17 +52,21 @@
             <c:UiInfoBar Margin="0,0,0,12" Symbol="Info24" Text="{Binding RescueStatus}" Tone="Info" Visibility="{Binding RescueBusy, Converter={StaticResource NotVis}}" />
 
             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Starteintrag auf diesem PC', 'Boot entry on this PC'}" />
-            <c:SettingCard Description="{l:T 'Fügt dem Bootmenü von Windows den Eintrag „Gimbo Backup Rettung“ hinzu (etwa 600 MB auf der Systemplatte), die Auswahl erscheint dann 5 Sekunden lang beim Einschalten. Am schnellsten, solange die Platte selbst noch funktioniert. Ist Windows mit BitLocker verschlüsselt, bitte den Rettungsstick nehmen.', 'Adds the entry “Gimbo Backup Rescue” to the Windows boot menu (about 600 MB on the system disk); the choice then appears for 5 seconds at startup. Fastest, as long as the disk itself still works. If Windows is encrypted with BitLocker, please use the rescue stick.'}" Header="{l:T 'Rettung im Bootmenü', 'Rescue in the boot menu'}" Icon="Power24" IsEnabled="{Binding RescueBusy, Converter={StaticResource Not}}" Tone="Accent">
-                <ui:ToggleSwitch IsChecked="{Binding RescueBootEntry}" />
-            </c:SettingCard>
+            <c:SettingGroup>
+                <c:SettingCard Description="{l:T 'Eintrag „Gimbo Backup Rettung“ beim Einschalten, etwa 600 MB auf der Systemplatte.', 'Entry “Gimbo Backup Rescue” at startup, about 600 MB on the system disk.'}" Header="{l:T 'Rettung im Bootmenü', 'Rescue in the boot menu'}" Help="{l:T 'Die Auswahl erscheint dann 5 Sekunden lang beim Einschalten. Am schnellsten, solange die Platte selbst noch funktioniert. Ist Windows mit BitLocker verschlüsselt, bitte den Rettungsstick nehmen.', 'The choice then appears for 5 seconds at startup. Fastest, as long as the disk itself still works. If Windows is encrypted with BitLocker, please use the rescue stick.'}" Icon="Power24" IsEnabled="{Binding RescueBusy, Converter={StaticResource Not}}">
+                    <ui:ToggleSwitch IsChecked="{Binding RescueBootEntry}" />
+                </c:SettingCard>
+            </c:SettingGroup>
 
             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Rettungsstick', 'Rescue stick'}" />
-            <c:SettingCard Description="{Binding RescueCreatedText}" Header="{l:T 'USB-Stick als Rettungsstick einrichten', 'Set up a USB stick as rescue stick'}" Icon="UsbStick24" IsEnabled="{Binding RescueBusy, Converter={StaticResource Not}}" Tone="Warn">
-                <StackPanel Orientation="Horizontal">
-                    <ComboBox Width="250" Margin="0,0,8,0" DisplayMemberPath="Display" ItemsSource="{Binding RescueSticks}" SelectedItem="{Binding RescueStick}" />
-                    <ui:Button Appearance="Primary" Command="{Binding CreateRescueUsbCommand}" Content="{l:T 'Erstellen', 'Create'}" Icon="{ui:SymbolIcon Flash24}" />
-                </StackPanel>
-            </c:SettingCard>
+            <c:SettingGroup>
+                <c:SettingCard Description="{Binding RescueCreatedText}" Header="{l:T 'USB-Stick als Rettungsstick einrichten', 'Set up a USB stick as rescue stick'}" Icon="UsbStick24" IsEnabled="{Binding RescueBusy, Converter={StaticResource Not}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ComboBox Width="250" Margin="0,0,8,0" DisplayMemberPath="Display" ItemsSource="{Binding RescueSticks}" SelectedItem="{Binding RescueStick}" />
+                        <ui:Button Appearance="Primary" Command="{Binding CreateRescueUsbCommand}" Content="{l:T 'Erstellen', 'Create'}" Icon="{ui:SymbolIcon Flash24}" />
+                    </StackPanel>
+                </c:SettingCard>
+            </c:SettingGroup>
             <TextBlock Margin="2,4,0,0" Style="{StaticResource Faint}" Text="{l:T 'Ab 1 GB. Der Stick wird dabei gelöscht. Er startet jeden PC mit UEFI, auch einen neuen, und hält ein paar Jahre: Hat Windows seine Wiederherstellungsumgebung seitdem erneuert, zeigt Gimbo es hier an.', 'From 1 GB. The stick is erased. It boots any UEFI PC, even a new one, and lasts for years: if Windows has renewed its recovery environment since, Gimbo shows it here.'}" TextWrapping="Wrap" />
             <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{l:T 'Kein Stick in der Liste? Stecke ihn ein, die Liste aktualisiert sich beim nächsten Öffnen der Seite.', 'No stick in the list? Plug it in, the list refreshes the next time you open this page.'}" TextWrapping="Wrap" Visibility="{Binding RescueSticks.Count, Converter={x:Static c:UiConverters.ZeroVisible}}" />
         </StackPanel>

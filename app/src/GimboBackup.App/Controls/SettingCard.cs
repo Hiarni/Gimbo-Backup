@@ -52,4 +52,50 @@ public sealed class SettingCard : ContentControl
         get => (bool)GetValue(WideProperty);
         set => SetValue(WideProperty, value);
     }
+
+    /// <summary>Steht in einer <see cref="SettingGroup"/>: als Zeile mit Trennlinie statt als eigene Karte (geerbt).</summary>
+    public static readonly DependencyProperty GroupedProperty =
+        SettingGroup.GroupedProperty.AddOwner(typeof(SettingCard),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+
+    public bool Grouped
+    {
+        get => (bool)GetValue(GroupedProperty);
+        set => SetValue(GroupedProperty, value);
+    }
+
+    /// <summary>Hängt von der Zeile darüber ab: eingerückt, ohne Symbol.</summary>
+    public static readonly DependencyProperty SubProperty =
+        DependencyProperty.Register(nameof(Sub), typeof(bool), typeof(SettingCard), new PropertyMetadata(false));
+
+    public bool Sub
+    {
+        get => (bool)GetValue(SubProperty);
+        set => SetValue(SubProperty, value);
+    }
+
+    /// <summary>Ausführliche Erklärung: erscheint als Tooltip über der ganzen Zeile, ein kleines Info-Symbol zeigt, dass es sie gibt.</summary>
+    public static readonly DependencyProperty HelpProperty =
+        DependencyProperty.Register(nameof(Help), typeof(string), typeof(SettingCard), new PropertyMetadata("", OnHelpChanged));
+
+    public string Help
+    {
+        get => (string)GetValue(HelpProperty);
+        set => SetValue(HelpProperty, value);
+    }
+
+    private static void OnHelpChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var card = (SettingCard)d;
+        if (e.NewValue is string { Length: > 0 } text)
+        {
+            card.ToolTip = new System.Windows.Controls.ToolTip
+            {
+                Content = new System.Windows.Controls.TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 },
+            };
+            ToolTipService.SetShowDuration(card, 60000);
+            ToolTipService.SetInitialShowDelay(card, 350);
+        }
+        else card.ClearValue(ToolTipProperty);
+    }
 }

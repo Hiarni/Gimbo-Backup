@@ -11,7 +11,11 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <!--  Aufbau wie die Einstellungen des Gimbo Converter: Kopf, Reiter mit Trennlinie, je Reiter Gruppen mit Karten über die volle Breite  -->
+    <!--
+        Aufbau wie die Einstellungen von Gimbo Converter und Gimbo Defragger: Kopf, Reiter mit Trennlinie, je Reiter Gruppen.
+        Was unter einer Überschrift steht, liegt in einem Kasten (SettingGroup) als Zeilen mit Trennlinie und grauem Symbol;
+        abhängige Einstellungen sind eingerückt (Sub). Längere Erklärungen stehen im Tooltip (Help).
+    -->
     <UserControl.Resources>
         <!--  Eine mittige Spalte: schmal füllt sie das Fenster, auf Breitbild bleibt sie lesbar breit und mittig  -->
         <sys:Double x:Key="ColumnWidth">1000</sys:Double>
@@ -34,20 +38,27 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Start', 'Startup'}" />
-                        <c:SettingCard Description="{l:T 'Beim Anmelden, ohne Rückfrage der Benutzerkontensteuerung. Nötig für Echtzeit, Leerlauf und „Ziel angeschlossen“.', 'At sign-in, without a User Account Control prompt. Needed for real time, idle and “target connected”.'}" Header="{l:T 'Mit Windows starten', 'Start with Windows'}" Icon="Power24">
-                            <ui:ToggleSwitch IsChecked="{Binding StartWithWindows}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Kein Fenster nach dem Anmelden.', 'No window after sign-in.'}" Header="{l:T 'Beim Windows-Start nur im Infobereich', 'Only in the notification area at Windows startup'}" Icon="EyeOff24" IsEnabled="{Binding StartWithWindows}">
-                            <ui:ToggleSwitch IsChecked="{Binding StartMinimized}" />
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Gimbo startet, wenn du dich bei Windows anmeldest.', 'Gimbo starts when you sign in to Windows.'}" Header="{l:T 'Mit Windows starten', 'Start with Windows'}" Help="{l:T 'Eingetragen über die Aufgabenplanung, damit beim Anmelden keine Rückfrage nach Administratorrechten kommt. Nötig für Echtzeit, Leerlauf und „Ziel angeschlossen“.', 'Registered through Task Scheduler so there is no administrator prompt when you sign in. Needed for real time, idle and “target connected”.'}" Icon="Rocket24">
+                                <ui:ToggleSwitch IsChecked="{Binding StartWithWindows}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Kein Fenster beim Anmelden, Gimbo wartet neben der Uhr.', 'No window when you sign in, Gimbo waits next to the clock.'}" Header="{l:T 'Nur im Infobereich starten', 'Start in the notification area only'}" IsEnabled="{Binding StartWithWindows}" Sub="True">
+                                <ui:ToggleSwitch IsChecked="{Binding StartMinimized}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
 
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Fenster', 'Window'}" />
-                        <c:SettingCard Description="{l:T 'Neben der Uhr: zeigt den Zustand, Klick öffnet die Kurzübersicht, Rechtsklick für Sichern, Pause und Beenden.', 'Next to the clock: shows the status, click opens the quick view, right-click for backup, pause and exit.'}" Header="{l:T 'Symbol im Infobereich', 'Icon in the notification area'}" Icon="WindowApps24">
-                            <ui:ToggleSwitch IsChecked="{Binding TrayIcon}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Das Kreuz versteckt nur das Fenster, Sicherungen laufen weiter. Beenden über die Seitenleiste oder das Symbol im Infobereich.', 'The close button only hides the window, backups keep running. Exit via the sidebar or the notification area icon.'}" Header="{l:T 'Beim Schließen im Hintergrund weiterlaufen', 'Keep running in the background when closed'}" Icon="Dismiss24" IsEnabled="{Binding TrayIcon}">
-                            <ui:ToggleSwitch IsChecked="{Binding CloseToTray}" />
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Unten rechts neben der Uhr, mit Zustand und Menü.', 'At the bottom right next to the clock, with status and menu.'}" Header="{l:T 'Symbol im Infobereich', 'Notification area icon'}" Help="{l:T 'Ein Klick öffnet die Kurzübersicht, der Rechtsklick das Menü mit Sichern, Pause und Beenden.', 'A click opens the quick view, a right-click the menu with backup, pause and exit.'}" Icon="Pin24">
+                                <ui:ToggleSwitch IsChecked="{Binding TrayIcon}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Das X schließt nur das Fenster, Sicherungen laufen weiter.', 'The X only closes the window, backups carry on.'}" Header="{l:T 'Beim Schließen in den Infobereich', 'Close to the notification area'}" Help="{l:T 'Gimbo bleibt im Infobereich, laufende und geplante Sicherungen gehen weiter. Ganz beenden über „Beenden“ in der Seitenleiste oder das Menü im Infobereich.', 'Gimbo stays in the notification area, running and scheduled backups carry on. Quit completely with “Exit” in the sidebar or the notification area menu.'}" IsEnabled="{Binding TrayIcon}" Sub="True">
+                                <ui:ToggleSwitch IsChecked="{Binding CloseToTray}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Gimbo merkt sich Größe und Lage. Ursprünglich 1380 × 880, mittig.', 'Gimbo remembers size and position. Originally 1380 × 880, centred.'}" Header="{l:T 'Fenstergröße', 'Window size'}" Help="{l:T 'Setzt das Fenster auf die Größe beim ersten Start zurück und stellt es mittig auf den Bildschirm, auf dem es gerade liegt. Ein maximiertes Fenster wird dabei wieder normal.', 'Resets the window to its size at first start and centres it on the screen it is on. A maximized window becomes normal again.'}" Icon="ResizeLarge24">
+                                <ui:Button Command="{Binding ResetWindowCommand}" Content="{l:T 'Zurücksetzen', 'Reset'}" Icon="{ui:SymbolIcon ArrowReset24}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -57,34 +68,40 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Rücksicht', 'Consideration'}" />
-                        <c:SettingCard Description="{l:T 'Niedrige Priorität für Lesen und Schreiben: Der PC bleibt flott, Sicherungen dauern etwas länger.', 'Low priority for reading and writing: the PC stays responsive, backups take a little longer.'}" Header="{l:T 'Schonend sichern', 'Back up gently'}" Icon="TopSpeed24">
-                            <ComboBox Width="260" SelectedIndex="{Binding GentleIndex}">
-                                <ComboBoxItem Content="{l:T 'Aus', 'Off'}" />
-                                <ComboBoxItem Content="{l:T 'Automatische Läufe (empfohlen)', 'Automatic runs (recommended)'}" />
-                                <ComboBoxItem Content="{l:T 'Alle Läufe', 'All runs'}" />
-                            </ComboBox>
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Automatische Läufe halten an und machen danach von selbst weiter. Von Hand gestartete Läufe laufen immer durch.', 'Automatic runs stop and continue by themselves afterwards. Runs you start by hand always run through.'}" Header="{l:T 'Automatische Läufe pausieren', 'Pause automatic runs'}" Icon="Pause24" Wide="True">
-                            <WrapPanel>
-                                <CheckBox MinWidth="0" Margin="0,0,18,2" Padding="6,5,0,6" Content="{l:T 'bei Vollbild (Spiel, Film, Präsentation)', 'during full screen (game, film, presentation)'}" IsChecked="{Binding Settings.PauseOnFullscreen}" />
-                                <CheckBox MinWidth="0" Margin="0,0,18,2" Padding="6,5,0,6" Content="{l:T 'solange jemand am PC arbeitet', 'while someone is using the PC'}" IsChecked="{Binding Settings.PauseWhenUserActive}" />
-                                <CheckBox MinWidth="0" Margin="0,0,18,2" Padding="6,5,0,6" Content="{l:T 'im Akkubetrieb', 'on battery'}" IsChecked="{Binding Settings.PauseOnBattery}" />
-                            </WrapPanel>
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Der PC bleibt flott, Sicherungen dauern etwas länger.', 'The PC stays responsive, backups take a little longer.'}" Header="{l:T 'Schonend sichern', 'Back up gently'}" Help="{l:T 'Lesen und Schreiben laufen mit niedriger Priorität, damit Programme, Spiele und Filme nicht ruckeln.', 'Reading and writing run at low priority so programs, games and films do not stutter.'}" Icon="TopSpeed24">
+                                <ComboBox Width="260" SelectedIndex="{Binding GentleIndex}">
+                                    <ComboBoxItem Content="{l:T 'Aus', 'Off'}" />
+                                    <ComboBoxItem Content="{l:T 'Automatische Läufe (empfohlen)', 'Automatic runs (recommended)'}" />
+                                    <ComboBoxItem Content="{l:T 'Alle Läufe', 'All runs'}" />
+                                </ComboBox>
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Spiel, Film oder Präsentation im Vollbild.', 'Game, film or presentation in full screen.'}" Header="{l:T 'Bei Vollbild pausieren', 'Pause during full screen'}" Help="{l:T 'Automatische Läufe halten an und machen danach von selbst weiter. Von Hand gestartete Läufe laufen immer durch.', 'Automatic runs stop and continue by themselves afterwards. Runs you start by hand always run through.'}" Icon="FullScreenMaximize24">
+                                <ui:ToggleSwitch IsChecked="{Binding Settings.PauseOnFullscreen}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Weiter, sobald Maus und Tastatur eine Weile ruhen.', 'Continues once mouse and keyboard have been idle for a while.'}" Header="{l:T 'Pausieren, solange jemand am PC arbeitet', 'Pause while someone is using the PC'}" Help="{l:T 'Automatische Läufe halten an und machen danach von selbst weiter. Von Hand gestartete Läufe laufen immer durch.', 'Automatic runs stop and continue by themselves afterwards. Runs you start by hand always run through.'}" Icon="Person24">
+                                <ui:ToggleSwitch IsChecked="{Binding Settings.PauseWhenUserActive}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Weiter, sobald das Netzteil steckt.', 'Continues once the charger is plugged in.'}" Header="{l:T 'Im Akkubetrieb pausieren', 'Pause on battery'}" Help="{l:T 'Automatische Läufe halten an und machen danach von selbst weiter. Von Hand gestartete Läufe laufen immer durch.', 'Automatic runs stop and continue by themselves afterwards. Runs you start by hand always run through.'}" Icon="Battery524">
+                                <ui:ToggleSwitch IsChecked="{Binding Settings.PauseOnBattery}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
 
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Läufe', 'Runs'}" />
-                        <c:SettingCard Description="{l:T 'Aufgaben mit verschiedenen Zielen laufen parallel. Abbilder laufen immer nacheinander.', 'Tasks with different targets run in parallel. Images always run one after another.'}" Header="{l:T 'Mehrere Aufgaben gleichzeitig', 'Several tasks at once'}" Icon="ArrowSplit24">
-                            <ui:ToggleSwitch IsChecked="{Binding ParallelJobs}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Wenn alle Läufe fertig sind. Wird der PC gerade benutzt, bleibt er an. Nicht bei Echtzeit und Leerlauf.', 'When all runs are done. If the PC is in use, it stays on. Not for real time and idle.'}" Header="{l:T 'Nach dem Lauf', 'After the run'}" Icon="Power24">
-                            <ComboBox Width="260" SelectedIndex="{Binding AfterRunIndex}">
-                                <ComboBoxItem Content="{l:T 'Nichts', 'Nothing'}" />
-                                <ComboBoxItem Content="{l:T 'Gimbo Backup beenden', 'Close Gimbo Backup'}" />
-                                <ComboBoxItem Content="{l:T 'Energie sparen', 'Sleep'}" />
-                                <ComboBoxItem Content="{l:T 'Ruhezustand', 'Hibernate'}" />
-                                <ComboBoxItem Content="{l:T 'Herunterfahren', 'Shut down'}" />
-                            </ComboBox>
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Aufgaben mit verschiedenen Zielen laufen parallel.', 'Tasks with different targets run in parallel.'}" Header="{l:T 'Mehrere Aufgaben gleichzeitig', 'Several tasks at once'}" Help="{l:T 'Abbilder laufen immer nacheinander, weil sie die ganze Platte lesen.', 'Images always run one after another because they read the whole disk.'}" Icon="ArrowSplit24">
+                                <ui:ToggleSwitch IsChecked="{Binding ParallelJobs}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Wenn alle Läufe fertig sind.', 'When all runs are done.'}" Header="{l:T 'Nach dem Lauf', 'After the run'}" Help="{l:T 'Wird der PC gerade benutzt, bleibt er an. Gilt nicht für Läufe in Echtzeit und im Leerlauf.', 'If the PC is in use, it stays on. Does not apply to real-time and idle runs.'}" Icon="Power24">
+                                <ComboBox Width="260" SelectedIndex="{Binding AfterRunIndex}">
+                                    <ComboBoxItem Content="{l:T 'Nichts', 'Nothing'}" />
+                                    <ComboBoxItem Content="{l:T 'Gimbo Backup beenden', 'Close Gimbo Backup'}" />
+                                    <ComboBoxItem Content="{l:T 'Energie sparen', 'Sleep'}" />
+                                    <ComboBoxItem Content="{l:T 'Ruhezustand', 'Hibernate'}" />
+                                    <ComboBoxItem Content="{l:T 'Herunterfahren', 'Shut down'}" />
+                                </ComboBox>
+                            </c:SettingCard>
+                        </c:SettingGroup>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -94,43 +111,47 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Benachrichtigungen', 'Notifications'}" />
-                        <c:SettingCard Description="{l:T 'Mit Zusammenfassung. Fehler und Warnungen kommen immer.', 'With a summary. Errors and warnings always come.'}" Header="{l:T 'Wenn ein Lauf fertig ist', 'When a run is done'}" Icon="Alert24">
-                            <ComboBox Width="260" SelectedIndex="{Binding NotifyIndex}">
-                                <ComboBoxItem Content="{l:T 'Immer melden', 'Always notify'}" />
-                                <ComboBoxItem Content="{l:T 'Nur bei Problemen', 'Only on problems'}" />
-                            </ComboBox>
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Wenn eine Aufgabe länger als eingestellt nicht erfolgreich lief, etwa weil die externe Platte fehlte.', 'When a task has not succeeded for longer than set, e.g. because the external drive was missing.'}" Header="{l:T 'An überfällige Sicherungen erinnern', 'Remind about overdue backups'}" Icon="Clock24">
-                            <ui:ToggleSwitch IsChecked="{Binding WarnStale}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Ergebnisse zusätzlich an eine Adresse, z. B. ein ntfy-Thema. So weißt du auch unterwegs, ob gesichert wurde.', 'Also send results to an address, e.g. an ntfy topic. So you know on the go whether the backup ran.'}" Header="{l:T 'Aufs Handy', 'To your phone'}" Icon="Phone24" Wide="True">
-                            <StackPanel>
-                                <DockPanel>
-                                    <ui:Button Margin="10,0,0,0" Command="{Binding TestPushCommand}" Content="{l:T 'Testen', 'Test'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Send24}" />
-                                    <ui:TextBox PlaceholderText="https://ntfy.sh/…" Text="{Binding Settings.PushUrl, UpdateSourceTrigger=LostFocus}" />
-                                </DockPanel>
-                                <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{Binding PushStatus}" Visibility="{Binding PushStatus, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
-                            </StackPanel>
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Mit Zusammenfassung. Fehler und Warnungen kommen immer.', 'With a summary. Errors and warnings always come.'}" Header="{l:T 'Wenn ein Lauf fertig ist', 'When a run is done'}" Icon="Alert24">
+                                <ComboBox Width="260" SelectedIndex="{Binding NotifyIndex}">
+                                    <ComboBoxItem Content="{l:T 'Immer melden', 'Always notify'}" />
+                                    <ComboBoxItem Content="{l:T 'Nur bei Problemen', 'Only on problems'}" />
+                                </ComboBox>
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Wenn eine Aufgabe länger als eingestellt nicht erfolgreich lief.', 'When a task has not succeeded for longer than set.'}" Header="{l:T 'An überfällige Sicherungen erinnern', 'Remind about overdue backups'}" Help="{l:T 'Etwa weil die externe Platte lange nicht angeschlossen war. Wie lange eine Aufgabe ausbleiben darf, steht bei der Aufgabe.', 'For example because the external drive was not connected for a long time. How long a task may be missed is set with the task.'}" Icon="Clock24">
+                                <ui:ToggleSwitch IsChecked="{Binding WarnStale}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Ergebnisse zusätzlich an eine Adresse, z. B. ein ntfy-Thema.', 'Also send results to an address, e.g. an ntfy topic.'}" Header="{l:T 'Aufs Handy', 'To your phone'}" Help="{l:T 'So weißt du auch unterwegs, ob gesichert wurde. „Testen“ schickt eine Probenachricht.', 'So you know on the go whether the backup ran. “Test” sends a sample message.'}" Icon="Phone24" Wide="True">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <ui:Button Margin="10,0,0,0" Command="{Binding TestPushCommand}" Content="{l:T 'Testen', 'Test'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Send24}" />
+                                        <ui:TextBox PlaceholderText="https://ntfy.sh/…" Text="{Binding Settings.PushUrl, UpdateSourceTrigger=LostFocus}" />
+                                    </DockPanel>
+                                    <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{Binding PushStatus}" Visibility="{Binding PushStatus, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
+                                </StackPanel>
+                            </c:SettingCard>
+                        </c:SettingGroup>
 
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Darstellung', 'Appearance'}" />
-                        <c:SettingCard Header="{l:T 'Design', 'Theme'}" Icon="PaintBrush24">
-                            <ComboBox Width="260" SelectedIndex="{Binding ThemeIndex}">
-                                <ComboBoxItem Content="{l:T 'Automatisch (wie Windows)', 'Automatic (like Windows)'}" />
-                                <ComboBoxItem Content="{l:T 'Hell', 'Light'}" />
-                                <ComboBoxItem Content="{l:T 'Dunkel', 'Dark'}" />
-                            </ComboBox>
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Automatisch: Deutsch bei deutschem Windows, sonst Englisch.', 'Automatic: German on a German Windows, otherwise English.'}" Header="Sprache / Language" Icon="LocalLanguage24">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding RestartCommand}" Content="{l:T 'Neu starten', 'Restart'}" Icon="{ui:SymbolIcon ArrowClockwise24}" Visibility="{Binding LanguageChanged, Converter={StaticResource Vis}}" />
-                                <ComboBox Width="260" SelectedIndex="{Binding LanguageIndex}">
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Hell, dunkel oder wie Windows.', 'Light, dark or like Windows.'}" Header="{l:T 'Design', 'Theme'}" Icon="PaintBrush24">
+                                <ComboBox Width="260" SelectedIndex="{Binding ThemeIndex}">
                                     <ComboBoxItem Content="{l:T 'Automatisch (wie Windows)', 'Automatic (like Windows)'}" />
-                                    <ComboBoxItem Content="Deutsch" />
-                                    <ComboBoxItem Content="English" />
+                                    <ComboBoxItem Content="{l:T 'Hell', 'Light'}" />
+                                    <ComboBoxItem Content="{l:T 'Dunkel', 'Dark'}" />
                                 </ComboBox>
-                            </StackPanel>
-                        </c:SettingCard>
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Automatisch: Deutsch bei deutschem Windows, sonst Englisch.', 'Automatic: German on a German Windows, otherwise English.'}" Header="Sprache / Language" Icon="LocalLanguage24">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding RestartCommand}" Content="{l:T 'Neu starten', 'Restart'}" Icon="{ui:SymbolIcon ArrowClockwise24}" Visibility="{Binding LanguageChanged, Converter={StaticResource Vis}}" />
+                                    <ComboBox Width="260" SelectedIndex="{Binding LanguageIndex}">
+                                        <ComboBoxItem Content="{l:T 'Automatisch (wie Windows)', 'Automatic (like Windows)'}" />
+                                        <ComboBoxItem Content="Deutsch" />
+                                        <ComboBoxItem Content="English" />
+                                    </ComboBox>
+                                </StackPanel>
+                            </c:SettingCard>
+                        </c:SettingGroup>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -140,46 +161,51 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Updates', 'Updates'}" />
-                        <c:SettingCard Description="{Binding UpdateStatus}" Header="{Binding VersionText}" Icon="Info24">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding InstallUpdateNowCommand}" Content="{l:T 'Jetzt aktualisieren', 'Update now'}" Icon="{ui:SymbolIcon ArrowDownload24}" Visibility="{Binding UpdateAvailable, Converter={StaticResource Vis}}" />
-                                <ui:Button Command="{Binding CheckUpdateNowCommand}" Content="{l:T 'Jetzt suchen', 'Check now'}" Icon="{ui:SymbolIcon ArrowSync24}" />
-                            </StackPanel>
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Einmal am Tag auf GitHub. Installiert wird erst, wenn kein Lauf aktiv ist, vorher wird die Prüfsumme kontrolliert.', 'Once a day on GitHub. Installs only when no run is active, after verifying the checksum.'}" Header="{l:T 'Neue Versionen', 'New versions'}" Icon="ArrowDownload24">
-                            <ComboBox Width="260" SelectedIndex="{Binding UpdateModeIndex}">
-                                <ComboBoxItem Content="{l:T 'Selbst installieren', 'Install automatically'}" />
-                                <ComboBoxItem Content="{l:T 'Nur melden', 'Only notify'}" />
-                                <ComboBoxItem Content="{l:T 'Nicht suchen', 'Don’t check'}" />
-                            </ComboBox>
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{Binding UpdateStatus}" Header="{Binding VersionText}" Icon="Info24">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding InstallUpdateNowCommand}" Content="{l:T 'Jetzt aktualisieren', 'Update now'}" Icon="{ui:SymbolIcon ArrowDownload24}" Visibility="{Binding UpdateAvailable, Converter={StaticResource Vis}}" />
+                                    <ui:Button Command="{Binding CheckUpdateNowCommand}" Content="{l:T 'Nach Updates suchen', 'Check for updates'}" Icon="{ui:SymbolIcon ArrowSync24}" />
+                                </StackPanel>
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Einmal am Tag auf GitHub. Eine neue Version wird gemeldet.', 'Once a day on GitHub. A new version is announced.'}" Header="{l:T 'Automatisch nach Updates suchen', 'Check for updates automatically'}" Icon="ArrowSync24">
+                                <ui:ToggleSwitch IsChecked="{Binding UpdateCheck}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Ohne Rückfrage, sobald kein Lauf aktiv ist.', 'Without asking, as soon as no run is active.'}" Header="{l:T 'Updates automatisch installieren', 'Install updates automatically'}" Help="{l:T 'Gimbo lädt eine neue Version selbst und installiert sie, sobald keine Sicherung läuft, danach startet es kurz neu. Vorher wird die Prüfsumme kontrolliert, damit nur die echte Datei installiert wird. Ist es aus, meldet Gimbo die neue Version nur und du installierst sie mit „Jetzt aktualisieren“.', 'Gimbo downloads a new version by itself and installs it as soon as no backup is running, then restarts briefly. The checksum is verified first so only the genuine file gets installed. When off, Gimbo only announces the new version and you install it with “Update now”.'}" IsEnabled="{Binding UpdateCheck}" Sub="True">
+                                <ui:ToggleSwitch IsChecked="{Binding AutoInstallUpdates}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
 
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Verlauf und Protokolle', 'History and logs'}" />
-                        <c:SettingCard Description="{l:T 'Ältere Einträge und Protokolldateien werden von selbst gelöscht.', 'Older entries and log files are deleted automatically.'}" Header="{l:T 'Verlauf aufheben', 'Keep history'}" Icon="History24">
-                            <ComboBox Width="260" SelectedIndex="{Binding HistoryKeepIndex}">
-                                <ComboBoxItem Content="{l:T '30 Tage', '30 days'}" />
-                                <ComboBoxItem Content="{l:T '90 Tage', '90 days'}" />
-                                <ComboBoxItem Content="{l:T '1 Jahr', '1 year'}" />
-                                <ComboBoxItem Content="{l:T 'Unbegrenzt', 'Unlimited'}" />
-                            </ComboBox>
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Jeder Lauf schreibt ein Protokoll mit allen Einzelheiten. Aufgaben und Einstellungen liegen im Datenordner.', 'Every run writes a log with all details. Tasks and settings are in the data folder.'}" Header="{l:T 'Ordner', 'Folders'}" Icon="FolderOpen24">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:Button Margin="0,0,8,0" Command="{Binding OpenLogsCommand}" Content="{l:T 'Protokolle', 'Logs'}" />
-                                <ui:Button Command="{Binding OpenDataFolderCommand}" Content="{l:T 'Datenordner', 'Data folder'}" />
-                            </StackPanel>
-                        </c:SettingCard>
-                        <c:SettingCard Header="{l:T 'Befehlszeile', 'Command line'}" Icon="WindowConsole20" Wide="True">
-                            <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding CommandLineText}" TextWrapping="Wrap" />
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Ältere Einträge und Protokolle werden von selbst gelöscht.', 'Older entries and logs are deleted automatically.'}" Header="{l:T 'Verlauf aufheben', 'Keep history'}" Icon="History24">
+                                <ComboBox Width="260" SelectedIndex="{Binding HistoryKeepIndex}">
+                                    <ComboBoxItem Content="{l:T '30 Tage', '30 days'}" />
+                                    <ComboBoxItem Content="{l:T '90 Tage', '90 days'}" />
+                                    <ComboBoxItem Content="{l:T '1 Jahr', '1 year'}" />
+                                    <ComboBoxItem Content="{l:T 'Unbegrenzt', 'Unlimited'}" />
+                                </ComboBox>
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Protokolle aller Läufe, Aufgaben und Einstellungen.', 'Logs of all runs, tasks and settings.'}" Header="{l:T 'Ordner', 'Folders'}" Help="{l:T 'Jeder Lauf schreibt ein Protokoll mit allen Einzelheiten. Aufgaben und Einstellungen liegen im Datenordner.', 'Every run writes a log with all details. Tasks and settings are in the data folder.'}" Icon="FolderOpen24">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:Button Margin="0,0,8,0" Command="{Binding OpenLogsCommand}" Content="{l:T 'Protokolle', 'Logs'}" />
+                                    <ui:Button Command="{Binding OpenDataFolderCommand}" Content="{l:T 'Datenordner', 'Data folder'}" />
+                                </StackPanel>
+                            </c:SettingCard>
+                            <c:SettingCard Header="{l:T 'Befehlszeile', 'Command line'}" Icon="WindowConsole20" Wide="True">
+                                <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding CommandLineText}" TextWrapping="Wrap" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
 
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Über', 'About'}" />
-                        <c:SettingCard Description="{l:T 'Quellcode, alle Änderungen, Fehler melden und Wünsche äußern.', 'Source code, all changes, report bugs and request features.'}" Header="{l:T 'Gimbo Backup auf GitHub', 'Gimbo Backup on GitHub'}" Icon="Code24">
-                            <ui:Button Command="{Binding OpenGitHubCommand}" Content="{l:T 'GitHub öffnen', 'Open GitHub'}" Icon="{ui:SymbolIcon Open24}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{Binding LegalText}" Header="{l:T 'Lizenz und Hinweise', 'License and notices'}" Icon="Certificate24">
-                            <ui:Button Command="{Binding ShowLicensesCommand}" Content="{l:T 'Lizenzen anzeigen', 'Show licenses'}" />
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Quellcode, alle Änderungen, Fehler melden und Wünsche äußern.', 'Source code, all changes, report bugs and request features.'}" Header="{l:T 'Gimbo Backup auf GitHub', 'Gimbo Backup on GitHub'}" Icon="Code24">
+                                <ui:Button Command="{Binding OpenGitHubCommand}" Content="{l:T 'GitHub öffnen', 'Open GitHub'}" Icon="{ui:SymbolIcon Open24}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{Binding LegalText}" Header="{l:T 'Lizenz und Hinweise', 'License and notices'}" Icon="Certificate24">
+                                <ui:Button Command="{Binding ShowLicensesCommand}" Content="{l:T 'Lizenzen anzeigen', 'Show licenses'}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

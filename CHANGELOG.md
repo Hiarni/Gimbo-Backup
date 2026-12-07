@@ -12,6 +12,23 @@
 
 </div>
 
+## 1.0.1
+
+- Ruhigere Einstellungen wie in den anderen Gimbo-Programmen: Was zusammengehört, steht in einem Kasten mit feinen Trennlinien, die Symbole sind schlicht grau. Einstellungen, die von der Zeile darüber abhängen, sind eingerückt, ausführliche Erklärungen stehen im Tooltip. Gilt für Einstellungen, Aufgaben-Editor und Rettung
+- Fenstergröße zurücksetzen: ein Knopf unter Einstellungen > Start und Fenster stellt das Fenster wieder auf die ursprüngliche Größe, mittig auf dem aktuellen Bildschirm
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-2.svg" alt="2 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Die Auswahl „Selbst installieren“ war missverständlich: jetzt zwei Schalter, „Automatisch nach Updates suchen“ und eingerückt „Updates automatisch installieren“ |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ein Wechsel des Reiters in den Einstellungen speichert nicht mehr unnötig die Einstellungsdatei |
+
+</details>
+
 ## 1.0.0
 
 - Erste Version: System-Abbild und Ordner-Abgleich in einem Programm

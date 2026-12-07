@@ -12,6 +12,23 @@
 
 </div>
 
+## 1.0.1
+
+- Calmer settings like in the other Gimbo programs: what belongs together sits in one box with fine dividers, the icons are plain grey. Settings that depend on the row above are indented, detailed explanations are in the tooltip. Applies to settings, task editor and rescue
+- Reset window size: a button under Settings > Startup and window puts the window back to its original size, centred on the current screen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-2.svg" alt="2 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | The choice “Install automatically” was easy to misread: now two switches, “Check for updates automatically” and, indented, “Install updates automatically” |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Switching tabs in the settings no longer needlessly saves the settings file |
+
+</details>
+
 ## 1.0.0
 
 - First version: system image and folder sync in one program

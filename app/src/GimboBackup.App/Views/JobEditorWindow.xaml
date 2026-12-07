@@ -154,16 +154,20 @@
                     <!-- 2: Was und wohin -->
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=1}">
                         <TextBlock Margin="0,4,0,12" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding KindTitle}" />
-                        <c:SettingCard Header="{l:T 'Name', 'Name'}" Icon="Tag24" Tone="Neutral">
-                            <ui:TextBox Width="320" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Header="{l:T 'Name', 'Name'}" Icon="Tag24">
+                                <ui:TextBox Width="320" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
 
                         <!-- Abbild -->
                         <StackPanel Visibility="{Binding IsImage, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Quelle', 'Source'}" />
-                            <c:SettingCard Description="{Binding SystemDiskText}" Header="{l:T 'Alles, was Windows zum Starten braucht', 'Everything Windows needs to boot'}" Icon="ShieldCheckmark24" Tone="Accent" Visibility="{Binding IsSystem, Converter={StaticResource Vis}}">
-                                <c:UiChip Symbol="Checkmark24" Text="{l:T 'automatisch', 'automatic'}" Tone="Ok" />
-                            </c:SettingCard>
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{Binding SystemDiskText}" Header="{l:T 'Alles, was Windows zum Starten braucht', 'Everything Windows needs to boot'}" Icon="ShieldCheckmark24" Visibility="{Binding IsSystem, Converter={StaticResource Vis}}">
+                                    <c:UiChip Symbol="Checkmark24" Text="{l:T 'automatisch', 'automatic'}" Tone="Ok" />
+                                </c:SettingCard>
+                            </c:SettingGroup>
                             <ItemsControl ItemsSource="{Binding ImageSources}" Visibility="{Binding IsSystem, Converter={StaticResource NotVis}}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:SourceRow}">
@@ -183,31 +187,33 @@
                             </ItemsControl>
 
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ziel', 'Target'}" />
-                            <c:SettingCard Description="{l:T 'Am besten eine zweite oder externe Platte oder ein Netzwerkordner. Gimbo legt darin einen Sicherungsspeicher an.', 'Ideally a second or external drive or a network folder. Gimbo creates a backup store in it.'}" Header="{l:T 'Speichern in', 'Save to'}" Icon="Database24" Tone="Purple" Wide="True">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <ui:Button Margin="8,0,0,0" Command="{Binding BrowseImageTargetCommand}" Content="{l:T 'Durchsuchen …', 'Browse …'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon FolderOpen24}" />
-                                        <ui:TextBox PlaceholderText="E:\Gimbo Backup" Text="{Binding ImageTarget, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DockPanel>
-                                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Volumes}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type s:VolumeChoice}">
-                                                <ui:Button Margin="0,0,6,6" Padding="10,5" Command="{Binding DataContext.PickTargetVolumeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="{Binding Detail}">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Storage24" />
-                                                        <TextBlock FontSize="12" Text="{Binding Display}" />
-                                                    </StackPanel>
-                                                </ui:Button>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </c:SettingCard>
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Am besten eine zweite oder externe Platte oder ein Netzwerkordner. Gimbo legt darin einen Sicherungsspeicher an.', 'Ideally a second or external drive or a network folder. Gimbo creates a backup store in it.'}" Header="{l:T 'Speichern in', 'Save to'}" Icon="Database24" Wide="True">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <ui:Button Margin="8,0,0,0" Command="{Binding BrowseImageTargetCommand}" Content="{l:T 'Durchsuchen …', 'Browse …'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon FolderOpen24}" />
+                                            <ui:TextBox PlaceholderText="E:\Gimbo Backup" Text="{Binding ImageTarget, UpdateSourceTrigger=PropertyChanged}" />
+                                        </DockPanel>
+                                        <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Volumes}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type s:VolumeChoice}">
+                                                    <ui:Button Margin="0,0,6,6" Padding="10,5" Command="{Binding DataContext.PickTargetVolumeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="{Binding Detail}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Storage24" />
+                                                            <TextBlock FontSize="12" Text="{Binding Display}" />
+                                                        </StackPanel>
+                                                    </ui:Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </c:SettingCard>
+                            </c:SettingGroup>
                         </StackPanel>
 
                         <!-- Abgleich -->
@@ -304,53 +310,57 @@
                         </UniformGrid>
                         <c:UiInfoBar Margin="0,8,0,8" Symbol="Info24" Text="{Binding ScheduleHint}" Tone="Info" />
 
-                        <c:SettingCard Header="{l:T 'Uhrzeit', 'Time'}" Icon="Clock24" Tone="Accent" Visibility="{Binding ShowTime, Converter={StaticResource Vis}}">
-                            <TextBox Style="{StaticResource Num}" Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" />
-                        </c:SettingCard>
-                        <c:SettingCard Header="{l:T 'Wochentage', 'Weekdays'}" Icon="CalendarWorkWeek24" Tone="Accent" Visibility="{Binding ShowDays, Converter={StaticResource Vis}}">
-                            <ItemsControl ItemsSource="{Binding Days}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:DayToggle}">
-                                        <ToggleButton Content="{Binding Label}" IsChecked="{Binding IsChecked}" Style="{StaticResource DayToggle}" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </c:SettingCard>
-                        <c:SettingCard Header="{l:T 'Tag im Monat', 'Day of month'}" Icon="CalendarMonth24" Tone="Accent" Visibility="{Binding ShowMonthDay, Converter={StaticResource Vis}}">
-                            <TextBox Style="{StaticResource Num}" Text="{Binding MonthDay, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Ab der Uhrzeit oben, rund um die Uhr.', 'From the time above, around the clock.'}" Header="{l:T 'Alle … Stunden', 'Every … hours'}" Icon="Timer24" Tone="Accent" Visibility="{Binding ShowInterval, Converter={StaticResource Vis}}">
-                            <TextBox Style="{StaticResource Num}" Text="{Binding IntervalHours, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
-                        <c:SettingCard Header="{l:T 'Leerlauf ab (Minuten)', 'Idle from (minutes)'}" Icon="WeatherMoon24" Tone="Accent" Visibility="{Binding ShowIdle, Converter={StaticResource Vis}}">
-                            <TextBox Style="{StaticResource Num}" Text="{Binding IdleMinutes, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Höchstens einmal in so vielen Stunden.', 'At most once in this many hours.'}" Header="{l:T 'Mindestabstand (Stunden)', 'Minimum gap (hours)'}" Icon="Timer24" Tone="Accent" Visibility="{Binding ShowGap, Converter={StaticResource Vis}}">
-                            <TextBox Style="{StaticResource Num}" Text="{Binding MinHoursBetween, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'So lange nach der letzten Änderung warten, damit beim Speichern großer Dateien nicht mehrfach kopiert wird.', 'Wait this long after the last change so large files being saved are not copied several times.'}" Header="{l:T 'Ruhepause (Sekunden)', 'Quiet period (seconds)'}" Icon="Flash24" Tone="Accent" Visibility="{Binding ShowRealTime, Converter={StaticResource Vis}}">
-                            <TextBox Style="{StaticResource Num}" Text="{Binding RealTimeDelaySeconds, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Header="{l:T 'Uhrzeit', 'Time'}" Icon="Clock24" Visibility="{Binding ShowTime, Converter={StaticResource Vis}}">
+                                <TextBox Style="{StaticResource Num}" Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" />
+                            </c:SettingCard>
+                            <c:SettingCard Header="{l:T 'Wochentage', 'Weekdays'}" Icon="CalendarWorkWeek24" Visibility="{Binding ShowDays, Converter={StaticResource Vis}}">
+                                <ItemsControl ItemsSource="{Binding Days}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:DayToggle}">
+                                            <ToggleButton Content="{Binding Label}" IsChecked="{Binding IsChecked}" Style="{StaticResource DayToggle}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </c:SettingCard>
+                            <c:SettingCard Header="{l:T 'Tag im Monat', 'Day of month'}" Icon="CalendarMonth24" Visibility="{Binding ShowMonthDay, Converter={StaticResource Vis}}">
+                                <TextBox Style="{StaticResource Num}" Text="{Binding MonthDay, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Ab der Uhrzeit oben, rund um die Uhr.', 'From the time above, around the clock.'}" Header="{l:T 'Alle … Stunden', 'Every … hours'}" Icon="Timer24" Visibility="{Binding ShowInterval, Converter={StaticResource Vis}}">
+                                <TextBox Style="{StaticResource Num}" Text="{Binding IntervalHours, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                            <c:SettingCard Header="{l:T 'Leerlauf ab (Minuten)', 'Idle from (minutes)'}" Icon="WeatherMoon24" Visibility="{Binding ShowIdle, Converter={StaticResource Vis}}">
+                                <TextBox Style="{StaticResource Num}" Text="{Binding IdleMinutes, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Höchstens einmal in so vielen Stunden.', 'At most once in this many hours.'}" Header="{l:T 'Mindestabstand (Stunden)', 'Minimum gap (hours)'}" Icon="Timer24" Visibility="{Binding ShowGap, Converter={StaticResource Vis}}">
+                                <TextBox Style="{StaticResource Num}" Text="{Binding MinHoursBetween, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'So lange nach der letzten Änderung warten, damit beim Speichern großer Dateien nicht mehrfach kopiert wird.', 'Wait this long after the last change so large files being saved are not copied several times.'}" Header="{l:T 'Ruhepause (Sekunden)', 'Quiet period (seconds)'}" Icon="Flash24" Visibility="{Binding ShowRealTime, Converter={StaticResource Vis}}">
+                                <TextBox Style="{StaticResource Num}" Text="{Binding RealTimeDelaySeconds, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
 
-                        <StackPanel Visibility="{Binding ShowTimedOptions, Converter={StaticResource Vis}}">
-                            <c:SettingCard Description="{l:T 'War der PC zur geplanten Zeit aus, läuft die Sicherung beim nächsten Start.', 'If the PC was off at the scheduled time, the backup runs at the next start.'}" Header="{l:T 'Verpasste Termine nachholen', 'Catch up on missed runs'}" Icon="ArrowClockwise24" Tone="Ok">
-                                <ui:ToggleSwitch IsChecked="{Binding CatchUp}" />
+                        <c:SettingGroup>
+                            <StackPanel Visibility="{Binding ShowTimedOptions, Converter={StaticResource Vis}}">
+                                <c:SettingCard Description="{l:T 'War der PC zur geplanten Zeit aus, läuft die Sicherung beim nächsten Start.', 'If the PC was off at the scheduled time, the backup runs at the next start.'}" Header="{l:T 'Verpasste Termine nachholen', 'Catch up on missed runs'}" Icon="ArrowClockwise24">
+                                    <ui:ToggleSwitch IsChecked="{Binding CatchUp}" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Holt den PC aus dem Energiesparmodus, um zu sichern.', 'Wakes the PC from sleep to back up.'}" Header="{l:T 'PC dafür aufwecken', 'Wake the PC for it'}" Icon="WeatherSunny24">
+                                    <ui:ToggleSwitch IsChecked="{Binding WakeToRun}" />
+                                </c:SettingCard>
+                                <c:SettingCard Header="{l:T 'Nicht im Akkubetrieb starten', 'Do not start on battery'}" Icon="Battery524">
+                                    <ui:ToggleSwitch IsChecked="{Binding NotOnBattery}" />
+                                </c:SettingCard>
+                            </StackPanel>
+                            <c:SettingCard Description="{Binding SchedulePreview}" Header="{l:T 'Aufgabe eingeschaltet', 'Task enabled'}" Icon="Power24">
+                                <ui:ToggleSwitch IsChecked="{Binding Enabled}" />
                             </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Holt den PC aus dem Energiesparmodus, um zu sichern.', 'Wakes the PC from sleep to back up.'}" Header="{l:T 'PC dafür aufwecken', 'Wake the PC for it'}" Icon="WeatherSunny24" Tone="Ok">
-                                <ui:ToggleSwitch IsChecked="{Binding WakeToRun}" />
-                            </c:SettingCard>
-                            <c:SettingCard Header="{l:T 'Nicht im Akkubetrieb starten', 'Do not start on battery'}" Icon="Battery524" Tone="Ok">
-                                <ui:ToggleSwitch IsChecked="{Binding NotOnBattery}" />
-                            </c:SettingCard>
-                        </StackPanel>
-                        <c:SettingCard Description="{Binding SchedulePreview}" Header="{l:T 'Aufgabe eingeschaltet', 'Task enabled'}" Icon="Power24" Tone="Neutral">
-                            <ui:ToggleSwitch IsChecked="{Binding Enabled}" />
-                        </c:SettingCard>
+                        </c:SettingGroup>
                     </StackPanel>
 
                     <!-- 4: Optionen -->
@@ -361,31 +371,32 @@
                         <!-- Abbild -->
                         <StackPanel Visibility="{Binding IsImage, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Speichern', 'Storage'}" />
-                            <c:SettingCard Description="{l:T 'Stärker spart Platz und braucht etwas mehr Rechenzeit. Schon gepackte Daten (Videos, Archive) erkennt Gimbo und lässt sie, wie sie sind.', 'Stronger saves space and needs a bit more CPU time. Already compressed data (videos, archives) is detected and left as it is.'}" Header="{l:T 'Komprimierung', 'Compression'}" Icon="ArrowMinimize24" Tone="Accent">
-                                <ComboBox Width="190" SelectedIndex="{Binding CompressionIndex}">
-                                    <ComboBoxItem Content="{l:T 'Aus (am schnellsten)', 'Off (fastest)'}" />
-                                    <ComboBoxItem Content="{l:T 'Schnell (empfohlen)', 'Fast (recommended)'}" />
-                                    <ComboBoxItem Content="{l:T 'Stark (kleiner)', 'Strong (smaller)'}" />
-                                </ComboBox>
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'AES-256. Ohne das Kennwort kann niemand die Sicherung lesen, auch du nicht: gut aufbewahren!', 'AES-256. Without the password no one can read the backup, not even you: keep it safe!'}" Header="{l:T 'Verschlüsseln', 'Encrypt'}" Icon="LockClosed24" Tone="Warn">
-                                <ui:ToggleSwitch IsChecked="{Binding Encrypt}" />
-                            </c:SettingCard>
-                            <Border Margin="0,0,0,4" Padding="16,12" Style="{StaticResource Card}" Visibility="{Binding Encrypt, Converter={StaticResource Vis}}">
-                                <StackPanel>
-                                    <UniformGrid Columns="2">
-                                        <ui:PasswordBox Margin="0,0,8,0" Password="{Binding Password, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Kennwort (mind. 8 Zeichen)', 'Password (min. 8 characters)'}" />
-                                        <ui:PasswordBox Password="{Binding PasswordRepeat, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Wiederholen', 'Repeat'}" />
-                                    </UniformGrid>
-                                    <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{l:T 'Leer lassen, um das gespeicherte Kennwort zu behalten.', 'Leave empty to keep the saved password.'}" Visibility="{Binding HasStoredPassword, Converter={StaticResource Vis}}" />
-                                    <CheckBox Margin="0,8,0,0" Content="{l:T 'Kennwort für automatische Läufe sicher speichern (nur für dein Windows-Konto lesbar)', 'Store the password securely for automatic runs (readable only by your Windows account)'}" IsChecked="{Binding SavePassword}" />
-                                </StackPanel>
-                            </Border>
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Stärker spart Platz und braucht etwas mehr Rechenzeit. Schon gepackte Daten (Videos, Archive) erkennt Gimbo und lässt sie, wie sie sind.', 'Stronger saves space and needs a bit more CPU time. Already compressed data (videos, archives) is detected and left as it is.'}" Header="{l:T 'Komprimierung', 'Compression'}" Icon="ArrowMinimize24">
+                                    <ComboBox Width="190" SelectedIndex="{Binding CompressionIndex}">
+                                        <ComboBoxItem Content="{l:T 'Aus (am schnellsten)', 'Off (fastest)'}" />
+                                        <ComboBoxItem Content="{l:T 'Schnell (empfohlen)', 'Fast (recommended)'}" />
+                                        <ComboBoxItem Content="{l:T 'Stark (kleiner)', 'Strong (smaller)'}" />
+                                    </ComboBox>
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'AES-256. Ohne das Kennwort kann niemand die Sicherung lesen, auch du nicht: gut aufbewahren!', 'AES-256. Without the password no one can read the backup, not even you: keep it safe!'}" Header="{l:T 'Verschlüsseln', 'Encrypt'}" Icon="LockClosed24">
+                                    <ui:ToggleSwitch IsChecked="{Binding Encrypt}" />
+                                </c:SettingCard>
+                                <c:SettingCard Header="{l:T 'Kennwort', 'Password'}" Sub="True" Visibility="{Binding Encrypt, Converter={StaticResource Vis}}" Wide="True">
+                                    <StackPanel>
+                                        <UniformGrid Columns="2">
+                                            <ui:PasswordBox Margin="0,0,8,0" Password="{Binding Password, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Kennwort (mind. 8 Zeichen)', 'Password (min. 8 characters)'}" />
+                                            <ui:PasswordBox Password="{Binding PasswordRepeat, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Wiederholen', 'Repeat'}" />
+                                        </UniformGrid>
+                                        <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{l:T 'Leer lassen, um das gespeicherte Kennwort zu behalten.', 'Leave empty to keep the saved password.'}" Visibility="{Binding HasStoredPassword, Converter={StaticResource Vis}}" />
+                                        <CheckBox Margin="0,8,0,0" Content="{l:T 'Kennwort für automatische Läufe sicher speichern (nur für dein Windows-Konto lesbar)', 'Store the password securely for automatic runs (readable only by your Windows account)'}" IsChecked="{Binding SavePassword}" />
+                                    </StackPanel>
+                                </c:SettingCard>
+                            </c:SettingGroup>
 
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Aufbewahren', 'Retention'}" />
-                            <Border Padding="16,12" Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Margin="0,0,0,10" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Ältere Stände werden ausgedünnt: von jedem Tag, jeder Woche, jedem Monat und Jahr bleibt der neueste. Angeheftete Stände bleiben immer.', 'Older backups are thinned out: the newest of each day, week, month and year is kept. Pinned backups are always kept.'}" TextWrapping="Wrap" />
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Ältere Stände werden ausgedünnt: von jedem Tag, jeder Woche, jedem Monat und Jahr bleibt der neueste. Angeheftete Stände bleiben immer.', 'Older backups are thinned out: the newest of each day, week, month and year is kept. Pinned backups are always kept.'}" Header="{l:T 'Stände aufheben', 'Keep backups'}" Icon="History24" Wide="True">
                                     <UniformGrid Columns="5">
                                         <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Letzte', 'Latest'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepLast, UpdateSourceTrigger=LostFocus}" /></StackPanel>
                                         <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Tage', 'Days'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepDaily, UpdateSourceTrigger=LostFocus}" /></StackPanel>
@@ -393,105 +404,117 @@
                                         <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Monate', 'Months'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepMonthly, UpdateSourceTrigger=LostFocus}" /></StackPanel>
                                         <StackPanel><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Jahre', 'Years'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepYearly, UpdateSourceTrigger=LostFocus}" /></StackPanel>
                                     </UniformGrid>
-                                </StackPanel>
-                            </Border>
+                                </c:SettingCard>
+                            </c:SettingGroup>
 
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Sicherheit', 'Safety'}" />
-                            <c:SettingCard Description="{l:T 'Liest nach jeder Sicherung die neuen Daten zurück und vergleicht ihre Prüfsummen.', 'Reads back the new data after each backup and compares its checksums.'}" Header="{l:T 'Nach jeder Sicherung prüfen', 'Verify after every backup'}" Icon="ShieldCheckmark24" Tone="Ok">
-                                <ui:ToggleSwitch IsChecked="{Binding VerifyAfterBackup}" />
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Liest regelmäßig alle gespeicherten Daten, um schleichende Plattenfehler früh zu erkennen (0 = nie).', 'Regularly reads all stored data to detect creeping disk errors early (0 = never).'}" Header="{l:T 'Vollständige Prüfung alle … Wochen', 'Full check every … weeks'}" Icon="ShieldCheckmark24" Tone="Ok">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding DeepVerifyWeeks, UpdateSourceTrigger=LostFocus}" />
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Auslagerungs- und Ruhezustandsdatei legt Windows selbst neu an. Spart oft viele GB.', 'Windows recreates the page and hibernation files itself. Often saves many GB.'}" Header="{l:T 'Auslagerungsdateien auslassen', 'Skip page files'}" Icon="DocumentDismiss24" Tone="Neutral">
-                                <ui:ToggleSwitch IsChecked="{Binding SkipPageFiles}" />
-                            </c:SettingCard>
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Liest nach jeder Sicherung die neuen Daten zurück und vergleicht ihre Prüfsummen.', 'Reads back the new data after each backup and compares its checksums.'}" Header="{l:T 'Nach jeder Sicherung prüfen', 'Verify after every backup'}" Icon="ShieldCheckmark24">
+                                    <ui:ToggleSwitch IsChecked="{Binding VerifyAfterBackup}" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Liest regelmäßig alle gespeicherten Daten, um schleichende Plattenfehler früh zu erkennen (0 = nie).', 'Regularly reads all stored data to detect creeping disk errors early (0 = never).'}" Header="{l:T 'Vollständige Prüfung alle … Wochen', 'Full check every … weeks'}" Icon="ShieldCheckmark24">
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding DeepVerifyWeeks, UpdateSourceTrigger=LostFocus}" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Auslagerungs- und Ruhezustandsdatei legt Windows selbst neu an. Spart oft viele GB.', 'Windows recreates the page and hibernation files itself. Often saves many GB.'}" Header="{l:T 'Auslagerungsdateien auslassen', 'Skip page files'}" Icon="DocumentDismiss24">
+                                    <ui:ToggleSwitch IsChecked="{Binding SkipPageFiles}" />
+                                </c:SettingCard>
+                            </c:SettingGroup>
                         </StackPanel>
 
                         <!-- Abgleich -->
                         <StackPanel Visibility="{Binding IsSync, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Vergleich', 'Comparison'}" />
-                            <c:SettingCard Description="{l:T 'Zeit und Größe ist schnell und genügt fast immer. Nach Inhalt liest jede Datei ganz.', 'Time and size is fast and almost always enough. By content reads every file completely.'}" Header="{l:T 'Geändert ist, was …', 'Changed means …'}" Icon="DocumentSearch24" Tone="Accent">
-                                <ComboBox Width="250" SelectedIndex="{Binding CompareIndex}">
-                                    <ComboBoxItem Content="{l:T 'andere Zeit oder Größe hat', 'different time or size'}" />
-                                    <ComboBoxItem Content="{l:T 'anderen Inhalt hat', 'different content'}" />
-                                </ComboBox>
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Umbenennen oder Verschieben großer Ordner wird im Ziel nachgemacht, statt alles neu zu kopieren.', 'Renaming or moving large folders is repeated in the target instead of copying everything again.'}" Header="{l:T 'Verschobene Dateien erkennen', 'Detect moved files'}" Icon="ArrowMove24" Tone="Accent">
-                                <ui:ToggleSwitch IsChecked="{Binding DetectMoves}" />
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Was tun, wenn eine Datei auf beiden Seiten geändert wurde.', 'What to do when a file was changed on both sides.'}" Header="{l:T 'Konflikte', 'Conflicts'}" Icon="BranchCompare24" Tone="Accent" Visibility="{Binding IsTwoWay, Converter={StaticResource Vis}}">
-                                <ComboBox Width="210" SelectedIndex="{Binding ConflictIndex}">
-                                    <ComboBoxItem Content="{l:T 'Neuere gewinnt', 'Newer wins'}" />
-                                    <ComboBoxItem Content="{l:T 'Beide behalten', 'Keep both'}" />
-                                    <ComboBoxItem Content="{l:T 'Links gewinnt', 'Left wins'}" />
-                                    <ComboBoxItem Content="{l:T 'Rechts gewinnt', 'Right wins'}" />
-                                </ComboBox>
-                            </c:SettingCard>
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Zeit und Größe ist schnell und genügt fast immer. Nach Inhalt liest jede Datei ganz.', 'Time and size is fast and almost always enough. By content reads every file completely.'}" Header="{l:T 'Geändert ist, was …', 'Changed means …'}" Icon="DocumentSearch24">
+                                    <ComboBox Width="250" SelectedIndex="{Binding CompareIndex}">
+                                        <ComboBoxItem Content="{l:T 'andere Zeit oder Größe hat', 'different time or size'}" />
+                                        <ComboBoxItem Content="{l:T 'anderen Inhalt hat', 'different content'}" />
+                                    </ComboBox>
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Umbenennen oder Verschieben großer Ordner wird im Ziel nachgemacht, statt alles neu zu kopieren.', 'Renaming or moving large folders is repeated in the target instead of copying everything again.'}" Header="{l:T 'Verschobene Dateien erkennen', 'Detect moved files'}" Icon="ArrowMove24">
+                                    <ui:ToggleSwitch IsChecked="{Binding DetectMoves}" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Was tun, wenn eine Datei auf beiden Seiten geändert wurde.', 'What to do when a file was changed on both sides.'}" Header="{l:T 'Konflikte', 'Conflicts'}" Icon="BranchCompare24" Visibility="{Binding IsTwoWay, Converter={StaticResource Vis}}">
+                                    <ComboBox Width="210" SelectedIndex="{Binding ConflictIndex}">
+                                        <ComboBoxItem Content="{l:T 'Neuere gewinnt', 'Newer wins'}" />
+                                        <ComboBoxItem Content="{l:T 'Beide behalten', 'Keep both'}" />
+                                        <ComboBoxItem Content="{l:T 'Links gewinnt', 'Left wins'}" />
+                                        <ComboBoxItem Content="{l:T 'Rechts gewinnt', 'Right wins'}" />
+                                    </ComboBox>
+                                </c:SettingCard>
+                            </c:SettingGroup>
 
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Gelöschtes und Überschriebenes', 'Deleted and overwritten'}" />
-                            <c:SettingCard Header="{l:T 'Alte Fassungen', 'Old versions'}" Icon="History24" Tone="Purple">
-                                <ComboBox Width="210" SelectedIndex="{Binding DeletionIndex}">
-                                    <ComboBoxItem Content="{l:T 'In den Papierkorb', 'To the recycle bin'}" />
-                                    <ComboBoxItem Content="{l:T 'In den Versionsordner', 'To the versions folder'}" />
-                                    <ComboBoxItem Content="{l:T 'Endgültig löschen', 'Delete permanently'}" />
-                                </ComboBox>
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Wie lange und wie viele ältere Fassungen je Datei bleiben (0 = unbegrenzt).', 'How long and how many older versions per file are kept (0 = unlimited).'}" Header="{l:T 'Versionen aufheben', 'Keep versions'}" Icon="History24" Tone="Purple" Visibility="{Binding UsesVersions, Converter={StaticResource Vis}}">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepDays, UpdateSourceTrigger=LostFocus}" />
-                                    <TextBlock Margin="6,0,14,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Tage', 'days'}" />
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepCount, UpdateSourceTrigger=LostFocus}" />
-                                    <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'je Datei', 'per file'}" />
-                                </StackPanel>
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Würde ein Lauf mehr als diesen Anteil der Zieldateien löschen, fragt Gimbo nach bzw. bricht automatische Läufe ab. Schützt vor einer leeren oder falschen Quelle (0 = aus).', 'If a run would delete more than this share of the target files, Gimbo asks or cancels automatic runs. Protects against an empty or wrong source (0 = off).'}" Header="{l:T 'Löschbremse (%)', 'Deletion brake (%)'}" Icon="ShieldError24" Tone="Warn">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding MaxDeletePercent, UpdateSourceTrigger=LostFocus}" />
-                            </c:SettingCard>
+                            <c:SettingGroup>
+                                <c:SettingCard Header="{l:T 'Alte Fassungen', 'Old versions'}" Icon="History24">
+                                    <ComboBox Width="210" SelectedIndex="{Binding DeletionIndex}">
+                                        <ComboBoxItem Content="{l:T 'In den Papierkorb', 'To the recycle bin'}" />
+                                        <ComboBoxItem Content="{l:T 'In den Versionsordner', 'To the versions folder'}" />
+                                        <ComboBoxItem Content="{l:T 'Endgültig löschen', 'Delete permanently'}" />
+                                    </ComboBox>
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Wie lange und wie viele ältere Fassungen je Datei bleiben (0 = unbegrenzt).', 'How long and how many older versions per file are kept (0 = unlimited).'}" Header="{l:T 'Versionen aufheben', 'Keep versions'}" Sub="True" Visibility="{Binding UsesVersions, Converter={StaticResource Vis}}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepDays, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBlock Margin="6,0,14,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Tage', 'days'}" />
+                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepCount, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'je Datei', 'per file'}" />
+                                    </StackPanel>
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Würde ein Lauf mehr als diesen Anteil der Zieldateien löschen, fragt Gimbo nach bzw. bricht automatische Läufe ab. Schützt vor einer leeren oder falschen Quelle (0 = aus).', 'If a run would delete more than this share of the target files, Gimbo asks or cancels automatic runs. Protects against an empty or wrong source (0 = off).'}" Header="{l:T 'Löschbremse (%)', 'Deletion brake (%)'}" Icon="ShieldError24">
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding MaxDeletePercent, UpdateSourceTrigger=LostFocus}" />
+                                </c:SettingCard>
+                            </c:SettingGroup>
 
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Kopieren', 'Copying'}" />
-                            <c:SettingCard Description="{l:T 'Geöffnete Dateien wie Outlook-Postfächer oder Datenbanken über eine Schattenkopie lesen.', 'Read open files such as Outlook mailboxes or databases via a shadow copy.'}" Header="{l:T 'Auch geöffnete Dateien', 'Open files too'}" Icon="LockOpen24" Tone="Ok">
-                                <ui:ToggleSwitch IsChecked="{Binding UseShadowCopy}" />
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Jede kopierte Datei wird noch einmal gelesen und verglichen.', 'Every copied file is read again and compared.'}" Header="{l:T 'Kopien prüfen', 'Verify copies'}" Icon="CheckmarkCircle24" Tone="Ok">
-                                <ui:ToggleSwitch IsChecked="{Binding VerifyCopies}" />
-                            </c:SettingCard>
-                            <c:SettingCard Header="{l:T 'NTFS-Berechtigungen mitkopieren', 'Copy NTFS permissions'}" Icon="PeopleLock24" Tone="Ok">
-                                <ui:ToggleSwitch IsChecked="{Binding CopyPermissions}" />
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Z. B. für ein NAS im WLAN (0 = ohne Grenze).', 'E.g. for a NAS over Wi-Fi (0 = no limit).'}" Header="{l:T 'Höchstens MB/s', 'At most MB/s'}" Icon="TopSpeed24" Tone="Neutral">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding BandwidthMb, UpdateSourceTrigger=LostFocus}" />
-                            </c:SettingCard>
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Geöffnete Dateien wie Outlook-Postfächer oder Datenbanken über eine Schattenkopie lesen.', 'Read open files such as Outlook mailboxes or databases via a shadow copy.'}" Header="{l:T 'Auch geöffnete Dateien', 'Open files too'}" Icon="LockOpen24">
+                                    <ui:ToggleSwitch IsChecked="{Binding UseShadowCopy}" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Jede kopierte Datei wird noch einmal gelesen und verglichen.', 'Every copied file is read again and compared.'}" Header="{l:T 'Kopien prüfen', 'Verify copies'}" Icon="CheckmarkCircle24">
+                                    <ui:ToggleSwitch IsChecked="{Binding VerifyCopies}" />
+                                </c:SettingCard>
+                                <c:SettingCard Header="{l:T 'NTFS-Berechtigungen mitkopieren', 'Copy NTFS permissions'}" Icon="PeopleLock24">
+                                    <ui:ToggleSwitch IsChecked="{Binding CopyPermissions}" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Z. B. für ein NAS im WLAN (0 = ohne Grenze).', 'E.g. for a NAS over Wi-Fi (0 = no limit).'}" Header="{l:T 'Höchstens MB/s', 'At most MB/s'}" Icon="TopSpeed24">
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding BandwidthMb, UpdateSourceTrigger=LostFocus}" />
+                                </c:SettingCard>
+                            </c:SettingGroup>
 
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Filter', 'Filters'}" />
-                            <c:SettingCard Description="{l:T 'Ein Muster je Zeile, z. B. *.tmp, node_modules\\ oder \\Spiele\\*. Gilt zusätzlich zu den Schaltern unten.', 'One pattern per line, e.g. *.tmp, node_modules\\ or \\Games\\*. Applies in addition to the switches below.'}" Header="{l:T 'Auslassen', 'Exclude'}" Icon="Filter24" Tone="Neutral" Wide="True">
-                                <TextBox MinHeight="60" AcceptsReturn="True" Text="{Binding ExcludeText, UpdateSourceTrigger=LostFocus}" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" />
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Leer = alles. Sonst nur, was einem Muster entspricht.', 'Empty = everything. Otherwise only what matches a pattern.'}" Header="{l:T 'Nur diese', 'Only these'}" Icon="Filter24" Tone="Neutral" Wide="True">
-                                <TextBox MinHeight="40" AcceptsReturn="True" Text="{Binding IncludeText, UpdateSourceTrigger=LostFocus}" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" />
-                            </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Temporäre Dateien, Caches, Thumbs.db, desktop.ini und Ähnliches.', 'Temporary files, caches, Thumbs.db, desktop.ini and the like.'}" Header="{l:T 'Datenmüll auslassen', 'Skip junk'}" Icon="Delete24" Tone="Neutral">
-                                <ui:ToggleSwitch IsChecked="{Binding SkipJunk}" />
-                            </c:SettingCard>
-                            <c:SettingCard Header="{l:T 'Systemdateien auslassen', 'Skip system files'}" Icon="Shield24" Tone="Neutral">
-                                <ui:ToggleSwitch IsChecked="{Binding SkipSystem}" />
-                            </c:SettingCard>
-                            <c:SettingCard Header="{l:T 'Versteckte Dateien auslassen', 'Skip hidden files'}" Icon="EyeOff24" Tone="Neutral">
-                                <ui:ToggleSwitch IsChecked="{Binding SkipHidden}" />
-                            </c:SettingCard>
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Ein Muster je Zeile, z. B. *.tmp, node_modules\\ oder \\Spiele\\*. Gilt zusätzlich zu den Schaltern unten.', 'One pattern per line, e.g. *.tmp, node_modules\\ or \\Games\\*. Applies in addition to the switches below.'}" Header="{l:T 'Auslassen', 'Exclude'}" Icon="Filter24" Wide="True">
+                                    <TextBox MinHeight="60" AcceptsReturn="True" Text="{Binding ExcludeText, UpdateSourceTrigger=LostFocus}" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Leer = alles. Sonst nur, was einem Muster entspricht.', 'Empty = everything. Otherwise only what matches a pattern.'}" Header="{l:T 'Nur diese', 'Only these'}" Icon="Filter24" Wide="True">
+                                    <TextBox MinHeight="40" AcceptsReturn="True" Text="{Binding IncludeText, UpdateSourceTrigger=LostFocus}" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" />
+                                </c:SettingCard>
+                                <c:SettingCard Description="{l:T 'Temporäre Dateien, Caches, Thumbs.db, desktop.ini und Ähnliches.', 'Temporary files, caches, Thumbs.db, desktop.ini and the like.'}" Header="{l:T 'Datenmüll auslassen', 'Skip junk'}" Icon="Delete24">
+                                    <ui:ToggleSwitch IsChecked="{Binding SkipJunk}" />
+                                </c:SettingCard>
+                                <c:SettingCard Header="{l:T 'Systemdateien auslassen', 'Skip system files'}" Icon="Shield24">
+                                    <ui:ToggleSwitch IsChecked="{Binding SkipSystem}" />
+                                </c:SettingCard>
+                                <c:SettingCard Header="{l:T 'Versteckte Dateien auslassen', 'Skip hidden files'}" Icon="EyeOff24">
+                                    <ui:ToggleSwitch IsChecked="{Binding SkipHidden}" />
+                                </c:SettingCard>
+                            </c:SettingGroup>
                         </StackPanel>
 
                         <!-- Für alle -->
                         <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Erinnerung und Befehle', 'Reminder and commands'}" />
-                        <c:SettingCard Description="{l:T 'Hinweis, wenn so viele Tage keine erfolgreiche Sicherung lief (0 = aus).', 'Notice when no successful backup ran for this many days (0 = off).'}" Header="{l:T 'Überfällig nach … Tagen', 'Overdue after … days'}" Icon="Clock24" Tone="Warn">
-                            <TextBox Style="{StaticResource Num}" Text="{Binding WarnAfterDays, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Wird vor dem Lauf ausgeführt, z. B. um einen Dienst anzuhalten. Endet er mit Fehler, startet der Lauf nicht.', 'Runs before the backup, e.g. to stop a service. If it fails, the run does not start.'}" Header="{l:T 'Befehl davor', 'Command before'}" Icon="WindowConsole20" Tone="Neutral" Wide="True">
-                            <ui:TextBox FontFamily="Cascadia Mono, Consolas" Text="{Binding BeforeCommand, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
-                        <c:SettingCard Description="{l:T 'Wird nach dem Lauf ausgeführt, auch nach Fehlern.', 'Runs after the backup, even after errors.'}" Header="{l:T 'Befehl danach', 'Command after'}" Icon="WindowConsole20" Tone="Neutral" Wide="True">
-                            <ui:TextBox FontFamily="Cascadia Mono, Consolas" Text="{Binding AfterCommand, UpdateSourceTrigger=LostFocus}" />
-                        </c:SettingCard>
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Hinweis, wenn so viele Tage keine erfolgreiche Sicherung lief (0 = aus).', 'Notice when no successful backup ran for this many days (0 = off).'}" Header="{l:T 'Überfällig nach … Tagen', 'Overdue after … days'}" Icon="Clock24">
+                                <TextBox Style="{StaticResource Num}" Text="{Binding WarnAfterDays, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Wird vor dem Lauf ausgeführt, z. B. um einen Dienst anzuhalten. Endet er mit Fehler, startet der Lauf nicht.', 'Runs before the backup, e.g. to stop a service. If it fails, the run does not start.'}" Header="{l:T 'Befehl davor', 'Command before'}" Icon="WindowConsole20" Wide="True">
+                                <ui:TextBox FontFamily="Cascadia Mono, Consolas" Text="{Binding BeforeCommand, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Wird nach dem Lauf ausgeführt, auch nach Fehlern.', 'Runs after the backup, even after errors.'}" Header="{l:T 'Befehl danach', 'Command after'}" Icon="WindowConsole20" Wide="True">
+                                <ui:TextBox FontFamily="Cascadia Mono, Consolas" Text="{Binding AfterCommand, UpdateSourceTrigger=LostFocus}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

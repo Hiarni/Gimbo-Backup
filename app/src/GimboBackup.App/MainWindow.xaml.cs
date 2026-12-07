@@ -15,6 +15,7 @@ public partial class MainWindow
         DataContext = vm;
         Vm = vm;
         vm.NavigateRequested += ShowPage;
+        vm.ResetWindowRequested += ResetPlacement;
         IsVisibleChanged += (_, _) => vm.WindowVisible = IsVisible && WindowState != WindowState.Minimized;
         StateChanged += (_, _) => vm.WindowVisible = IsVisible && WindowState != WindowState.Minimized;
         // Start im Infobereich: das Fenster erscheint nie, die Ereignisse oben kämen nicht (sonst rechnete der Takt wie bei offenem Fenster)
@@ -124,6 +125,33 @@ public partial class MainWindow
         }
         Left = Math.Max(wa.Left, Math.Min(Left, wa.Right - Width));
         Top = Math.Max(wa.Top, Math.Min(Top, wa.Bottom - Height));
+    }
+
+    /// <summary>Ursprüngliche Fenstergröße aus MainWindow.xaml (erster Start, „Zurücksetzen“ in den Einstellungen).</summary>
+    private const double DefaultWidth = 1380, DefaultHeight = 880;
+
+    /// <summary>
+    /// „Fenstergröße zurücksetzen“: nicht mehr maximiert, Größe wie beim ersten Start (auf kleinen Bildschirmen höchstens der
+    /// Arbeitsbereich) und mittig auf dem Bildschirm, auf dem das Fenster gerade liegt. Das Fenster kommt dabei nicht nach vorn.
+    /// </summary>
+    public void ResetPlacement()
+    {
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        Rect wa = SystemParameters.WorkArea;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero && PresentationSource.FromVisual(this)?.CompositionTarget is { } target
+            && Services.TrayNative.WorkAreaOf(hwnd) is { } px)
+        {
+            var m = target.TransformFromDevice;
+            var r = new Rect(m.Transform(new Point(px.Left, px.Top)), m.Transform(new Point(px.Right, px.Bottom)));
+            if (r.Width >= 200 && r.Height >= 200) wa = r;
+        }
+        Width = Math.Max(MinWidth, Math.Min(DefaultWidth, wa.Width));
+        Height = Math.Max(MinHeight, Math.Min(DefaultHeight, wa.Height));
+        Left = wa.Left + (wa.Width - Width) / 2;
+        Top = wa.Top + (wa.Height - Height) / 2;
+        SavePlacement();
+        Vm.Settings.Save();
     }
 
     private void RestorePlacement()

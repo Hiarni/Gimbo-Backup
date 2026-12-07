@@ -108,6 +108,7 @@ public static class PageLayout
         page.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(Soon));
         page.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(Soon));
         page.AddHandler(UIElement.LostFocusEvent, new RoutedEventHandler(Soon));
-        page.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((s, e) => Soon(s, e)));
+        // ein Reiterwechsel ändert keine Einstellung: nicht speichern
+        page.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((s, e) => { if (e.OriginalSource is not TabControl) Soon(s, e); }));
     }
 }
