@@ -1,0 +1,197 @@
+using GimboBackup.Core.Repo;
+
+namespace GimboBackup.Core.Tests.Repo;
+
+public class PruneTests
+{
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public async Task RandomSnapshotsSurvivePruneRounds(int seed, bool encrypted)
+    {
+        using var tmp = new TempDir();
+        string? pw = encrypted ? Kit.Password : null;
+        var rnd = new Random(seed);
+        // gemeinsamer Vorrat: Stände teilen sich Blöcke wie echte Platten-Abbilder
+        var pool = Enumerable.Range(0, 120).Select(i => (i % 4) switch
+        {
+            0 => Kit.RandomBytes(8000 + i * 37, seed * 10_000 + i),
+            1 => Kit.TextBytes(12_000, seed * 10_000 + i),
+            2 => new byte[4096],
+            _ => Kit.RandomBytes(300 + i, seed * 10_000 + i),
+        }).ToArray();
+        var expected = new Dictionary<string, List<byte[]>>();
+
+        using var repo = Kit.Create(tmp.Path, pw, packSize: 64 * 1024);
+        for (int round = 0; round < 6; round++)
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                int n = rnd.Next(5, 40);
+                var blocks = Enumerable.Range(0, n).Select(_ => pool[rnd.Next(pool.Length)]).ToList();
+                if (rnd.Next(3) == 0) blocks.Add(Kit.RandomBytes(5000, rnd.Next())); // einmalig
+                expected[await Kit.BackupAsync(repo, blocks, parallel: 3)] = blocks;
+            }
+            var victims = expected.Keys.Where(_ => rnd.Next(3) == 0).ToList();
+            if (victims.Count == expected.Count) victims.RemoveAt(0);
+            await repo.DeleteSnapshotsAsync(victims);
+            foreach (var v in victims) expected.Remove(v);
+
+            var res = await repo.PruneAsync(new PruneOptions { RepackBelow = rnd.Next(2) == 0 ? 0.5 : 0.9, OrphanMinAge = TimeSpan.Zero });
+            Assert.Empty(res.Problems);
+
+            // jeder verbleibende Stand vollständig lesbar – auch nach frischem Öffnen
+            foreach (var (id, blocks) in expected) await Kit.AssertRestoresAsync(repo, id, blocks);
+            using (var fresh = Kit.Open(tmp.Path, pw))
+            {
+                var v = await fresh.VerifyAsync(VerifyLevel.Full);
+                Assert.True(v.Ok, string.Join("\n", v.Problems));
+                Assert.Equal(expected.Count, v.SnapshotsChecked);
+            }
+        }
+
+        // alles bis auf einen Stand weg: höchstens noch so viel wie dessen eigene Daten
+        long before = repo.GetStats().StoredBytes;
+        var last = expected.Keys.Max()!;
+        await repo.DeleteSnapshotsAsync(expected.Keys.Where(k => k != last).ToList());
+        await repo.PruneAsync(new PruneOptions { RepackBelow = 0.99, OrphanMinAge = TimeSpan.Zero });
+        long after = repo.GetStats().StoredBytes;
+        Assert.True(after <= before, "Platz gewachsen");
+        long own = expected[last].Distinct(new BytesComparer()).Sum(b => (long)b.Length + 64) + 64 * 1024;
+        Assert.True(after <= own, $"nach Aufräumen {after} > eigene Daten {own}");
+        await Kit.AssertRestoresAsync(repo, last, expected[last]);
+
+        // ohne Stände: nichts bleibt
+        await repo.DeleteSnapshotsAsync([last]);
+        var r = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+        Assert.Equal(0, repo.GetStats().PackCount);
+        Assert.Empty(Kit.PackFiles(tmp.Path));
+        Assert.True(r.PacksDeleted > 0);
+    }
+
+    private sealed class BytesComparer : IEqualityComparer<byte[]>
+    {
+        public bool Equals(byte[]? x, byte[]? y) => x.AsSpan().SequenceEqual(y);
+
+        public int GetHashCode(byte[] obj) => obj.Length;
+    }
+
+    [Fact]
+    public async Task RepackMovesLiveChunksAndDeletesOldPacks()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 128 * 1024);
+        var shared = Enumerable.Range(0, 4).Select(i => Kit.RandomBytes(10_000, i)).ToList();
+        var big = shared.Concat(Enumerable.Range(0, 40).Select(i => Kit.RandomBytes(10_000, 100 + i))).ToList();
+        // gemischt anordnen, damit jedes Pack wenige lebende Blöcke behält
+        var a = await Kit.BackupAsync(repo, big.OrderBy(x => x[0]).ToList(), parallel: 1);
+        var b = await Kit.BackupAsync(repo, shared);
+        var packsBefore = Kit.PackFiles(tmp.Path).Select(Path.GetFileName).ToHashSet();
+
+        await repo.DeleteSnapshotsAsync([a]);
+        var dry = await repo.PruneAsync(new PruneOptions { DryRun = true });
+        Assert.True(dry.DryRun && dry.BytesFreed > 0);
+        Assert.Equal(packsBefore, Kit.PackFiles(tmp.Path).Select(Path.GetFileName).ToHashSet());
+
+        var res = await repo.PruneAsync();
+        Assert.True(res.PacksRepacked + res.PacksDeleted > 0);
+        Assert.True(res.BytesFreed > 300_000, "frei: " + res.BytesFreed);
+        await Kit.AssertRestoresAsync(repo, b, shared);
+
+        // Index zeigt nur noch auf vorhandene Packs, keine Doppel
+        using var fresh = Kit.Open(tmp.Path);
+        foreach (var p in fresh.Index.GetPacks())
+            Assert.True(File.Exists(RepoFormat.PackPath(tmp.Path, p.Name)));
+        Assert.Equal(fresh.Index.Count, fresh.Index.UniqueCount);
+        var v = await fresh.VerifyAsync(VerifyLevel.Full);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+    }
+
+    [Fact]
+    public async Task PruneNeverDeletesWhenIndexIsDamagedAndRebuildFixes()
+    {
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(25, 5);
+        string id;
+        using (var repo = Kit.Create(tmp.Path, packSize: 64 * 1024))
+            id = await Kit.BackupAsync(repo, blocks);
+
+        // eine Indexdatei beschädigen
+        var idx = Kit.IndexFiles(tmp.Path);
+        Assert.NotEmpty(idx);
+        var bytes = File.ReadAllBytes(idx[0]);
+        bytes[bytes.Length / 2] ^= 0xFF;
+        File.WriteAllBytes(idx[0], bytes);
+        foreach (var f in Kit.PackFiles(tmp.Path)) Kit.Age(f, TimeSpan.FromDays(1));
+        var packCount = Kit.PackFiles(tmp.Path).Length;
+
+        using (var repo = Kit.Open(tmp.Path))
+        {
+            Assert.NotEmpty(repo.IndexProblems);
+            var ex = await Assert.ThrowsAsync<RepoException>(() => repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero }));
+            Assert.Contains("Index", ex.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(packCount, Kit.PackFiles(tmp.Path).Length);
+            var v = await repo.VerifyAsync();
+            Assert.False(v.Ok);
+
+            var rebuilt = await repo.RebuildIndexAsync();
+            Assert.Empty(rebuilt.Problems);
+            Assert.Equal(packCount, rebuilt.PacksIndexed);
+            Assert.Empty(repo.IndexProblems);
+            await Kit.AssertRestoresAsync(repo, id, blocks);
+            Assert.True((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+            await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+            await Kit.AssertRestoresAsync(repo, id, blocks);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RebuildIndexAfterAllIndexFilesLostAndTruncatedPack(bool encrypted)
+    {
+        using var tmp = new TempDir();
+        string? pw = encrypted ? Kit.Password : null;
+        var blocks = Kit.MixedBlocks(30, 9);
+        string id;
+        using (var repo = Kit.Create(tmp.Path, pw, packSize: 64 * 1024))
+        {
+            id = await Kit.BackupAsync(repo, blocks);
+            // Absturz-Pack mit abgerissenem Ende dazu
+            var w = repo.BeginWrite();
+            foreach (var b in Kit.MixedBlocks(10, 10)) await w.PutAsync(b);
+            w.SimulateCrash();
+        }
+        foreach (var f in Kit.IndexFiles(tmp.Path)) File.Delete(f);
+        var torn = Kit.PackFiles(tmp.Path).OrderByDescending(File.GetLastWriteTimeUtc).First();
+        using (var fs = new FileStream(torn, FileMode.Open)) fs.SetLength(Math.Max(40, fs.Length - 777));
+
+        using var again = Kit.Open(tmp.Path, pw);
+        using (var reader = again.OpenReader())
+            await Assert.ThrowsAsync<RepoCorruptException>(async () =>
+                await reader.ReadBlockListAsync(again.LoadSnapshot(id).Disks[0].Partitions[0].BlockList));
+
+        var res = await again.RebuildIndexAsync();
+        Assert.True(res.ChunksIndexed > 20);
+        await Kit.AssertRestoresAsync(again, id, blocks);
+        var v = await again.VerifyAsync(VerifyLevel.Full);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+    }
+
+    [Fact]
+    public async Task ConsolidatesManySmallIndexFiles()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        repo.IndexEveryPacks = 1;
+        repo.ConsolidateIndexAbove = 1;
+        var ids = new List<string>();
+        for (int i = 0; i < 4; i++) ids.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(12, 20 + i)));
+        Assert.True(Kit.IndexFiles(tmp.Path).Length > 4);
+        await repo.DeleteSnapshotsAsync([ids[0]]);
+        var res = await repo.PruneAsync(new PruneOptions { RepackBelow = 0 });
+        Assert.True(res.IndexFilesWritten >= 1);
+        Assert.Single(Kit.IndexFiles(tmp.Path));
+        for (int i = 1; i < 4; i++) await Kit.AssertRestoresAsync(repo, ids[i], Kit.MixedBlocks(12, 20 + i));
+    }
+}

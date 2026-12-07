@@ -1,0 +1,250 @@
+using System.Buffers;
+using System.Globalization;
+using GimboBackup.Core.Util;
+using Microsoft.Win32.SafeHandles;
+
+namespace GimboBackup.Core.Repo;
+
+/// <summary>
+/// Liest Blöcke positionsgenau (RandomAccess) aus den Packs, prüft jeden gegen seinen Inhaltsschlüssel. Thread-sicher; offene
+/// Pack-Dateien bleiben in einem kleinen Zwischenspeicher. Fehlt ein Block oder Pack (z. B. weil ein anderer Prozess gerade
+/// umgepackt hat), wird der Index einmal neu geladen und erneut versucht.
+/// </summary>
+public sealed class ChunkReader : IChunkSource, IDisposable
+{
+    private readonly Repository _repo;
+    private readonly ChunkIndex? _fixedIndex;
+    private readonly HandleCache _handles = new(64);
+    private int _disposed;
+
+    /// <param name="repo">Sicherung.</param>
+    /// <param name="fixedIndex">Fester Index (Prüfen, Aufräumen); null = jeweils der aktuelle der Sicherung.</param>
+    internal ChunkReader(Repository repo, ChunkIndex? fixedIndex = null)
+    {
+        _repo = repo;
+        _fixedIndex = fixedIndex;
+    }
+
+    public async ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default)
+    {
+        if (dest.Length < chunk.Length) throw new ArgumentException(L.T("Zielpuffer zu klein", "Destination buffer too small"), nameof(dest));
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        for (int attempt = 0; ; attempt++)
+        {
+            var idx = _fixedIndex ?? _repo.Index;
+            if (!idx.TryGet(chunk.Id, out var loc))
+            {
+                if (attempt == 0 && _fixedIndex == null && _repo.RefreshIndexIfChanged()) continue;
+                throw new RepoCorruptException(L.T("Block fehlt in der Sicherung: ", "Block is missing from the backup: ") + chunk.Id
+                    + L.T(" (Index neu aufbauen oder Sicherung prüfen)", " (rebuild the index or verify the backup)"));
+            }
+            var pack = idx.GetPack(loc.Pack);
+            if (loc.RawLength != chunk.Length)
+                throw new RepoCorruptException(Where(pack.Name, loc.Offset) + L.T("Länge des Blocks passt nicht zum Verweis", "Block length does not match the reference"));
+            try
+            {
+                await ReadLocatedAsync(pack.Name, loc, chunk.Id, dest, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (PackMissingException) when (attempt == 0 && _fixedIndex == null && _repo.RefreshIndexIfChanged())
+            {
+                // umgepackt: mit neuem Index erneut
+            }
+            catch (PackMissingException ex)
+            {
+                throw new RepoCorruptException(Where(pack.Name, loc.Offset) + L.T("Pack-Datei fehlt", "Pack file is missing"), ex.InnerException);
+            }
+        }
+    }
+
+    internal async ValueTask ReadLocatedAsync(string packName, ChunkLocation loc, ChunkId id, Memory<byte> dest, CancellationToken ct)
+    {
+        int total = RepoFormat.EntryHeaderSize + loc.StoredLength;
+        var buf = ArrayPool<byte>.Shared.Rent(total);
+        try
+        {
+            int n = await ReadRawAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            if (n < total)
+                throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated"));
+            Decode(packName, loc, id, buf.AsSpan(0, total), dest.Span);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buf);
+        }
+    }
+
+    private void Decode(string packName, ChunkLocation loc, ChunkId id, ReadOnlySpan<byte> entry, Span<byte> dest)
+    {
+        if (!EntryHeader.TryRead(entry, out var h))
+            throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Eintragskopf beschädigt", "Entry header damaged"));
+        if (h.StoredLength != loc.StoredLength || h.RawLength != loc.RawLength)
+            throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Eintrag passt nicht zum Index", "Entry does not match the index"));
+        try
+        {
+            _repo.Codec.DecodeVerified(entry, h, id, dest);
+        }
+        catch (ChunkDataException ex)
+        {
+            throw new RepoCorruptException(Where(packName, loc.Offset) + ex.Message + " (" + id + ")");
+        }
+    }
+
+    /// <summary>Liest ab Offset so viel wie möglich (weniger nur am Dateiende).</summary>
+    internal async ValueTask<int> ReadRawAsync(string packName, long offset, Memory<byte> buffer, CancellationToken ct)
+    {
+        var lease = _handles.Get(RepoFormat.PackPath(_repo.Folder, packName));
+        try
+        {
+            int done = 0;
+            while (done < buffer.Length)
+            {
+                int n = await RandomAccess.ReadAsync(lease.Handle, buffer[done..], offset + done, ct).ConfigureAwait(false);
+                if (n == 0) break;
+                done += n;
+            }
+            return done;
+        }
+        catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
+        {
+            throw new RepoCorruptException(Where(packName, offset) + L.T("Lesefehler: ", "Read error: ") + ex.Message, ex);
+        }
+        finally
+        {
+            _handles.Release(lease);
+        }
+    }
+
+    internal static string Where(string pack, long offset) =>
+        "Pack " + pack + " @" + offset.ToString(CultureInfo.InvariantCulture) + ": ";
+
+    public async ValueTask<IReadOnlyList<BlockRef>> ReadBlockListAsync(IReadOnlyList<ChunkRef> parts, CancellationToken ct = default)
+    {
+        var list = new List<BlockRef>();
+        foreach (var p in parts)
+        {
+            var buf = ArrayPool<byte>.Shared.Rent(Math.Max(1, p.Length));
+            try
+            {
+                await ReadAsync(p, buf.AsMemory(0, p.Length), ct).ConfigureAwait(false);
+                try
+                {
+                    BlockListCodec.Decode(buf.AsSpan(0, p.Length), list);
+                }
+                catch (ChunkDataException ex)
+                {
+                    throw new RepoCorruptException(L.T("Blockliste beschädigt: ", "Block list damaged: ") + p.Id + " – " + ex.Message);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buf);
+            }
+        }
+        return list;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _handles.Dispose();
+        _repo.ReaderDisposed(this);
+    }
+}
+
+internal sealed class PackMissingException(string message, Exception inner) : IOException(message, inner);
+
+/// <summary>Offene Pack-Dateien (zuletzt benutzte zuerst behalten). Geschlossen wird erst, wenn niemand mehr liest.</summary>
+internal sealed class HandleCache(int capacity) : IDisposable
+{
+    internal sealed class Lease
+    {
+        public required string Path { get; init; }
+        public required SafeFileHandle Handle { get; init; }
+        public int Refs;
+        public bool Evicted;
+        public LinkedListNode<Lease>? Node;
+    }
+
+    private readonly Dictionary<string, Lease> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<Lease> _lru = new();
+    private bool _disposed;
+
+    public Lease Get(string path)
+    {
+        lock (_map)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_map.TryGetValue(path, out var l))
+            {
+                l.Refs++;
+                _lru.Remove(l.Node!);
+                _lru.AddFirst(l.Node!);
+                return l;
+            }
+        }
+        SafeFileHandle h;
+        try
+        {
+            // Delete teilen: Aufräumen in einem anderen Vorgang darf die Datei löschen, laufendes Lesen bleibt gültig.
+            h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+                FileOptions.Asynchronous | FileOptions.RandomAccess);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new PackMissingException(path, ex);
+        }
+        lock (_map)
+        {
+            if (_disposed)
+            {
+                h.Dispose();
+                throw new ObjectDisposedException(nameof(HandleCache));
+            }
+            if (_map.TryGetValue(path, out var other))
+            {
+                // ein anderer Thread war schneller
+                h.Dispose();
+                other.Refs++;
+                return other;
+            }
+            var l = new Lease { Path = path, Handle = h, Refs = 1 };
+            l.Node = _lru.AddFirst(l);
+            _map[path] = l;
+            while (_map.Count > capacity && _lru.Last is { } last && !ReferenceEquals(last.Value, l))
+            {
+                var victim = last.Value;
+                _lru.RemoveLast();
+                _map.Remove(victim.Path);
+                victim.Evicted = true;
+                if (victim.Refs == 0) victim.Handle.Dispose();
+            }
+            return l;
+        }
+    }
+
+    public void Release(Lease l)
+    {
+        lock (_map)
+        {
+            l.Refs--;
+            if (l.Refs == 0 && l.Evicted) l.Handle.Dispose();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_map)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            foreach (var l in _map.Values)
+            {
+                l.Evicted = true;
+                if (l.Refs == 0) l.Handle.Dispose();
+            }
+            _map.Clear();
+            _lru.Clear();
+        }
+    }
+}
