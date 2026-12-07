@@ -125,26 +125,30 @@ internal static partial class Tui
                 var it = items[i];
                 bool sel = i == selected;
                 string num = i < 9 ? (i + 1) + " " : "  ";
+                // Alle Zeilen gleich breit auffüllen: ohne Bildschirm-Löschen (Abschlussmenü) überschreibt so jede Zeile den
+                // blauen Balken der vorher gewählten vollständig
                 string text = Fit($" {num} {it.Text} ", Width - 6);
+                text = text.PadRight(Math.Min(Width - 6, Math.Max(text.Length, 40)));
                 if (sel)
                 {
                     var (f, b) = (Console.ForegroundColor, Console.BackgroundColor);
                     Console.Write("  ");
                     Console.BackgroundColor = Accent;
                     Console.ForegroundColor = ConsoleColor.White;
-                    Console.Write(text.PadRight(Math.Min(Width - 6, Math.Max(text.Length, 40))));
+                    Console.Write(text);
                     Console.BackgroundColor = b;
                     Console.ForegroundColor = f;
+                    Console.Write(new string(' ', Math.Max(0, Width - 6 - text.Length)));
                     Console.WriteLine();
                 }
                 else
                 {
-                    Write("  " + text, !it.Enabled ? ConsoleColor.DarkGray : it.Color ?? ConsoleColor.Gray);
+                    Write("  " + text.PadRight(Width - 6), !it.Enabled ? ConsoleColor.DarkGray : it.Color ?? ConsoleColor.Gray);
                     Console.WriteLine();
                 }
                 if (it.Detail != null)
                 {
-                    Write("      " + Fit(it.Detail, Width - 10), ConsoleColor.DarkGray);
+                    Write("      " + Fit(it.Detail, Width - 10).PadRight(Width - 10), ConsoleColor.DarkGray);
                     Console.WriteLine();
                 }
             }

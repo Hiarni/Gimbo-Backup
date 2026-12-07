@@ -35,6 +35,12 @@ internal static class Program
             if (a.Has("--restore")) return RestoreCli(a).GetAwaiter().GetResult();
             return new RescueApp(Config).Run();
         }
+        catch (UsageException ex)
+        {
+            Console.Error.WriteLine(L.T("Aufruf: ", "Usage: ") + ex.Message);
+            Console.Error.WriteLine(Usage);
+            return 3;
+        }
         catch (Exception ex)
         {
             Console.Error.WriteLine(L.T("Fehler: ", "Error: ") + ex.Message);
@@ -122,7 +128,7 @@ internal static class Program
 
     private static int List(Args a)
     {
-        string store = a.Value("--store") ?? throw new ArgumentException("--store fehlt");
+        string store = a.Value("--store") ?? throw new UsageException("--store fehlt");
         using var repo = Repository.Open(store, Password(a, store));
         foreach (var s in repo.ListSnapshots())
         {
@@ -137,30 +143,36 @@ internal static class Program
 
     private static async Task<int> RestoreCli(Args a)
     {
-        string store = a.Value("--store") ?? throw new ArgumentException("--store fehlt");
+        string store = a.Value("--store") ?? throw new UsageException("--store fehlt");
         if (!a.Has("--yes")) { Console.Error.WriteLine("--yes fehlt: Zurückschreiben überschreibt die Zielplatte."); return 3; }
-        int target = int.Parse(a.Value("--target-disk") ?? throw new ArgumentException("--target-disk fehlt"), CultureInfo.InvariantCulture);
+        int target = (int)Number(a, "--target-disk", required: true)!.Value;
+        int? sourceDisk = (int?)Number(a, "--source-disk");
+        int? partNo = (int?)Number(a, "--partition");
+        long? targetOffset = Number(a, "--target-offset");
         using var log = new RescueLog(a.Value("--log")) { Echo = true };
         using var repo = Repository.Open(store, Password(a, store));
         var snaps = repo.ListSnapshots();
         if (snaps.Count == 0) throw new RepoException("Keine Sicherungsstände.");
         string id = a.Value("--snapshot") is { } s && s != "latest" ? s : snaps[^1].Id;
         var m = repo.LoadSnapshot(id);
-        var disk = a.Value("--source-disk") is { } sd ? m.Disks.First(d => d.Number == int.Parse(sd, CultureInfo.InvariantCulture)) : m.Disks.FirstOrDefault(d => d.IsSystem) ?? m.Disks[0];
+        if (m.Disks.Count == 0) throw new RepoException("Dieser Stand enthält keine Platte.");
+        var disk = sourceDisk is int sd
+            ? m.Disks.FirstOrDefault(d => d.Number == sd) ?? throw new UsageException($"Platte {sd} ist nicht im Stand.")
+            : m.Disks.FirstOrDefault(d => d.IsSystem) ?? m.Disks[0];
         var catalog = DiskCatalog.Read();
-        var t = catalog.Disk(target) ?? throw new ArgumentException($"Platte {target} nicht gefunden.");
+        var t = catalog.Disk(target) ?? throw new UsageException($"Platte {target} nicht gefunden.");
         bool keep = a.Has("--keep-ids") || (!a.Has("--new-ids") && RestoreSafety.SuggestKeepIds(disk, catalog, target));
         var options = new RestoreOptions { NewIds = !keep };
         using var reader = repo.OpenReader();
-        var progress = new Progress<RunProgress>(p => { if (p.Total > 0) Console.Write($"\r{p.Phase} {p.Fraction * 100:0.0} %   "); });
+        var progress = new LineProgress();
         log.Info($"Stand {id}, Platte {disk.Number} -> Platte {target}, IDs {(keep ? "behalten" : "neu")}");
         try
         {
             RestoreResult r;
-            if (a.Value("--partition") is { } pn)
+            if (partNo is int pn)
             {
-                var part = disk.Partitions.First(p => p.Number == int.Parse(pn, CultureInfo.InvariantCulture));
-                long offset = long.Parse(a.Value("--target-offset") ?? part.Offset.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+                var part = disk.Partitions.FirstOrDefault(p => p.Number == pn) ?? throw new UsageException($"Partition {pn} ist nicht im Stand.");
+                long offset = targetOffset ?? part.Offset;
                 r = await WindowsRestore.RestorePartitionAsync(new SnapshotManifestRef(m, disk, part), reader, t.Identity, offset, options, [repo.Folder], progress, null, log);
             }
             else
@@ -185,6 +197,42 @@ internal static class Program
         if (!StoreFinder.IsEncrypted(store)) return null;
         Console.Write(L.T("Kennwort: ", "Password: "));
         return Console.ReadLine();
+    }
+
+    /// <summary>Zahl aus einem Argument; fehlt sie (wenn nötig) oder ist sie keine Zahl, ist es ein Aufruffehler (Exit 3).</summary>
+    private static long? Number(Args a, string name, bool required = false)
+    {
+        string? v = a.Value(name);
+        if (v == null)
+        {
+            if (required) throw new UsageException(name + " fehlt");
+            return null;
+        }
+        return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out long n) && n >= 0 && (name == "--target-offset" || n <= int.MaxValue)
+            ? n
+            : throw new UsageException($"{name}: „{v}“ ist keine gültige Zahl");
+    }
+
+    /// <summary>Falscher Aufruf (fehlendes oder ungültiges Argument): Exit 3.</summary>
+    private sealed class UsageException(string message) : Exception(message);
+
+    /// <summary>Fortschritt direkt in die Konsole: ohne SynchronizationContext kämen die Meldungen von Progress&lt;T&gt; durcheinander.</summary>
+    private sealed class LineProgress : IProgress<RunProgress>
+    {
+        private readonly object _lock = new();
+        private long _lastTick = Environment.TickCount64 - 1000;
+
+        public void Report(RunProgress p)
+        {
+            if (p.Total <= 0) return;
+            lock (_lock)
+            {
+                long now = Environment.TickCount64;
+                if (now - _lastTick < 200 && p.Done < p.Total) return;
+                _lastTick = now;
+                Console.Write($"\r{p.Phase} {p.Fraction * 100:0.0} %   ");
+            }
+        }
     }
 
     private sealed class Args(string[] args)

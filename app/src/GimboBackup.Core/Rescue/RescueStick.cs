@@ -16,6 +16,12 @@ public static class RescueStick
     /// <summary>Darüber formatiert Windows kein FAT32: größere Sticks bekommen eine Partition dieser Größe.</summary>
     private const long MaxFat32 = 32000L << 20;
 
+    /// <summary>Größere Platten sind keine Sticks, sondern meist Sicherungsplatten: nie anbieten und nie löschen.</summary>
+    public const long MaxStickSize = 300L << 30;
+
+    /// <summary>Kleinere Platten tauchen gar nicht erst in der Auswahl auf (das Rettungs-Abbild braucht etwa 700 MB).</summary>
+    public const long MinStickSize = 900L << 20;
+
     /// <summary>Darf diese Platte ein Rettungsstick werden? null = ja, sonst der Grund. allowVirtual nur für den Echttest mit VHDX.</summary>
     public static string? Refusal(DiskInfo disk, long wimSize, bool allowVirtual = false)
     {
@@ -24,16 +30,29 @@ public static class RescueStick
         if (!disk.IsRemovable && disk.Bus != "USB" && !(allowVirtual && disk.IsVirtual)) return L.T("Das ist kein USB-Stick.", "This is not a USB stick.");
         if (disk.IsWriteProtected) return L.T("Der Stick ist schreibgeschützt.", "The stick is write-protected.");
         if (disk.Size < wimSize + (200L << 20)) return L.T($"Der Stick ist zu klein, gebraucht werden mindestens {Fmt.Bytes(wimSize + (200L << 20))}.", $"The stick is too small, at least {Fmt.Bytes(wimSize + (200L << 20))} is needed.");
+        if (disk.Size >= MaxStickSize) return L.T($"Die Platte ist mit {Fmt.Bytes(disk.Size)} zu groß für einen Rettungsstick, vermutlich ist es eine USB-Platte.", $"At {Fmt.Bytes(disk.Size)} the disk is too large for a rescue stick, it is probably a USB disk.");
         return null;
     }
 
+    /// <summary>Platten, die als Rettungsstick angeboten werden: Wechseldatenträger oder USB, die <see cref="Refusal"/> zulässt.</summary>
+    public static List<DiskInfo> Candidates(DiskCatalogSnapshot catalog) =>
+        catalog.Disks.Where(d => d.Size >= MinStickSize && Refusal(d, 0) == null).OrderBy(d => d.Number).ToList();
+
+    /// <summary>Ist das noch dieselbe Platte wie beim Auswählen (Nummer, Größe, Modell, Seriennummer)?</summary>
+    public static bool Matches(DiskInfo disk, DiskIdentity expected) =>
+        disk.Number == expected.Number && Same(disk.Identity, expected);
+
+    /// <summary>Gleiche Hardware (Größe, Modell, Seriennummer); Partitionstabelle und Kennungen dürfen sich ändern.</summary>
+    public static bool Same(DiskIdentity a, DiskIdentity b) =>
+        a.Size == b.Size && string.Equals(a.Model.Trim(), b.Model.Trim(), StringComparison.Ordinal) && string.Equals(a.Serial.Trim(), b.Serial.Trim(), StringComparison.Ordinal);
+
     public static async Task<string> CreateAsync(DiskIdentity expected, string wim, RescueBuildStamp stamp, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct, bool allowVirtual = false)
     {
-        // Unmittelbar vor dem Löschen: ist es noch derselbe Stick?
+        // Unmittelbar vor dem Löschen: ist es noch derselbe Stick, den der Benutzer bestätigt hat?
         var catalog = DiskCatalog.Read();
         var disk = catalog.Disk(expected.Number);
-        if (disk == null || disk.Size != expected.Size || disk.Serial.Trim() != expected.Serial.Trim() || disk.Model != expected.Model)
-            throw new IOException(L.T("Der Stick wurde abgezogen oder gewechselt. Bitte die Seite neu öffnen.", "The stick was removed or changed. Please reopen the page."));
+        if (disk == null || !Matches(disk, expected))
+            throw new IOException(L.T("Der Stick wurde abgezogen oder gewechselt. Bitte ihn in der Liste neu wählen.", "The stick was removed or changed. Please choose it again in the list."));
         long wimSize = new FileInfo(wim).Length;
         if (Refusal(disk, wimSize, allowVirtual) is { } why) throw new IOException(why);
         string sdi = RescueBootEntry.BootSdi() ?? throw new IOException(L.T("boot.sdi fehlt in Windows\\Boot.", "boot.sdi is missing in Windows\\Boot."));
@@ -91,14 +110,26 @@ public static class RescueStick
         }
 
         // 3. Rettungs-Abbild (der größte Teil der Zeit), dann vom Stick zurücklesen und vergleichen
+        // Erst unter vorläufigem Namen: ein abgebrochener oder fehlerhafter Stick hat nie ein halbes boot.wim, das zu starten versucht.
         Directory.CreateDirectory(Path.Combine(root, "sources"));
         string target = Path.Combine(root, @"sources\boot.wim");
+        string partial = Path.Combine(root, @"sources\boot.wim.tmp");
         log.Info(L.T($"Rettungs-Abbild auf den Stick schreiben ({Fmt.Bytes(wimSize)})", $"Writing rescue image to the stick ({Fmt.Bytes(wimSize)})"));
-        await CopyWriteThroughAsync(wim, target, (d, t) => progress?.Report(new RunProgress(RunPhase.Copy, d, t)), ct).ConfigureAwait(false);
-        log.Info(L.T("Stick prüfen", "Verifying stick"));
-        string a = RescueImageBuilder.HashFile(wim);
-        string b = HashUncached(target, (d, t) => progress?.Report(new RunProgress(RunPhase.Verify, d, t)), ct);
-        if (a != b) throw new IOException(L.T("Beim Zurücklesen vom Stick stimmten die Daten nicht. Der Stick ist vermutlich defekt.", "The data did not match when reading back from the stick. The stick is probably faulty."));
+        try
+        {
+            // Kopieren 0–75 %, Zurücklesen 75–100 % des Stick-Abschnitts
+            await CopyWriteThroughAsync(wim, partial, (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Copy, d, t, 0, 0.75)), ct).ConfigureAwait(false);
+            log.Info(L.T("Stick prüfen", "Verifying stick"));
+            string a = RescueImageBuilder.HashFile(wim);
+            string b = HashUncached(partial, (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Verify, d, t, 0.75, 1)), ct);
+            if (a != b) throw new IOException(L.T("Beim Zurücklesen vom Stick stimmten die Daten nicht. Der Stick ist vermutlich defekt.", "The data did not match when reading back from the stick. The stick is probably faulty."));
+            File.Move(partial, target, overwrite: true);
+        }
+        catch
+        {
+            RescueImageBuilder.TryDelete(partial);
+            throw;
+        }
         File.WriteAllText(Path.Combine(root, "Gimbo Backup Rettung.txt"), L.T(
             "Rettungsstick von Gimbo Backup.\r\nZum Starten den PC einschalten und im Bootmenü (meist F12, F11 oder F8) diesen Stick wählen.\r\n",
             "Gimbo Backup rescue stick.\r\nTo start, switch on the PC and choose this stick in the boot menu (usually F12, F11 or F8).\r\n"));

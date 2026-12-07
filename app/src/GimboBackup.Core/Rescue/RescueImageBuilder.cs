@@ -33,6 +33,8 @@ public sealed class RescueImageBuilder(string workDir)
     /// <summary>Liefert ein aktuelles Abbild (baut es, wenn nötig). Fortschritt 0 bis 1 in <see cref="RunProgress.Fraction"/>.</summary>
     public async Task<RescueBuildStamp> EnsureAsync(string toolExe, RescueConfig config, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct)
     {
+        // Vor dem Wiederverwenden: der Ordner darf nur Administratoren gehören, sonst könnte das Abbild untergeschoben sein
+        SecureFolder.AdminOnly(WorkDir);
         var winre = WinRe.Locate();
         if (!winre.Found || winre.WimPath == null) throw new IOException(winre.Note);
         var src = new FileInfo(winre.WimPath);
@@ -51,7 +53,6 @@ public sealed class RescueImageBuilder(string workDir)
             return old;
         }
 
-        Directory.CreateDirectory(WorkDir);
         long need = src.Length * 2 + (400L << 20);
         string root = Path.GetPathRoot(WorkDir)!;
         if (Native.GetDiskFreeSpaceEx(root, out ulong free, out _, out _) && (long)free < need)
@@ -70,11 +71,13 @@ public sealed class RescueImageBuilder(string workDir)
         progress?.Report(new RunProgress(RunPhase.Prepare, 25, 100));
         Directory.CreateDirectory(MountDir);
         string dismLog = Path.Combine(WorkDir, "dism.log");
-        await SystemTools.RunCheckedAsync("dism.exe", ["/English", "/Mount-Image", "/ImageFile:" + TempWim, "/Index:1", "/MountDir:" + MountDir, "/LogPath:" + dismLog],
-            DismTimeout, log, ct).ConfigureAwait(false);
         bool committed = false;
         try
         {
+            // Auch ein abgebrochenes Einhängen (Zeitüberschreitung, Abbrechen) wird unten wieder verworfen
+            await SystemTools.RunCheckedAsync("dism.exe", ["/English", "/Mount-Image", "/ImageFile:" + TempWim, "/Index:1", "/MountDir:" + MountDir, "/LogPath:" + dismLog],
+                DismTimeout, log, ct).ConfigureAwait(false);
+
             // 3. Werkzeug und Start einbauen (45–50 %)
             progress?.Report(new RunProgress(RunPhase.Copy, 45, 100));
             string folder = Path.Combine(MountDir, RescueNames.ImageFolder);
@@ -122,19 +125,19 @@ public sealed class RescueImageBuilder(string workDir)
         catch { return null; }
     }
 
-    /// <summary>Ein abgebrochener Lauf kann das Abbild eingehängt zurücklassen: verwerfen, sonst scheitert das nächste Einhängen.</summary>
+    /// <summary>
+    /// Ein abgebrochener Lauf kann das Abbild eingehängt zurücklassen: verwerfen, sonst scheitert das nächste Einhängen. Auch ein
+    /// leerer Ordner kann noch bei DISM als eingehängt vermerkt sein (etwa nach einem Neustart), darum immer erst aushängen, dann aufräumen.
+    /// </summary>
     private async Task DiscardStaleMountAsync(IRunLog? log, CancellationToken ct)
     {
         if (!Directory.Exists(MountDir)) return;
+        log.Info(L.T("Altes eingehängtes Rettungs-Abbild verwerfen", "Discarding old mounted rescue image"));
+        await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, ct).ConfigureAwait(false);
+        await SystemTools.RunAsync("dism.exe", ["/English", "/Cleanup-Mountpoints"], DismTimeout, ct).ConfigureAwait(false);
         if (Directory.EnumerateFileSystemEntries(MountDir).Any())
-        {
-            log.Info(L.T("Altes eingehängtes Rettungs-Abbild verwerfen", "Discarding old mounted rescue image"));
-            var r = await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, ct).ConfigureAwait(false);
-            if (!r.Ok) await SystemTools.RunAsync("dism.exe", ["/English", "/Cleanup-Mountpoints"], DismTimeout, ct).ConfigureAwait(false);
-            if (Directory.EnumerateFileSystemEntries(MountDir).Any())
-                throw new IOException(L.T("Ein altes Rettungs-Abbild ist noch eingehängt. Bitte den PC neu starten und es dann noch einmal versuchen.",
-                                          "An old rescue image is still mounted. Please restart the PC and try again."));
-        }
+            throw new IOException(L.T("Ein altes Rettungs-Abbild ist noch eingehängt. Bitte den PC neu starten und es dann noch einmal versuchen.",
+                                      "An old rescue image is still mounted. Please restart the PC and try again."));
         TryDeleteDir(MountDir);
     }
 

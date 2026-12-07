@@ -11,6 +11,36 @@ public sealed record RescueState(bool BootEntry, bool WinReAvailable, string Win
 {
     /// <summary>Kennung des aktuellen Stands der Wiederherstellungsumgebung (Größe und Zeit), null = unbekannt.</summary>
     public string? Source { get; init; }
+
+    /// <summary>Kennung des eingebetteten Rettungswerkzeugs (SHA-256), null = unbekannt. Ändert sich mit jedem Update des Werkzeugs.</summary>
+    public string? Tool { get; init; }
+}
+
+/// <summary>
+/// Ein USB-Stick zur Auswahl. Merkt sich die Platte (Nummer, Größe, Modell, Seriennummer), damit genau dieser Stick gelöscht
+/// wird und kein anderer, der inzwischen denselben Laufwerksbuchstaben hat.
+/// </summary>
+public sealed record RescueStickChoice(DiskIdentity Disk, string Letter, string Label)
+{
+    public long Size => Disk.Size;
+
+    public string Display => Letter.Length > 0
+        ? $"{Letter.TrimEnd('\\')} {(Label.Length > 0 ? Label : L.T("Ohne Namen", "Unnamed"))}"
+        : Disk.Model.Trim().Length > 0 ? Disk.Model.Trim() : L.T("USB-Stick", "USB stick");
+
+    /// <summary>Für die Rückfrage vor dem Löschen: Name, Modell und Größe.</summary>
+    public string ConfirmText => Letter.Length > 0 && Disk.Model.Trim().Length > 0
+        ? $"{Display} ({Disk.Model.Trim()}, {Fmt.Bytes(Size)})"
+        : $"{Display} ({Fmt.Bytes(Size)})";
+
+    /// <summary>Dieselbe Hardware wie <paramref name="other"/> (Buchstabe und Name dürfen sich geändert haben).</summary>
+    public bool SameStick(RescueStickChoice other) => Disk.Number == other.Disk.Number && RescueStick.Same(Disk, other.Disk);
+
+    public static RescueStickChoice From(DiskInfo disk)
+    {
+        var vol = disk.Partitions.Select(p => p.Volume).FirstOrDefault(v => v?.Letter != null);
+        return new RescueStickChoice(disk.Identity, vol?.Letter ?? "", vol?.Label ?? "");
+    }
 }
 
 /// <summary>
@@ -21,7 +51,10 @@ public interface IRescueBuilder
 {
     Task<RescueState> StateAsync();
 
-    Task<RunResult> CreateUsbAsync(VolumeChoice stick, IProgress<RunProgress> progress, CancellationToken ct);
+    /// <summary>USB-Sticks, die als Rettungsstick in Frage kommen (aus der Plattenliste, mit Kennung der Platte).</summary>
+    Task<IReadOnlyList<RescueStickChoice>> SticksAsync();
+
+    Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct);
 
     Task<RunResult> SetBootEntryAsync(bool enabled, IProgress<RunProgress> progress, CancellationToken ct);
 }
@@ -33,15 +66,21 @@ public sealed class DemoRescue : IRescueBuilder
 
     public Task<RescueState> StateAsync() => Task.FromResult(new RescueState(_boot, true, L.T("Windows-Wiederherstellungsumgebung gefunden (Windows 11 25H2)", "Windows recovery environment found (Windows 11 25H2)")) { Source = "demo" });
 
-    public async Task<RunResult> CreateUsbAsync(VolumeChoice stick, IProgress<RunProgress> progress, CancellationToken ct)
+    public Task<IReadOnlyList<RescueStickChoice>> SticksAsync() => Task.FromResult<IReadOnlyList<RescueStickChoice>>(
+        [new RescueStickChoice(new DiskIdentity(4, 64L << 30, "SanDisk Ultra 64GB", "0401123456789", DiskStyle.Mbr, Guid.Empty, 0x1234ABCD), "G:", "USB-STICK")]);
+
+    public async Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct)
     {
-        foreach (var (phase, ms) in new[] { (RunPhase.Prepare, 800), (RunPhase.Copy, 2500), (RunPhase.Verify, 800) })
+        // Ein Balken über alle Schritte (Vorbereiten, Kopieren, Prüfen), ohne Rücksprung
+        double from = 0;
+        foreach (var (phase, ms, share) in new[] { (RunPhase.Prepare, 800, 0.2), (RunPhase.Copy, 2500, 0.6), (RunPhase.Verify, 800, 0.2) })
         {
             for (int i = 0; i <= 20; i++)
             {
-                progress.Report(new RunProgress(phase, i, 20));
+                progress.Report(RescueProgress.Part(phase, i, 20, from, from + share));
                 await Task.Delay(ms / 20, ct);
             }
+            from += share;
         }
         return new RunResult(RunOutcome.Success, L.T($"Rettungsstick auf {stick.Letter} erstellt", $"Rescue stick created on {stick.Letter}"));
     }
@@ -70,7 +109,28 @@ public sealed class RealRescue : IRescueBuilder
         bool entry = Environment.IsPrivilegedProcess && await RescueBootEntry.ExistsAsync();
         string? source = null;
         try { if (winre.WimPath != null) source = winre.Size + "@" + File.GetLastWriteTimeUtc(winre.WimPath).Ticks; } catch { }
-        return new RescueState(entry, winre.Found, winre.Note) { Source = source };
+        string? tool = await Task.Run(() => ToolStamp.Value);
+        return new RescueState(entry, winre.Found, winre.Note) { Source = source, Tool = tool };
+    }
+
+    /// <summary>SHA-256 des eingebetteten Rettungswerkzeugs: einmal je Programmstart berechnet.</summary>
+    private static readonly Lazy<string?> ToolStamp = new(() =>
+    {
+        try
+        {
+            using var s = typeof(RealRescue).Assembly.GetManifestResourceStream(RescueNames.ToolExe);
+            return s == null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s));
+        }
+        catch
+        {
+            return null;
+        }
+    });
+
+    public async Task<IReadOnlyList<RescueStickChoice>> SticksAsync()
+    {
+        var catalog = await Task.Run(DiskCatalog.Read);
+        return RescueStick.Candidates(catalog).Select(RescueStickChoice.From).ToList();
     }
 
     public async Task<RunResult> SetBootEntryAsync(bool enabled, IProgress<RunProgress> progress, CancellationToken ct)
@@ -105,21 +165,22 @@ public sealed class RealRescue : IRescueBuilder
         }
     }
 
-    public async Task<RunResult> CreateUsbAsync(VolumeChoice stick, IProgress<RunProgress> progress, CancellationToken ct)
+    public async Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) return RunResult.Failed(L.T("Dafür braucht Gimbo Backup Administratorrechte.", "This needs administrator rights."));
         await _gate.WaitAsync(ct);
         using var log = new RescueBuildLog(_builder.WorkDir);
         try
         {
+            // Nur genau die Platte, die beim Auswählen gelistet und bestätigt wurde (nie über den Laufwerksbuchstaben)
             var catalog = await Task.Run(DiskCatalog.Read, ct);
-            var vol = catalog.FindVolume(stick.Id) ?? catalog.FindVolume(stick.Letter);
-            if (vol == null || catalog.Locate(vol) is not { } loc)
-                return RunResult.Failed(L.T("Der Stick wurde nicht gefunden. Ist er noch eingesteckt?", "The stick was not found. Is it still plugged in?"));
-            var disk = loc.Disk;
+            var disk = catalog.Disk(stick.Disk.Number);
+            if (disk == null || !RescueStick.Matches(disk, stick.Disk))
+                return RunResult.Failed(L.T("Der Stick wurde nicht gefunden oder gewechselt. Ist er noch eingesteckt? Bitte ihn in der Liste neu wählen.",
+                                            "The stick was not found or has changed. Is it still plugged in? Please choose it again in the list."));
             if (RescueStick.Refusal(disk, WinRe.Locate(catalog).Size) is { } why) return RunResult.Failed(why);
             var stamp = await BuildAsync(Range(progress, 0, 0.5), log, ct);
-            string letter = await RescueStick.CreateAsync(disk.Identity, _builder.WimPath, stamp, Range(progress, 0.5, 1), log, ct);
+            string letter = await RescueStick.CreateAsync(stick.Disk, _builder.WimPath, stamp, Range(progress, 0.5, 1), log, ct);
             return new RunResult(RunOutcome.Success, L.T($"Rettungsstick {letter} erstellt und geprüft.", $"Rescue stick {letter} created and verified."));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -144,7 +205,7 @@ public sealed class RealRescue : IRescueBuilder
     {
         using var s = typeof(RealRescue).Assembly.GetManifestResourceStream(RescueNames.ToolExe)
                       ?? throw new InvalidOperationException(L.T("Das Rettungswerkzeug fehlt in diesem Build von Gimbo Backup.", "The rescue tool is missing in this build of Gimbo Backup."));
-        Directory.CreateDirectory(_builder.WorkDir);
+        SecureFolder.AdminOnly(_builder.WorkDir);
         string path = Path.Combine(_builder.WorkDir, RescueNames.ToolExe);
         using var ms = new MemoryStream();
         s.CopyTo(ms);
@@ -200,13 +261,16 @@ public sealed class RealRescue : IRescueBuilder
         catch { return ""; }
     }
 
-    /// <summary>Bildet den Fortschritt eines Teilschritts auf einen Abschnitt des Gesamtbalkens ab.</summary>
-    private static IProgress<RunProgress> Range(IProgress<RunProgress> outer, double from, double to) =>
-        new Progress<RunProgress>(p =>
+    /// <summary>Bildet den Fortschritt eines Teilschritts auf einen Abschnitt des Gesamtbalkens ab; der Balken läuft nie zurück.</summary>
+    private static IProgress<RunProgress> Range(IProgress<RunProgress> outer, double from, double to)
+    {
+        double last = 0;
+        return new Progress<RunProgress>(p =>
         {
-            double f = p.Total > 0 ? p.Fraction : 0;
-            outer.Report(new RunProgress(p.Phase, (long)((from + (to - from) * f) * 1000), 1000));
+            last = Math.Max(last, p.Total > 0 ? p.Fraction : 0);
+            outer.Report(RescueProgress.Part(p.Phase, (long)(last * 1000), 1000, from, to));
         });
+    }
 }
 
 /// <summary>Protokoll beim Bauen der Rettung (im Arbeitsordner, das letzte bleibt liegen).</summary>
@@ -218,7 +282,7 @@ internal sealed class RescueBuildLog : IRunLog, IDisposable
     {
         try
         {
-            Directory.CreateDirectory(dir);
+            SecureFolder.AdminOnly(dir);
             _w = new StreamWriter(Path.Combine(dir, "rettung.log"), append: false) { AutoFlush = true };
         }
         catch

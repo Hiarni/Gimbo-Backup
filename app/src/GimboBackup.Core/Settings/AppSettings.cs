@@ -105,6 +105,12 @@ public sealed class AppSettings
     /// <summary>Stand der Windows-Wiederherstellungsumgebung beim Erstellen des Sticks (Größe und Zeit), um eine Erneuerung zu erkennen.</summary>
     public string? RescueSource { get; set; }
 
+    /// <summary>Kennung des Rettungswerkzeugs auf dem zuletzt erstellten Stick (SHA-256), um ein neueres Werkzeug zu erkennen.</summary>
+    public string? RescueStickTool { get; set; }
+
+    /// <summary>Kennung des Rettungswerkzeugs im Starteintrag (SHA-256); weicht sie ab, sollte der Eintrag neu gebaut werden.</summary>
+    public string? RescueBootTool { get; set; }
+
     // ---------------- Fenster ----------------
 
     public Guid? LastJob { get; set; }

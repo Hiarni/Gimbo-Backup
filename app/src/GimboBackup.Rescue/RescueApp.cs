@@ -289,6 +289,8 @@ internal sealed class RescueApp(RescueConfig? config)
             Console.WriteLine();
         }, items, d.Partial ? 1 : 0);
         if (i < 0) return false;
+        // Eine vorher gewählte Zielpartition gilt nach dem Zurückgehen nicht mehr (sonst würde „ganze Platte“ in eine Partition schreiben)
+        c.TargetPartition = null;
         if (i == 0)
         {
             c.Partition = null;
@@ -320,7 +322,7 @@ internal sealed class RescueApp(RescueConfig? config)
             var items = disks.Select(d =>
             {
                 bool holdsBackup = repoDisks.Contains(d.Number);
-                string mark = IsOriginal(img, d) ? L.T("  ★ Originalplatte", "  ★ original disk") : "";
+                string mark = IsOriginal(img, d) ? L.T("  * Originalplatte", "  * original disk") : "";
                 string detail = holdsBackup ? L.T("Hier liegt die Sicherung, darauf kann nicht zurückgeschrieben werden", "The backup is stored here, it cannot be the target")
                                             : CurrentText(d);
                 return new Tui.Item($"{L.T("Platte", "Disk")} {d.Number}: {d.Display}{mark}", detail, Enabled: !holdsBackup && d.Unsupported == null);
@@ -336,6 +338,7 @@ internal sealed class RescueApp(RescueConfig? config)
             if (i < 0) return false;
             if (i == disks.Count) continue;
             c.Target = disks[i];
+            c.TargetPartition = null; // gehörte zur vorher gewählten Platte
             return true;
         }
     }
@@ -381,7 +384,8 @@ internal sealed class RescueApp(RescueConfig? config)
             return null;
         }
         bool keepIds = c.Partition == null && RestoreSafety.SuggestKeepIds(c.Disk!, catalog, target.Number);
-        long? offset = c.TargetPartition?.Offset;
+        if (c.Partition != null && c.TargetPartition == null) return null; // Zielpartition fehlt: zurück zur Auswahl
+        long? offset = c.Partition != null ? c.TargetPartition!.Offset : null;
         var issues = WindowsRestore.Check(src, target.Identity, offset, keepIds, [c.Repo!.Folder], catalog);
         bool allowed = RestoreSafety.IsAllowed(issues);
 
@@ -390,7 +394,7 @@ internal sealed class RescueApp(RescueConfig? config)
         Row(L.T("Sicherung", "Backup"), $"{c.Store!.Name}  ({c.Store.Folder})");
         Row(L.T("Stand", "Restore point"), $"{Show(c.Snapshot!.Created):g} · {Fmt.Bytes(c.Snapshot.TotalBytes)}" + (string.IsNullOrWhiteSpace(c.Snapshot.Note) ? "" : " · " + c.Snapshot.Note));
         Row(L.T("Von", "From"), c.Partition == null ? ImageDiskText(c.Disk!) : PartText(c.Partition));
-        Row(L.T("Nach", "To"), $"{L.T("Platte", "Disk")} {target.Number}: {target.Display}" + (c.TargetPartition != null ? $" · {c.TargetPartition.Display}" : ""));
+        Row(L.T("Nach", "To"), $"{L.T("Platte", "Disk")} {target.Number}: {target.Display}" + (c.Partition != null && c.TargetPartition != null ? $" · {c.TargetPartition.Display}" : ""));
         if (c.Partition == null)
             Row(L.T("Kennungen", "IDs"), keepIds ? L.T("wie im Original (Windows startet ohne Anpassung)", "as in the original (Windows starts unchanged)")
                                                   : L.T("neu, Windows-Start wird danach eingerichtet", "new, Windows boot is set up afterwards"));
@@ -399,7 +403,7 @@ internal sealed class RescueApp(RescueConfig? config)
         {
             switch (it.Severity)
             {
-                case SafetySeverity.Blocker: Tui.Error("✖ " + it.Text); break;
+                case SafetySeverity.Blocker: Tui.Error("X " + it.Text); break;
                 case SafetySeverity.Warning: Tui.Warn("! " + it.Text); break;
                 default: Tui.Muted("· " + it.Text); break;
             }
@@ -448,6 +452,7 @@ internal sealed class RescueApp(RescueConfig? config)
         catch (RestoreRefusedException ex)
         {
             error = string.Join("\n", ex.Issues.Select(i => i.Text));
+            log.Info(L.T("Abgelehnt: ", "Refused: ") + error);
         }
         catch (Exception ex)
         {
@@ -458,18 +463,21 @@ internal sealed class RescueApp(RescueConfig? config)
         Console.WriteLine();
         Console.WriteLine();
         bool ok = result?.Outcome == RunOutcome.Success && error == null;
+        if (ok) log.Info(result!.Summary);
+        // Das Temp-Verzeichnis liegt in der Rettungsumgebung im Arbeitsspeicher: Protokoll zur Sicherung oder auf den Stick kopieren
+        string? saved = log.Path != null ? RescueLogFile.CopyTo(log.Path, [c.Repo!.Folder, .. RescueLogFile.StickRoots()]) : null;
         if (ok)
         {
-            Tui.Ok("✔ " + L.T("Fertig. ", "Done. ") + result!.Summary);
+            Tui.Ok("OK  " + L.T("Fertig. ", "Done. ") + result!.Summary);
             if (result.VerifyErrors == 0 && result.VerifiedBytes > 0)
-                Tui.Ok("✔ " + L.T($"Geprüft: {Fmt.Bytes(result.VerifiedBytes)} stimmen mit der Sicherung überein.", $"Verified: {Fmt.Bytes(result.VerifiedBytes)} match the backup."));
+                Tui.Ok("OK  " + L.T($"Geprüft: {Fmt.Bytes(result.VerifiedBytes)} stimmen mit der Sicherung überein.", $"Verified: {Fmt.Bytes(result.VerifiedBytes)} match the backup."));
         }
         else
         {
-            Tui.Error("✖ " + (error ?? result?.Summary ?? L.T("Zurückschreiben fehlgeschlagen.", "Restore failed.")));
+            Tui.Error("X  " + (error ?? result?.Summary ?? L.T("Zurückschreiben fehlgeschlagen.", "Restore failed.")));
         }
         foreach (var p in log.Problems.Distinct().Take(8)) Tui.Warn("! " + p);
-        if (log.Path != null) Tui.Muted(L.T($"Protokoll: {log.Path}", $"Log: {log.Path}"));
+        if (log.Path != null) Tui.Muted(RescueLogFile.Note(saved, log.Path));
         Console.WriteLine();
 
         var items = new List<Tui.Item>

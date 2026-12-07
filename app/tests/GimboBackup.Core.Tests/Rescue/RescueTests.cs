@@ -71,6 +71,106 @@ public class RescueTests
     }
 
     [Fact]
+    public void StickRefusesLargeUsbDisks()
+    {
+        long wim = 700L << 20;
+        Assert.NotNull(RescueStick.Refusal(new DiskInfo { Number = 5, Size = 2L << 40, Bus = "USB" }, wim));
+        Assert.NotNull(RescueStick.Refusal(new DiskInfo { Number = 6, Size = RescueStick.MaxStickSize, Bus = "USB" }, wim));
+        Assert.Null(RescueStick.Refusal(new DiskInfo { Number = 7, Size = 256L << 30, Bus = "USB" }, wim)); // USB-Stick, der sich als feste Platte meldet
+    }
+
+    [Fact]
+    public void StickCandidatesComeFromDiskCatalog()
+    {
+        var catalog = new DiskCatalogSnapshot();
+        var stickVol = new VolumeInfo { GuidPath = @"\?\Volume{4}\", MountPoints = { @"G:\" }, Label = "USB-STICK", FileSystem = "exFAT" };
+        catalog.Disks.Add(new DiskInfo { Number = 0, Size = 1L << 40, Bus = "NVMe", IsSystem = true });
+        catalog.Disks.Add(new DiskInfo { Number = 1, Size = 4L << 40, Bus = "USB", Model = "USB-Platte" });
+        catalog.Disks.Add(new DiskInfo { Number = 2, Size = 512L << 20, Bus = "USB", IsRemovable = true });
+        catalog.Disks.Add(new DiskInfo { Number = 3, Size = 16L << 30, Bus = "USB", IsRemovable = true, IsWriteProtected = true });
+        catalog.Disks.Add(new DiskInfo { Number = 4, Size = 64L << 30, Bus = "USB", Model = "SanDisk Ultra", Serial = "0401", Partitions = { new PartitionInfo { Offset = 1 << 20, Volume = stickVol } } });
+        catalog.Disks.Add(new DiskInfo { Number = 5, Size = 32L << 30, Bus = "SATA", IsRemovable = true });
+        var found = RescueStick.Candidates(catalog);
+        Assert.Equal([4, 5], found.Select(d => d.Number));
+    }
+
+    [Fact]
+    public void StickMustBeTheConfirmedDisk()
+    {
+        var disk = new DiskInfo { Number = 4, Size = 64L << 30, Bus = "USB", Model = "SanDisk Ultra", Serial = " 0401 ", Style = DiskStyle.Mbr, Signature = 1 };
+        var chosen = disk.Identity;
+        Assert.True(RescueStick.Matches(disk, chosen));
+        // Neu formatiert (andere Signatur, anderer Stil): immer noch derselbe Stick
+        Assert.True(RescueStick.Matches(new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0401", Style = DiskStyle.Gpt, DiskId = Guid.NewGuid() }, chosen));
+        // Anderer Stick unter derselben Nummer, oder derselbe unter anderer Nummer: nie
+        Assert.False(RescueStick.Matches(new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0402" }, chosen));
+        Assert.False(RescueStick.Matches(new DiskInfo { Number = 4, Size = 4L << 40, Model = "USB-Platte", Serial = "" }, chosen));
+        Assert.False(RescueStick.Matches(new DiskInfo { Number = 5, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0401" }, chosen));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(30, true)]
+    [InlineData(0, true)] // Menü übersprungen: sonst wäre der Eintrag nie zu sehen
+    [InlineData(2, true)]
+    [InlineData(RescueBootEntry.MenuSeconds, false)]
+    public void BootMenuTimeoutIsSetUnlessAlreadyRight(int? current, bool set) =>
+        Assert.Equal(set, RescueBootEntry.ShouldSetMenuTimeout(current));
+
+    [Fact]
+    public void ProgressPartsNeverJumpBack()
+    {
+        var endOfCopy = RescueProgress.Part("copy", 100, 100, 0, 0.75);
+        var startOfVerify = RescueProgress.Part("verify", 0, 100, 0.75, 1);
+        Assert.Equal(endOfCopy.Fraction, startOfVerify.Fraction, 3);
+        Assert.Equal(0.75, endOfCopy.Fraction, 3);
+        Assert.Equal(1, RescueProgress.Part("verify", 100, 100, 0.75, 1).Fraction, 3);
+        Assert.Equal(0.9, RescueProgress.Part("commit", 1, 1, 0, 0.9).Fraction, 3);
+        Assert.Equal(0.2, RescueProgress.Part("prepare", 0, 0, 0.2, 0.5).Fraction, 3); // ohne Gesamtgröße: Anfang des Abschnitts
+    }
+
+    [Fact]
+    public void SecureFolderAllowsOnlyAdminsAndSystem()
+    {
+        var admins = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null);
+        var users = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+        var sec = SecureFolder.Build();
+        Assert.True(sec.AreAccessRulesProtected);
+        Assert.Equal(2, sec.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count);
+        Assert.False(SecureFolder.IsAdminOnly(sec)); // ohne Besitzer Administratoren noch nicht
+        sec.SetOwner(admins);
+        Assert.True(SecureFolder.IsAdminOnly(sec));
+        sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(users, System.Security.AccessControl.FileSystemRights.Modify, System.Security.AccessControl.AccessControlType.Allow));
+        Assert.False(SecureFolder.IsAdminOnly(sec));
+    }
+
+    [Fact]
+    public void RescueLogIsCopiedToFirstWritableFolder()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-rescue-log-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string temp = Path.Combine(root, "temp"), store = Path.Combine(root, "store");
+            Directory.CreateDirectory(temp);
+            Directory.CreateDirectory(store);
+            string log = Path.Combine(temp, "gimbo-rettung-1.log");
+            // Das Protokoll ist beim Kopieren noch offen (wie in der Rettung)
+            using (var w = new StreamWriter(log, append: true) { AutoFlush = true })
+            {
+                w.WriteLine("Zeile 1");
+                string? saved = RescueLogFile.CopyTo(log, [null, Path.Combine(root, "fehlt"), store]);
+                Assert.Equal(Path.Combine(store, "gimbo-rettung-1.log"), saved);
+            }
+            Assert.Contains("Zeile 1", File.ReadAllText(Path.Combine(store, "gimbo-rettung-1.log")));
+            Assert.Null(RescueLogFile.CopyTo(log, [Path.Combine(root, "fehlt")]));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void BootHostPrefersWindowsVolumeAndSkipsUsb()
     {
         var catalog = new DiskCatalogSnapshot();

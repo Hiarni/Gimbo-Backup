@@ -344,30 +344,39 @@ public sealed partial class MainViewModel
     [ObservableProperty] private bool _rescueBootEntry;
     [ObservableProperty] private string _rescueNote = "";
     [ObservableProperty] private bool _winReAvailable = true;
-    [ObservableProperty] private VolumeChoice? _rescueStick;
+    [ObservableProperty] private RescueStickChoice? _rescueStick;
     [ObservableProperty] private bool _rescueBusy;
     [ObservableProperty] private string _rescueBusyText = "";
     [ObservableProperty] private double _rescueProgress;
     [ObservableProperty] private string _rescueStatus = "";
 
-    public ObservableCollection<VolumeChoice> RescueSticks { get; } = new();
+    public ObservableCollection<RescueStickChoice> RescueSticks { get; } = new();
 
     private string? _rescueSource;
+    private string? _rescueTool;
 
     public string RescueCreatedText => Settings.RescueCreated == default
         ? L.T("Noch kein Rettungsstick erstellt", "No rescue stick created yet")
         : L.T($"Zuletzt erstellt {JobViewModel.Relative(Settings.RescueCreated)}", $"Last created {JobViewModel.Relative(Settings.RescueCreated)}")
-          + (RescueStickOutdated ? L.T(" · Windows hat seine Wiederherstellungsumgebung seitdem erneuert, bitte neu erstellen", " · Windows has renewed its recovery environment since, please create it again") : "");
+          + (RescueStickOutdated ? L.T(" · Windows hat seine Wiederherstellungsumgebung seitdem erneuert, bitte neu erstellen", " · Windows has renewed its recovery environment since, please create it again")
+             : RescueStickToolOutdated ? L.T(" · Gimbo Backup hat seitdem ein neueres Rettungswerkzeug, bitte neu erstellen", " · Gimbo Backup has a newer rescue tool since, please create it again") : "");
 
     /// <summary>Die Wiederherstellungsumgebung von Windows hat sich seit dem Erstellen des Sticks geändert.</summary>
     public bool RescueStickOutdated => Settings.RescueCreated != default && Settings.RescueSource != null && _rescueSource != null && Settings.RescueSource != _rescueSource;
 
+    /// <summary>Auf dem Stick steckt ein älteres Rettungswerkzeug als in diesem Gimbo Backup (ohne Vermerk: vor dieser Version erstellt).</summary>
+    public bool RescueStickToolOutdated => Settings.RescueCreated != default && _rescueTool != null && Settings.RescueStickTool != _rescueTool;
+
+    /// <summary>Der Starteintrag wurde mit einem älteren Rettungswerkzeug gebaut: aus- und wieder einschalten baut ihn neu.</summary>
+    public bool RescueBootOutdated => RescueBootEntry && _rescueTool != null && Settings.RescueBootTool != _rescueTool;
+
+    public string RescueBootText =>
+        L.T("Eintrag „Gimbo Backup Rettung“ beim Einschalten, etwa 600 MB auf der Systemplatte.", "Entry “Gimbo Backup Rescue” at startup, about 600 MB on the system disk.")
+        + (RescueBootOutdated ? L.T(" · Gimbo Backup hat seitdem ein neueres Rettungswerkzeug, bitte einmal aus- und wieder einschalten", " · Gimbo Backup has a newer rescue tool since, please switch it off and on again") : "");
+
     public async Task OpenRescuePageAsync()
     {
-        RescueSticks.Clear();
-        foreach (var v in Machine.Volumes().Where(v => v.IsRemovable && v.Size is > 900L << 20 and < 300L << 30)) RescueSticks.Add(v);
-        RescueStick ??= RescueSticks.FirstOrDefault();
-        if (RescueStick != null && !RescueSticks.Contains(RescueStick)) RescueStick = RescueSticks.FirstOrDefault();
+        await RefreshRescueSticksAsync();
         try
         {
             var st = await RescueBuilder.StateAsync();
@@ -376,12 +385,28 @@ public sealed partial class MainViewModel
             WinReAvailable = st.WinReAvailable;
             RescueNote = st.WinReNote;
             _rescueSource = st.Source;
+            _rescueTool = st.Tool;
         }
         catch (Exception ex)
         {
             RescueNote = ex.Message;
         }
         OnPropertyChanged(nameof(RescueCreatedText));
+        OnPropertyChanged(nameof(RescueBootText));
+    }
+
+    /// <summary>Stickliste neu lesen (Seite geöffnet, Stick ein- oder ausgesteckt, nach dem Erstellen); die Auswahl bleibt beim selben Stick.</summary>
+    public async Task RefreshRescueSticksAsync()
+    {
+        if (RescueBusy) return;
+        IReadOnlyList<RescueStickChoice> list;
+        try { list = await RescueBuilder.SticksAsync(); }
+        catch { list = []; }
+        if (RescueBusy) return;
+        var keep = RescueStick;
+        RescueSticks.Clear();
+        foreach (var s in list) RescueSticks.Add(s);
+        RescueStick = (keep != null ? RescueSticks.FirstOrDefault(s => s.SameStick(keep)) : null) ?? RescueSticks.FirstOrDefault();
     }
 
     partial void OnRescueBootEntryChanged(bool value) => _ = SetBootEntryAsync(value);
@@ -389,29 +414,46 @@ public sealed partial class MainViewModel
     private async Task SetBootEntryAsync(bool on)
     {
         if (RescueBusy) return;
-        await RescueActionAsync(on ? L.T("Starteintrag wird angelegt …", "Creating boot entry …") : L.T("Starteintrag wird entfernt …", "Removing boot entry …"),
+        var r = await RescueActionAsync(on ? L.T("Starteintrag wird angelegt …", "Creating boot entry …") : L.T("Starteintrag wird entfernt …", "Removing boot entry …"),
             (p, ct) => RescueBuilder.SetBootEntryAsync(on, p, ct));
         var st = await RescueBuilder.StateAsync();
         _rescueBootEntry = st.BootEntry;
+        _rescueTool = st.Tool;
         Settings.RescueBootEntry = st.BootEntry;
+        // Mit welchem Rettungswerkzeug der Eintrag gebaut wurde: nach einem Update zeigt die Seite, dass er neu gebaut werden sollte
+        if (!st.BootEntry) Settings.RescueBootTool = null;
+        else if (on && r?.Outcome == RunOutcome.Success) Settings.RescueBootTool = st.Tool;
         Settings.Save();
         OnPropertyChanged(nameof(RescueBootEntry));
+        OnPropertyChanged(nameof(RescueBootText));
     }
 
     [RelayCommand]
     private async Task CreateRescueUsbAsync()
     {
-        if (RescueStick is not { } stick) return;
-        if (!Dialog.Ask(L.T($"Der Stick {stick.Display} ({Fmt.Bytes(stick.Size)}) wird gelöscht und als Rettungsstick eingerichtet. Alle Daten darauf gehen verloren.\n\nFortfahren?",
-                            $"The stick {stick.Display} ({Fmt.Bytes(stick.Size)}) will be erased and set up as a rescue stick. All data on it will be lost.\n\nContinue?"), DialogKind.Warning, defaultNo: true)) return;
+        if (RescueStick is not { } chosen || RescueBusy) return;
+        // Liste frisch lesen: die Rückfrage nennt den Stick, wie er jetzt heißt, und ein gewechselter Stick fällt auf
+        await RefreshRescueSticksAsync();
+        if (RescueSticks.FirstOrDefault(s => s.SameStick(chosen)) is not { } stick)
+        {
+            RescueStatus = L.T("Der gewählte Stick ist nicht mehr da. Bitte einen Stick aus der Liste wählen.", "The chosen stick is no longer there. Please choose a stick from the list.");
+            return;
+        }
+        if (!Dialog.Ask(L.T($"Der Stick {stick.ConfirmText} wird gelöscht und als Rettungsstick eingerichtet. Alle Daten darauf gehen verloren.\n\nFortfahren?",
+                            $"The stick {stick.ConfirmText} will be erased and set up as a rescue stick. All data on it will be lost.\n\nContinue?"), DialogKind.Warning, defaultNo: true)) return;
         var r = await RescueActionAsync(L.T("Rettungsstick wird erstellt …", "Creating rescue stick …"), (p, ct) => RescueBuilder.CreateUsbAsync(stick, p, ct));
         if (r?.Outcome == RunOutcome.Success)
         {
+            var st = await RescueBuilder.StateAsync();
             Settings.RescueCreated = DateTime.Now;
-            Settings.RescueSource = _rescueSource ?? (await RescueBuilder.StateAsync()).Source;
+            Settings.RescueSource = _rescueSource ?? st.Source;
+            Settings.RescueStickTool = st.Tool;
+            _rescueTool = st.Tool;
             Settings.Save();
             OnPropertyChanged(nameof(RescueCreatedText));
         }
+        // Der Stick hat jetzt einen neuen Namen und Buchstaben
+        await RefreshRescueSticksAsync();
         if (r != null) Raise(new Notice(r.Outcome == RunOutcome.Success ? NoticeKind.Done : NoticeKind.Error, L.T("Rettungsstick", "Rescue stick"), r.Summary));
     }
 

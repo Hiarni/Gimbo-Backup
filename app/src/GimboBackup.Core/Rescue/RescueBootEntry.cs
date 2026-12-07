@@ -102,18 +102,20 @@ public static partial class RescueBootEntry
         await RemoveAsync(log, ct).ConfigureAwait(false);
 
         string folder = letter + "\\" + RescueNames.BootFolder;
-        Directory.CreateDirectory(folder);
-        var di = new DirectoryInfo(folder);
-        di.Attributes |= FileAttributes.Hidden | FileAttributes.System;
-        log.Info(L.T($"Rettungs-Abbild nach {folder} kopieren", $"Copying rescue image to {folder}"));
-        await RescueImageBuilder.CopyWithProgressAsync(wim, Path.Combine(folder, "boot.wim"), (d, t) => progress?.Report(new RunProgress(RunPhase.Copy, d, t)), ct).ConfigureAwait(false);
-        File.Copy(sdi, Path.Combine(folder, "boot.sdi"), true);
-
         string entry = RescueNames.BootEntryId, opts = RescueNames.RamdiskOptionsId;
         string ramdisk = $"ramdisk=[{letter}]\\{RescueNames.BootFolder}\\boot.wim,{opts}";
         try
         {
-            progress?.Report(new RunProgress(RunPhase.Commit, 0, 0));
+            // Nur Administratoren und SYSTEM dürfen das Abbild ändern (es startet später mit vollen Rechten)
+            SecureFolder.AdminOnly(folder);
+            var di = new DirectoryInfo(folder);
+            di.Attributes |= FileAttributes.Hidden | FileAttributes.System;
+            log.Info(L.T($"Rettungs-Abbild nach {folder} kopieren", $"Copying rescue image to {folder}"));
+            // Kopieren 0–90 %, Startmenü eintragen 90–100 % dieses Abschnitts
+            await RescueImageBuilder.CopyWithProgressAsync(wim, Path.Combine(folder, "boot.wim"), (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Copy, d, t, 0, 0.9)), ct).ConfigureAwait(false);
+            File.Copy(sdi, Path.Combine(folder, "boot.sdi"), true);
+
+            progress?.Report(RescueProgress.Part(RunPhase.Commit, 1, 1, 0, 0.9));
             await Bcd(log, ct, "/create", opts, "/d", RescueNames.EntryName, "/device");
             await Bcd(log, ct, "/set", opts, "ramdisksdidevice", "partition=" + letter);
             await Bcd(log, ct, "/set", opts, "ramdisksdipath", $"\\{RescueNames.BootFolder}\\boot.sdi");
@@ -128,10 +130,11 @@ public static partial class RescueBootEntry
 
             // Mit zwei Einträgen zeigt Windows bei jedem Start das Menü, ab Werk 30 Sekunden lang: auf wenige Sekunden kürzen.
             int? old = await MenuTimeoutAsync(ct).ConfigureAwait(false);
-            if (old is null or > MenuSeconds)
+            if (ShouldSetMenuTimeout(old))
             {
-                await Bcd(log, ct, "/timeout", MenuSeconds.ToString(CultureInfo.InvariantCulture));
+                // Erst den alten Wert merken, dann ändern: so geht er auch bei einem Abbruch dazwischen nicht verloren
                 File.WriteAllText(Path.Combine(folder, MenuFile), old?.ToString(CultureInfo.InvariantCulture) ?? "unset");
+                await Bcd(log, ct, "/timeout", MenuSeconds.ToString(CultureInfo.InvariantCulture));
             }
             log.Info(L.T($"Starteintrag „{RescueNames.EntryName}“ angelegt (Abbild auf {letter}).", $"Boot entry “{RescueNames.EntryName}” created (image on {letter})."));
         }
@@ -182,6 +185,12 @@ public static partial class RescueBootEntry
         }
         if (listed) log.Info(L.T("Starteintrag entfernt.", "Boot entry removed."));
     }
+
+    /// <summary>
+    /// Wartezeit anpassen? Jeder andere Wert als <see cref="MenuSeconds"/> wird gesetzt und gemerkt: länger kürzt Gimbo,
+    /// 0 (Menü wird übersprungen) würde den Eintrag nie zeigen. Beim Entfernen kommt der alte Wert zurück.
+    /// </summary>
+    internal static bool ShouldSetMenuTimeout(int? current) => current != MenuSeconds;
 
     /// <summary>Wartezeit des Startmenüs in Sekunden (null = nicht gesetzt).</summary>
     private static async Task<int?> MenuTimeoutAsync(CancellationToken ct)

@@ -185,7 +185,13 @@ public partial class App
         {
             _triggers = new AutoTriggers(_vm, OnBattery);
             _vm.Triggers = _triggers;
-            _drives = new DriveWatcher(() => { if (!_exiting) _triggers?.DrivesChanged(); });
+            _drives = new DriveWatcher(() =>
+            {
+                if (_exiting) return;
+                _triggers?.DrivesChanged();
+                // Stick ein- oder ausgesteckt, während die Rettungsseite offen ist: Liste gleich aktualisieren
+                if (_win?.CurrentPage == "rescue" && _vm != null) _ = _vm.RefreshRescueSticksAsync();
+            });
         }
         // Rücksicht: automatische Läufe pausieren, solange der PC benutzt wird, ein Vollbild läuft oder im Akkubetrieb
         _pauseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
