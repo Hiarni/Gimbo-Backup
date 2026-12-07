@@ -1,0 +1,146 @@
+using System.Globalization;
+using System.IO.Enumeration;
+using System.Text.RegularExpressions;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Sync;
+
+/// <summary>Ergebnis einer Aufräumrunde im Versionsordner.</summary>
+public readonly record struct VersionCleanupResult(int FilesRemoved, long BytesRemoved, int FoldersRemoved, int Errors);
+
+/// <summary>
+/// Versionsordner: gelöschte und überschriebene Dateien landen dort als
+/// „&lt;Versionsordner&gt;\&lt;relativer Ordner&gt;\&lt;Name&gt; &lt;yyyy-MM-dd HHmmss&gt;&lt;.ext&gt;“.
+/// </summary>
+public static partial class SyncVersions
+{
+    public const string StampFormat = "yyyy-MM-dd HHmmss";
+
+    [GeneratedRegex(@"^(?<base>.*) (?<stamp>\d{4}-\d{2}-\d{2} \d{6})(?: \((?<n>\d+)\))?(?<ext>\.[^.\\]*)?$")]
+    private static partial Regex VersionName();
+
+    /// <summary>Versionsordner einer Seite: konfiguriert (absolut, sonst relativ zur Seite) oder „&lt;Wurzel&gt;\.gimbo-versionen“.
+    /// Bei mehreren Paaren bzw. Zwei-Wege mit eigenem Ordner je Paar/Seite ein Unterordner („2“, „left“/„right“).</summary>
+    public static string RootFor(string sideRoot, string configured, int pairIndex, int pairCount, bool twoWay, bool leftSide)
+    {
+        if (string.IsNullOrWhiteSpace(configured)) return SyncPaths.Combine(sideRoot, SyncPaths.VersionFolderName);
+        string root = Path.IsPathFullyQualified(configured) ? SyncPaths.NormalizeRoot(configured) : SyncPaths.Combine(sideRoot, configured.Trim('\\'));
+        if (!Path.IsPathFullyQualified(configured)) return root;
+        if (pairCount > 1) root = SyncPaths.Combine(root, (pairIndex + 1).ToString(CultureInfo.InvariantCulture));
+        if (twoWay) root = SyncPaths.Combine(root, leftSide ? "left" : "right");
+        return root;
+    }
+
+    /// <summary>Pfad der Version (ohne Prüfung, ob es ihn schon gibt).</summary>
+    public static string VersionPath(string versionRoot, string relativePath, DateTime stampLocal, int counter = 0)
+    {
+        string name = SyncPaths.NameOf(relativePath);
+        string dir = SyncPaths.ParentOf(relativePath);
+        string ext = Path.GetExtension(name);
+        string baseName = Path.GetFileNameWithoutExtension(name);
+        if (baseName.Length == 0 || ext.Contains(' ')) { baseName = name; ext = ""; } // „.bashrc“ bzw. Endung mit Leerzeichen: ganzer Name
+        string stamp = stampLocal.ToString(StampFormat, CultureInfo.InvariantCulture);
+        string file = counter > 1 ? $"{baseName} {stamp} ({counter}){ext}" : $"{baseName} {stamp}{ext}";
+        return SyncPaths.Combine(SyncPaths.Combine(versionRoot, dir), file);
+    }
+
+    /// <summary>Freier Versionspfad (bei mehreren Versionen derselben Datei im selben Lauf „(2)“, „(3)“ …).</summary>
+    internal static string UniqueVersionPath(string versionRoot, string relativePath, DateTime stampLocal)
+    {
+        for (int i = 0; ; i++)
+        {
+            string p = VersionPath(versionRoot, relativePath, stampLocal, i == 0 ? 0 : i + 1);
+            if (!SyncNative.TryStat(SyncPaths.Long(p), out _, out _)) return p;
+            if (i > 10000) throw new IOException("version name");
+        }
+    }
+
+    /// <summary>Versionsnamen zerlegen: (Originalname, Zeitpunkt, Zähler). false bei fremden Dateien.</summary>
+    public static bool TryParse(string fileName, out string originalName, out DateTime stampLocal, out int counter)
+    {
+        originalName = "";
+        stampLocal = default;
+        counter = 0;
+        var m = VersionName().Match(fileName);
+        if (!m.Success) return false;
+        if (!DateTime.TryParseExact(m.Groups["stamp"].Value, StampFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out stampLocal)) return false;
+        if (m.Groups["n"].Success) counter = int.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
+        originalName = m.Groups["base"].Value + m.Groups["ext"].Value;
+        return originalName.Length > 0;
+    }
+
+    /// <summary>
+    /// Alte Versionen entfernen: älter als keepDays (0 = nie) und mehr als keepCount je Datei (0 = ohne Grenze; die neuesten
+    /// bleiben). Fremde Dateien im Versionsordner bleiben unangetastet; leere Unterordner werden entfernt.
+    /// </summary>
+    public static VersionCleanupResult Cleanup(string versionRoot, int keepDays, int keepCount, DateTime nowLocal, IRunLog? log = null, CancellationToken ct = default)
+    {
+        if ((keepDays <= 0 && keepCount <= 0) || !Directory.Exists(SyncPaths.Long(versionRoot))) return default;
+        var groups = new Dictionary<string, List<(string Path, DateTime Stamp, int Counter, long Size)>>(StringComparer.OrdinalIgnoreCase);
+        var dirs = new List<string>();
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
+        var files = new FileSystemEnumerable<(string Path, string Name, bool Dir, long Size, bool Link)>(SyncPaths.Long(versionRoot),
+            (ref FileSystemEntry e) => (e.ToFullPath(), e.FileName.ToString(), e.IsDirectory, e.Length, (e.Attributes & FileAttributes.ReparsePoint) != 0), opts)
+        {
+            ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0,
+        };
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (f.Dir)
+            {
+                if (!f.Link) dirs.Add(f.Path);
+                continue;
+            }
+            if (f.Link || !TryParse(f.Name, out string original, out var stamp, out int counter)) continue;
+            string key = Path.Combine(Path.GetDirectoryName(f.Path) ?? "", original);
+            if (!groups.TryGetValue(key, out var list)) groups[key] = list = new();
+            list.Add((f.Path, stamp, counter, f.Size));
+        }
+
+        int removed = 0, errors = 0, foldersRemoved = 0;
+        long bytes = 0;
+        var limit = keepDays > 0 ? nowLocal.AddDays(-keepDays) : DateTime.MinValue;
+        foreach (var list in groups.Values)
+        {
+            list.Sort((a, b) => a.Stamp != b.Stamp ? b.Stamp.CompareTo(a.Stamp) : b.Counter.CompareTo(a.Counter));
+            for (int i = 0; i < list.Count; i++)
+            {
+                var v = list[i];
+                if (!((keepCount > 0 && i >= keepCount) || (keepDays > 0 && v.Stamp < limit))) continue;
+                if (DeleteFile(v.Path))
+                {
+                    removed++;
+                    bytes += v.Size;
+                }
+                else
+                {
+                    errors++;
+                    log.Warn(L.T($"Alte Version ließ sich nicht entfernen: {SyncPaths.Plain(v.Path)}", $"Could not remove old version: {SyncPaths.Plain(v.Path)}"));
+                }
+            }
+        }
+
+        // leere Ordner von unten nach oben entfernen (nur die eigenen Unterordner, nie den Versionsordner selbst)
+        dirs.Sort((a, b) => b.Length.CompareTo(a.Length));
+        foreach (var d in dirs)
+            if (SyncNative.RemoveDirectory(SyncPaths.Long(d))) foldersRemoved++;
+
+        if (removed > 0)
+            log.Info(L.T($"{removed} alte Versionen entfernt ({Fmt.Bytes(bytes)}).", $"Removed {removed} old versions ({Fmt.Bytes(bytes)})."));
+        return new VersionCleanupResult(removed, bytes, foldersRemoved, errors);
+    }
+
+    internal static bool DeleteFile(string path)
+    {
+        string lp = SyncPaths.Long(path);
+        if (SyncNative.DeleteFile(lp)) return true;
+        if (SyncNative.TryStat(lp, out var d, out _) && (d.Attributes & (uint)FileAttributes.ReadOnly) != 0)
+        {
+            SyncNative.SetFileAttributes(lp, d.Attributes & ~(uint)FileAttributes.ReadOnly);
+            return SyncNative.DeleteFile(lp);
+        }
+        return false;
+    }
+}

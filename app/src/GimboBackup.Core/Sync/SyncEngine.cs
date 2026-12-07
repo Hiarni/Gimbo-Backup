@@ -1,0 +1,293 @@
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Sync;
+
+/// <summary>Einstellungen der Fassade (alles optional).</summary>
+public sealed class SyncEngineOptions
+{
+    /// <summary>Ordner für die Zwei-Wege-Stände; Standard <see cref="SyncState.DefaultFolder"/>.</summary>
+    public string? StateFolder { get; init; }
+
+    /// <summary>Pfad zum aktuellen Ort auflösen (Pfad, Volume-ID → Pfad), z. B. wenn ein USB-Laufwerk einen anderen Buchstaben
+    /// bekommen hat. Standard: Pfad unverändert.</summary>
+    public Func<string, string?, string>? ResolvePath { get; init; }
+
+    public ISourceSnapshotProvider? Snapshots { get; init; }
+
+    public IRecycler? Recycler { get; init; }
+
+    public Func<string, bool>? IsRotational { get; init; }
+
+    public string? MachineName { get; init; }
+}
+
+/// <summary>Optionen eines Laufs.</summary>
+public sealed class SyncRunOptions
+{
+    /// <summary>Der Benutzer hat die Sicherheitsbremse (leere Quelle, viele Löschungen) ausdrücklich bestätigt.</summary>
+    public bool ConfirmedDeletions { get; init; }
+
+    public IProgress<RunProgress>? Progress { get; init; }
+
+    public PauseGate? Pause { get; init; }
+
+    public IRunLog? Log { get; init; }
+}
+
+/// <summary>
+/// Fassade des Ordner-Abgleichs für die App: planen (Vorschau), ausführen, Echtzeit-Beobachtung, Versionen aufräumen.
+/// </summary>
+public sealed class SyncEngine
+{
+    private readonly SyncEngineOptions _o;
+
+    public SyncEngine(SyncEngineOptions? options = null)
+    {
+        _o = options ?? new SyncEngineOptions();
+    }
+
+    private string StateFolder => _o.StateFolder ?? SyncState.DefaultFolder;
+
+    private string Resolve(string path, string? volumeId) =>
+        SyncPaths.NormalizeRoot(_o.ResolvePath != null && !string.IsNullOrEmpty(path) ? _o.ResolvePath(path, volumeId) : path);
+
+    /// <summary>Alle Paare einer Aufgabe scannen und vergleichen (ändert nichts).</summary>
+    public async Task<SyncJobPlan> PlanAsync(BackupJob job, IRunLog? log = null, IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default)
+    {
+        var settings = job.Sync ?? throw new ArgumentException(L.T("Aufgabe ist kein Ordner-Abgleich.", "Job is not a folder sync."), nameof(job));
+        var plans = new List<SyncPlan>();
+        for (int i = 0; i < settings.Pairs.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            plans.Add(await PlanPairAsync(job, i, log, progress, pause, ct).ConfigureAwait(false));
+        }
+        return new SyncJobPlan(job.Id, plans);
+    }
+
+    /// <summary>Ein Paar planen.</summary>
+    public async Task<SyncPlan> PlanPairAsync(BackupJob job, int pairIndex, IRunLog? log = null, IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default)
+    {
+        var s = job.Sync ?? throw new ArgumentException(nameof(job));
+        var pair = s.Pairs[pairIndex];
+        bool twoWay = s.Mode == SyncMode.TwoWay;
+        string src, dst;
+        try
+        {
+            src = Resolve(pair.Source, pair.SourceVolumeId);
+            dst = Resolve(pair.Target, pair.TargetVolumeId);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException)
+        {
+            return Invalid(pairIndex, s.Mode, pair.Source, pair.Target, L.T($"Ungültiger Ordner: {ex.Message}", $"Invalid folder: {ex.Message}"));
+        }
+
+        // gleiche oder (bei Zwei-Wege) ineinander liegende Ordner: nie abgleichen
+        bool srcInDst = SyncPaths.TryGetRelative(dst, src, out string srcRelInDst);
+        bool dstInSrc = SyncPaths.TryGetRelative(src, dst, out string dstRelInSrc);
+        var idA = SyncPaths.FolderIdentity(src);
+        if ((srcInDst && dstInSrc) || (idA != null && idA == SyncPaths.FolderIdentity(dst)))
+            return Invalid(pairIndex, s.Mode, src, dst, L.T("Quelle und Ziel sind derselbe Ordner.", "Source and target are the same folder."));
+        if (twoWay && (srcInDst || dstInSrc))
+            return Invalid(pairIndex, s.Mode, src, dst, L.T("Bei Zwei-Wege dürfen die Ordner nicht ineinander liegen.", "For two-way sync the folders must not be inside each other."));
+
+        // Ausnahmen für beide Seiten: verschachteltes Ziel/Quelle und Versionsordner
+        var excluded = new List<string>();
+        if (dstInSrc) excluded.Add(dstRelInSrc);
+        if (srcInDst) excluded.Add(srcRelInDst);
+        int pairCount = s.Pairs.Count;
+        foreach (var vr in new[] { SyncVersions.RootFor(src, s.VersionFolder, pairIndex, pairCount, twoWay, true), SyncVersions.RootFor(dst, s.VersionFolder, pairIndex, pairCount, twoWay, false) })
+        {
+            if (SyncPaths.TryGetRelative(src, vr, out string r1) && r1.Length > 0) excluded.Add(r1);
+            if (SyncPaths.TryGetRelative(dst, vr, out string r2) && r2.Length > 0) excluded.Add(r2);
+        }
+        var filter = SyncFilter.Create(s.Filter, excluded);
+
+        var scanOpts = new ScanOptions { Log = log, Pause = pause, Progress = progress };
+        var tSrc = SyncScanner.ScanAsync(src, filter, scanOpts, ct);
+        var tDst = SyncScanner.ScanAsync(dst, filter, scanOpts, ct);
+        await Task.WhenAll(tSrc, tDst).ConfigureAwait(false);
+        var left = tSrc.Result;
+        var right = tDst.Result;
+        LogLinks(left, log);
+        LogLinks(right, log);
+
+        SyncState? state = null;
+        string? statePath = null;
+        string leftKey = "", rightKey = "";
+        if (twoWay)
+        {
+            statePath = SyncState.PathFor(StateFolder, job.Id, pairIndex);
+            leftKey = SyncState.SideKey(src, pair.SourceVolumeId);
+            rightKey = SyncState.SideKey(dst, pair.TargetVolumeId);
+            state = SyncState.Load(statePath, leftKey, rightKey, log, out bool damaged);
+            if (damaged)
+                log.Warn(L.T("Abgleich-Stand beschädigt – dieser Lauf vereinigt nur und löscht nichts.", "Sync state damaged – this run only merges and deletes nothing."));
+        }
+
+        IReadOnlySet<long>? differs = null;
+        if (s.Compare == CompareMethod.Content && left.RootState == ScanRootState.Ok && right.RootState == ScanRootState.Ok)
+        {
+            var candidates = SyncPlanner.FindContentCandidates(left, right, filter);
+            int par = SyncPaths.IsNetwork(src) || SyncPaths.IsNetwork(dst) ? 4 : _o.IsRotational != null && (_o.IsRotational(src) || _o.IsRotational(dst)) ? 1 : 4;
+            differs = await Task.Run(() => ContentComparer.FindDifferences(left, right, candidates, par, progress, pause, ct), ct).ConfigureAwait(false);
+        }
+
+        var plan = SyncPlanner.Plan(left, right, s, new SyncPlanInput
+        {
+            PairIndex = pairIndex,
+            Filter = filter,
+            State = state,
+            ContentDiffers = differs,
+            TargetVolumeAvailable = SyncPaths.VolumeAvailable(dst),
+        });
+        if (twoWay)
+        {
+            plan.StatePath = statePath;
+            plan.LeftKey = leftKey;
+            plan.RightKey = rightKey;
+        }
+
+        if (plan.HasError) log.Error(plan.Error ?? "");
+        else
+        {
+            log.Info(L.T($"Vergleich {src} → {dst}: {plan.Summary()}", $"Compared {src} → {dst}: {plan.Summary()}"));
+            if (plan.FirstTwoWayRun) log.Info(L.T("Erster Zwei-Wege-Abgleich: beide Seiten werden vereinigt, nichts wird gelöscht.", "First two-way sync: both sides are merged, nothing is deleted."));
+            foreach (var w in plan.Warnings.Take(100)) log.Warn(w);
+            if (plan.WarningCount > 100) log.Warn(L.T($"… und {plan.WarningCount - 100} weitere Hinweise.", $"… and {plan.WarningCount - 100} more notes."));
+            if (plan.SuspiciousEmptySource)
+                log.Warn(L.T("Sicherheitsbremse: Die Quelle ist leer, im Ziel würde alles gelöscht.", "Safety brake: the source is empty, everything in the target would be deleted."));
+            else if (plan.TooManyDeletions)
+                log.Warn(L.T($"Sicherheitsbremse: {Fmt.Percent(plan.DeletePercent / 100)} der Dateien würden gelöscht (erlaubt: {s.MaxDeletePercent} %).",
+                             $"Safety brake: {Fmt.Percent(plan.DeletePercent / 100)} of the files would be deleted (allowed: {s.MaxDeletePercent} %)."));
+        }
+        return plan;
+    }
+
+    private static SyncPlan Invalid(int pairIndex, SyncMode mode, string src, string dst, string error)
+    {
+        var plan = new SyncPlan(pairIndex, mode, new ScanTree(src), new ScanTree(dst)) { InvalidPair = true, Error = error };
+        return plan;
+    }
+
+    private static void LogLinks(ScanTree t, IRunLog? log)
+    {
+        if (t.LinkCount == 0) return;
+        log.Info(L.T($"{t.LinkCount} Verknüpfungen (Symlinks/Junctions) in {t.Root} werden nicht verfolgt, z. B. {string.Join(", ", t.LinkPaths.Take(3))}",
+                     $"{t.LinkCount} links (symlinks/junctions) in {t.Root} are not followed, e.g. {string.Join(", ", t.LinkPaths.Take(3))}"));
+    }
+
+    /// <summary>
+    /// Aufgabe ausführen. Ohne Plan wird zuerst geplant. Paare mit Fehler werden übersprungen (Ergebnis Failed); greift die
+    /// Sicherheitsbremse und ist sie nicht bestätigt, wird das Paar nicht ausgeführt.
+    /// </summary>
+    public async Task<SyncResult> RunAsync(BackupJob job, SyncJobPlan? plan = null, SyncRunOptions? options = null, CancellationToken ct = default)
+    {
+        options ??= new SyncRunOptions();
+        var s = job.Sync ?? throw new ArgumentException(L.T("Aufgabe ist kein Ordner-Abgleich.", "Job is not a folder sync."), nameof(job));
+        if (plan != null && plan.JobId != job.Id) throw new ArgumentException(L.T("Plan gehört zu einer anderen Aufgabe.", "Plan belongs to a different job."), nameof(plan));
+        var total = new SyncResult { Outcome = RunOutcome.Skipped };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            plan ??= await PlanAsync(job, options.Log, options.Progress, options.Pause, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            total.Outcome = RunOutcome.Cancelled;
+            total.Message = L.T("Abgebrochen.", "Cancelled.");
+            total.Duration = clock.Elapsed;
+            return total;
+        }
+
+        foreach (var p in plan.Pairs)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                total.Outcome = SyncResult.Worse(total.Outcome, RunOutcome.Cancelled);
+                total.Message ??= L.T("Abgebrochen.", "Cancelled.");
+                break;
+            }
+            SyncResult r;
+            if (p.HasError)
+            {
+                r = new SyncResult { Outcome = RunOutcome.Failed, Message = p.Error };
+            }
+            else if (p.NeedsConfirmation && !options.ConfirmedDeletions)
+            {
+                string msg = p.SuspiciousEmptySource
+                    ? L.T($"Sicherheitsbremse: Die Quelle {p.Source.Root} ist leer – im Ziel würde alles gelöscht. Nicht ausgeführt; bitte prüfen und bestätigen.",
+                          $"Safety brake: the source {p.Source.Root} is empty – everything in the target would be deleted. Not run; please check and confirm.")
+                    : L.T($"Sicherheitsbremse: {p.Totals.Deletes} Dateien ({Fmt.Percent(p.DeletePercent / 100)}) würden gelöscht. Nicht ausgeführt; bitte prüfen und bestätigen.",
+                          $"Safety brake: {p.Totals.Deletes} files ({Fmt.Percent(p.DeletePercent / 100)}) would be deleted. Not run; please check and confirm.");
+                options.Log.Error(msg);
+                r = new SyncResult { Outcome = RunOutcome.Failed, Message = msg };
+            }
+            else
+            {
+                r = await SyncExecutor.ExecuteAsync(p, s, new SyncRunContext
+                {
+                    Progress = options.Progress,
+                    Pause = options.Pause,
+                    Log = options.Log,
+                    Snapshots = _o.Snapshots,
+                    Recycler = _o.Recycler,
+                    IsRotational = _o.IsRotational,
+                    MachineName = _o.MachineName,
+                    PairCount = s.Pairs.Count,
+                }, ct).ConfigureAwait(false);
+            }
+            if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
+            total.Merge(r);
+        }
+        total.Duration = clock.Elapsed;
+        options.Log.Info(total.Summary());
+        return total;
+    }
+
+    /// <summary>Echtzeit-Beobachtung für eine Aufgabe (Quellen, bei Zwei-Wege beide Seiten). Noch nicht gestartet.</summary>
+    public SyncWatcher CreateWatcher(BackupJob job, Func<SyncWatchBatch, Task> onChanges, IRunLog? log = null)
+    {
+        var s = job.Sync ?? throw new ArgumentException(nameof(job));
+        var roots = new List<string>();
+        foreach (var p in s.Pairs)
+        {
+            roots.Add(Resolve(p.Source, p.SourceVolumeId));
+            if (s.Mode == SyncMode.TwoWay) roots.Add(Resolve(p.Target, p.TargetVolumeId));
+        }
+        return new SyncWatcher(roots, TimeSpan.FromSeconds(Math.Max(1, job.Schedule.RealTimeDelaySeconds)), onChanges, log);
+    }
+
+    /// <summary>Versionen aller Paare nach den Aufbewahrungsregeln aufräumen (auch ohne Abgleich aufrufbar).</summary>
+    public VersionCleanupResult CleanupVersions(BackupJob job, IRunLog? log = null, CancellationToken ct = default)
+    {
+        var s = job.Sync ?? throw new ArgumentException(nameof(job));
+        int files = 0, folders = 0, errors = 0;
+        long bytes = 0;
+        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < s.Pairs.Count; i++)
+        {
+            var p = s.Pairs[i];
+            var roots = new List<string> { SyncVersions.RootFor(Resolve(p.Target, p.TargetVolumeId), s.VersionFolder, i, s.Pairs.Count, s.Mode == SyncMode.TwoWay, false) };
+            if (s.Mode == SyncMode.TwoWay) roots.Add(SyncVersions.RootFor(Resolve(p.Source, p.SourceVolumeId), s.VersionFolder, i, s.Pairs.Count, true, true));
+            foreach (var root in roots)
+            {
+                if (!done.Add(root)) continue;
+                var r = SyncVersions.Cleanup(root, s.VersionKeepDays, s.VersionKeepCount, DateTime.Now, log, ct);
+                files += r.FilesRemoved;
+                bytes += r.BytesRemoved;
+                folders += r.FoldersRemoved;
+                errors += r.Errors;
+            }
+        }
+        return new VersionCleanupResult(files, bytes, folders, errors);
+    }
+
+    /// <summary>Gespeicherte Zwei-Wege-Stände einer Aufgabe löschen (wenn sie entfernt oder ihre Ordner geändert werden).</summary>
+    public void ForgetState(BackupJob job)
+    {
+        int n = Math.Max(job.Sync?.Pairs.Count ?? 0, 1);
+        for (int i = 0; i < n + 8; i++) SyncState.Delete(SyncState.PathFor(StateFolder, job.Id, i));
+    }
+}

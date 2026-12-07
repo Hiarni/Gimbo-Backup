@@ -1,0 +1,303 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using GimboBackup.Core.Runs;
+using Microsoft.Win32.SafeHandles;
+
+namespace GimboBackup.Core.Sync;
+
+/// <summary>
+/// Gemeinsame Bandbreitenbremse (Token-Bucket) für alle Kopier-Threads. Schulden sind erlaubt: wer über das Budget kommt,
+/// wartet entsprechend lange, dadurch stimmt der Durchschnitt auch bei großen Blöcken.
+/// </summary>
+public sealed class RateLimiter
+{
+    private readonly object _lock = new();
+    private readonly long _bytesPerSecond;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private double _tokens;
+    private double _last;
+
+    public RateLimiter(long bytesPerSecond)
+    {
+        _bytesPerSecond = bytesPerSecond;
+        _tokens = bytesPerSecond / 4.0; // kleiner Start-Vorrat, aber kein voller Sekunden-Schub
+    }
+
+    public long BytesPerSecond => _bytesPerSecond;
+
+    /// <summary>Bytes verbrauchen; blockiert, bis sie im Rahmen der Grenze liegen.</summary>
+    public void Consume(long bytes, CancellationToken ct)
+    {
+        if (_bytesPerSecond <= 0 || bytes <= 0) return;
+        double waitSeconds;
+        lock (_lock)
+        {
+            double now = _clock.Elapsed.TotalSeconds;
+            _tokens = Math.Min(_bytesPerSecond, _tokens + (now - _last) * _bytesPerSecond);
+            _last = now;
+            _tokens -= bytes;
+            waitSeconds = _tokens < 0 ? -_tokens / _bytesPerSecond : 0;
+        }
+        if (waitSeconds > 0) ct.WaitHandle.WaitOne(TimeSpan.FromSeconds(Math.Min(waitSeconds, 30)));
+    }
+}
+
+/// <summary>Kopieren über CopyFile2: nutzt serverseitiges Kopieren im Netzwerk und Block-Klonen (ReFS/Dev Drive).</summary>
+internal static unsafe class FileCopier
+{
+    /// <summary>Ab dieser Größe ohne Dateicache kopieren (sonst verdrängt eine riesige Datei alles andere aus dem Cache).</summary>
+    public const long NoBufferingThreshold = 256L * 1024 * 1024;
+
+    internal sealed class Context
+    {
+        public CancellationToken Ct;
+        public PauseGate? Pause;
+        public RateLimiter? Limiter;
+        public Action<long>? OnBytes;
+        public long Reported;
+        public Exception? CallbackError;
+
+        /// <summary>Erstellzeit für die Kopie (0 = nicht setzen); CopyFile2 übernimmt nur Änderungszeit und Attribute.</summary>
+        public long CreateTicks;
+
+        /// <summary>Erstellzeit wurde schon über das Ziel-Handle der Kopie gesetzt (spart ein weiteres Öffnen).</summary>
+        public bool CreationSet;
+    }
+
+    /// <summary>Kopiert; liefert 0 oder einen Win32-Fehlercode (ERROR_REQUEST_ABORTED bei Abbruch).</summary>
+    public static int Copy(string sourceLong, string destLong, long size, Context ctx)
+    {
+        uint flags = SyncNative.COPY_FILE_FAIL_IF_EXISTS | SyncNative.COPY_FILE_ALLOW_DECRYPTED_DESTINATION;
+        if (size >= NoBufferingThreshold) flags |= SyncNative.COPY_FILE_NO_BUFFERING;
+        var handle = GCHandle.Alloc(ctx);
+        try
+        {
+            var p = new SyncNative.CopyFile2ExtendedParameters
+            {
+                Size = (uint)sizeof(SyncNative.CopyFile2ExtendedParameters),
+                CopyFlags = flags,
+                Cancel = null,
+                ProgressRoutine = &Progress,
+                CallbackContext = GCHandle.ToIntPtr(handle),
+            };
+            int hr = SyncNative.CopyFile2(sourceLong, destLong, &p);
+            if (hr >= 0)
+            {
+                // Rest für Fortschritt und Bremse nachtragen (kleine Dateien melden nicht immer Blöcke)
+                long rest = size - ctx.Reported;
+                if (rest > 0)
+                {
+                    ctx.Reported = size;
+                    ctx.OnBytes?.Invoke(rest);
+                    ctx.Limiter?.Consume(rest, ctx.Ct);
+                }
+                return 0;
+            }
+            return SyncNative.Win32FromHResult(hr);
+        }
+        finally
+        {
+            handle.Free();
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static int Progress(SyncNative.CopyFile2Message* msg, nint context)
+    {
+        Context? ctx = null;
+        try
+        {
+            ctx = (Context)GCHandle.FromIntPtr(context).Target!;
+            if (ctx.Ct.IsCancellationRequested) return SyncNative.COPYFILE2_PROGRESS_CANCEL;
+            if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_FINISHED && msg->StreamNumber == 1 && ctx.CreateTicks > SyncNative.FileTimeOffset && msg->DestinationFile != 0)
+            {
+                // nur die Erstellzeit; 0 in den übrigen Feldern heißt „unverändert“
+                var info = new SyncNative.FileBasicInfo { CreationTime = SyncNative.FileTimeFromTicks(ctx.CreateTicks) };
+                ctx.CreationSet = SyncNative.SetFileInformationByRawHandle(msg->DestinationFile, SyncNative.FileBasicInfoClass, &info, (uint)sizeof(SyncNative.FileBasicInfo));
+            }
+            else if (msg->Type == SyncNative.COPYFILE2_CALLBACK_CHUNK_FINISHED)
+            {
+                long total = (long)msg->TotalBytesTransferred;
+                long delta = total - ctx.Reported;
+                if (delta > 0)
+                {
+                    ctx.Reported = total;
+                    ctx.OnBytes?.Invoke(delta);
+                    ctx.Limiter?.Consume(delta, ctx.Ct);
+                }
+                ctx.Pause?.Wait(ctx.Ct);
+            }
+            return ctx.Ct.IsCancellationRequested ? SyncNative.COPYFILE2_PROGRESS_CANCEL : SyncNative.COPYFILE2_PROGRESS_CONTINUE;
+        }
+        catch (Exception ex)
+        {
+            if (ctx != null && ex is not OperationCanceledException) ctx.CallbackError = ex;
+            return SyncNative.COPYFILE2_PROGRESS_CANCEL;
+        }
+    }
+
+    /// <summary>Zeiten und Attribute in einem Aufruf setzen (geht auch bei schreibgeschützten Dateien).</summary>
+    public static int SetTimesAndAttributes(string longPath, long createTicks, long writeTicks, FileAttributes attributes)
+    {
+        using var h = SyncNative.CreateFile(longPath, SyncNative.FILE_WRITE_ATTRIBUTES, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0);
+        if (h.IsInvalid) return Marshal.GetLastPInvokeError();
+        const FileAttributes keep = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Archive | FileAttributes.NotContentIndexed;
+        uint attr = (uint)(attributes & keep);
+        var info = new SyncNative.FileBasicInfo
+        {
+            CreationTime = createTicks > SyncNative.FileTimeOffset ? SyncNative.FileTimeFromTicks(createTicks) : 0,
+            LastWriteTime = writeTicks > SyncNative.FileTimeOffset ? SyncNative.FileTimeFromTicks(writeTicks) : 0,
+            FileAttributes = attr == 0 ? (uint)FileAttributes.Normal : attr,
+        };
+        return SyncNative.SetFileInformationByHandle(h, SyncNative.FileBasicInfoClass, &info, (uint)sizeof(SyncNative.FileBasicInfo)) ? 0 : Marshal.GetLastPInvokeError();
+    }
+
+    /// <summary>NTFS-Berechtigungen (DACL) übernehmen; geerbte Einträge kommen vom Zielordner.</summary>
+    public static int CopyPermissions(string sourceLong, string destLong)
+    {
+        const int SE_FILE_OBJECT = 1;
+        const uint DACL_SECURITY_INFORMATION = 0x4;
+        const uint PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000;
+        const uint UNPROTECTED_DACL_SECURITY_INFORMATION = 0x20000000;
+        const ushort SE_DACL_PROTECTED = 0x1000;
+        nint dacl = 0, sd = 0;
+        int err = SyncNative.GetNamedSecurityInfo(sourceLong, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null, null, &dacl, null, &sd);
+        if (err != 0) return err;
+        try
+        {
+            uint info = DACL_SECURITY_INFORMATION;
+            if (SyncNative.GetSecurityDescriptorControl(sd, out ushort control, out _))
+                info |= (control & SE_DACL_PROTECTED) != 0 ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
+            return SyncNative.SetNamedSecurityInfo(destLong, SE_FILE_OBJECT, info, 0, 0, dacl, 0);
+        }
+        finally
+        {
+            if (sd != 0) SyncNative.LocalFree(sd);
+        }
+    }
+}
+
+/// <summary>Inhaltsvergleich zweier Dateien: große Blöcke, beide Dateien gleichzeitig lesen.</summary>
+public static class ContentComparer
+{
+    private const int BlockSize = 1024 * 1024;
+
+    /// <summary>true = gleicher Inhalt. Lesefehler gelten als „verschieden“ (dann wird kopiert und der Fehler gemeldet).</summary>
+    public static bool SameContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null)
+    {
+        byte[] a = ArrayPool<byte>.Shared.Rent(BlockSize), b = ArrayPool<byte>.Shared.Rent(BlockSize);
+        try
+        {
+            using SafeFileHandle ha = Open(pathA), hb = Open(pathB);
+            long len = RandomAccess.GetLength(ha);
+            if (len != RandomAccess.GetLength(hb)) return false;
+            long pos = 0;
+            while (pos < len)
+            {
+                ct.ThrowIfCancellationRequested();
+                pause?.Wait(ct);
+                int want = (int)Math.Min(BlockSize, len - pos);
+                var tb = Task.Run(() => ReadFully(hb, b.AsMemory(0, want), pos));
+                int ra = ReadFully(ha, a.AsMemory(0, want), pos);
+                int rb = tb.GetAwaiter().GetResult();
+                if (ra != want || rb != want) return false;
+                if (!a.AsSpan(0, want).SequenceEqual(b.AsSpan(0, want))) return false;
+                pos += want;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(a);
+            ArrayPool<byte>.Shared.Return(b);
+        }
+    }
+
+    /// <summary>
+    /// Schnelle Stichprobe vor dem Verschieben: kleine Dateien ganz, große Anfang und Ende (je 64 KB). Fängt Fehlzuordnungen
+    /// ab, ohne den Vorteil des Verschiebens (nichts kopieren) aufzugeben.
+    /// </summary>
+    public static bool LikelySameContent(string pathA, string pathB, CancellationToken ct = default)
+    {
+        const int Part = 64 * 1024;
+        byte[] a = ArrayPool<byte>.Shared.Rent(Part), b = ArrayPool<byte>.Shared.Rent(Part);
+        try
+        {
+            using SafeFileHandle ha = Open(pathA), hb = Open(pathB);
+            long len = RandomAccess.GetLength(ha);
+            if (len != RandomAccess.GetLength(hb)) return false;
+            if (len <= 2 * Part)
+            {
+                ha.Dispose();
+                hb.Dispose();
+                return SameContent(pathA, pathB, ct);
+            }
+            foreach (long offset in new[] { 0, len - Part })
+            {
+                ct.ThrowIfCancellationRequested();
+                if (ReadFully(ha, a.AsMemory(0, Part), offset) != Part || ReadFully(hb, b.AsMemory(0, Part), offset) != Part) return false;
+                if (!a.AsSpan(0, Part).SequenceEqual(b.AsSpan(0, Part))) return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(a);
+            ArrayPool<byte>.Shared.Return(b);
+        }
+    }
+
+    private static SafeFileHandle Open(string path) =>
+        File.OpenHandle(SyncPaths.Long(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.SequentialScan);
+
+    private static int ReadFully(SafeFileHandle h, Memory<byte> buffer, long offset)
+    {
+        int total = 0;
+        while (total < buffer.Length)
+        {
+            int n = RandomAccess.Read(h, buffer.Span[total..], offset + total);
+            if (n <= 0) break;
+            total += n;
+        }
+        return total;
+    }
+
+    /// <summary>
+    /// Alle Kandidaten vergleichen (parallel begrenzt) und die verschiedenen als Schlüssel für
+    /// <see cref="SyncPlanInput.ContentDiffers"/> liefern.
+    /// </summary>
+    public static HashSet<long> FindDifferences(ScanTree left, ScanTree right, IReadOnlyList<(int Left, int Right)> pairs, int parallelism,
+        IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default)
+    {
+        var differs = new HashSet<long>();
+        if (pairs.Count == 0) return differs;
+        long total = 0;
+        foreach (var p in pairs) total += left[p.Left].Size;
+        long done = 0, items = 0;
+        var clock = Stopwatch.StartNew();
+        long lastReport = 0;
+        Parallel.ForEach(pairs, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallelism), CancellationToken = ct }, p =>
+        {
+            string a = left.FullPath(p.Left), b = right.FullPath(p.Right);
+            if (!SameContent(a, b, ct, pause))
+                lock (differs) differs.Add(SyncPlanner.ContentKey(p.Left, p.Right));
+            long d = Interlocked.Add(ref done, left[p.Left].Size);
+            long n = Interlocked.Increment(ref items);
+            long now = clock.ElapsedMilliseconds;
+            long last = Interlocked.Read(ref lastReport);
+            if (progress != null && now - last >= 200 && Interlocked.CompareExchange(ref lastReport, now, last) == last)
+                progress.Report(new RunProgress(RunPhase.Compare, d, total, n, pairs.Count, a, now > 0 ? d * 1000.0 / now : 0));
+        });
+        return differs;
+    }
+}
