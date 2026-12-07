@@ -65,13 +65,21 @@ public sealed class MemoryChunkStore : IChunkSink, IChunkSource
         return parts;
     }
 
-    public ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default)
+    /// <summary>Wartezeit je ReadAsync (langsames Repository beim Wiederherstellen).</summary>
+    public TimeSpan ReadDelay { get; set; }
+
+    public async ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default)
+    {
+        if (ReadDelay > TimeSpan.Zero) await Task.Delay(ReadDelay, ct);
+        Read(chunk, dest);
+    }
+
+    private void Read(ChunkRef chunk, Memory<byte> dest)
     {
         if (!_chunks.TryGetValue(chunk.Id, out var data) || data.Length != chunk.Length)
             throw new RepoCorruptException($"Block {chunk.Id} fehlt");
         if (Key(data) != chunk.Id) throw new RepoCorruptException($"Block {chunk.Id} beschädigt");
         data.CopyTo(dest);
-        return ValueTask.CompletedTask;
     }
 
     public ValueTask<IReadOnlyList<BlockRef>> ReadBlockListAsync(IReadOnlyList<ChunkRef> parts, CancellationToken ct = default)

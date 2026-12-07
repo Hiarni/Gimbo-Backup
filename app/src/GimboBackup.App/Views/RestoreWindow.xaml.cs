@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using GimboBackup.App.Controls;
 using GimboBackup.App.Services;
 using GimboBackup.App.ViewModels;
+using GimboBackup.Core.Disks;
+using GimboBackup.Core.Imaging;
 using GimboBackup.Core.Repo;
 using GimboBackup.Core.Util;
 using Wpf.Ui.Controls;
@@ -63,6 +65,9 @@ public sealed partial class TargetRow : ObservableObject
 
     public UiTone BadgeTone { get; init; } = UiTone.Neutral;
 
+    /// <summary>Merkmale der Platte (bzw. der Platte unter dem Laufwerk), wie sie bei der Auswahl angezeigt wurde.</summary>
+    public DiskIdentity? Identity { get; init; }
+
     [ObservableProperty] private bool _isChecked;
 }
 
@@ -83,16 +88,20 @@ public sealed partial class RestoreTargetModel : ObservableObject
             : L.T($"Ganze Platte zurückschreiben ({_disk.Model})", $"Restore the whole disk ({_disk.Model})");
         WhatDetail = $"{job.Name} · {snap.DateText} · " + (part != null ? part.Detail : $"{Fmt.Bytes(_disk.Size)} · {_disk.Style} · " + L.T($"{_disk.Partitions.Count} Partitionen", $"{_disk.Partitions.Count} partitions"));
 
+        // Dieselben Regeln wie die Sicherheitsprüfung vor dem Schreiben (RestoreSafety): was dort abgelehnt würde, ist hier nicht wählbar
         if (_part is { } p)
         {
-            long need = Math.Max(p.UsedBytes, 1);
             foreach (var v in disks.SelectMany(d => d.Volumes).OrderBy(v => v.Letter))
             {
                 bool original = p.Letter is { Length: > 0 } l && v.Letter.TrimEnd('\\').Equals(l.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
                 bool holdsStore = storeRoot != null && v.Root.Equals(storeRoot, StringComparison.OrdinalIgnoreCase);
-                bool tooSmall = v.Size < need;
+                // Die Zielpartition muss mindestens so groß sein wie die gesicherte (sie wird ganz geschrieben, nicht verkleinert).
+                // Partitionslänge unbekannt: grob über das Dateisystem, die genaue Prüfung folgt vor dem Schreiben.
+                bool tooSmall = v.PartitionLength > 0 ? v.PartitionLength < p.Length : v.Size < Math.Max(p.UsedBytes, 1);
                 var (allowed, badge, tone) = v.IsSystem ? (false, L.T("Windows läuft darauf", "Windows is running on it"), UiTone.Neutral)
+                    : v.HasPageFile ? (false, L.T("Auslagerungsdatei liegt darauf", "holds the page file"), UiTone.Neutral)
                     : holdsStore ? (false, L.T("hier liegt die Sicherung", "holds the backup"), UiTone.Neutral)
+                    : v.HoldsProgram ? (false, L.T("Gimbo Backup liegt darauf", "holds Gimbo Backup"), UiTone.Neutral)
                     : tooSmall ? (false, L.T("zu klein", "too small"), UiTone.Neutral)
                     : original ? (true, L.T("ursprünglicher Ort", "original location"), UiTone.Ok)
                     : (true, "", UiTone.Neutral);
@@ -100,25 +109,30 @@ public sealed partial class RestoreTargetModel : ObservableObject
                 {
                     Target = v.Id, Title = v.Display, Detail = v.Detail, Allowed = allowed, Badge = badge, BadgeTone = tone,
                     IsChecked = allowed && original,
+                    Identity = disks.FirstOrDefault(d => d.Number == v.Disk && v.Disk >= 0)?.Identity,
                 });
             }
         }
         else
         {
-            // Platz für das, was belegt ist; Partitionen ohne Dateisystem (EFI, MSR …) brauchen ihre volle Größe.
-            long need = _disk.Partitions.Sum(x => x.FileSystem == null || x.Role != "Basic" ? x.Length : x.UsedBytes);
+            // Partitionen werden an ihren ursprünglichen Stellen angelegt (nicht verkleinert): die Platte muss bis zum Ende der letzten reichen
+            long need = RestoreLayout.RequiredSize(_disk);
             foreach (var d in disks.OrderBy(d => d.Number))
             {
                 bool holdsStore = storeRoot != null && d.Volumes.Any(v => v.Root.Equals(storeRoot, StringComparison.OrdinalIgnoreCase));
                 var (allowed, badge, tone) = d.IsSystem ? (false, L.T("Windows läuft darauf", "Windows is running on it"), UiTone.Neutral)
+                    : d.HoldsBoot ? (false, L.T("Windows startet von hier", "Windows boots from it"), UiTone.Neutral)
+                    : d.HasPageFile ? (false, L.T("Auslagerungsdatei liegt darauf", "holds the page file"), UiTone.Neutral)
                     : holdsStore ? (false, L.T("hier liegt die Sicherung", "holds the backup"), UiTone.Neutral)
+                    : d.HoldsProgram ? (false, L.T("Gimbo Backup liegt darauf", "holds Gimbo Backup"), UiTone.Neutral)
+                    : d.Unsupported is { Length: > 0 } why ? (false, why, UiTone.Neutral)
                     : d.Size < need ? (false, L.T("zu klein", "too small"), UiTone.Neutral)
-                    : d.Size < _disk.Size ? (true, L.T("kleiner: wird angepasst", "smaller: will be adjusted"), UiTone.Info)
                     : (true, "", UiTone.Neutral);
                 DiskTargets.Add(new TargetRow
                 {
                     Target = @"\\.\PhysicalDrive" + d.Number, Title = d.Display, Detail = d.Detail, Allowed = allowed, Badge = badge, BadgeTone = tone,
                     Symbol = d.IsRemovable ? SymbolRegular.UsbStick24 : SymbolRegular.HardDrive20,
+                    Identity = d.Identity,
                 });
             }
             string folder = storeRoot != null && Directory.Exists(storeRoot) ? storeRoot : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -185,7 +199,8 @@ public sealed partial class RestoreTargetModel : ObservableObject
             if (!path.EndsWith(".vhdx", StringComparison.OrdinalIgnoreCase)) path += ".vhdx";
             return new RestoreRequest(RestoreKind.Vhdx, _disk.Number, 0, path);
         }
-        return Chosen is { } c ? new RestoreRequest(_part != null ? RestoreKind.Volume : RestoreKind.Disk, _disk.Number, part, c.Target) : null;
+        // Die bestätigte Platte samt Merkmalen mitgeben: geschrieben wird nur, wenn beim Schreiben genau sie wieder gefunden wird
+        return Chosen is { } c ? new RestoreRequest(_part != null ? RestoreKind.Volume : RestoreKind.Disk, _disk.Number, part, c.Target, c.Identity) : null;
     }
 
     private static bool IsValidFile(string p)

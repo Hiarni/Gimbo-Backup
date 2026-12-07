@@ -315,7 +315,8 @@ internal sealed class RescueApp(RescueConfig? config)
             Tui.Line(L.T("Platten werden gelesen …", "Reading disks …"));
             var catalog = DiskCatalog.Read();
             c.Catalog = catalog;
-            var repoDisks = DiskCatalog.DisksForPath(c.Repo!.Folder, catalog);
+            // Ganze Platte: die mit der Sicherung ist gesperrt. Einzelne Partition: nur die Partition mit der Sicherung (nächster Schritt)
+            var repoDisks = c.Partition == null ? DiskCatalog.DisksForPath(c.Repo!.Folder, catalog) : [];
             var disks = catalog.Disks.OrderBy(d => d.Number).ToList();
             var img = c.Disk!;
             int pre = disks.FindIndex(d => IsOriginal(img, d) && !repoDisks.Contains(d.Number));
@@ -347,10 +348,13 @@ internal sealed class RescueApp(RescueConfig? config)
     {
         var src = c.Partition!;
         var parts = c.Target!.Partitions.Where(p => !PartitionTypes.IsContainer(p.MbrType)).OrderBy(p => p.Offset).ToList();
+        var repo = c.Catalog != null ? DiskCatalog.ExtentsForPath(c.Repo!.Folder, c.Catalog) : [];
+        bool HoldsBackup(PartitionInfo p) => repo.Any(e => e.Disk == c.Target!.Number && e.Offset < p.End && p.Offset < e.Offset + e.Length);
         var items = parts.Select(p => new Tui.Item(
             $"{p.Display} · {Fmt.Bytes(p.Length)}",
-            p.Length < src.Length ? L.T($"Zu klein (gebraucht {Fmt.Bytes(src.Length)})", $"Too small ({Fmt.Bytes(src.Length)} needed)") : PartitionTypes.RoleText(p.Role),
-            Enabled: p.Length >= src.Length)).ToList();
+            HoldsBackup(p) ? L.T("Hier liegt die Sicherung, darauf kann nicht zurückgeschrieben werden", "The backup is stored here, it cannot be the target")
+            : p.Length < src.Length ? L.T($"Zu klein (gebraucht {Fmt.Bytes(src.Length)})", $"Too small ({Fmt.Bytes(src.Length)} needed)") : PartitionTypes.RoleText(p.Role),
+            Enabled: p.Length >= src.Length && !HoldsBackup(p))).ToList();
         if (items.Count == 0 || items.All(x => !x.Enabled))
         {
             Tui.Header(Step(4, L.T("Zielpartition wählen", "Choose target partition")));

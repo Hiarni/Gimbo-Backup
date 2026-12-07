@@ -231,26 +231,63 @@ public static unsafe class DiskCatalog
         }
     }
 
-    /// <summary>Windows-Volume, Systemplatte und Platten mit Auslagerungsdatei kennzeichnen.</summary>
+    /// <summary>Windows-Volume, Systemplatte, Startpartition und Platten mit Auslagerungsdatei kennzeichnen.</summary>
     internal static void MarkSystem(DiskCatalogSnapshot snap)
     {
         string windir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         string? winVol = windir.Length > 0 ? Native.VolumeGuidForPath(windir) : null;
+        // In der Rettungsumgebung läuft alles aus dem Arbeitsspeicher: ihre Startpartition darf überschrieben werden
+        string? bootVol = Rescue.StoreFinder.IsRescueEnvironment() ? null : BootVolume(snap.Volumes);
+        MarkSystem(snap, winVol, ActivePageFileRoots(), bootVol);
+    }
+
+    /// <summary>Kennzeichnen aus den ermittelten Angaben (ohne Zugriff auf Geräte, für Tests).</summary>
+    internal static void MarkSystem(DiskCatalogSnapshot snap, string? windowsVolume, IEnumerable<string> pageFileRoots, string? bootVolume)
+    {
         foreach (var v in snap.Volumes)
         {
-            if (winVol != null && string.Equals(v.GuidPath, winVol, StringComparison.OrdinalIgnoreCase))
+            if (windowsVolume != null && string.Equals(v.GuidPath, windowsVolume, StringComparison.OrdinalIgnoreCase))
             {
                 v.IsWindows = true;
                 foreach (var e in v.Extents) if (snap.Disk(e.Disk) is { } d) d.IsSystem = true;
             }
+            if (bootVolume != null && string.Equals(v.GuidPath, bootVolume, StringComparison.OrdinalIgnoreCase))
+            {
+                v.IsBoot = true;
+                foreach (var e in v.Extents) if (snap.Disk(e.Disk) is { } d) d.HasBootPartition = true;
+            }
         }
-        foreach (var letter in ActivePageFileRoots())
+        foreach (var letter in pageFileRoots)
         {
             var v = snap.FindVolume(letter);
             if (v == null) continue;
             v.HasPageFile = true;
             foreach (var e in v.Extents) if (snap.Disk(e.Disk) is { } d) d.HasPageFile = true;
         }
+    }
+
+    /// <summary>
+    /// Volume der Startpartition (EFI bzw. aktive Partition), von der Windows gestartet ist: Windows vermerkt sie bei jedem Start
+    /// unter HKLM\SYSTEM\Setup „SystemPartition“ als Gerätenamen („\Device\HarddiskVolume1“); der wird mit dem Gerätenamen
+    /// jedes Volumes verglichen. Null, wenn nicht ermittelbar.
+    /// </summary>
+    internal static string? BootVolume(IEnumerable<VolumeInfo> volumes)
+    {
+        string? device = null;
+        try
+        {
+            using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\Setup");
+            device = k?.GetValue("SystemPartition") as string;
+        }
+        catch
+        {
+            // Registry nicht lesbar: keine Angabe
+        }
+        if (string.IsNullOrWhiteSpace(device)) return null;
+        foreach (var v in volumes)
+            if (string.Equals(Native.DosDeviceOfVolume(v.GuidPath), device.Trim(), StringComparison.OrdinalIgnoreCase))
+                return v.GuidPath;
+        return null;
     }
 
     /// <summary>Laufwerke mit aktiver Auslagerungsdatei laut Registry („\??\C:\pagefile.sys“).</summary>
@@ -286,20 +323,21 @@ public static unsafe class DiskCatalog
     }
 
     /// <summary>Platten, auf denen ein Pfad liegt (z. B. das Repository); leer bei Netzwerkpfaden oder wenn unbekannt.</summary>
-    public static HashSet<int> DisksForPath(string path, DiskCatalogSnapshot snap)
+    public static HashSet<int> DisksForPath(string path, DiskCatalogSnapshot snap) => ExtentsForPath(path, snap).Select(e => e.Disk).ToHashSet();
+
+    /// <summary>Lage des Volumes, auf dem ein Pfad liegt (Platte, Offset, Länge); leer bei Netzwerkpfaden oder wenn unbekannt.</summary>
+    public static List<VolumeExtent> ExtentsForPath(string path, DiskCatalogSnapshot snap)
     {
-        var set = new HashSet<int>();
-        if (string.IsNullOrWhiteSpace(path)) return set;
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)) return set; // Netzwerk
+        if (string.IsNullOrWhiteSpace(path)) return [];
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)) return []; // Netzwerk
         string? full;
         try { full = Path.GetFullPath(path); }
-        catch { return set; }
+        catch { return []; }
         // Pfad muss nicht existieren: zum nächsten vorhandenen Elternordner gehen
         string? probe = full;
         while (probe != null && !Directory.Exists(probe) && !File.Exists(probe)) probe = Path.GetDirectoryName(probe);
         string? guid = Native.VolumeGuidForPath(probe ?? full);
         var v = guid != null ? snap.FindVolume(guid) : null;
-        if (v != null) foreach (var e in v.Extents) set.Add(e.Disk);
-        return set;
+        return v != null ? v.Extents.ToList() : [];
     }
 }

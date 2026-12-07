@@ -17,6 +17,10 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
     private readonly DiskIdentity _identity;
     private readonly bool _force;
     private bool _prepared;
+    private bool _completed;
+
+    /// <summary>Für die Wiederherstellung aufgehobene Attribute (1 = offline, 2 = schreibgeschützt); nach einem Fehler wieder gesetzt.</summary>
+    private ulong _clearedAttributes;
 
     private PhysicalDiskTarget(SafeFileHandle handle, DiskIdentity identity, bool allowPartial, bool force)
     {
@@ -112,28 +116,47 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
     public void Prepare(IRunLog? log)
     {
         // Offline oder schreibgeschützt markiert: für diese Sitzung aufheben (nicht dauerhaft)
-        byte* attr = stackalloc byte[16];
-        if (Native.DeviceIoControl(_handle, Native.IOCTL_DISK_GET_DISK_ATTRIBUTES, null, 0, attr, 16, out _, 0))
-        {
-            ulong a = *(ulong*)(attr + 8);
-            if ((a & 3) != 0)
-            {
-                // SET_DISK_ATTRIBUTES: Version@0 (=40), Persist@4, Attributes@8, AttributesMask@16
-                byte* set = stackalloc byte[40];
-                new Span<byte>(set, 40).Clear();
-                *(int*)set = 40;
-                set[4] = 0;
-                *(ulong*)(set + 8) = 0;
-                *(ulong*)(set + 16) = a & 3;
-                if (!Native.DeviceIoControl(_handle, Native.IOCTL_DISK_SET_DISK_ATTRIBUTES, set, 40, null, 0, out _, 0))
-                    throw Native.Error(L.T($"{Name}: Schreibschutz/Offline lässt sich nicht aufheben", $"{Name}: cannot clear read-only/offline"));
-                log.Info(L.T($"{Name}: Schreibschutz/Offline für die Wiederherstellung aufgehoben.", $"{Name}: read-only/offline cleared for the restore."));
-                Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
-                Thread.Sleep(500);
-            }
-        }
+        _clearedAttributes = ClearReadOnlyOffline(_handle, Name, log);
         _locks.LockDisk(_identity.Number, _force, log);
         _prepared = true;
+    }
+
+    /// <summary>
+    /// Hebt die Attribute „offline“ und „schreibgeschützt“ für diese Sitzung auf (nicht dauerhaft). Rückgabe: die aufgehobenen
+    /// Attribute (0 = nichts zu tun), damit sie nach einem Fehler mit <see cref="RestoreAttributes"/> wieder gesetzt werden können.
+    /// </summary>
+    internal static ulong ClearReadOnlyOffline(SafeFileHandle h, string name, IRunLog? log)
+    {
+        // GET_DISK_ATTRIBUTES: Version@0, Reserved@4, Attributes@8
+        byte* attr = stackalloc byte[16];
+        if (!Native.DeviceIoControl(h, Native.IOCTL_DISK_GET_DISK_ATTRIBUTES, null, 0, attr, 16, out _, 0)) return 0;
+        ulong a = *(ulong*)(attr + 8) & 3;
+        if (a == 0) return 0;
+        if (!SetAttributes(h, 0, a))
+            throw Native.Error(L.T($"{name}: Schreibschutz/Offline lässt sich nicht aufheben", $"{name}: cannot clear read-only/offline"));
+        log.Info(L.T($"{name}: Schreibschutz/Offline für die Wiederherstellung aufgehoben.", $"{name}: read-only/offline cleared for the restore."));
+        Native.DeviceIoControl(h, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
+        Thread.Sleep(500);
+        return a;
+    }
+
+    /// <summary>Setzt vorher aufgehobene Attribute wieder (nach einem Fehler: die Platte bleibt, wie sie war).</summary>
+    internal static void RestoreAttributes(SafeFileHandle h, ulong attributes)
+    {
+        if (attributes == 0 || h.IsClosed) return;
+        if (SetAttributes(h, attributes, attributes))
+            Native.DeviceIoControl(h, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
+    }
+
+    private static bool SetAttributes(SafeFileHandle h, ulong attributes, ulong mask)
+    {
+        // SET_DISK_ATTRIBUTES: Version@0 (=40), Persist@4 (0: nur bis zum Neustart), Attributes@8, AttributesMask@16
+        byte* set = stackalloc byte[40];
+        new Span<byte>(set, 40).Clear();
+        *(int*)set = 40;
+        *(ulong*)(set + 8) = attributes;
+        *(ulong*)(set + 16) = mask;
+        return Native.DeviceIoControl(h, Native.IOCTL_DISK_SET_DISK_ATTRIBUTES, set, 40, null, 0, out _, 0);
     }
 
     public DiskLayout ApplyLayout(DiskLayout layout, IRunLog? log)
@@ -147,6 +170,18 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
 
         var create = DiskStructs.BuildCreateDisk(layout.Style, layout.DiskId, layout.Signature, layout.GptMaxPartitions);
         Ioctl(Native.IOCTL_DISK_CREATE_DISK, create, "IOCTL_DISK_CREATE_DISK");
+        // Ab hier ist die alte Partitionstabelle weg: Fehler dürfen nicht mehr „nichts geschrieben“ melden
+        try { return ApplyAfterCreate(layout, log); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new IOException(L.T(
+                $"{ex.Message} Die alte Partitionstabelle von {Name} ist bereits entfernt; die Platte muss erneut wiederhergestellt oder neu initialisiert werden.",
+                $"{ex.Message} The old partition table of {Name} has already been removed; the disk needs to be restored again or initialised."), ex);
+        }
+    }
+
+    private DiskLayout ApplyAfterCreate(DiskLayout layout, IRunLog? log)
+    {
         Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
         if (layout.Style == DiskStyle.Gpt)
         {
@@ -165,8 +200,8 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
         var actual = ReadLayout(_handle) ?? throw Native.Error(Name + ": Layout lesen");
         string? diff = RestoreLayout.Compare(layout, actual);
         if (diff != null)
-            throw new IOException(L.T($"{Name}: Die Partitionstabelle wurde nicht wie gewünscht übernommen ({diff}). Es wurden keine Daten geschrieben.",
-                                      $"{Name}: The partition table was not applied as requested ({diff}). No data was written."));
+            throw new IOException(L.T($"{Name}: Die Partitionstabelle wurde nicht wie gewünscht übernommen ({diff}).",
+                                      $"{Name}: The partition table was not applied as requested ({diff})."));
 
         // Neue Volumes tauchen kurz nach dem Layout auf, teils mehrmals hintereinander. Hängt Windows dabei ein Dateisystem
         // ein, schreibt es (Protokoll, Kennzeichen) mitten in die Wiederherstellung. Darum ist die Platte beim Schreiben und
@@ -180,6 +215,9 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
                 _locks.LockDisk(_identity.Number, true, log);
             }
         }
+        // Alte Startsektoren in den neuen Partitionen löschen: bricht die Wiederherstellung ab, erkennt Windows dort kein
+        // halb altes, halb neues Dateisystem (der eigene Startsektor jeder Partition kommt erst ganz zum Schluss)
+        RestoreRegions.ClearStarts(Device, layout.Partitions.Select(p => (p.Offset, p.Length)));
         return actual;
     }
 
@@ -237,13 +275,19 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
         BringOnline();
         _locks.Dispose();
         Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
+        _completed = true;
     }
 
     public void Dispose()
     {
-        // Auch nach einem Fehler nicht offline zurücklassen
+        // Auch nach einem Fehler nicht offline zurücklassen (das vorübergehende Offline beim Schreiben)
         try { BringOnline(); } catch { }
         _locks.Dispose();
+        // Fehlgeschlagen: vorher aufgehobenen Schreibschutz bzw. Offline-Zustand wieder setzen
+        if (!_completed)
+        {
+            try { RestoreAttributes(_handle, _clearedAttributes); } catch { }
+        }
         Device.Dispose();
         _handle.Dispose();
     }
@@ -256,6 +300,8 @@ public sealed class PhysicalPartitionTarget : IRestorePartitionTarget
     private readonly VolumeLockSet _locks = new();
     private readonly DiskIdentity _identity;
     private readonly bool _force;
+    private bool _completed;
+    private ulong _clearedAttributes;
 
     private PhysicalPartitionTarget(SafeFileHandle handle, DiskIdentity identity, long offset, long length, bool force)
     {
@@ -295,6 +341,21 @@ public sealed class PhysicalPartitionTarget : IRestorePartitionTarget
 
     public void Prepare(IRunLog? log)
     {
+        // Offline oder schreibgeschützt markiert: für diese Sitzung aufheben wie bei der ganzen Platte
+        _clearedAttributes = PhysicalDiskTarget.ClearReadOnlyOffline(_handle, Device.Name, log);
+        // War die Platte offline, tauchen ihre Volumes erst jetzt nach und nach auf: mehrmals nachsehen und sperren
+        int rounds = (_clearedAttributes & 1) != 0 ? 12 : 1;
+        for (int i = 0; i < rounds; i++)
+        {
+            if (i > 0) Thread.Sleep(250);
+            LockOverlapping(log);
+        }
+        // Alten Startsektor löschen: bricht es ab, hängt Windows kein halb altes, halb neues Dateisystem ein
+        RestoreRegions.ClearStarts(Device, [(Offset, Length)]);
+    }
+
+    private void LockOverlapping(IRunLog? log)
+    {
         foreach (var v in DiskCatalog.ReadVolumesOnly())
             if (v.Extents.Any(e => e.Disk == _identity.Number && e.Offset < Offset + Length && Offset < e.Offset + e.Length))
                 _locks.Lock(v.GuidPath, v.Display, _force, log);
@@ -305,13 +366,45 @@ public sealed class PhysicalPartitionTarget : IRestorePartitionTarget
         Device.Flush();
         _locks.Dispose();
         unsafe { Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0); }
+        _completed = true;
     }
 
     public void Dispose()
     {
         _locks.Dispose();
+        if (!_completed)
+        {
+            try { PhysicalDiskTarget.RestoreAttributes(_handle, _clearedAttributes); } catch { }
+        }
         Device.Dispose();
         _handle.Dispose();
+    }
+}
+
+/// <summary>Hilfen für Zielbereiche beim Wiederherstellen.</summary>
+public static class RestoreRegions
+{
+    /// <summary>So viel wird am Anfang jeder Zielpartition genullt (Startsektor und frühe Kopfdaten des Dateisystems).</summary>
+    public const int ClearBytes = 64 * 1024;
+
+    /// <summary>
+    /// Nullt die ersten <see cref="ClearBytes"/> jeder Partition (höchstens ihre Länge, auf Sektoren abgerundet), bevor Daten
+    /// geschrieben werden. So bleibt nach einem Abbruch kein alter Startsektor stehen, mit dem Windows ein Gemisch einhängen würde.
+    /// </summary>
+    public static void ClearStarts(IBlockDevice device, IEnumerable<(long Offset, long Length)> partitions)
+    {
+        int sec = Math.Max(512, device.SectorSize);
+        using var zero = new AlignedBuffer(ClearBytes);
+        zero.Span.Clear();
+        foreach (var (offset, length) in partitions)
+        {
+            if (offset < 0 || offset % sec != 0) continue;
+            long n = Math.Min(ClearBytes, Math.Min(length, device.Length - offset));
+            n -= n % sec;
+            if (n <= 0) continue;
+            device.Write(offset, zero.Span[..(int)n]);
+        }
+        device.Flush();
     }
 }
 
@@ -333,10 +426,10 @@ public static class WindowsRestore
         IEnumerable<string> repositoryPaths, DiskCatalogSnapshot catalog, out DiskInfo? disk)
     {
         disk = catalog.Disk(target.Number);
-        // anderer Datenträger unter derselben Nummer: wie „nicht gefunden“ behandeln
-        if (disk != null && (disk.Size != target.Size || disk.Model != target.Model || disk.Serial.Trim() != target.Serial.Trim())) disk = null;
-        var repo = new HashSet<int>();
-        foreach (var p in repositoryPaths) repo.UnionWith(DiskCatalog.DisksForPath(p, catalog));
+        // anderer Datenträger unter derselben Nummer (oder umnummeriert): wie „nicht gefunden“ behandeln
+        if (disk != null && !target.Describes(disk)) disk = null;
+        var repoExtents = repositoryPaths.SelectMany(p => DiskCatalog.ExtentsForPath(p, catalog)).ToList();
+        var programExtents = ProgramPaths().SelectMany(p => DiskCatalog.ExtentsForPath(p, catalog)).ToList();
         return new RestoreSafetyRequest
         {
             Image = src.Disk,
@@ -345,8 +438,27 @@ public static class WindowsRestore
             TargetPartition = targetPartitionOffset is long o ? disk?.Partitions.FirstOrDefault(p => p.Offset == o) : null,
             KeepIds = keepIds,
             MbrExtended = src.Snapshot.Meta.ContainsKey(ImageMeta.ExtendedKey(src.Disk.Number)),
-            RepositoryDisks = repo,
+            RepositoryDisks = repoExtents.Select(e => e.Disk).ToHashSet(),
+            RepositoryExtents = repoExtents,
+            ProgramExtents = programExtents,
         };
+    }
+
+    /// <summary>
+    /// Orte, die beim Wiederherstellen nicht überschrieben werden dürfen, weil Gimbo Backup sie gerade braucht: Programmordner,
+    /// Einstellungen samt Arbeitsordner (Schattenkopien, eingebundene Sicherungen). Zwangsweises Aushängen träfe sonst das laufende Programm.
+    /// </summary>
+    public static IReadOnlyList<string> ProgramPaths()
+    {
+        var list = new List<string>();
+        void Add(string? p)
+        {
+            if (!string.IsNullOrWhiteSpace(p) && !list.Contains(p, StringComparer.OrdinalIgnoreCase)) list.Add(p);
+        }
+        try { Add(Path.GetDirectoryName(Environment.ProcessPath)); } catch { }
+        try { Add(AppContext.BaseDirectory); } catch { }
+        try { Add(Settings.AppSettings.Folder); } catch { }
+        return list;
     }
 
     /// <summary>Ganze Platte wiederherstellen. Wirft <see cref="RestoreRefusedException"/>, wenn eine Prüfung es verbietet.</summary>

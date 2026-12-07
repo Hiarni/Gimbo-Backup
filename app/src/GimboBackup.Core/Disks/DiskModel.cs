@@ -134,6 +134,9 @@ public sealed class VolumeInfo
     /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
     public bool HasPageFile { get; set; }
 
+    /// <summary>Startpartition (EFI bzw. aktive Partition), von der das laufende Windows gestartet wurde.</summary>
+    public bool IsBoot { get; set; }
+
     /// <summary>Lage auf den Platten (dynamische/übergreifende Volumes haben mehrere).</summary>
     public List<VolumeExtent> Extents { get; set; } = new();
 
@@ -189,7 +192,24 @@ public sealed class PartitionInfo
 }
 
 /// <summary>Merkmale, mit denen eine Platte vor dem Schreiben noch einmal wiedererkannt wird (Nummern können sich ändern).</summary>
-public sealed record DiskIdentity(int Number, long Size, string Model, string Serial, DiskStyle Style, Guid DiskId, uint Signature);
+public sealed record DiskIdentity(int Number, long Size, string Model, string Serial, DiskStyle Style, Guid DiskId, uint Signature)
+{
+    /// <summary>
+    /// Ist die Platte im Katalog noch dieselbe wie beim Auswählen? Nummer, Größe, Modell, Seriennummer und – bei bekannter
+    /// Partitionstabelle – Stil und Datenträger-GUID bzw. -Signatur (gleiche Merkmale wie die Prüfung beim Öffnen).
+    /// </summary>
+    public bool Describes(DiskInfo d)
+    {
+        if (d.Number != Number || d.Size != Size || d.Model != Model || d.Serial.Trim() != Serial.Trim()) return false;
+        if (Style == DiskStyle.Raw) return true;
+        return d.Style == Style && Style switch
+        {
+            DiskStyle.Gpt => d.DiskId == DiskId,
+            DiskStyle.Mbr => d.Signature == Signature,
+            _ => true,
+        };
+    }
+}
 
 public sealed class DiskInfo
 {
@@ -223,6 +243,9 @@ public sealed class DiskInfo
 
     /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
     public bool HasPageFile { get; set; }
+
+    /// <summary>Hier liegt die Startpartition (EFI bzw. aktive Partition) des laufenden Windows.</summary>
+    public bool HasBootPartition { get; set; }
 
     /// <summary>Virtuelle Platte (VHD/VHDX, „Msft Virtual Disk“).</summary>
     public bool IsVirtual { get; set; }

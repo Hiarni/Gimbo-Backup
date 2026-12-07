@@ -272,6 +272,11 @@ public sealed partial class MainViewModel
             Dialog.Info(stop[1..], DialogKind.Warning);
             return;
         }
+        // Letzte Bestätigung mit allem, was die Prüfung festgestellt hat (welche Partitionen und Daten überschrieben werden …)
+        if (request.Kind != RestoreKind.Vhdx && notes.Count > 0
+            && !Dialog.Ask(string.Join("\n\n", notes) + "\n\n" + L.T("Jetzt wiederherstellen? Das lässt sich nicht rückgängig machen.", "Restore now? This cannot be undone."),
+                           DialogKind.Warning, defaultNo: true))
+            return;
         var r = await RestoreActionAsync(request.Kind == RestoreKind.Vhdx ? L.T("Wird als VHDX ausgegeben …", "Exporting as VHDX …") : L.T("Wird wiederhergestellt …", "Restoring …"),
             (p, ct) => Catalog.RestoreAsync(job.Job, snap.Id, request, p, _restorePause, ct));
         if (r != null) Raise(new Notice(r.Outcome == RunOutcome.Success ? NoticeKind.Done : NoticeKind.Warning, L.T("Wiederherstellen", "Restore"), r.Summary));

@@ -1,3 +1,4 @@
+using GimboBackup.Core.Disks;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Repo;
 using GimboBackup.Core.Runs;
@@ -20,7 +21,12 @@ public enum RestoreKind
     Vhdx,
 }
 
-public sealed record RestoreRequest(RestoreKind Kind, int SourceDisk, int SourcePartition, string Target);
+/// <summary>
+/// Auftrag zum Wiederherstellen. <paramref name="TargetDisk"/>: Merkmale der Zielplatte, festgehalten, als der Benutzer sie
+/// bestätigt hat. Damit wird beim Schreiben genau diese Platte erwartet; hat sich die Nummer inzwischen geändert (Platte an- oder
+/// abgesteckt), wird abgelehnt statt eine andere Platte zu treffen.
+/// </summary>
+public sealed record RestoreRequest(RestoreKind Kind, int SourceDisk, int SourcePartition, string Target, DiskIdentity? TargetDisk = null);
 
 /// <summary>Sicherungsstände der Abbild-Aufgaben lesen und verwalten (echt über den Sicherungsspeicher, Demo mit Beispieldaten).</summary>
 public interface IBackupCatalog

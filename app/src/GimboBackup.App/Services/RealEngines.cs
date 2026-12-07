@@ -571,11 +571,20 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         string vhdx = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.vhdx");
         if (!File.Exists(vhdx))
         {
+            // Erst unter Zwischennamen schreiben und nach Erfolg umbenennen: eine nach einem Absturz halb geschriebene Datei
+            // wird so nie als fertig wiederverwendet. Reste eines früheren Versuchs vorher löschen.
+            string partial = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.partial.vhdx");
+            if (File.Exists(partial)) File.Delete(partial);
             // neue IDs: die Kopie darf neben der Originalplatte eingebunden sein
             using var reader = repo.OpenReader();
-            var r = await VhdxImaging.RestoreToNewVhdxAsync(vhdx, new SnapshotManifestRef(m, d), reader,
+            var r = await VhdxImaging.RestoreToNewVhdxAsync(partial, new SnapshotManifestRef(m, d), reader,
                 new RestoreOptions { NewIds = true, Verify = false, RepairBoot = false, ForceDismount = false }, progress, null, null, ct);
-            if (r.Outcome == RunOutcome.Failed) throw new IOException(r.Summary);
+            if (r.Outcome == RunOutcome.Failed)
+            {
+                try { File.Delete(partial); } catch { }
+                throw new IOException(r.Summary);
+            }
+            File.Move(partial, vhdx);
         }
         var mounted = await VhdxImaging.MountReadOnlyAsync(vhdx, null, ct);
         lock (_mounted) _mounted.Add(mounted);
@@ -644,12 +653,12 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         using var repo = await OpenAsync(job, true);
         if (repo == null) return RunResult.Failed(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
         using var log = new RunLogFile(job, DateTime.Now);
-        var src = Source(repo.LoadSnapshot(snapshotId), request);
-        using var reader = repo.OpenReader();
         var options = new RestoreOptions();
         log.Info(L.T($"Wiederherstellen von {snapshotId} nach {request.Target}", $"Restoring {snapshotId} to {request.Target}"));
         try
         {
+            var src = Source(repo.LoadSnapshot(snapshotId), request);
+            using var reader = repo.OpenReader();
             RestoreResult r;
             if (request.Kind == RestoreKind.Vhdx)
                 r = await VhdxImaging.RestoreToNewVhdxAsync(request.Target, src, reader, options, progress, pause, log, ct);
@@ -669,6 +678,17 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             log.Error(ex.Message);
             return RunResult.Failed(ex.Message);
         }
+        catch (OperationCanceledException)
+        {
+            log.Warn(L.T("Wiederherstellen abgebrochen.", "Restore cancelled."));
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Jeder Fehler gehört ins Protokoll (Platte womöglich schon teilweise beschrieben), die Anzeige übernimmt der Aufrufer
+            log.Error(ex.Message);
+            throw;
+        }
     }
 
     private static SnapshotManifestRef Source(SnapshotManifest m, RestoreRequest request)
@@ -682,20 +702,30 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         return new SnapshotManifestRef(m, disk, part);
     }
 
-    /// <summary>Ziel der Anfrage im aktuellen Plattenstand: Laufwerk (Volume-ID) → Platte und Partition, „\\.\PhysicalDriveN“ → Platte.</summary>
+    /// <summary>
+    /// Ziel der Anfrage: Laufwerk (Volume-ID) → Platte und Partition im aktuellen Plattenstand; ganze Platte → genau die beim
+    /// Bestätigen festgehaltene Platte (<see cref="RestoreRequest.TargetDisk"/>), unverändert weitergegeben. Steckt unter der
+    /// Nummer inzwischen eine andere Platte, lehnen Sicherheitsprüfung und Öffnen der Platte das Schreiben ab.
+    /// </summary>
     private static (DiskIdentity Disk, long? Offset) TargetOf(RestoreRequest request, DiskCatalogSnapshot catalog)
     {
         if (request.Kind == RestoreKind.Volume)
         {
             var v = catalog.FindVolume(request.Target) ?? throw new InvalidOperationException(L.T("Ziel-Laufwerk nicht gefunden.", "Target volume not found."));
             var loc = catalog.Locate(v) ?? throw new InvalidOperationException(L.T("Partition des Ziel-Laufwerks nicht gefunden.", "Partition of the target volume not found."));
-            return (loc.Disk.Identity, loc.Partition.Offset);
+            // Laufwerk liegt nicht mehr auf der Platte, die beim Bestätigen dazu gehörte: nicht raten
+            if (request.TargetDisk is { } chosen && !chosen.Describes(loc.Disk))
+                throw new InvalidOperationException(L.T("Die Platte des Ziel-Laufwerks hat sich seit der Auswahl geändert. Bitte das Ziel neu wählen.",
+                                                        "The disk of the target volume has changed since it was selected. Please choose the target again."));
+            return (request.TargetDisk ?? loc.Disk.Identity, loc.Partition.Offset);
         }
+        // Ganze Platte nur mit den beim Bestätigen festgehaltenen Merkmalen, nie allein über die Nummer
+        var identity = request.TargetDisk ?? throw new InvalidOperationException(L.T("Die Zielplatte ist nicht eindeutig erkannt. Bitte das Ziel neu wählen.",
+                                                                                     "The target disk is not clearly identified. Please choose the target again."));
         const string prefix = @"\\.\PhysicalDrive";
-        if (!request.Target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !int.TryParse(request.Target[prefix.Length..], out int n))
+        if (!request.Target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !int.TryParse(request.Target[prefix.Length..], out int n) || n != identity.Number)
             throw new ArgumentException(L.T("Unbekanntes Ziel.", "Unknown target."));
-        var d = catalog.Disk(n) ?? throw new InvalidOperationException(L.T($"Platte {n} nicht gefunden.", $"Disk {n} not found."));
-        return (d.Identity, null);
+        return (identity, null);
     }
 }
 
@@ -705,18 +735,34 @@ internal static class RealDisks
     public static IReadOnlyList<DiskChoice> Read(IReadOnlyList<VolumeChoice> volumes)
     {
         var catalog = DiskCatalog.Read();
+        // Wo Gimbo Backup selbst liegt (Programm, Einstellungen, Arbeitsordner): weder Platte noch Laufwerk dürfen Ziel sein
+        var program = WindowsRestore.ProgramPaths().SelectMany(p => DiskCatalog.ExtentsForPath(p, catalog)).ToList();
         var byDisk = new Dictionary<int, List<VolumeChoice>>();
         foreach (var v in volumes)
         {
             var info = catalog.FindVolume(v.Id);
-            int n = info != null && catalog.Locate(info) is { } loc ? loc.Disk.Number : -1;
+            var loc = info != null ? catalog.Locate(info) : null;
+            int n = loc?.Disk.Number ?? -1;
             if (!byDisk.TryGetValue(n, out var list)) byDisk[n] = list = new();
-            list.Add(v with { Disk = n });
+            list.Add(v with
+            {
+                Disk = n,
+                PartitionLength = loc?.Partition.Length ?? 0,
+                HasPageFile = info?.HasPageFile == true,
+                HoldsProgram = info != null && program.Any(e => info.Extents.Contains(e)),
+            });
         }
         var result = catalog.Disks
             .OrderBy(d => d.Number)
             .Select(d => new DiskChoice(d.Number, d.StableId, d.Model.Length > 0 ? d.Model : L.T("Platte", "Disk"), d.Size, d.IsSystem, d.IsRemovable || d.Bus == "USB", d.Bus,
-                byDisk.TryGetValue(d.Number, out var l) ? l : []))
+                byDisk.TryGetValue(d.Number, out var l) ? l : [])
+            {
+                Identity = d.Identity,
+                HoldsBoot = d.HasBootPartition,
+                HasPageFile = d.HasPageFile,
+                HoldsProgram = program.Any(e => e.Disk == d.Number),
+                Unsupported = d.IsWriteProtected ? L.T("schreibgeschützt", "write-protected") : d.Unsupported != null ? L.T("nicht unterstützt", "not supported") : null,
+            })
             .ToList();
         return result.Count > 0 ? result : throw new InvalidOperationException("keine Platten");
     }

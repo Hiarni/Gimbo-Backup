@@ -55,7 +55,8 @@ public class RestoreSafetyTests
     private static DiskCatalogSnapshot Catalog(params DiskInfo[] disks) => new() { Disks = disks.ToList(), Volumes = disks.SelectMany(d => d.Partitions).Select(p => p.Volume).OfType<VolumeInfo>().ToList() };
 
     private static IReadOnlyList<SafetyIssue> Check(DiskInfo? target, DiskCatalogSnapshot cat, DiskImage? img = null, bool keepIds = false,
-        int[]? repo = null, PartitionImage? part = null, PartitionInfo? targetPart = null, bool vhdx = false, bool extended = false) =>
+        int[]? repo = null, PartitionImage? part = null, PartitionInfo? targetPart = null, bool vhdx = false, bool extended = false,
+        VolumeExtent[]? repoExtents = null, VolumeExtent[]? program = null) =>
         RestoreSafety.Check(new RestoreSafetyRequest
         {
             Image = img ?? Image(),
@@ -64,6 +65,8 @@ public class RestoreSafetyTests
             TargetPartition = targetPart,
             KeepIds = keepIds,
             RepositoryDisks = repo ?? [],
+            RepositoryExtents = repoExtents ?? [],
+            ProgramExtents = program ?? [],
             TargetIsNewVhdx = vhdx,
             MbrExtended = extended,
         }, cat);
@@ -192,12 +195,113 @@ public class RestoreSafetyTests
     }
 
     [Fact]
-    public void PartitionOnSystemDiskIsRefused()
+    public void PartitionOnSystemDiskOnlyRefusedForWindowsItself()
     {
-        var sys = Disk(0, tweak: d => d.IsSystem = true);
+        // Datenpartition neben Windows (z. B. D: auf derselben Platte): erlaubt, die Plattenregeln gelten nur für ganze Platten
+        var sys = Disk(0, tweak: d => { d.IsSystem = true; d.HasPageFile = true; d.HasBootPartition = true; });
         var img = Image();
-        var issues = Check(sys, Catalog(sys), img, part: img.Partitions[1], targetPart: sys.Partitions[0]);
-        Assert.Contains(issues, i => i.Code == "target-system");
+        var ok = Check(sys, Catalog(sys), img, part: img.Partitions[1], targetPart: sys.Partitions[0], repo: [0]);
+        Assert.True(RestoreSafety.IsAllowed(ok));
+        Assert.DoesNotContain(ok, i => i.Code is "target-system" or "target-boot" or "target-pagefile" or "target-repository");
+        // die Windows-Partition selbst bzw. die mit der Auslagerungsdatei nicht
+        sys.Partitions[0].Volume!.IsWindows = true;
+        Assert.Contains(Check(sys, Catalog(sys), img, part: img.Partitions[1], targetPart: sys.Partitions[0]), i => i.Code == "partition-windows");
+        sys.Partitions[0].Volume!.IsWindows = false;
+        sys.Partitions[0].Volume!.HasPageFile = true;
+        Assert.Contains(Check(sys, Catalog(sys), img, part: img.Partitions[1], targetPart: sys.Partitions[0]), i => i.Code == "target-pagefile");
+        // die ganze Platte weiterhin nicht
+        Assert.Contains(Check(sys, Catalog(sys), img), i => i.Code == "target-system");
+    }
+
+    [Fact]
+    public void BootDiskOfRunningWindowsIsRefused()
+    {
+        // Windows auf Platte 0, gestartet aber von der EFI-Partition auf Platte 1
+        var sys = Disk(0, tweak: d => d.IsSystem = true);
+        var boot = Disk(1, tweak: d => d.HasBootPartition = true);
+        var issues = Check(boot, Catalog(sys, boot));
+        Assert.Contains(issues, i => i.Code == "target-boot" && i.Severity == SafetySeverity.Blocker);
+        // Partition daneben: erlaubt; die Startpartition selbst nicht
+        var img = Image();
+        Assert.True(RestoreSafety.IsAllowed(Check(boot, Catalog(sys, boot), img, part: img.Partitions[1], targetPart: boot.Partitions[0])));
+        boot.Partitions[0].Volume!.IsBoot = true;
+        Assert.Contains(Check(boot, Catalog(sys, boot), img, part: img.Partitions[1], targetPart: boot.Partitions[0]), i => i.Code == "partition-boot");
+    }
+
+    [Fact]
+    public void RepositoryAndProgramPlacesAreProtected()
+    {
+        var target = Disk(1);
+        var second = new PartitionInfo { Number = 2, Offset = 160 * GiB, Length = 20 * GiB, Role = PartitionRole.Basic, Id = Guid.NewGuid() };
+        target.Partitions.Add(second);
+        var cat = Catalog(target);
+        var img = Image();
+        var onFirst = new VolumeExtent(1, target.Partitions[0].Offset, target.Partitions[0].Length);
+        // ganze Platte: Sicherung bzw. Programm irgendwo darauf → abgelehnt
+        Assert.Contains(Check(target, cat, repoExtents: [onFirst]), i => i.Code == "target-repository");
+        Assert.Contains(Check(target, cat, program: [onFirst]), i => i.Code == "target-program");
+        // Partition: nur die, auf der sie liegen
+        Assert.Contains(Check(target, cat, img, part: img.Partitions[1], targetPart: target.Partitions[0], repoExtents: [onFirst]), i => i.Code == "target-repository");
+        Assert.Contains(Check(target, cat, img, part: img.Partitions[1], targetPart: target.Partitions[0], program: [onFirst]), i => i.Code == "target-program");
+        var other = Check(target, cat, img, part: img.Partitions[1], targetPart: second, repoExtents: [onFirst], program: [onFirst]);
+        Assert.DoesNotContain(other, i => i.Code is "target-repository" or "target-program");
+        // auf einer anderen Platte: egal
+        Assert.True(RestoreSafety.IsAllowed(Check(target, cat, repoExtents: [new VolumeExtent(0, 0, 100 * GiB)], program: [new VolumeExtent(2, 0, GiB)])));
+    }
+
+    [Fact]
+    public void IdentityRecognisesRenumberedDisk()
+    {
+        var chosen = Disk(1);
+        var id = chosen.Identity;
+        Assert.True(id.Describes(chosen));
+        // andere Platte unter derselben Nummer (Platte abgesteckt, andere rückt nach)
+        Assert.False(id.Describes(Disk(1, tweak: d => d.Serial = "ANDERE")));
+        Assert.False(id.Describes(Disk(1, size: 300 * GiB, tweak: d => { d.Serial = chosen.Serial; d.Model = chosen.Model; })));
+        // gleiches Modell ohne Seriennummer (typisch bei USB): unterscheidbar an der Datenträger-GUID
+        var twin = Disk(1, tweak: d => { d.Serial = chosen.Serial; d.Model = chosen.Model; });
+        Assert.False(id.Describes(twin));
+        twin.DiskId = chosen.DiskId;
+        Assert.True(id.Describes(twin));
+        // die gewählte Platte unter neuer Nummer: passt nicht mehr zur alten Nummer
+        Assert.False(id.Describes(Disk(2, tweak: d => { d.Serial = chosen.Serial; d.Model = chosen.Model; d.DiskId = chosen.DiskId; })));
+        // ohne bekannte Partitionstabelle zählen nur Nummer, Größe, Modell und Seriennummer
+        var raw = id with { Style = DiskStyle.Raw };
+        Assert.True(raw.Describes(twin));
+    }
+
+    [Fact]
+    public void RestoreToRenumberedDiskIsRefused()
+    {
+        // Beim Bestätigen war Platte 1 die gewählte; jetzt steckt unter Nummer 1 eine andere Platte
+        var chosen = Disk(1);
+        var now = Disk(1, tweak: d => d.Serial = "ANDERE");
+        var img = Image();
+        var snap = new SnapshotManifest { Disks = [img] };
+        var issues = WindowsRestore.Check(new SnapshotManifestRef(snap, img), chosen.Identity, null, keepIds: false, [], Catalog(Disk(0), now));
+        Assert.Contains(issues, i => i.Code == "target-missing" && i.Severity == SafetySeverity.Blocker);
+        Assert.True(RestoreSafety.IsAllowed(WindowsRestore.Check(new SnapshotManifestRef(snap, img), chosen.Identity, null, keepIds: false, [], Catalog(Disk(0), chosen))));
+    }
+
+    [Fact]
+    public void BootVolumeIsMarkedOnItsDisk()
+    {
+        var sys = Disk(0);
+        var other = Disk(1);
+        var esp = new VolumeInfo { GuidPath = @"\\?\Volume{eeeeeeee-0000-0000-0000-000000000001}\", FileSystem = "FAT32", Extents = [new VolumeExtent(1, 1 << 20, 100 << 20)] };
+        other.Partitions.Add(new PartitionInfo { Number = 2, Offset = 1 << 20, Length = 100 << 20, Role = PartitionRole.Efi, Volume = esp });
+        sys.Partitions[0].Volume!.Extents = [new VolumeExtent(0, 1 << 20, 150 * GiB)];
+        var cat = Catalog(sys, other);
+        DiskCatalog.MarkSystem(cat, sys.Partitions[0].Volume!.GuidPath, [], esp.GuidPath);
+        Assert.True(sys.IsSystem);
+        Assert.False(sys.HasBootPartition);
+        Assert.True(other.HasBootPartition);
+        Assert.False(other.IsSystem);
+        Assert.True(esp.IsBoot);
+        // ohne Angabe (z. B. Rettungsumgebung) bleibt nichts markiert
+        var cat2 = Catalog(Disk(0), Disk(1));
+        DiskCatalog.MarkSystem(cat2, null, [], null);
+        Assert.DoesNotContain(cat2.Disks, d => d.HasBootPartition || d.IsSystem);
     }
 }
 

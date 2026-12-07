@@ -13,11 +13,35 @@ public sealed record VolumeChoice(string Id, string Letter, string Label, string
                             + (IsSystem ? " · Windows" : "") + (IsRemovable ? L.T(" · Wechseldatenträger", " · removable") : "");
 
     public double UsedFraction => Size <= 0 ? 0 : Math.Clamp(1 - Free / (double)Size, 0, 1);
+
+    /// <summary>Länge der Partition unter dem Laufwerk (0 = unbekannt); das Dateisystem ist meist etwas kleiner.</summary>
+    public long PartitionLength { get; init; }
+
+    /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
+    public bool HasPageFile { get; init; }
+
+    /// <summary>Hier liegt Gimbo Backup selbst bzw. seine Einstellungen und Arbeitsdateien.</summary>
+    public bool HoldsProgram { get; init; }
 }
 
 /// <summary>Eine Platte mit ihren Laufwerken.</summary>
 public sealed record DiskChoice(int Number, string Id, string Model, long Size, bool IsSystem, bool IsRemovable, string Bus, IReadOnlyList<VolumeChoice> Volumes)
 {
+    /// <summary>Merkmale zum Wiedererkennen beim Schreiben (null = unbekannt, z. B. Demo oder ohne Plattenliste: dann kein Zurückschreiben).</summary>
+    public Core.Disks.DiskIdentity? Identity { get; init; }
+
+    /// <summary>Hier liegt die Startpartition des laufenden Windows.</summary>
+    public bool HoldsBoot { get; init; }
+
+    /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
+    public bool HasPageFile { get; init; }
+
+    /// <summary>Hier liegt Gimbo Backup selbst bzw. seine Einstellungen und Arbeitsdateien.</summary>
+    public bool HoldsProgram { get; init; }
+
+    /// <summary>Kurzer Grund, warum die Platte nicht beschrieben werden kann (Speicherplätze, dynamisch, schreibgeschützt); null = geht.</summary>
+    public string? Unsupported { get; init; }
+
     public string Display => $"{L.T("Platte", "Disk")} {Number} · {Model}";
 
     public string Detail => $"{Fmt.Bytes(Size)} · {Bus}" + (IsSystem ? " · Windows" : "") + " · " + string.Join(", ", Volumes.Select(v => v.Display));

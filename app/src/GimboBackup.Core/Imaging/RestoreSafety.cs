@@ -43,6 +43,12 @@ public sealed class RestoreSafetyRequest
 
     /// <summary>Platten, auf denen das Repository bzw. die Quelle der Wiederherstellung liegt.</summary>
     public IReadOnlyCollection<int> RepositoryDisks { get; init; } = Array.Empty<int>();
+
+    /// <summary>Lage der Volumes mit dem Repository (für Partitionen: Überschneidung mit dem Ziel).</summary>
+    public IReadOnlyCollection<VolumeExtent> RepositoryExtents { get; init; } = Array.Empty<VolumeExtent>();
+
+    /// <summary>Lage der Volumes, auf denen Gimbo Backup selbst läuft bzw. seine Einstellungen und Arbeitsordner liegen.</summary>
+    public IReadOnlyCollection<VolumeExtent> ProgramExtents { get; init; } = Array.Empty<VolumeExtent>();
 }
 
 /// <summary>
@@ -69,15 +75,26 @@ public static class RestoreSafety
         string name = $"{t.Display} (Nr. {t.Number})";
         string nameEn = $"{t.Display} (no. {t.Number})";
 
-        if (t.IsSystem)
-            Block("target-system", $"{name} ist die Platte, auf der das laufende Windows liegt. Sie kann nur aus der Rettungsumgebung überschrieben werden.",
-                  $"{nameEn} is the disk the running Windows is on. It can only be overwritten from the recovery environment.");
-        if (r.RepositoryDisks.Contains(t.Number))
-            Block("target-repository", $"Auf {name} liegt die Sicherung, aus der wiederhergestellt wird.",
-                  $"The backup being restored from is stored on {nameEn}.");
-        if (t.HasPageFile)
-            Block("target-pagefile", $"Auf {name} liegt die aktive Auslagerungsdatei von Windows.",
-                  $"The active Windows page file is on {nameEn}.");
+        // Ganze Platte: alles darauf wird ersetzt, also darf nichts darauf liegen, was gerade gebraucht wird.
+        // Einzelne Partition: dasselbe nur für die Zielpartition selbst (Prüfungen in CheckPartition).
+        if (r.Partition == null)
+        {
+            if (t.IsSystem)
+                Block("target-system", $"{name} ist die Platte, auf der das laufende Windows liegt. Sie kann nur aus der Rettungsumgebung überschrieben werden.",
+                      $"{nameEn} is the disk the running Windows is on. It can only be overwritten from the recovery environment.");
+            else if (t.HasBootPartition)
+                Block("target-boot", $"Auf {name} liegt die Startpartition, von der das laufende Windows gestartet ist. Sie kann nur aus der Rettungsumgebung überschrieben werden.",
+                      $"{nameEn} holds the boot partition the running Windows started from. It can only be overwritten from the recovery environment.");
+            if (r.RepositoryDisks.Contains(t.Number) || r.RepositoryExtents.Any(e => e.Disk == t.Number))
+                Block("target-repository", $"Auf {name} liegt die Sicherung, aus der wiederhergestellt wird.",
+                      $"The backup being restored from is stored on {nameEn}.");
+            if (r.ProgramExtents.Any(e => e.Disk == t.Number))
+                Block("target-program", $"Auf {name} liegt Gimbo Backup selbst bzw. seine Einstellungen und Arbeitsdateien.",
+                      $"Gimbo Backup itself or its settings and working files are on {nameEn}.");
+            if (t.HasPageFile)
+                Block("target-pagefile", $"Auf {name} liegt die aktive Auslagerungsdatei von Windows.",
+                      $"The active Windows page file is on {nameEn}.");
+        }
         if (t.Unsupported != null)
             Block("target-unsupported", $"{name}: {t.Unsupported}", $"{nameEn}: {t.Unsupported}");
         if (!t.LayoutKnown)
@@ -156,6 +173,16 @@ public static class RestoreSafety
             Block("partition-windows", "Die Zielpartition enthält das laufende Windows.", "The target partition holds the running Windows.");
         if (tp.Volume is { HasPageFile: true })
             Block("target-pagefile", "Auf der Zielpartition liegt die aktive Auslagerungsdatei.", "The active page file is on the target partition.");
+        if (tp.Volume is { IsBoot: true })
+            Block("partition-boot", "Die Zielpartition ist die Startpartition, von der das laufende Windows gestartet ist.",
+                  "The target partition is the boot partition the running Windows started from.");
+        bool Overlaps(VolumeExtent e) => e.Disk == t.Number && e.Offset < tp.End && tp.Offset < e.Offset + e.Length;
+        if (r.RepositoryExtents.Any(Overlaps))
+            Block("target-repository", "Auf der Zielpartition liegt die Sicherung, aus der wiederhergestellt wird.",
+                  "The backup being restored from is stored on the target partition.");
+        if (r.ProgramExtents.Any(Overlaps))
+            Block("target-program", "Auf der Zielpartition liegt Gimbo Backup selbst bzw. seine Einstellungen und Arbeitsdateien.",
+                  "Gimbo Backup itself or its settings and working files are on the target partition.");
         if (tp.Length < src.Length)
             Block("partition-too-small", $"Die Zielpartition ist zu klein: gebraucht {Fmt.Bytes(src.Length)} ({src.Length:N0} Bytes), vorhanden {Fmt.Bytes(tp.Length)} ({tp.Length:N0} Bytes).",
                   $"The target partition is too small: {Fmt.Bytes(src.Length)} ({src.Length:N0} bytes) needed, it has {Fmt.Bytes(tp.Length)} ({tp.Length:N0} bytes).");

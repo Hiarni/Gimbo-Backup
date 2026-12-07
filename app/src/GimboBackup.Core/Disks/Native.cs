@@ -133,6 +133,20 @@ internal static unsafe partial class Native
     [LibraryImport("kernel32.dll")]
     public static partial uint GetLogicalDrives();
 
+    [LibraryImport("kernel32.dll", EntryPoint = "QueryDosDeviceW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int QueryDosDevice(string deviceName, char* target, int max);
+
+    /// <summary>Gerätename eines Volumes („\\?\Volume{…}\“ → „\Device\HarddiskVolume3“); null, wenn nicht ermittelbar.</summary>
+    public static string? DosDeviceOfVolume(string guidPath)
+    {
+        string name = guidPath.TrimEnd('\\');
+        if (name.StartsWith(@"\\?\", StringComparison.Ordinal)) name = name[4..];
+        if (name.Length == 0) return null;
+        char* buf = stackalloc char[1024];
+        int n = QueryDosDevice(name, buf, 1024);
+        return n > 0 ? new string(buf) : null;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct IO_STATUS_BLOCK
     {

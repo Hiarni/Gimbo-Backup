@@ -351,6 +351,8 @@ public sealed class ImageRestoreEngine
         long verified = 0;
         int errors = 0;
         var vsw = Stopwatch.StartNew();
+        // Eigene Uhr fürs Prüfen: der letzte Stand der Schreib-Uhr würde die Anzeige sonst so lange zurückhalten, wie das Schreiben dauerte
+        lastReport = -1000;
         var buffer = await pool.RentAsync(outer).ConfigureAwait(false);
         try
         {
