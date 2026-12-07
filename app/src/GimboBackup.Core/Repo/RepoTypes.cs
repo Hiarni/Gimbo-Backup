@@ -1,0 +1,136 @@
+namespace GimboBackup.Core.Repo;
+
+/// <summary>Einstellungen beim Anlegen einer Sicherung.</summary>
+public sealed class RepoCreateOptions
+{
+    /// <summary>0 schnell (zstd 1), 1 normal (zstd 3), 2 stark (zstd 9).</summary>
+    public int Compression { get; init; } = 1;
+
+    /// <summary>Kennwort für AES-256-Verschlüsselung; null = unverschlüsselt.</summary>
+    public string? Password { get; init; }
+
+    /// <summary>Zielgröße der Pack-Dateien (Standard 128 MiB; erlaubt 64 KiB bis 1 GiB).</summary>
+    public long PackSize { get; init; } = 128L << 20;
+
+    /// <summary>PBKDF2-Durchläufe (Standard 600 000; Tests dürfen weniger nehmen).</summary>
+    public int KdfIterations { get; init; } = RepoCrypto.DefaultIterations;
+}
+
+public enum VerifyLevel
+{
+    /// <summary>Struktur: Index, Stände, Blocklisten, jeder benötigte Block im Index, Packs vorhanden und lang genug.</summary>
+    Quick,
+
+    /// <summary>Zusätzlich jeden benötigten Block lesen, entschlüsseln, entpacken und gegen seinen Schlüssel prüfen.</summary>
+    Full,
+}
+
+public sealed record VerifyProblem(string Message, string? SnapshotId = null, string? Pack = null, ChunkId? Chunk = null);
+
+public sealed class VerifyResult
+{
+    public VerifyLevel Level { get; init; }
+
+    public bool Ok => Problems.Count == 0;
+
+    public int SnapshotsChecked { get; set; }
+
+    public long ChunksChecked { get; set; }
+
+    /// <summary>Gelesene Bytes (gespeichert, also komprimiert/verschlüsselt).</summary>
+    public long BytesRead { get; set; }
+
+    /// <summary>Bei „nur Neues“: übersprungene, früher schon geprüfte Blöcke.</summary>
+    public long ChunksSkipped { get; set; }
+
+    public List<VerifyProblem> Problems { get; } = new();
+
+    /// <summary>Stände, die wegen der Probleme nicht (vollständig) wiederherstellbar sind.</summary>
+    public List<string> AffectedSnapshots { get; } = new();
+
+    public TimeSpan Elapsed { get; set; }
+}
+
+/// <summary>Entscheidung der Aufbewahrung für einen Stand.</summary>
+public sealed record RetentionItem(SnapshotInfo Snapshot, bool Keep, IReadOnlyList<string> Reasons);
+
+public sealed class RetentionPlan
+{
+    /// <summary>Alle Stände, neueste zuerst.</summary>
+    public required IReadOnlyList<RetentionItem> Items { get; init; }
+
+    public IEnumerable<SnapshotInfo> Keep => Items.Where(i => i.Keep).Select(i => i.Snapshot);
+
+    public IEnumerable<SnapshotInfo> Remove => Items.Where(i => !i.Keep).Select(i => i.Snapshot);
+}
+
+public sealed class RetentionResult
+{
+    public required RetentionPlan Plan { get; init; }
+
+    public bool DryRun { get; init; }
+
+    /// <summary>Tatsächlich gelöschte Stände (bei DryRun leer).</summary>
+    public List<string> Deleted { get; } = new();
+
+    /// <summary>Stände, die zwischen Planung und Löschen angeheftet wurden und deshalb bleiben.</summary>
+    public List<string> SkippedPinned { get; } = new();
+}
+
+public sealed class PruneOptions
+{
+    /// <summary>Packs mit weniger als diesem Anteil lebender Daten werden umgepackt (0 = nie umpacken).</summary>
+    public double RepackBelow { get; init; } = 0.5;
+
+    /// <summary>Unvollständige Packs (ohne Index) und Temp-Dateien erst ab diesem Alter löschen.</summary>
+    public TimeSpan OrphanMinAge { get; init; } = TimeSpan.FromHours(1);
+
+    public bool DryRun { get; init; }
+
+    public bool TakeOverForeignLock { get; init; }
+}
+
+public sealed class PruneResult
+{
+    public bool DryRun { get; init; }
+
+    public int PacksDeleted { get; set; }
+
+    public int PacksRepacked { get; set; }
+
+    public int PacksWritten { get; set; }
+
+    public int OrphanPacksDeleted { get; set; }
+
+    public int TempFilesDeleted { get; set; }
+
+    public long ChunksRemoved { get; set; }
+
+    /// <summary>Freigegebener Platz (gelöschte Dateien minus neu geschriebene Packs).</summary>
+    public long BytesFreed { get; set; }
+
+    public int IndexFilesWritten { get; set; }
+
+    /// <summary>Packs, die wegen Lesefehlern nicht umgepackt wurden (bleiben unverändert).</summary>
+    public List<string> Problems { get; } = new();
+}
+
+public sealed class RebuildIndexResult
+{
+    public int PacksScanned { get; set; }
+
+    public int PacksIndexed { get; set; }
+
+    public long ChunksIndexed { get; set; }
+
+    public List<string> Problems { get; } = new();
+}
+
+/// <summary>Kennzahlen einer Sicherung.</summary>
+/// <param name="StoredBytes">Belegter Platz der Packs auf dem Ziel.</param>
+/// <param name="TotalOriginalBytes">Summe der gesicherten Bytes aller Stände.</param>
+public sealed record RepoStats(int SnapshotCount, int PackCount, long ChunkCount, long StoredBytes, long TotalOriginalBytes)
+{
+    /// <summary>Originalgröße aller Stände je gespeichertem Byte (Entdoppelung und Kompression zusammen).</summary>
+    public double DedupFactor => StoredBytes > 0 ? (double)TotalOriginalBytes / StoredBytes : 0;
+}

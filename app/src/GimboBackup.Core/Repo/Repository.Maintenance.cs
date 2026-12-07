@@ -1,0 +1,893 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Text.Json;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Repo;
+
+// Prüfen, Aufbewahrung, Aufräumen (Prune), Index neu aufbauen, Kennzahlen.
+public sealed partial class Repository
+{
+    // ---------------- Kennzahlen ----------------
+
+    public RepoStats GetStats()
+    {
+        ThrowIfDisposed();
+        var snaps = ListSnapshots();
+        var idx = Index;
+        long stored = 0;
+        var packs = idx.GetPacks();
+        foreach (var p in packs) stored += p.Length;
+        long original = 0;
+        foreach (var s in snaps) original += s.TotalBytes;
+        return new RepoStats(snaps.Count, packs.Count, idx.UniqueCount, stored, original);
+    }
+
+    // ---------------- Aufbewahrung ----------------
+
+    /// <summary>
+    /// Wendet die Aufbewahrungsregeln an (Auswahl: <see cref="Retention.Select"/>, Tage in der Zeitzone des Rechners) und löscht
+    /// die übrigen Stände. Vor jedem Löschen wird der Stand erneut gelesen: inzwischen angeheftete bleiben. Platz gibt erst
+    /// <see cref="PruneAsync"/> frei.
+    /// </summary>
+    public Task<RetentionResult> ApplyRetentionAsync(RetentionPolicy policy, IProgress<RunProgress>? progress = null,
+        CancellationToken ct = default, bool dryRun = false, TimeZoneInfo? zone = null)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(policy);
+        var snaps = ListSnapshots();
+        var plan = Retention.Select(snaps, policy, DateTime.UtcNow, zone ?? TimeZoneInfo.Local);
+        var result = new RetentionResult { Plan = plan, DryRun = dryRun };
+        var remove = plan.Remove.ToList();
+        if (dryRun || remove.Count == 0) return Task.FromResult(result);
+
+        return Task.Run(() =>
+        {
+            using var guard = MetadataGuard(L.T("Aufbewahrung", "retention"));
+            int done = 0;
+            foreach (var s in remove)
+            {
+                ct.ThrowIfCancellationRequested();
+                progress?.Report(new RunProgress(RunPhase.Cleanup, done, remove.Count, done, remove.Count, s.Id));
+                lock (RepoLock.Monitor(Folder))
+                {
+                    string path = RepoFormat.SnapshotPath(Folder, s.Id);
+                    if (!File.Exists(path)) continue;
+                    SnapshotManifest m;
+                    try
+                    {
+                        m = ParseManifest(File.ReadAllBytes(path), s.Id);
+                    }
+                    catch (InvalidDataException)
+                    {
+                        continue; // beschädigt: nie automatisch löschen
+                    }
+                    if (m.Pinned)
+                    {
+                        result.SkippedPinned.Add(s.Id);
+                        continue;
+                    }
+                    File.Delete(path);
+                    result.Deleted.Add(s.Id);
+                }
+                done++;
+            }
+            progress?.Report(new RunProgress(RunPhase.Cleanup, remove.Count, remove.Count, remove.Count, remove.Count));
+            return result;
+        }, ct);
+    }
+
+    // ---------------- Gemeinsame Helfer ----------------
+
+    /// <summary>Alle Manifeste frisch von der Platte; unlesbare als (Id, null, Fehler).</summary>
+    private List<(string Id, SnapshotManifest? Manifest, string? Error)> ReadAllManifests(string? only = null)
+    {
+        var result = new List<(string, SnapshotManifest?, string?)>();
+        foreach (var (id, path) in ListSnapshotFiles())
+        {
+            if (only != null && id != only) continue;
+            try
+            {
+                result.Add((id, ParseManifest(File.ReadAllBytes(path), id), null));
+            }
+            catch (FileNotFoundException)
+            {
+                // gerade gelöscht
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                result.Add((id, null, ex.Message));
+            }
+        }
+        return result;
+    }
+
+    private static IEnumerable<PartitionImage> Partitions(SnapshotManifest m) => m.Disks.SelectMany(d => d.Partitions);
+
+    private string[] AllPackFiles()
+    {
+        string dir = Path.Combine(Folder, RepoFormat.PacksDir);
+        if (!Directory.Exists(dir)) return [];
+        return Directory.EnumerateFiles(dir, "*" + RepoFormat.PackExt, SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(RepoFormat.PackExt, StringComparison.OrdinalIgnoreCase)
+                        && RepoFormat.IsName(Path.GetFileNameWithoutExtension(f)))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Schreibt neue Indexdateien für genau diese Packs (dauerhaft) und löscht danach die alten. true nur, wenn alle alten
+    /// gelöscht sind – erst dann dürfen Packs verschwinden, die nur in alten Dateien standen, sonst würde der Index auf
+    /// gelöschte Daten zeigen und eine spätere Sicherung dagegen entdoppeln.
+    /// </summary>
+    private bool RewriteIndex(IEnumerable<IndexPack> packs, IEnumerable<string> oldFiles, ref int filesWritten)
+    {
+        var written = new List<string>();
+        try
+        {
+            foreach (var g in IndexFile.Group(packs))
+            {
+                string name = RepoFormat.NewName();
+                string path = RepoFormat.IndexPath(Folder, name);
+                Durable.WriteAtomic(path, IndexFile.Build(g, Keys), overwrite: false);
+                written.Add(path);
+            }
+        }
+        catch
+        {
+            // Die alten Dateien sind noch da und vollständig: die neuen (Doppel) wieder weg.
+            foreach (var w in written) Durable.TryDelete(w);
+            throw;
+        }
+        filesWritten += written.Count;
+        var newNames = new HashSet<string>(written.Select(w => Path.GetFileName(w)), StringComparer.OrdinalIgnoreCase);
+        bool allGone = true;
+        foreach (var old in oldFiles)
+        {
+            if (newNames.Contains(old)) continue;
+            string p = Path.Combine(Folder, RepoFormat.IndexDir, old);
+            if (File.Exists(p) && !Durable.TryDelete(p)) allGone = false;
+        }
+        return allGone;
+    }
+
+    // ---------------- Prüfen ----------------
+
+    /// <summary>
+    /// Prüft die Sicherung. Quick: Index, Stände, Blocklisten, jeder benötigte Block im Index, Packs vorhanden und lang genug.
+    /// Full: zusätzlich jeden benötigten Block lesen und gegen seinen Schlüssel prüfen (Pack für Pack in Dateireihenfolge).
+    /// Das Ergebnis nennt betroffene Stände. Schreibt nichts außer verified.json (bei Full über alle Stände).
+    /// </summary>
+    public async Task<VerifyResult> VerifyAsync(VerifyLevel level = VerifyLevel.Quick, IProgress<RunProgress>? progress = null,
+        CancellationToken ct = default, string? onlySnapshotId = null, bool onlyNewSinceLastFullVerify = false)
+    {
+        ThrowIfDisposed();
+        if (onlySnapshotId != null) CheckId(onlySnapshotId);
+        var sw = Stopwatch.StartNew();
+        var result = new VerifyResult { Level = level };
+        RefreshIndexIfChanged();
+        var idx = Index;
+        foreach (var p in IndexProblems)
+            result.Problems.Add(new VerifyProblem(L.T("Indexdatei unlesbar: ", "Index file unreadable: ") + p));
+
+        var manifests = ReadAllManifests(onlySnapshotId);
+        if (onlySnapshotId != null && manifests.Count == 0)
+            throw new RepoException(L.T("Sicherungsstand nicht gefunden: ", "Snapshot not found: ") + onlySnapshotId);
+        var affected = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (id, m, err) in manifests)
+        {
+            if (m != null) continue;
+            result.Problems.Add(new VerifyProblem(L.T("Stand unlesbar: ", "Snapshot unreadable: ") + err, id));
+            affected.Add(id);
+        }
+
+        using var reader = new ChunkReader(this, idx);
+        var live = new HashSet<ChunkId>();
+        var bad = new HashSet<ChunkId>();
+        // Pro Stand die Blocklisten lesen und jeden Verweis im Index nachsehen.
+        int mi = 0;
+        foreach (var (id, m, _) in manifests)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (m == null) continue;
+            progress?.Report(new RunProgress(RunPhase.Verify, 0, 0, mi, manifests.Count, id));
+            mi++;
+            result.SnapshotsChecked++;
+            foreach (var part in Partitions(m))
+            {
+                bool listOk = true;
+                foreach (var r in part.BlockList)
+                {
+                    live.Add(r.Id);
+                    if (!CheckRef(idx, r.Id, r.Length, id, result, bad)) listOk = false;
+                }
+                if (!listOk)
+                {
+                    affected.Add(id);
+                    continue;
+                }
+                IReadOnlyList<BlockRef> blocks;
+                try
+                {
+                    blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
+                }
+                catch (RepoCorruptException ex)
+                {
+                    result.Problems.Add(new VerifyProblem(ex.Message, id));
+                    affected.Add(id);
+                    foreach (var r in part.BlockList) bad.Add(r.Id);
+                    continue;
+                }
+                foreach (var b in blocks)
+                {
+                    live.Add(b.Id);
+                    if (!CheckRef(idx, b.Id, b.Length, id, result, bad)) affected.Add(id);
+                }
+            }
+        }
+
+        // Packs mit benötigten Blöcken: vorhanden und lang genug?
+        var byPack = new Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>>();
+        foreach (var c in live)
+        {
+            if (bad.Contains(c) || !idx.TryGet(c, out var loc)) continue;
+            if (!byPack.TryGetValue(loc.Pack, out var l)) byPack[loc.Pack] = l = new List<(ChunkId, ChunkLocation)>();
+            l.Add((c, loc));
+        }
+        foreach (var (pno, list) in byPack.ToList())
+        {
+            var pack = idx.GetPack(pno);
+            var fi = new FileInfo(RepoFormat.PackPath(Folder, pack.Name));
+            if (!fi.Exists)
+            {
+                result.Problems.Add(new VerifyProblem(L.T("Pack-Datei fehlt", "Pack file is missing") + " (" + list.Count + L.T(" Blöcke)", " blocks)"), Pack: pack.Name));
+                foreach (var c in list) bad.Add(c.Id);
+                byPack.Remove(pno);
+                continue;
+            }
+            if (fi.Length < pack.Length)
+            {
+                result.Problems.Add(new VerifyProblem(L.T("Pack-Datei ist kürzer als erwartet", "Pack file is shorter than expected"), Pack: pack.Name));
+                foreach (var c in list.Where(c => c.Loc.EntryEnd > fi.Length)) bad.Add(c.Id);
+                list.RemoveAll(c => c.Loc.EntryEnd > fi.Length);
+            }
+        }
+
+        if (level == VerifyLevel.Full)
+            await VerifyChunksAsync(idx, reader, byPack, result, bad, progress, onlySnapshotId == null, onlyNewSinceLastFullVerify, ct).ConfigureAwait(false);
+        else
+            result.ChunksChecked = live.Count;
+
+        // Betroffene Stände ermitteln (zweiter Durchgang nur bei Fehlern).
+        if (bad.Count > 0)
+        {
+            foreach (var (id, m, _) in manifests)
+            {
+                if (m == null || affected.Contains(id)) continue;
+                if (await UsesAnyAsync(m, reader, bad, ct).ConfigureAwait(false)) affected.Add(id);
+            }
+        }
+        result.AffectedSnapshots.AddRange(affected);
+        result.Elapsed = sw.Elapsed;
+        progress?.Report(new RunProgress(RunPhase.Verify, result.BytesRead, result.BytesRead, result.SnapshotsChecked, result.SnapshotsChecked));
+        return result;
+    }
+
+    private static bool CheckRef(ChunkIndex idx, ChunkId id, int length, string snapshot, VerifyResult result, HashSet<ChunkId> bad)
+    {
+        if (!idx.TryGet(id, out var loc))
+        {
+            if (bad.Add(id))
+                result.Problems.Add(new VerifyProblem(L.T("Block fehlt im Index", "Block is missing from the index"), snapshot, Chunk: id));
+            return false;
+        }
+        if (loc.RawLength != length)
+        {
+            if (bad.Add(id))
+                result.Problems.Add(new VerifyProblem(L.T("Länge des Blocks passt nicht", "Block length does not match"), snapshot, Chunk: id));
+            return false;
+        }
+        return !bad.Contains(id);
+    }
+
+    private static async Task<bool> UsesAnyAsync(SnapshotManifest m, ChunkReader reader, HashSet<ChunkId> bad, CancellationToken ct)
+    {
+        foreach (var part in Partitions(m))
+        {
+            if (part.BlockList.Any(r => bad.Contains(r.Id))) return true;
+            IReadOnlyList<BlockRef> blocks;
+            try
+            {
+                blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
+            }
+            catch (RepoCorruptException)
+            {
+                return true;
+            }
+            if (blocks.Any(b => bad.Contains(b.Id))) return true;
+        }
+        return false;
+    }
+
+    private async Task VerifyChunksAsync(ChunkIndex idx, ChunkReader reader, Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>> byPack,
+        VerifyResult result, HashSet<ChunkId> bad, IProgress<RunProgress>? progress, bool wholeRepo, bool onlyNew, CancellationToken ct)
+    {
+        var previous = LoadVerifyState();
+        var skip = onlyNew && previous != null
+            ? new HashSet<string>(previous.VerifiedPacks, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var work = new List<(string Name, List<(ChunkId Id, ChunkLocation Loc)> Chunks)>();
+        long totalBytes = 0, skipped = 0;
+        foreach (var (pno, list) in byPack)
+        {
+            var name = idx.GetPack(pno).Name;
+            if (skip.Contains(name))
+            {
+                skipped += list.Count;
+                continue;
+            }
+            list.Sort((a, b) => a.Loc.Offset.CompareTo(b.Loc.Offset));
+            work.Add((name, list));
+            foreach (var c in list) totalBytes += RepoFormat.EntryHeaderSize + c.Loc.StoredLength;
+        }
+        work.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        result.ChunksSkipped = skipped;
+
+        long doneBytes = 0, doneChunks = 0;
+        long totalChunks = work.Sum(w => (long)w.Chunks.Count);
+        var okPacks = new List<string>();
+        var sw = Stopwatch.StartNew();
+        var gate = new object();
+        var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 2, 4), CancellationToken = ct };
+        await Parallel.ForEachAsync(work, options, async (w, token) =>
+        {
+            bool packOk = true;
+            foreach (var (id, loc) in w.Chunks)
+            {
+                var dest = ArrayPool<byte>.Shared.Rent(Math.Max(1, loc.RawLength));
+                try
+                {
+                    await reader.ReadLocatedAsync(w.Name, loc, id, dest.AsMemory(0, loc.RawLength), token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is RepoCorruptException or PackMissingException)
+                {
+                    packOk = false;
+                    lock (gate)
+                    {
+                        if (bad.Add(id)) result.Problems.Add(new VerifyProblem(ex.Message, Pack: w.Name, Chunk: id));
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(dest);
+                }
+                long b = Interlocked.Add(ref doneBytes, RepoFormat.EntryHeaderSize + loc.StoredLength);
+                long n = Interlocked.Increment(ref doneChunks);
+                if (progress != null && (n & 63) == 0)
+                    progress.Report(new RunProgress(RunPhase.Verify, b, totalBytes, n, totalChunks, w.Name,
+                        sw.Elapsed.TotalSeconds > 0 ? b / sw.Elapsed.TotalSeconds : 0));
+            }
+            if (packOk)
+                lock (gate) okPacks.Add(w.Name);
+        }).ConfigureAwait(false);
+
+        result.ChunksChecked = doneChunks;
+        result.BytesRead = doneBytes;
+
+        if (wholeRepo)
+        {
+            // Nur Packs merken, die es noch gibt und deren benötigte Blöcke alle in Ordnung waren.
+            var existing = new HashSet<string>(idx.GetPacks().Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+            var verified = new HashSet<string>(okPacks, StringComparer.OrdinalIgnoreCase);
+            if (onlyNew && previous != null)
+                foreach (var p in previous.VerifiedPacks)
+                    if (existing.Contains(p)) verified.Add(p);
+            var state = new VerifyState { LastFullVerify = DateTime.UtcNow, VerifiedPacks = verified.Order(StringComparer.Ordinal).ToList() };
+            SaveVerifyState(state);
+        }
+    }
+
+    /// <summary>Zeitpunkt der letzten vollständigen Prüfung über alle Stände (null = nie).</summary>
+    public DateTime? LastFullVerify => LoadVerifyState()?.LastFullVerify;
+
+    private VerifyState? LoadVerifyState()
+    {
+        string path = Path.Combine(Folder, RepoFormat.VerifyStateFile);
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var data = File.ReadAllBytes(path);
+            if (Encrypted) data = RepoCrypto.OpenEnvelope(Keys.DataKey!, RepoCrypto.KindVerifyState, data);
+            return JsonSerializer.Deserialize(data, GimboJson.Default.VerifyState);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            return null; // dann eben alles prüfen
+        }
+    }
+
+    private void SaveVerifyState(VerifyState state)
+    {
+        try
+        {
+            var data = JsonSerializer.SerializeToUtf8Bytes(state, GimboJson.Default.VerifyState);
+            if (Encrypted) data = RepoCrypto.SealEnvelope(Keys.DataKey!, RepoCrypto.KindVerifyState, data);
+            Durable.WriteAtomic(Path.Combine(Folder, RepoFormat.VerifyStateFile), data, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // schreibgeschütztes Ziel (z. B. Rettungsumgebung): nur ein Merkzettel
+        }
+    }
+
+    // ---------------- Aufräumen ----------------
+
+    /// <summary>
+    /// Gibt Platz frei: lebende Blöcke aus allen verbleibenden Ständen (inkl. Blocklisten) bestimmen; Packs ohne Lebendes
+    /// löschen; Packs mit wenig Lebendem umpacken (neue Packs + Index dauerhaft schreiben, erst dann alte löschen);
+    /// unvollständige Packs ohne Index und Temp-Dateien ab <see cref="PruneOptions.OrphanMinAge"/> löschen.
+    /// Bricht ohne jede Löschung ab, wenn ein Index oder Stand unlesbar ist oder ein benötigter Block fehlt.
+    /// </summary>
+    public async Task<PruneResult> PruneAsync(PruneOptions? options = null, IProgress<RunProgress>? progress = null, CancellationToken ct = default)
+    {
+        ThrowIfDisposed();
+        options ??= new PruneOptions();
+        lock (_writerGate)
+        {
+            if (_writer != null || _writerStarting)
+                throw new RepoLockedException(L.T("Während einer Sicherung kann nicht aufgeräumt werden.", "Cannot clean up while a backup is running."));
+        }
+        using var lk = RepoLock.Acquire(Folder, L.T("Aufräumen", "cleanup"), options.TakeOverForeignLock);
+        return await Task.Run(() => PruneCoreAsync(options, progress, ct), ct).ConfigureAwait(false);
+    }
+
+    private async Task<PruneResult> PruneCoreAsync(PruneOptions options, IProgress<RunProgress>? progress, CancellationToken ct)
+    {
+        var result = new PruneResult { DryRun = options.DryRun };
+        void Report(string what, long done = 0, long total = 0) => progress?.Report(new RunProgress(RunPhase.Cleanup, done, total, Current: what));
+
+        // 1. Frischer Stand von der Platte; jeder Zweifel → nichts löschen.
+        Report(L.T("Index lesen", "Reading index"));
+        var (idx, idxProblems, idxFiles, _) = LoadIndexFromDisk();
+        if (idxProblems.Count > 0)
+            throw new RepoException(L.T("Aufräumen abgebrochen: Indexdateien sind unlesbar. Bitte zuerst den Index neu aufbauen. ",
+                "Cleanup aborted: index files are unreadable. Please rebuild the index first. ") + string.Join("; ", idxProblems));
+        var manifests = ReadAllManifests();
+        var damaged = manifests.Where(m => m.Manifest == null).Select(m => m.Id).ToList();
+        if (damaged.Count > 0)
+            throw new RepoException(L.T("Aufräumen abgebrochen: Stände sind unlesbar (", "Cleanup aborted: snapshots are unreadable (")
+                + string.Join(", ", damaged) + L.T("). Bitte prüfen oder diese Stände löschen.", "). Please verify or delete these snapshots."));
+
+        Report(L.T("Benötigte Blöcke bestimmen", "Determining needed blocks"));
+        var live = new HashSet<ChunkId>();
+        long missing = 0;
+        using (var reader = new ChunkReader(this, idx))
+        {
+            foreach (var (id, m, _) in manifests)
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var part in Partitions(m!))
+                {
+                    foreach (var r in part.BlockList)
+                    {
+                        live.Add(r.Id);
+                        if (!idx.Contains(r.Id)) missing++;
+                    }
+                    IReadOnlyList<BlockRef> blocks;
+                    try
+                    {
+                        blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
+                    }
+                    catch (RepoCorruptException ex)
+                    {
+                        throw new RepoException(L.T("Aufräumen abgebrochen: Blockliste von ", "Cleanup aborted: block list of ") + id
+                            + L.T(" ist unlesbar. ", " is unreadable. ") + ex.Message, ex);
+                    }
+                    foreach (var b in blocks)
+                    {
+                        live.Add(b.Id);
+                        if (!idx.Contains(b.Id)) missing++;
+                    }
+                }
+            }
+        }
+        if (missing > 0)
+            throw new RepoException(L.T("Aufräumen abgebrochen: ", "Cleanup aborted: ") + missing
+                + L.T(" benötigte Blöcke fehlen im Index (Sicherung prüfen, Index neu aufbauen).", " needed blocks are missing from the index (verify the backup, rebuild the index)."));
+
+        // 2. Packs bewerten (nur kanonische Einträge zählen; Doppel sind tot).
+        var packs = idx.GetPacks();
+        var perPack = new List<IndexEntry>[packs.Count];
+        for (int i = 0; i < perPack.Length; i++) perPack[i] = new List<IndexEntry>();
+        var liveBytes = new long[packs.Count];
+        var liveCount = new int[packs.Count];
+        long deadInIndex = 0;
+        idx.ForEach((id, loc, canonical) =>
+        {
+            if (!canonical)
+            {
+                deadInIndex++;
+                return;
+            }
+            perPack[loc.Pack].Add(new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength));
+            if (live.Contains(id))
+            {
+                liveBytes[loc.Pack] += RepoFormat.EntryHeaderSize + loc.StoredLength;
+                liveCount[loc.Pack]++;
+            }
+        });
+
+        var delete = new List<int>();
+        var repack = new List<int>();
+        for (int p = 0; p < packs.Count; p++)
+        {
+            if (liveCount[p] == 0) delete.Add(p);
+            else if (options.RepackBelow > 0 && liveBytes[p] < packs[p].Length * options.RepackBelow) repack.Add(p);
+        }
+
+        // Unvollständige Packs (ohne Index) und Temp-Dateien
+        var cutoff = DateTime.UtcNow - options.OrphanMinAge;
+        var orphans = new List<string>();
+        foreach (var f in AllPackFiles())
+        {
+            if (idx.TryGetPack(Path.GetFileNameWithoutExtension(f), out _)) continue;
+            try
+            {
+                if (File.GetLastWriteTimeUtc(f) <= cutoff) orphans.Add(f);
+            }
+            catch (IOException)
+            {
+                // gerade weg
+            }
+        }
+        var temps = new List<string>();
+        foreach (var dir in new[] { Folder, Path.Combine(Folder, RepoFormat.IndexDir), SnapshotsFolder })
+        {
+            if (!Directory.Exists(dir)) continue;
+            foreach (var f in Directory.EnumerateFiles(dir, "*" + RepoFormat.TmpExt))
+                if (f.EndsWith(RepoFormat.TmpExt, StringComparison.OrdinalIgnoreCase) && File.GetLastWriteTimeUtc(f) <= cutoff) temps.Add(f);
+        }
+
+        if (options.DryRun)
+        {
+            result.PacksDeleted = delete.Count;
+            result.PacksRepacked = repack.Count;
+            result.OrphanPacksDeleted = orphans.Count;
+            result.TempFilesDeleted = temps.Count;
+            result.ChunksRemoved = delete.Sum(p => (long)perPack[p].Count) + repack.Sum(p => (long)(perPack[p].Count - liveCount[p]));
+            result.BytesFreed = delete.Sum(p => packs[p].Length) + repack.Sum(p => packs[p].Length - liveBytes[p])
+                                + orphans.Sum(f => SafeLength(f));
+            return result;
+        }
+        ct.ThrowIfCancellationRequested();
+
+        var currentIdxFiles = new HashSet<string>(idxFiles, StringComparer.OrdinalIgnoreCase);
+        int filesWritten = 0;
+        try
+        {
+            // 3. Packs ohne Lebendes: erst Index ohne sie, dann Dateien löschen (gibt vor dem Umpacken Platz frei).
+            var deleteSet = new HashSet<int>(delete);
+            if (delete.Count > 0)
+            {
+                Report(L.T("Leere Packs löschen", "Deleting empty packs"));
+                var keep = Enumerable.Range(0, packs.Count).Where(p => !deleteSet.Contains(p))
+                    .Select(p => new IndexPack(packs[p].Name, packs[p].Length, perPack[p]));
+                if (RewriteIndex(keep, currentIdxFiles, ref filesWritten))
+                {
+                    foreach (int p in delete)
+                    {
+                        string path = RepoFormat.PackPath(Folder, packs[p].Name);
+                        long len = SafeLength(path);
+                        if (!File.Exists(path) || Durable.TryDelete(path))
+                        {
+                            result.PacksDeleted++;
+                            result.ChunksRemoved += perPack[p].Count;
+                            result.BytesFreed += len;
+                        }
+                    }
+                }
+                else result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht löschen; Packs bleiben vorerst.", "Old index files could not be deleted; packs are kept for now."));
+                currentIdxFiles = new HashSet<string>(ListIndexFiles().Select(f => Path.GetFileName(f)), StringComparer.OrdinalIgnoreCase);
+            }
+
+            // 4. Umpacken
+            if (repack.Count > 0)
+            {
+                var (newPacks, done) = await RepackAsync(idx, packs, perPack, repack, live, result, progress, ct).ConfigureAwait(false);
+                if (done.Count > 0)
+                {
+                    var doneSet = new HashSet<int>(done);
+                    var keep = Enumerable.Range(0, packs.Count).Where(p => !deleteSet.Contains(p) && !doneSet.Contains(p))
+                        .Select(p => new IndexPack(packs[p].Name, packs[p].Length, perPack[p]))
+                        .Concat(newPacks);
+                    bool gone;
+                    try
+                    {
+                        gone = RewriteIndex(keep, currentIdxFiles, ref filesWritten);
+                    }
+                    catch
+                    {
+                        foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
+                        throw;
+                    }
+                    result.PacksWritten = newPacks.Count;
+                    if (gone)
+                    {
+                        foreach (int p in done)
+                        {
+                            string path = RepoFormat.PackPath(Folder, packs[p].Name);
+                            long len = SafeLength(path);
+                            if (Durable.TryDelete(path))
+                            {
+                                result.PacksRepacked++;
+                                result.ChunksRemoved += perPack[p].Count - liveCount[p];
+                                result.BytesFreed += len;
+                            }
+                        }
+                        foreach (var np in newPacks) result.BytesFreed -= np.Length;
+                    }
+                    else result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht löschen; umgepackte Packs bleiben vorerst.", "Old index files could not be deleted; repacked packs are kept for now."));
+                }
+                else
+                {
+                    foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
+                }
+            }
+
+            // 5. Viele kleine Indexdateien (z. B. aus langen Sicherungen) zusammenfassen: Öffnen auf dem NAS wird schneller.
+            if (ListIndexFiles().Count > Math.Max(1, ConsolidateIndexAbove))
+            {
+                var cur = LoadIndexFromDisk();
+                if (cur.Problems.Count == 0) RewriteIndex(CanonicalPacks(cur.Index), cur.Files, ref filesWritten);
+            }
+
+            // 6. Reste
+            Report(L.T("Reste entfernen", "Removing leftovers"));
+            foreach (var f in orphans)
+            {
+                long len = SafeLength(f);
+                if (Durable.TryDelete(f))
+                {
+                    result.OrphanPacksDeleted++;
+                    result.BytesFreed += len;
+                }
+            }
+            foreach (var f in temps)
+                if (Durable.TryDelete(f)) result.TempFilesDeleted++;
+            result.IndexFilesWritten = filesWritten;
+        }
+        finally
+        {
+            // In jedem Fall den Index so übernehmen, wie er jetzt auf der Platte steht (sonst beim nächsten Zugriff).
+            try
+            {
+                var fresh = LoadIndexFromDisk();
+                SetIndex(fresh.Index, fresh.Problems, fresh.Files, fresh.Signature);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                lock (_indexGate) _indexSignature = "";
+            }
+        }
+        Report(L.T("Fertig", "Done"));
+        return result;
+    }
+
+    /// <summary>Je Pack die maßgeblichen Einträge (ohne Doppel); Packs ohne solche fallen weg.</summary>
+    private static List<IndexPack> CanonicalPacks(ChunkIndex idx)
+    {
+        var packs = idx.GetPacks();
+        var lists = new List<IndexEntry>[packs.Count];
+        for (int i = 0; i < lists.Length; i++) lists[i] = new List<IndexEntry>();
+        idx.ForEach((id, loc, canonical) =>
+        {
+            if (canonical) lists[loc.Pack].Add(new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength));
+        });
+        return packs.Select((p, i) => new IndexPack(p.Name, p.Length, lists[i])).Where(p => p.Entries.Count > 0).ToList();
+    }
+
+    private static long SafeLength(string path)
+    {
+        try
+        {
+            return new FileInfo(path).Length;
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Lebende Blöcke der Packs in neue Packs kopieren (unverändert, nach Prüfung). Liefert die neuen, dauerhaft geschriebenen
+    /// Packs und die Nummern der vollständig umgepackten alten. Ein Pack mit Lesefehlern bleibt, wie es ist.
+    /// </summary>
+    private async Task<(List<IndexPack> NewPacks, List<int> Done)> RepackAsync(ChunkIndex idx, List<PackInfo> packs, List<IndexEntry>[] perPack,
+        List<int> repack, HashSet<ChunkId> live, PruneResult result, IProgress<RunProgress>? progress, CancellationToken ct)
+    {
+        var newPacks = new List<IndexPack>();
+        var done = new List<int>();
+        PackAppender? appender = null;
+        long total = repack.Sum(p => (long)perPack[p].Count), copied = 0;
+        int bufferSize = (int)Math.Clamp(PackSize, 64 * 1024, Math.Max(64 * 1024, WriteBufferSize));
+        try
+        {
+            using var reader = new ChunkReader(this, idx);
+            foreach (int p in repack)
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = packs[p].Name;
+                progress?.Report(new RunProgress(RunPhase.Cleanup, copied, total, Current: L.T("Umpacken ", "Repacking ") + name));
+                bool ok = true;
+                foreach (var e in perPack[p].Where(e => live.Contains(e.Id)).OrderBy(e => e.Offset))
+                {
+                    int len = RepoFormat.EntryHeaderSize + e.StoredLength;
+                    var buf = ArrayPool<byte>.Shared.Rent(len);
+                    var scratch = ArrayPool<byte>.Shared.Rent(Math.Max(1, e.RawLength));
+                    try
+                    {
+                        int n = await reader.ReadRawAsync(name, e.Offset, buf.AsMemory(0, len), ct).ConfigureAwait(false);
+                        if (n < len || !EntryHeader.TryRead(buf, out var h) || h.StoredLength != e.StoredLength || h.RawLength != e.RawLength)
+                            throw new ChunkDataException(L.T("Eintrag unlesbar", "Entry unreadable"));
+                        Codec.DecodeVerified(buf.AsSpan(0, len), h, e.Id, scratch);
+                        appender ??= new PackAppender(Folder, Encrypted, PackSize, bufferSize);
+                        appender.Append(buf.AsSpan(0, len), h with { Id = e.Id });
+                    }
+                    catch (Exception ex) when (ex is ChunkDataException or RepoCorruptException or PackMissingException)
+                    {
+                        ok = false;
+                        result.Problems.Add(ChunkReader.Where(name, e.Offset) + ex.Message + L.T(" – Pack bleibt unverändert", " – pack left unchanged"));
+                        break;
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(buf);
+                        ArrayPool<byte>.Shared.Return(scratch);
+                    }
+                    copied++;
+                    if (appender!.Length >= PackSize)
+                    {
+                        long l = appender.Seal();
+                        newPacks.Add(new IndexPack(appender.Name, l, appender.Entries.ToArray()));
+                        appender = null;
+                    }
+                }
+                if (ok) done.Add(p);
+            }
+            if (appender != null)
+            {
+                if (appender.Entries.Count > 0)
+                {
+                    long l = appender.Seal();
+                    newPacks.Add(new IndexPack(appender.Name, l, appender.Entries.ToArray()));
+                }
+                else appender.Discard();
+                appender = null;
+            }
+            return (newPacks, done);
+        }
+        catch
+        {
+            // Neue Packs haben noch keinen Index: sofort wieder weg (wichtig bei vollem Ziel).
+            appender?.Discard();
+            foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
+            throw;
+        }
+    }
+
+    // ---------------- Index neu aufbauen ----------------
+
+    /// <summary>
+    /// Baut alle Indexdateien aus den Packs neu auf (liest und prüft jeden Eintrag). Für fehlende oder beschädigte
+    /// Indexdateien. Abgerissene Enden und beschädigte Einträge werden übersprungen und gemeldet.
+    /// </summary>
+    public async Task<RebuildIndexResult> RebuildIndexAsync(IProgress<RunProgress>? progress = null, CancellationToken ct = default,
+        bool takeOverForeignLock = false)
+    {
+        ThrowIfDisposed();
+        lock (_writerGate)
+        {
+            if (_writer != null || _writerStarting)
+                throw new RepoLockedException(L.T("Während einer Sicherung nicht möglich.", "Not possible while a backup is running."));
+        }
+        using var lk = RepoLock.Acquire(Folder, L.T("Index neu aufbauen", "rebuild index"), takeOverForeignLock);
+        return await Task.Run(() =>
+        {
+            var result = new RebuildIndexResult();
+            var files = AllPackFiles();
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            long total = files.Sum(SafeLength), done = 0;
+            var sw = Stopwatch.StartNew();
+            var packs = new List<IndexPack>();
+            foreach (var f in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                result.PacksScanned++;
+                progress?.Report(new RunProgress(RunPhase.Cleanup, done, total, result.PacksScanned, files.Length, Path.GetFileName(f),
+                    sw.Elapsed.TotalSeconds > 0 ? done / sw.Elapsed.TotalSeconds : 0));
+                var p = ScanPack(f, result.Problems, ct);
+                done += SafeLength(f);
+                if (p == null) continue;
+                packs.Add(p);
+                result.PacksIndexed++;
+                result.ChunksIndexed += p.Entries.Count;
+            }
+            int written = 0;
+            var old = ListIndexFiles().Select(f => Path.GetFileName(f)).ToList();
+            if (!RewriteIndex(packs, old, ref written))
+                result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht alle löschen.", "Not all old index files could be deleted."));
+            var fresh = LoadIndexFromDisk();
+            SetIndex(fresh.Index, fresh.Problems, fresh.Files, fresh.Signature);
+            return result;
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Liest ein Pack von vorn nach hinten und sammelt alle gültigen Einträge.</summary>
+    private IndexPack? ScanPack(string path, List<string> problems, CancellationToken ct)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+            long length = fs.Length;
+            var head = new byte[RepoFormat.PackHeaderSize];
+            if (length < head.Length)
+            {
+                problems.Add(name + ": " + L.T("zu kurz", "too short"));
+                return null;
+            }
+            fs.ReadExactly(head);
+            if (RepoFormat.CheckPackHeader(head, name, Encrypted) is { } why)
+            {
+                problems.Add(name + ": " + why);
+                return null;
+            }
+            var entries = new List<IndexEntry>();
+            long pos = RepoFormat.PackHeaderSize;
+            var eh = new byte[RepoFormat.EntryHeaderSize];
+            while (pos + RepoFormat.EntryHeaderSize <= length)
+            {
+                ct.ThrowIfCancellationRequested();
+                fs.Position = pos;
+                fs.ReadExactly(eh);
+                if (!EntryHeader.TryRead(eh, out var h))
+                {
+                    problems.Add(ChunkReader.Where(name, pos) + L.T("Eintragskopf unlesbar, Rest des Packs übersprungen", "entry header unreadable, rest of pack skipped"));
+                    break;
+                }
+                int len = RepoFormat.EntryHeaderSize + h.StoredLength;
+                if (pos + len > length || pos + len > uint.MaxValue)
+                {
+                    problems.Add(ChunkReader.Where(name, pos) + L.T("Eintrag abgeschnitten", "entry truncated"));
+                    break;
+                }
+                var buf = ArrayPool<byte>.Shared.Rent(len);
+                var dest = ArrayPool<byte>.Shared.Rent(Math.Max(1, h.RawLength));
+                try
+                {
+                    eh.CopyTo(buf, 0);
+                    fs.ReadExactly(buf, RepoFormat.EntryHeaderSize, h.StoredLength);
+                    var id = Codec.DecodeVerified(buf.AsSpan(0, len), h, null, dest);
+                    entries.Add(new IndexEntry(id, (uint)pos, h.StoredLength, h.RawLength));
+                }
+                catch (ChunkDataException ex)
+                {
+                    problems.Add(ChunkReader.Where(name, pos) + ex.Message);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buf);
+                    ArrayPool<byte>.Shared.Return(dest);
+                }
+                pos += len;
+            }
+            return entries.Count > 0 ? new IndexPack(name, length, entries) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            problems.Add(name + ": " + ex.Message);
+            return null;
+        }
+    }
+}
