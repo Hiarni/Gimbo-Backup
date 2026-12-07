@@ -1,0 +1,429 @@
+using System.Diagnostics;
+using System.IO.Hashing;
+using System.Threading.Channels;
+using GimboBackup.Core.Disks;
+using GimboBackup.Core.Repo;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Imaging;
+
+public sealed class RestoreOptions
+{
+    /// <summary>Neue Datenträger- und Partitions-IDs (Standard im laufenden Windows, sonst Kollision mit der Originalplatte).</summary>
+    public bool NewIds { get; set; } = true;
+
+    /// <summary>Nach dem Schreiben alles zurücklesen und vergleichen.</summary>
+    public bool Verify { get; set; } = true;
+
+    /// <summary>Freie (nicht gesicherte) Blöcke mit Nullen beschreiben (sonst bleiben dort alte Daten des Ziels stehen).</summary>
+    public bool ZeroFree { get; set; }
+
+    /// <summary>Gleichzeitige Lesevorgänge aus dem Repository (0 = Prozessorkerne, höchstens 16).</summary>
+    public int Workers { get; set; }
+
+    /// <summary>Volumes des Ziels notfalls zwangsweise aushängen (offene Dateien anderer Programme werden ungültig).</summary>
+    public bool ForceDismount { get; set; } = true;
+
+    /// <summary>Nach dem Wiederherstellen mit neuen IDs den Windows-Start (BCD) mit bcdboot neu einrichten (nur Windows-Ziele).</summary>
+    public bool RepairBoot { get; set; } = true;
+
+    public int EffectiveWorkers => Workers > 0 ? Workers : Math.Clamp(Environment.ProcessorCount, 1, 16);
+}
+
+public sealed class RestoreResult
+{
+    public RunOutcome Outcome { get; init; }
+
+    /// <summary>Geschriebenes Layout (ganze Platte), sonst null.</summary>
+    public DiskLayout? Layout { get; init; }
+
+    public long BytesWritten { get; init; }
+
+    public long VerifiedBytes { get; init; }
+
+    public int VerifyErrors { get; init; }
+
+    public TimeSpan Duration { get; init; }
+
+    public string Summary { get; init; } = "";
+}
+
+/// <summary>Die Wiederherstellung wurde verweigert (Sicherheitsprüfung).</summary>
+public sealed class RestoreRefusedException(IReadOnlyList<SafetyIssue> issues)
+    : Exception(string.Join(Environment.NewLine, issues.Where(i => i.Severity == SafetySeverity.Blocker).Select(i => i.Text)))
+{
+    public IReadOnlyList<SafetyIssue> Issues { get; } = issues;
+}
+
+/// <summary>Ziel einer Wiederherstellung: Gerät, in das geschrieben wird, mit Vorbereitung (Sperren) und Abschluss.</summary>
+public interface IRestoreTarget : IDisposable
+{
+    string Name { get; }
+
+    IBlockDevice Device { get; }
+
+    /// <summary>Vor dem ersten Schreiben: Volumes sperren und aushängen, Schreibschutz/Offline aufheben.</summary>
+    void Prepare(IRunLog? log);
+
+    /// <summary>Nach dem letzten Schreiben: Puffer leeren, Sperren lösen, Windows neu einlesen lassen.</summary>
+    void Complete(IRunLog? log);
+}
+
+public interface IRestoreDiskTarget : IRestoreTarget
+{
+    /// <summary>Teil-Abbilder (einzelne Partitionen) erlaubt (eigene, neue VHDX).</summary>
+    bool AllowPartial { get; }
+
+    /// <summary>Schreibt die Partitionstabelle, prüft sie und liefert das tatsächliche Layout.</summary>
+    DiskLayout ApplyLayout(DiskLayout layout, IRunLog? log);
+}
+
+public interface IRestorePartitionTarget : IRestoreTarget
+{
+    /// <summary>Byte-Offset der Zielpartition im Gerät.</summary>
+    long Offset { get; }
+
+    long Length { get; }
+}
+
+/// <summary>
+/// Schreibt gesicherte Blöcke zurück: Blocklisten werden vor dem ersten Schreibzugriff vollständig geladen (beschädigtes
+/// Repository fällt auf, bevor das Ziel verändert ist), N Arbeiter laden Blöcke parallel, ein Schreiber schreibt in
+/// aufsteigender Reihenfolge (gut für Festplatten). Der erste Block jeder Partition (Bootsektor) kommt zuletzt, damit Windows
+/// kein halb geschriebenes Dateisystem einhängt. Freie Blöcke werden nicht geschrieben (außer mit <see cref="RestoreOptions.ZeroFree"/>).
+/// </summary>
+public sealed class ImageRestoreEngine
+{
+    private readonly IChunkSource _source;
+    private readonly RestoreOptions _o;
+
+    public ImageRestoreEngine(IChunkSource source, RestoreOptions? options = null)
+    {
+        _source = source;
+        _o = options ?? new RestoreOptions();
+    }
+
+    private readonly record struct WriteItem(long Offset, int Length, ChunkRef? Chunk);
+
+    private readonly record struct Written(long Offset, int Length, UInt128 Hash);
+
+    public async Task<RestoreResult> RestoreDiskAsync(SnapshotManifest snapshot, DiskImage disk, IRestoreDiskTarget target,
+        IProgress<RunProgress>? progress = null, PauseGate? pause = null, IRunLog? log = null, CancellationToken ct = default)
+    {
+        var sw = Stopwatch.StartNew();
+        if (disk.Partial && !target.AllowPartial)
+            throw new RestoreRefusedException([new SafetyIssue("partial", SafetySeverity.Blocker, L.T(
+                "Diese Sicherung enthält nur einzelne Partitionen der Platte; eine ganze Platte lässt sich daraus nicht wiederherstellen.",
+                "This backup only contains some partitions of the disk; a whole disk cannot be restored from it."))]);
+        bool extended = snapshot.Meta.ContainsKey(ImageMeta.ExtendedKey(disk.Number));
+        var wanted = RestoreLayout.Plan(disk, target.Device.Length, target.Device.SectorSize, _o.NewIds, extended);
+
+        // Blocklisten vorher laden und prüfen: nichts schreiben, solange nicht feststeht, dass alles da ist
+        progress?.Report(new RunProgress(RunPhase.Prepare, 0, 0));
+        var lists = new List<(PartitionImage Part, IReadOnlyList<BlockRef> Blocks)>();
+        foreach (var p in disk.Partitions.OrderBy(p => p.Offset))
+            lists.Add((p, await LoadBlocks(p, ct).ConfigureAwait(false)));
+
+        byte[]? mbrCode = null;
+        if (wanted.Style == DiskStyle.Mbr && snapshot.Meta.TryGetValue(ImageMeta.MbrCodeKey(disk.Number), out var b64))
+        {
+            try { mbrCode = Convert.FromBase64String(b64); }
+            catch (FormatException) { log.Warn(L.T("MBR-Bootcode im Sicherungsstand unlesbar, er wird nicht geschrieben.", "MBR boot code in the snapshot unreadable, not written.")); }
+        }
+
+        target.Prepare(log);
+        var actual = target.ApplyLayout(wanted, log);
+        log.Info(L.T($"Partitionstabelle geschrieben ({wanted.Style}, {wanted.Partitions.Count} Partitionen).",
+                     $"Partition table written ({wanted.Style}, {wanted.Partitions.Count} partitions)."));
+
+        if (mbrCode is { Length: > 0 })
+        {
+            // Bootcode (Bytes 0–439) in den neuen MBR übernehmen; Signatur und Tabelle dahinter bleiben, wie Windows sie schrieb
+            int sec = target.Device.SectorSize;
+            using var mbr = new AlignedBuffer(sec);
+            target.Device.Read(0, mbr.Span);
+            mbrCode.AsSpan(0, Math.Min(440, mbrCode.Length)).CopyTo(mbr.Span);
+            target.Device.Write(0, mbr.Span);
+        }
+
+        var items = new List<WriteItem>();
+        var deferred = new List<WriteItem>();
+        foreach (var (p, blocks) in lists)
+            AddItems(p, blocks, p.Offset, items, deferred);
+        items.AddRange(deferred);
+
+        var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
+        target.Complete(log);
+        return Result(written, verified, verifyErrors, sw.Elapsed, actual);
+    }
+
+    public async Task<RestoreResult> RestorePartitionAsync(DiskImage disk, PartitionImage part, IRestorePartitionTarget target,
+        IProgress<RunProgress>? progress = null, PauseGate? pause = null, IRunLog? log = null, CancellationToken ct = default)
+    {
+        var sw = Stopwatch.StartNew();
+        if (target.Length < part.Length)
+            throw new RestoreRefusedException([new SafetyIssue("partition-too-small", SafetySeverity.Blocker, L.T(
+                $"Die Zielpartition ist zu klein: gebraucht {Fmt.Bytes(part.Length)}, vorhanden {Fmt.Bytes(target.Length)}.",
+                $"The target partition is too small: {Fmt.Bytes(part.Length)} needed, it has {Fmt.Bytes(target.Length)}."))]);
+        if (target.Device.SectorSize != disk.SectorSize)
+            throw new RestoreRefusedException([new SafetyIssue("sector-size", SafetySeverity.Blocker, L.T(
+                $"Sektorgröße passt nicht: Sicherung {disk.SectorSize} Bytes, Ziel {target.Device.SectorSize} Bytes.",
+                $"Sector size mismatch: backup {disk.SectorSize} bytes, target {target.Device.SectorSize} bytes."))]);
+        if (target.Offset % target.Device.SectorSize != 0 || target.Offset + target.Length > target.Device.Length)
+            throw new ArgumentException($"{target.Name}: Zielbereich {target.Offset}+{target.Length} ungültig");
+
+        progress?.Report(new RunProgress(RunPhase.Prepare, 0, 0));
+        var blocks = await LoadBlocks(part, ct).ConfigureAwait(false);
+        target.Prepare(log);
+        var items = new List<WriteItem>();
+        var deferred = new List<WriteItem>();
+        AddItems(part, blocks, target.Offset, items, deferred);
+        items.AddRange(deferred);
+        var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
+        target.Complete(log);
+        return Result(written, verified, verifyErrors, sw.Elapsed, null);
+    }
+
+    private RestoreResult Result(long written, long verified, int verifyErrors, TimeSpan elapsed, DiskLayout? layout)
+    {
+        double speed = elapsed.TotalSeconds > 0 ? written / elapsed.TotalSeconds : 0;
+        string summary = L.T($"{Fmt.Bytes(written)} geschrieben · {Fmt.Speed(speed)}", $"{Fmt.Bytes(written)} written · {Fmt.Speed(speed)}");
+        if (_o.Verify)
+            summary += verifyErrors == 0
+                ? L.T(" · geprüft, alles gleich", " · verified, all identical")
+                : L.T($" · {verifyErrors} Blöcke weichen ab!", $" · {verifyErrors} blocks differ!");
+        return new RestoreResult
+        {
+            Outcome = verifyErrors > 0 ? RunOutcome.Failed : RunOutcome.Success,
+            Layout = layout,
+            BytesWritten = written,
+            VerifiedBytes = verified,
+            VerifyErrors = verifyErrors,
+            Duration = elapsed,
+            Summary = summary,
+        };
+    }
+
+    /// <summary>Blockliste laden und auf Plausibilität prüfen (aufsteigend, innerhalb der Partition, richtige Längen).</summary>
+    private async Task<IReadOnlyList<BlockRef>> LoadBlocks(PartitionImage p, CancellationToken ct)
+    {
+        var blocks = p.BlockList.Count > 0 ? await _source.ReadBlockListAsync(p.BlockList, ct).ConfigureAwait(false) : Array.Empty<BlockRef>();
+        long count = BlockMath.BlockCount(p.Length, p.BlockSize);
+        long prev = -1;
+        foreach (var b in blocks)
+        {
+            if (b.Index <= prev || b.Index >= count || b.Length != BlockMath.BlockLength(b.Index, p.Length, p.BlockSize))
+                throw new RepoCorruptException(L.T($"Blockliste von Partition {p.Number} ist beschädigt (Block {b.Index}).",
+                                                   $"Block list of partition {p.Number} is damaged (block {b.Index})."));
+            prev = b.Index;
+        }
+        if (p.BlockCount > 0 && blocks.Count != p.BlockCount)
+            throw new RepoCorruptException(L.T($"Blockliste von Partition {p.Number}: {blocks.Count} statt {p.BlockCount} Blöcke.",
+                                               $"Block list of partition {p.Number}: {blocks.Count} instead of {p.BlockCount} blocks."));
+        return blocks;
+    }
+
+    private void AddItems(PartitionImage p, IReadOnlyList<BlockRef> blocks, long baseOffset, List<WriteItem> items, List<WriteItem> deferred)
+    {
+        long count = BlockMath.BlockCount(p.Length, p.BlockSize);
+        int bi = 0;
+        for (long idx = 0; idx < count; idx++)
+        {
+            WriteItem? item = null;
+            if (bi < blocks.Count && blocks[bi].Index == idx)
+            {
+                var b = blocks[bi++];
+                item = new WriteItem(baseOffset + idx * p.BlockSize, b.Length, new ChunkRef(b.Id, b.Length));
+            }
+            else if (_o.ZeroFree)
+            {
+                item = new WriteItem(baseOffset + idx * p.BlockSize, BlockMath.BlockLength(idx, p.Length, p.BlockSize), null);
+            }
+            else if (bi >= blocks.Count)
+            {
+                break;
+            }
+            if (item == null) continue;
+            if (idx == 0) deferred.Add(item.Value);
+            else items.Add(item.Value);
+        }
+    }
+
+    private async Task<(long Written, long Verified, int Errors)> WriteAndVerifyAsync(IRestoreTarget target, List<WriteItem> items,
+        IProgress<RunProgress>? progress, PauseGate pause, IRunLog? log, CancellationToken outer)
+    {
+        var dev = target.Device;
+        long total = items.Sum(i => (long)i.Length);
+        int maxLen = items.Count > 0 ? items.Max(i => i.Length) : dev.SectorSize;
+        int workers = _o.EffectiveWorkers;
+        using var pool = new AlignedBufferPool(workers * 2 + 1, Math.Max(maxLen, dev.SectorSize));
+        var channel = Channel.CreateBounded<(WriteItem Item, AlignedBuffer Buffer, Task Fetch)>(new BoundedChannelOptions(workers * 2) { SingleReader = true, SingleWriter = true });
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        var ct = cts.Token;
+        var hashes = _o.Verify ? new List<Written>(items.Count) : null;
+        var sw = Stopwatch.StartNew();
+        long lastReport = -1000;
+
+        var producer = Task.Run(async () =>
+        {
+            try
+            {
+                foreach (var item in items)
+                {
+                    var buf = await pool.RentAsync(ct).ConfigureAwait(false);
+                    Task fetch;
+                    if (item.Chunk is { } c)
+                    {
+                        fetch = Task.Run(async () => await _source.ReadAsync(c, buf.Memory[..item.Length], ct).ConfigureAwait(false), ct);
+                    }
+                    else
+                    {
+                        buf.Span[..item.Length].Clear();
+                        fetch = Task.CompletedTask;
+                    }
+                    try { await channel.Writer.WriteAsync((item, buf, fetch), ct).ConfigureAwait(false); }
+                    catch
+                    {
+                        await fetch.ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+                        pool.Return(buf);
+                        throw;
+                    }
+                }
+                channel.Writer.TryComplete();
+            }
+            catch (Exception ex)
+            {
+                channel.Writer.TryComplete(ex);
+                throw;
+            }
+        }, CancellationToken.None);
+
+        long written = 0;
+        int n = 0;
+        try
+        {
+            while (await channel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            {
+                while (channel.Reader.TryRead(out var e))
+                {
+                    try
+                    {
+                        await e.Fetch.ConfigureAwait(false);
+                        await pause.WaitAsync(ct).ConfigureAwait(false);
+                        var data = e.Buffer.Span[..e.Item.Length];
+                        dev.Write(e.Item.Offset, data);
+                        hashes?.Add(new Written(e.Item.Offset, e.Item.Length, XxHash128.HashToUInt128(data)));
+                    }
+                    finally { pool.Return(e.Buffer); }
+                    written += e.Item.Length;
+                    n++;
+                    if (progress != null && sw.ElapsedMilliseconds - lastReport >= 250)
+                    {
+                        lastReport = sw.ElapsedMilliseconds;
+                        progress.Report(new RunProgress(RunPhase.Restore, written, total, n, items.Count, target.Name, written / Math.Max(0.001, sw.Elapsed.TotalSeconds)));
+                    }
+                }
+            }
+            await producer.ConfigureAwait(false);
+        }
+        catch
+        {
+            cts.Cancel();
+            await producer.ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+            while (channel.Reader.TryRead(out var left))
+            {
+                await left.Fetch.ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+                pool.Return(left.Buffer);
+            }
+            outer.ThrowIfCancellationRequested();
+            var pe = producer.IsFaulted ? producer.Exception!.GetBaseException() : null;
+            if (pe != null && pe is not OperationCanceledException) throw pe;
+            throw;
+        }
+        dev.Flush();
+        progress?.Report(new RunProgress(RunPhase.Restore, written, total, n, items.Count, target.Name, written / Math.Max(0.001, sw.Elapsed.TotalSeconds)));
+        log.Info(L.T($"{Fmt.Bytes(written)} in {n:N0} Blöcken geschrieben.", $"{Fmt.Bytes(written)} written in {n:N0} blocks."));
+
+        if (hashes == null) return (written, 0, 0);
+
+        // ---- Zurücklesen und vergleichen ----
+        long verified = 0;
+        int errors = 0;
+        var vsw = Stopwatch.StartNew();
+        var buffer = await pool.RentAsync(outer).ConfigureAwait(false);
+        try
+        {
+            hashes.Sort((a, b) => a.Offset.CompareTo(b.Offset));
+            foreach (var h in hashes)
+            {
+                outer.ThrowIfCancellationRequested();
+                await pause.WaitAsync(outer).ConfigureAwait(false);
+                var span = buffer.Span[..h.Length];
+                dev.Read(h.Offset, span);
+                if (XxHash128.HashToUInt128(span) != h.Hash)
+                {
+                    errors++;
+                    if (errors <= 20)
+                        log.Error(L.T($"Prüfung: Block bei Byte {h.Offset:N0} weicht nach dem Schreiben ab.", $"Verify: block at byte {h.Offset:N0} differs after writing."));
+                }
+                verified += h.Length;
+                if (progress != null && vsw.ElapsedMilliseconds - lastReport >= 250)
+                {
+                    lastReport = vsw.ElapsedMilliseconds;
+                    progress.Report(new RunProgress(RunPhase.Verify, verified, written, 0, 0, target.Name, verified / Math.Max(0.001, vsw.Elapsed.TotalSeconds)));
+                }
+            }
+        }
+        finally { pool.Return(buffer); }
+        if (errors == 0) log.Info(L.T("Prüfung: alles gleich.", "Verify: all identical."));
+        return (written, verified, errors);
+    }
+}
+
+/// <summary>Ganze „Platte“ in einer Datei (Tests, Rohabbilder): das Layout wird nur gemerkt.</summary>
+public sealed class FileDiskTarget(IBlockDevice device, bool allowPartial = false) : IRestoreDiskTarget
+{
+    public string Name => Device.Name;
+
+    public IBlockDevice Device { get; } = device;
+
+    public bool AllowPartial { get; } = allowPartial;
+
+    public DiskLayout? AppliedLayout { get; private set; }
+
+    public bool Prepared { get; private set; }
+
+    public bool Completed { get; private set; }
+
+    public void Prepare(IRunLog? log) => Prepared = true;
+
+    public DiskLayout ApplyLayout(DiskLayout layout, IRunLog? log)
+    {
+        if (!Prepared) throw new InvalidOperationException("ApplyLayout vor Prepare");
+        AppliedLayout = layout;
+        return layout;
+    }
+
+    public void Complete(IRunLog? log) => Completed = true;
+
+    public void Dispose() { }
+}
+
+/// <summary>Bereich eines Geräts als Zielpartition (Tests, Rohabbilder).</summary>
+public sealed class DeviceRegionTarget(IBlockDevice device, long offset, long length) : IRestorePartitionTarget
+{
+    public string Name => $"{Device.Name} @ {Offset:N0}";
+
+    public IBlockDevice Device { get; } = device;
+
+    public long Offset { get; } = offset;
+
+    public long Length { get; } = length;
+
+    public void Prepare(IRunLog? log) { }
+
+    public void Complete(IRunLog? log) { }
+
+    public void Dispose() { }
+}
