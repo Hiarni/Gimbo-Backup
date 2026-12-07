@@ -9,6 +9,8 @@ namespace GimboBackup.Core.Repo;
 //   gimbo-repo.json (+ .bak)   Konfiguration: Format, Repo-Id, Kompression, Pack-Größe, Hash-Seed (ohne Verschlüsselung) oder
 //                              verpackter Hauptschlüssel (AES-256-GCM, Schlüssel aus PBKDF2-SHA256 des Kennworts).
 //   lock                       Schreibsperre (JSON, offen gehalten mit DeleteOnClose).
+//   locks\readers\<name>.reader  Lesemarken laufender Lesevorgänge (offen gehalten mit DeleteOnClose); solange eine lebt,
+//                              lassen Aufräumen und Aufbewahrung die Daten stehen. Ältere Versionen ignorieren den Ordner.
 //   packs\xx\<name>.pack       Nur anhängend geschrieben. Kopf 32 Byte („GIMBOPAK“, Version, Flags, Name), dann Einträge:
 //                              32 Byte Eintragskopf (Magic, Flags, ChunkId, Rohlänge, gespeicherte Länge, XxHash32 des Kopfs)
 //                              + Nutzdaten (zstd oder roh; verschlüsselt: Nonce 12 + Chiffrat + Tag 16, Kopf als AAD).
@@ -25,6 +27,8 @@ internal static class RepoFormat
     public const string ConfigFile = "gimbo-repo.json";
     public const string ConfigBackupFile = "gimbo-repo.json.bak";
     public const string LockFile = "lock";
+    public const string ReadersDir = @"locks\readers";
+    public const string ReaderExt = ".reader";
     public const string PacksDir = "packs";
     public const string IndexDir = "index";
     public const string SnapshotsDir = "snapshots";

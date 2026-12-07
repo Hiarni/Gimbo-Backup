@@ -15,14 +15,17 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     private readonly Repository _repo;
     private readonly ChunkIndex? _fixedIndex;
     private readonly HandleCache _handles = new(64);
+    private readonly ReaderMarker? _marker;
     private int _disposed;
 
     /// <param name="repo">Sicherung.</param>
     /// <param name="fixedIndex">Fester Index (Prüfen, Aufräumen); null = jeweils der aktuelle der Sicherung.</param>
-    internal ChunkReader(Repository repo, ChunkIndex? fixedIndex = null)
+    /// <param name="marker">Lesemarke, die mit dem Leser endet (hält das Aufräumen in anderen Vorgängen zurück).</param>
+    internal ChunkReader(Repository repo, ChunkIndex? fixedIndex = null, ReaderMarker? marker = null)
     {
         _repo = repo;
         _fixedIndex = fixedIndex;
+        _marker = marker;
     }
 
     public async ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default)
@@ -148,6 +151,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _handles.Dispose();
+        _marker?.Dispose();
         _repo.ReaderDisposed(this);
     }
 }

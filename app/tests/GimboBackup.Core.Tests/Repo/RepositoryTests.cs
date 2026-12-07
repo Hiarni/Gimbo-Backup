@@ -469,7 +469,8 @@ public class RepositoryTests
         var keep = Kit.MixedBlocks(6, 1, size: 20_000);
         var a = await Kit.BackupAsync(repo, keep.Concat(Kit.MixedBlocks(30, 2, size: 20_000)).ToList(), parallel: 1);
         var b = await Kit.BackupAsync(repo, keep);
-        using var reader = repo.OpenReader();
+        // Leser ohne Lesemarke (z. B. schreibgeschütztes Ziel); mit Marke wartete das Aufräumen, siehe RobustnessTests
+        using var reader = new ChunkReader(repo);
         _ = repo.Index; // geladen, bevor ein anderer Vorgang umpackt
 
         using (var other = Kit.Open(tmp.Path))

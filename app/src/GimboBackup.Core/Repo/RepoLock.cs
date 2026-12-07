@@ -20,16 +20,64 @@ internal sealed class RepoLock : IDisposable
 
     private readonly FileStream _fs;
     private readonly string _key;
+    private readonly string _path;
+    private readonly byte[] _content;
     private int _disposed;
 
     public string Purpose { get; }
 
-    private RepoLock(FileStream fs, string key, string purpose)
+    private RepoLock(FileStream fs, string key, string path, byte[] content, string purpose)
     {
         _fs = fs;
         _key = key;
+        _path = path;
+        _content = content;
         Purpose = purpose;
         s_held.AddOrUpdate(key, 1, (_, n) => n + 1);
+    }
+
+    /// <summary>
+    /// Prüft, ob die Sperre noch gilt: das eigene Handle lässt sich lesen, und unter dem Pfad liegt noch genau unsere Datei.
+    /// Auf einer Netzfreigabe kann eine getrennte Sitzung die Sperre lautlos verlieren (der Server schließt das Handle und
+    /// löscht die Datei), und ein anderer Rechner hat sie dann womöglich schon übernommen. Wirft <see cref="RepoException"/>.
+    /// </summary>
+    public void EnsureHeld()
+    {
+        bool ok;
+        try
+        {
+            lock (_fs)
+            {
+                ok = Volatile.Read(ref _disposed) == 0 && SameContent(_fs);
+            }
+            if (ok)
+            {
+                using var byPath = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                ok = SameContent(byPath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            ok = false;
+        }
+        if (!ok)
+            throw new RepoException(L.T("Die Sperre der Sicherung ist verloren gegangen (Verbindung zum Ziel unterbrochen?). Der Vorgang wird abgebrochen, damit er sich nicht mit einem anderen überschneidet.",
+                "The lock on the backup was lost (connection to the target interrupted?). The operation is aborted so that it does not overlap with another one."));
+    }
+
+    private bool SameContent(FileStream fs)
+    {
+        if (fs.Length != _content.Length) return false;
+        var buf = new byte[_content.Length];
+        fs.Position = 0;
+        fs.ReadExactly(buf);
+        return buf.AsSpan().SequenceEqual(_content);
+    }
+
+    /// <summary>Nur für Tests: Handle schließen, als hätte der Server die Sitzung getrennt (die Datei verschwindet).</summary>
+    internal void SimulateLoss()
+    {
+        lock (_fs) _fs.Dispose();
     }
 
     private static string Key(string folder) => Path.GetFullPath(folder).TrimEnd('\\', '/');
@@ -66,10 +114,10 @@ internal sealed class RepoLock : IDisposable
             {
                 try
                 {
-                    var info = Describe(purpose);
-                    fs.Write(JsonSerializer.SerializeToUtf8Bytes(info, GimboJson.Default.RepoLockInfo));
+                    var content = JsonSerializer.SerializeToUtf8Bytes(Describe(purpose), GimboJson.Default.RepoLockInfo);
+                    fs.Write(content);
                     fs.Flush(true);
-                    return new RepoLock(fs, Key(folder), purpose);
+                    return new RepoLock(fs, Key(folder), path, content, purpose);
                 }
                 catch
                 {
@@ -199,7 +247,7 @@ internal sealed class RepoLock : IDisposable
         s_held.AddOrUpdate(_key, 0, (_, n) => Math.Max(0, n - 1));
         try
         {
-            _fs.Dispose(); // DeleteOnClose entfernt die Datei
+            lock (_fs) _fs.Dispose(); // DeleteOnClose entfernt die Datei
         }
         catch
         {

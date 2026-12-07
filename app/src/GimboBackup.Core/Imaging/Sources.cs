@@ -41,6 +41,9 @@ public sealed class PartitionSource : IDisposable
     /// <summary>Was hier anders lief (für das Protokoll).</summary>
     public List<string> Notes { get; } = new();
 
+    /// <summary>Einschränkungen, die das Ergebnis zur Warnung machen (z. B. im Betrieb ohne Schattenkopie gelesen).</summary>
+    public List<string> Warnings { get; } = new();
+
     /// <summary>Wird mit der Quelle freigegeben (Geräte, Volume-Handles).</summary>
     public List<IDisposable> Owned { get; } = new();
 
@@ -150,14 +153,35 @@ public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
         {
             try
             {
-                var alloc = WindowsVolumeAllocation.Open(Native.VolumeDevicePath(p.Partition.Volume.GuidPath));
-                src.Owned.Add(alloc);
-                src.Allocation = alloc;
+                string dev = Native.VolumeDevicePath(p.Partition.Volume.GuidPath);
+                WindowsVolumeAllocation alloc;
+                if (ImagePlanner.IsLiveDataVolume(p))
+                {
+                    // FAT/exFAT kennt keine Schattenkopie: sperren (stimmig) oder wenigstens leeren (Warnung)
+                    alloc = WindowsVolumeAllocation.OpenForLiveRead(dev, out var state);
+                    src.Owned.Add(alloc);
+                    if (state == LiveVolumeState.Locked)
+                        src.Notes.Add(L.T($"{p.Display}: ohne Schattenkopie (FAT/exFAT), während der Sicherung gesperrt; der Stand ist stimmig.",
+                                          $"{p.Display}: no shadow copy (FAT/exFAT), locked during the backup; the state is consistent."));
+                    else
+                        src.Warnings.Add(L.T($"{p.Display}: ohne Schattenkopie gesichert (FAT/exFAT, in Benutzung und nicht sperrbar). Dateien, die sich währenddessen geändert haben, können im Abbild uneinheitlich sein.",
+                                             $"{p.Display}: saved without a snapshot (FAT/exFAT, in use and could not be locked). Files that changed meanwhile may be inconsistent in the image."));
+                }
+                else
+                {
+                    alloc = WindowsVolumeAllocation.Open(dev);
+                    src.Owned.Add(alloc);
+                }
+                // Belegung einmal festhalten: Bestimmen der Blöcke und Nullen beim Lesen sehen dieselbe Bitmap
+                src.Allocation = BitmapAllocation.Capture(alloc) ?? (IVolumeAllocation)alloc;
             }
             catch (Exception ex)
             {
                 src.Notes.Add(L.T($"{p.Display}: Belegung nicht lesbar ({ex.Message}), es wird jeder Sektor gesichert.",
                                   $"{p.Display}: allocation not readable ({ex.Message}), every sector is backed up."));
+                if (ImagePlanner.IsLiveDataVolume(p) && src.Warnings.Count == 0)
+                    src.Warnings.Add(L.T($"{p.Display}: ohne Schattenkopie und ohne Sperre gesichert (FAT/exFAT). Dateien, die sich währenddessen geändert haben, können im Abbild uneinheitlich sein.",
+                                         $"{p.Display}: saved without a snapshot and without a lock (FAT/exFAT). Files that changed meanwhile may be inconsistent in the image."));
             }
         }
         return src;

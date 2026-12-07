@@ -75,6 +75,9 @@ public sealed class RetentionResult
 
     /// <summary>Stände, die zwischen Planung und Löschen angeheftet wurden und deshalb bleiben.</summary>
     public List<string> SkippedPinned { get; } = new();
+
+    /// <summary>Nichts gelöscht, weil gerade ein anderer Vorgang aus der Sicherung liest (nächstes Mal erneut).</summary>
+    public bool SkippedForReaders { get; set; }
 }
 
 public sealed class PruneOptions
@@ -113,6 +116,9 @@ public sealed class PruneResult
 
     /// <summary>Packs, die wegen Lesefehlern nicht umgepackt wurden (bleiben unverändert).</summary>
     public List<string> Problems { get; } = new();
+
+    /// <summary>Packs blieben, weil gerade ein anderer Vorgang aus der Sicherung liest (Reste und Temp-Dateien sind trotzdem weg).</summary>
+    public bool SkippedForReaders { get; set; }
 }
 
 public sealed class RebuildIndexResult

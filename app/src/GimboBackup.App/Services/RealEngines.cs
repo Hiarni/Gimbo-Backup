@@ -324,34 +324,47 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         ImageBackupResult backup;
         string id;
         long stored;
-        using (var writer = repo.BeginWrite(compression: img.Compression))
+        try
         {
-            try
+            using (var writer = repo.BeginWrite(compression: img.Compression))
             {
-                backup = await LiveImageBackup.RunAsync(img, writer, JobPaths.WorkDir,
-                    new ImageBackupOptions { JobId = job.Id.ToString("N"), JobName = job.Name }, c.Progress, c.Pause, c.Log, c.Token);
-                c.Progress.Report(new RunProgress(RunPhase.Commit, 0, 0));
-                id = writer.Commit(backup.Manifest);
-                stored = writer.StoredBytes;
+                try
+                {
+                    backup = await LiveImageBackup.RunAsync(img, writer, JobPaths.WorkDir,
+                        new ImageBackupOptions { JobId = job.Id.ToString("N"), JobName = job.Name }, c.Progress, c.Pause, c.Log, c.Token);
+                    c.Progress.Report(new RunProgress(RunPhase.Commit, 0, 0));
+                    id = writer.Commit(backup.Manifest);
+                    stored = writer.StoredBytes;
+                }
+                catch
+                {
+                    writer.Abort();
+                    throw;
+                }
             }
-            catch
-            {
-                writer.Abort();
-                throw;
-            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not RepoLockedException)
+        {
+            // Gescheitert (z. B. Ziel voll): trotzdem aufräumen, sonst bliebe der Platz belegt und jeder weitere Lauf scheiterte genauso
+            await CleanUpAfterFailureAsync(repo, img, c);
+            throw;
         }
         c.Log.Info(L.T($"Sicherungsstand {id} gespeichert: {backup.Summary}", $"Backup {id} saved: {backup.Summary}"));
         var outcome = backup.Outcome;
         var notes = new List<string>();
 
-        // Aufbewahrung: überzählige Stände löschen und den Platz freigeben
+        // Aufbewahrung: überzählige Stände löschen und den Platz freigeben (nach einem gescheiterten Lauf auch ohne gelöschte
+        // Stände: dessen Reste sind inzwischen alt genug)
         try
         {
             c.Progress.Report(new RunProgress(RunPhase.Cleanup, 0, 0));
             var ret = await repo.ApplyRetentionAsync(img.Retention, null, c.Token);
+            if (ret.SkippedForReaders)
+                c.Log.Info(L.T("Aufbewahrung verschoben: Ein anderer Vorgang liest gerade aus der Sicherung.", "Retention postponed: another operation is currently reading from the backup."));
             if (ret.Deleted.Count > 0)
-            {
                 c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
+            if (ret.Deleted.Count > 0 || job.LastOutcome == RunOutcome.Failed)
+            {
                 var pr = await repo.PruneAsync(null, c.Progress, c.Token);
                 foreach (var p in pr.Problems) c.Log.Warn(p);
                 if (pr.BytesFreed > 0) notes.Add(L.T($"{Fmt.Bytes(pr.BytesFreed)} freigegeben", $"{Fmt.Bytes(pr.BytesFreed)} freed"));
@@ -389,6 +402,30 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         if (backup.UnreadableRanges > 0)
             summary += L.T($" · {backup.UnreadableRanges} unlesbare Stellen", $" · {backup.UnreadableRanges} unreadable areas");
         return new RunResult(outcome, summary) { BytesTotal = backup.BytesRead, BytesWritten = stored, SnapshotId = id };
+    }
+
+    /// <summary>Nach einem gescheiterten Lauf: Aufbewahrung und Aufräumen trotzdem versuchen. Fehler nur protokollieren.</summary>
+    private static async Task CleanUpAfterFailureAsync(Repository repo, ImageSettings img, RunContext c)
+    {
+        try
+        {
+            c.Progress.Report(new RunProgress(RunPhase.Cleanup, 0, 0));
+            var ret = await repo.ApplyRetentionAsync(img.Retention, null, c.Token);
+            if (ret.Deleted.Count > 0)
+                c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
+            var pr = await repo.PruneAsync(null, c.Progress, c.Token);
+            foreach (var p in pr.Problems) c.Log.Warn(p);
+            if (pr.BytesFreed > 0)
+                c.Log.Info(L.T($"Aufräumen nach dem Fehler: {Fmt.Bytes(pr.BytesFreed)} freigegeben", $"Cleanup after the error: {Fmt.Bytes(pr.BytesFreed)} freed"));
+        }
+        catch (OperationCanceledException)
+        {
+            // abgebrochen: der ursprüngliche Fehler zählt
+        }
+        catch (Exception ex)
+        {
+            c.Log.Warn(L.T("Aufräumen nach dem Fehler nicht möglich: ", "Cleanup after the error not possible: ") + ex.Message);
+        }
     }
 
     private static bool DeepDue(Repository repo, int weeks)

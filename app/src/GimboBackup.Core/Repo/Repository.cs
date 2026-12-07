@@ -181,13 +181,42 @@ public sealed partial class Repository : IDisposable
         throw ioError!;
     }
 
-    private static void WriteConfig(string folder, RepoConfig cfg)
+    /// <summary>
+    /// Schreibt Konfiguration und Kopie. Erst die Kopie, dann die Hauptdatei: <see cref="Open"/> liest die Hauptdatei zuerst.
+    /// Scheitert die Hauptdatei, kommt die Kopie wieder auf <paramref name="previous"/> (beim Anlegen: weg). So bleibt nie ein
+    /// altes Kennwort über eine der beiden Dateien gültig, wenn die Änderung als gelungen gemeldet wurde, und nach einer
+    /// gescheiterten Änderung öffnet auch kein halb übernommenes neues.
+    /// </summary>
+    private static void WriteConfig(string folder, RepoConfig cfg, byte[]? previous = null)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(cfg, GimboJson.Default.RepoConfig);
-        Durable.WriteAtomic(Path.Combine(folder, RepoFormat.ConfigFile), bytes, overwrite: true);
+        string main = Path.Combine(folder, RepoFormat.ConfigFile);
+        string backup = Path.Combine(folder, RepoFormat.ConfigBackupFile);
         // Zweite Kopie: ohne Konfiguration (Seed, Schlüssel) wäre die ganze Sicherung verloren.
-        Durable.WriteAtomic(Path.Combine(folder, RepoFormat.ConfigBackupFile), bytes, overwrite: true);
+        Durable.WriteAtomic(backup, bytes, overwrite: true);
+        try
+        {
+            Durable.WriteAtomic(main, bytes, overwrite: true);
+        }
+        catch
+        {
+            if (previous == null) Durable.TryDelete(backup);
+            else
+            {
+                try
+                {
+                    Durable.WriteAtomic(backup, previous, overwrite: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Ziel nicht beschreibbar: der ursprüngliche Fehler zählt
+                }
+            }
+            throw;
+        }
     }
+
+    private byte[] CurrentConfigBytes() => JsonSerializer.SerializeToUtf8Bytes(Config, GimboJson.Default.RepoConfig);
 
     /// <summary>Kennwort ändern (nur verschlüsselte Sicherungen). Die Daten bleiben, nur der Hauptschlüssel wird neu verpackt.</summary>
     public void ChangePassword(string newPassword, int iterations = RepoCrypto.DefaultIterations)
@@ -198,7 +227,7 @@ public sealed partial class Repository : IDisposable
         using var guard = MetadataGuard(L.T("Kennwort ändern", "change password"));
         var cfg = JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(Config, GimboJson.Default.RepoConfig), GimboJson.Default.RepoConfig)!;
         cfg.Encryption = RepoCrypto.Wrap(Keys, newPassword, cfg.RepoId, iterations);
-        WriteConfig(Folder, cfg);
+        WriteConfig(Folder, cfg, CurrentConfigBytes());
         Config = cfg;
     }
 
@@ -210,7 +239,7 @@ public sealed partial class Repository : IDisposable
         using var guard = MetadataGuard(L.T("Einstellungen", "settings"));
         var cfg = JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(Config, GimboJson.Default.RepoConfig), GimboJson.Default.RepoConfig)!;
         cfg.Compression = compression;
-        WriteConfig(Folder, cfg);
+        WriteConfig(Folder, cfg, CurrentConfigBytes());
         Config = cfg;
     }
 
@@ -329,6 +358,20 @@ public sealed partial class Repository : IDisposable
             _indexProblems = problems;
             _indexFiles = files;
             _indexSignature = signature;
+        }
+    }
+
+    /// <summary>
+    /// Index im Speicher verwerfen (beim nächsten Zugriff frisch von der Platte). Nach einem abgebrochenen Schreiber, dessen
+    /// fertige Packs keine Indexdatei mehr bekamen: sonst entdoppelte eine spätere Sicherung gegen Blöcke in Packs ohne Index,
+    /// die das Aufräumen als unvollständig löscht.
+    /// </summary>
+    internal void InvalidateIndex()
+    {
+        lock (_indexGate)
+        {
+            _index = null;
+            _indexSignature = "";
         }
     }
 
@@ -585,14 +628,20 @@ public sealed partial class Repository : IDisposable
         }
     }
 
-    /// <summary>Leser für Blöcke und Blocklisten (thread-sicher). Wird mit der Sicherung entsorgt, darf aber auch selbst.</summary>
+    /// <summary>
+    /// Leser für Blöcke und Blocklisten (thread-sicher). Wird mit der Sicherung entsorgt, darf aber auch selbst. Solange er
+    /// offen ist, liegt eine Lesemarke im Ordner: Aufräumen und Aufbewahrung (auch in anderen Prozessen) warten dann.
+    /// </summary>
     public ChunkReader OpenReader()
     {
         ThrowIfDisposed();
-        var r = new ChunkReader(this);
+        var r = new ChunkReader(this, null, ReaderMarker.TryCreate(Folder, L.T("Lesen", "reading")));
         lock (_readers) _readers.Add(r);
         return r;
     }
+
+    /// <summary>Zahl laufender Lesevorgänge auf dieser Sicherung (alle Prozesse und Rechner, die eine Lesemarke halten).</summary>
+    internal int LiveReaders() => ReaderMarker.CountLive(Folder);
 
     internal void ReaderDisposed(ChunkReader r)
     {

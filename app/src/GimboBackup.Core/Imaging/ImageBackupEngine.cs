@@ -115,6 +115,7 @@ public sealed class ImageBackupEngine
 
         var work = new List<PartWork>();
         bool degraded = false;
+        bool warned = false;
         try
         {
             // ---------------- Belegung lesen, zu sichernde Blöcke bestimmen ----------------
@@ -128,6 +129,11 @@ public sealed class ImageBackupEngine
                     try
                     {
                         foreach (var n in src.Notes) log.Info(n);
+                        foreach (var n in src.Warnings)
+                        {
+                            log.Warn(n);
+                            warned = true;
+                        }
                         BlockMath.ValidateBlockSize(bs, src.SectorSize);
                         if (p.Partition.Offset % src.SectorSize != 0 || p.Partition.Length % src.SectorSize != 0)
                             throw new IOException($"{p.Display}: Partition nicht auf Sektoren ({src.SectorSize}) ausgerichtet");
@@ -226,6 +232,12 @@ public sealed class ImageBackupEngine
                     // BIOS-Start braucht den Bootcode im MBR (die Partitionstabelle schreibt Windows beim Wiederherstellen neu)
                     var head = _sources.ReadDiskHead(d, 440);
                     if (head != null) manifest.Meta[ImageMeta.MbrCodeKey(d.Number)] = Convert.ToBase64String(head);
+                    else
+                    {
+                        log.Warn(L.T($"{d.Display}: Bootcode im MBR nicht lesbar. Wird die ganze Platte wiederhergestellt, startet sie im BIOS-Modus womöglich nicht.",
+                                     $"{d.Display}: MBR boot code not readable. If the whole disk is restored, it may not start in BIOS mode."));
+                        warned = true;
+                    }
                     if (d.HasExtendedPartitions) manifest.Meta[ImageMeta.ExtendedKey(d.Number)] = "1";
                 }
             }
@@ -233,7 +245,7 @@ public sealed class ImageBackupEngine
                 manifest.Meta[ImageMeta.UnreadableKey] = $"{errors.Ranges};{errors.Bytes}";
             manifest.Seconds = sw.Elapsed.TotalSeconds;
 
-            var outcome = errors.Ranges > 0 || degraded ? RunOutcome.Warning : RunOutcome.Success;
+            var outcome = errors.Ranges > 0 || degraded || warned ? RunOutcome.Warning : RunOutcome.Success;
             double speed = sw.Elapsed.TotalSeconds > 0 ? done / sw.Elapsed.TotalSeconds : 0;
             string summary = L.T($"{work.Count} Partitionen · {Fmt.Bytes(done)} gesichert · {Fmt.Speed(speed)}",
                                  $"{work.Count} partitions · {Fmt.Bytes(done)} backed up · {Fmt.Speed(speed)}");

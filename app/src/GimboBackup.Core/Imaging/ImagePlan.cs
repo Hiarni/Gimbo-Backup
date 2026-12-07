@@ -9,7 +9,8 @@ public enum ReadMethod
 {
     /// <summary>NTFS/ReFS-Datenvolume: aus einer Schattenkopie (in sich stimmiger Stand im laufenden Betrieb), nur belegte Cluster.</summary>
     ShadowCopy,
-    /// <summary>Direkt von der Platte, belegte Cluster laut Dateisystem (EFI/FAT32, Wiederherstellung): ändert sich im Betrieb praktisch nicht.</summary>
+    /// <summary>Direkt von der Platte, belegte Cluster laut Dateisystem (EFI/FAT32, Wiederherstellung): ändert sich im Betrieb praktisch nicht.
+    /// FAT/exFAT-Datenvolumes werden dafür gesperrt oder wenigstens geleert (<see cref="ImagePlanner.IsLiveDataVolume"/>).</summary>
     DirectUsed,
     /// <summary>Jeder Sektor, roh (MSR, kein lesbares Dateisystem).</summary>
     Raw,
@@ -168,8 +169,19 @@ public static class ImagePlanner
         if (fs.Length == 0) return ReadMethod.Raw;
         bool snapshottable = fs.Equals("NTFS", StringComparison.OrdinalIgnoreCase) || fs.Equals("ReFS", StringComparison.OrdinalIgnoreCase);
         if (snapshottable && p.Role == PartitionRole.Basic) return ReadMethod.ShadowCopy;
-        if (snapshottable || fs.StartsWith("FAT", StringComparison.OrdinalIgnoreCase) || fs.Equals("exFAT", StringComparison.OrdinalIgnoreCase))
+        if (snapshottable || IsFat(fs))
             return ReadMethod.DirectUsed;
         return ReadMethod.Raw;
     }
+
+    private static bool IsFat(string fs) =>
+        fs.StartsWith("FAT", StringComparison.OrdinalIgnoreCase) || fs.Equals("exFAT", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// FAT/exFAT-Datenvolume (USB-Stick, Speicherkarte, Datenpartition), das im Betrieb ohne Schattenkopie direkt gelesen
+    /// wird: Es wird dafür gesperrt oder wenigstens geleert. EFI und Wiederherstellung nicht (Windows benutzt sie im Betrieb
+    /// kaum, und eine Sperre könnte Firmware- oder Startdienste stören).
+    /// </summary>
+    public static bool IsLiveDataVolume(PlannedPartition p) =>
+        p.Method == ReadMethod.DirectUsed && p.Partition.Role == PartitionRole.Basic && IsFat(p.Partition.Volume?.FileSystem ?? "");
 }

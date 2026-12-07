@@ -275,6 +275,8 @@ public sealed class RepoWriter : IChunkSink, IDisposable
             }
             try
             {
+                // Ohne gültige Sperre nichts Gemeinsames mehr schreiben (ein anderer Vorgang könnte gerade aufräumen)
+                _lock.EnsureHeld();
                 string name = RepoFormat.NewName();
                 Durable.WriteAtomic(RepoFormat.IndexPath(_repo.Folder, name), IndexFile.Build(batch, _codec.Keys), overwrite: false);
                 _repo.AfterIndexFileWritten(name + RepoFormat.IndexExt);
@@ -370,6 +372,8 @@ public sealed class RepoWriter : IChunkSink, IDisposable
         if (string.IsNullOrEmpty(manifest.Machine)) manifest.Machine = Environment.MachineName;
 
         DateTime utc = Retention.ToUtc(manifest.Created);
+        // Sperre noch unsere? Sonst könnte ein anderer Vorgang inzwischen Packs gelöscht haben, auf die der Stand zeigt.
+        _lock.EnsureHeld();
         for (int attempt = 0; ; attempt++)
         {
             manifest.Id = utc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-"
@@ -426,17 +430,26 @@ public sealed class RepoWriter : IChunkSink, IDisposable
                 _current?.Dispose();
                 _current = null;
             }
-            lock (_sync) _sealedWithoutIndex.Clear();
-            Release();
+            Release(dropUnindexed: true);
         }
     }
 
-    private void Release()
+    /// <summary>Nur für Tests: Sperre geht verloren (z. B. Netzverbindung getrennt, Sperrdatei vom Server entfernt).</summary>
+    internal void SimulateLockLoss() => _lock.SimulateLoss();
+
+    private void Release(bool dropUnindexed = false)
     {
+        bool unindexed;
         lock (_sync)
         {
             _pending.Clear();
+            unindexed = _sealedWithoutIndex.Count > 0;
+            if (dropUnindexed) _sealedWithoutIndex.Clear();
         }
+        // Fertige Packs ohne Indexdatei stehen schon im gemeinsamen Index im Speicher: verwerfen, sonst entdoppelte die
+        // nächste Sicherung dagegen, und der neue Stand zeigte auf Packs, die das Aufräumen als unvollständig löscht.
+        // Vor WriterFinished, damit kein neuer Schreiber den alten Index übernimmt.
+        if (unindexed) _repo.InvalidateIndex();
         _lock.Dispose();
         _repo.WriterFinished(this);
     }

@@ -42,6 +42,38 @@ public sealed class BitmapAllocation : IVolumeAllocation
         _bits = new byte[(clusterCount + 7) / 8];
     }
 
+    /// <summary>Größte Bitmap, die <see cref="Capture"/> in den Speicher holt (64 MiB = 512 Mio. Cluster).</summary>
+    public const long MaxCaptureBytes = 64L << 20;
+
+    /// <summary>
+    /// Liest die ganze Belegung einmal in den Speicher. Für Volumes, die ohne Schattenkopie direkt gelesen werden: Bestimmen
+    /// der zu sichernden Blöcke und das Nullen freier Cluster beim Lesen sehen so dieselbe Bitmap, auch wenn sich das Volume
+    /// dazwischen ändert. null, wenn die Bitmap größer als <paramref name="maxBytes"/> wäre.
+    /// </summary>
+    public static BitmapAllocation? Capture(IVolumeAllocation source, long maxBytes = MaxCaptureBytes)
+    {
+        long bytes = (source.ClusterCount + 7) / 8;
+        if (source.ClusterCount < 0 || bytes > maxBytes || bytes > Array.MaxLength) return null;
+        var copy = new BitmapAllocation(source.ClusterSize, source.ClusterCount, source.DataOffset);
+        const int Step = 1 << 20;
+        long c = 0;
+        while (c < source.ClusterCount)
+        {
+            long off = c / 8;
+            int n = (int)Math.Min(Step, bytes - off);
+            // Die Quelle darf weniger liefern als erbeten (wie bei BitmapCursor): ab dem nächsten vollen Byte weiterlesen
+            long valid = source.ReadBitmap(c, copy._bits.AsSpan((int)off, n));
+            if (c + valid >= source.ClusterCount) break;
+            long next = c + (valid & ~7L);
+            if (next <= c) return null; // unbrauchbare Antwort: dann ohne Zwischenspeicher
+            c = next;
+        }
+        // Bits hinter dem letzten Cluster löschen
+        if (source.ClusterCount % 8 != 0 && bytes > 0)
+            copy._bits[bytes - 1] &= (byte)((1 << (int)(source.ClusterCount % 8)) - 1);
+        return copy;
+    }
+
     public int ClusterSize { get; }
 
     public long ClusterCount { get; }
@@ -67,6 +99,11 @@ public sealed class BitmapAllocation : IVolumeAllocation
         if (startCluster % 8 != 0) throw new ArgumentException("Start kein Vielfaches von 8", nameof(startCluster));
         Reads++;
         long valid = Math.Clamp(ClusterCount - startCluster, 0, (long)dest.Length * 8);
+        if (valid == 0)
+        {
+            dest.Clear();
+            return 0;
+        }
         int bytes = (int)((valid + 7) / 8);
         _bits.AsSpan((int)(startCluster / 8), bytes).CopyTo(dest);
         dest[bytes..].Clear();
@@ -102,6 +139,9 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
 
     public long DataOffset { get; }
 
+    /// <summary>Volume gesperrt (FSCTL_LOCK_VOLUME, bis Dispose): niemand ändert etwas, solange gelesen wird.</summary>
+    public bool Locked { get; private set; }
+
     /// <summary>Öffnet das Volume (Gerätepfad ohne abschließenden Backslash) und liest die Eckdaten. Braucht Administratorrechte.</summary>
     public static WindowsVolumeAllocation Open(string devicePath)
     {
@@ -109,6 +149,40 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
         devicePath = devicePath.TrimEnd('\\');
         var h = Native.CreateFile(devicePath, Native.GENERIC_READ, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, 0, Native.OPEN_EXISTING, 0, 0);
         if (h.IsInvalid) throw Native.Error(devicePath);
+        return FromHandle(h, devicePath);
+    }
+
+    /// <summary>
+    /// Für eingehängte Volumes ohne Schattenkopie (FAT/exFAT), die direkt von der Platte gelesen werden: Das Volume wird
+    /// gesperrt (dann ändert sich bis zum Dispose nichts und der Stand ist stimmig; Sperren gelingt nur, wenn keine Datei offen
+    /// ist). Geht das nicht, wird wenigstens Zwischengespeichertes auf die Platte geschrieben (FlushFileBuffers).
+    /// Bitmap und Sperre laufen über dasselbe Handle: ein zweites eigenes Handle verhinderte die Sperre.
+    /// </summary>
+    public static WindowsVolumeAllocation OpenForLiveRead(string devicePath, out LiveVolumeState state)
+    {
+        Native.EnsureBackupPrivileges();
+        devicePath = devicePath.TrimEnd('\\');
+        var h = Native.CreateFile(devicePath, Native.GENERIC_READ | Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, 0, Native.OPEN_EXISTING, 0, 0);
+        if (h.IsInvalid)
+        {
+            // ohne Schreibrecht weder Sperren noch Leeren: wenigstens die Belegung wie bisher
+            h.Dispose();
+            state = LiveVolumeState.Unprotected;
+            return Open(devicePath);
+        }
+        bool locked = false;
+        for (int i = 0; i < 3 && !locked; i++)
+        {
+            if (i > 0) Thread.Sleep(100);
+            locked = Native.DeviceIoControl(h, Native.FSCTL_LOCK_VOLUME, null, 0, null, 0, out _, 0);
+        }
+        state = locked ? LiveVolumeState.Locked : Native.FlushFileBuffers(h) ? LiveVolumeState.Flushed : LiveVolumeState.Unprotected;
+        return FromHandle(h, devicePath, locked);
+    }
+
+    /// <summary>Liest die Eckdaten über ein offenes Volume-Handle; das Handle gehört danach der Belegung (bei Fehler geschlossen).</summary>
+    private static WindowsVolumeAllocation FromHandle(SafeFileHandle h, string devicePath, bool locked = false)
+    {
         try
         {
             // FILE_FS_SIZE_INFORMATION: TotalAllocationUnits, AvailableAllocationUnits, SectorsPerAllocationUnit, BytesPerSector
@@ -133,10 +207,11 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
             }
 
             long count = QueryClusterCount(h, devicePath);
-            return new WindowsVolumeAllocation(h, devicePath, (int)clusterSize, bps, count, baseSectors * bps);
+            return new WindowsVolumeAllocation(h, devicePath, (int)clusterSize, bps, count, baseSectors * bps) { Locked = locked };
         }
         catch
         {
+            if (locked) Native.DeviceIoControl(h, Native.FSCTL_UNLOCK_VOLUME, null, 0, null, 0, out _, 0);
             h.Dispose();
             throw;
         }
@@ -185,7 +260,26 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
         finally { NativeMemory.Free(buf); }
     }
 
-    public void Dispose() => _volume.Dispose();
+    public void Dispose()
+    {
+        if (Locked && !_volume.IsClosed)
+        {
+            Native.DeviceIoControl(_volume, Native.FSCTL_UNLOCK_VOLUME, null, 0, null, 0, out _, 0);
+            Locked = false;
+        }
+        _volume.Dispose();
+    }
+}
+
+/// <summary>Wie ein direkt gelesenes Volume ohne Schattenkopie geschützt ist.</summary>
+public enum LiveVolumeState
+{
+    /// <summary>Gesperrt: unveränderlich, solange gelesen wird.</summary>
+    Locked,
+    /// <summary>Nicht sperrbar (Dateien offen), aber Zwischengespeichertes auf die Platte geschrieben.</summary>
+    Flushed,
+    /// <summary>Weder gesperrt noch geleert.</summary>
+    Unprotected,
 }
 
 /// <summary>Lage einer Datei auf dem Volume (FSCTL_GET_RETRIEVAL_POINTERS), z. B. pagefile.sys in einer Schattenkopie.</summary>
