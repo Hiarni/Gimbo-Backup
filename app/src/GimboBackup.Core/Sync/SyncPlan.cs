@@ -42,6 +42,12 @@ public enum SyncActionFlags : byte
     Dropped = 4,
     /// <summary>Datei ersetzt einen Ordner gleichen Namens: erst nach dessen Entfernen kopieren, nie als Verschiebung.</summary>
     ReplacesFolder = 8,
+    /// <summary>Überschriebene Fassung immer in den Versionsordner, egal welche Löschregel gilt (Zwei-Wege ohne Stand).</summary>
+    KeepVersion = 16,
+    /// <summary>Löschung einer Datei, an deren Stelle ein gleichnamiger Ordner tritt: nie für eine Verschiebung verwenden.</summary>
+    ReplacedByFolder = 32,
+    /// <summary>Die ersetzte Datei bekommt den Namen der Quellseite (Schreibweise wird im selben Lauf angeglichen).</summary>
+    UseSourceName = 64,
 }
 
 /// <summary>
@@ -147,10 +153,11 @@ public sealed class SyncPlan
     /// <summary>Anteil der zu löschenden Dateien an den Dateien der betroffenen Seite (Prozent; bei Zwei-Wege die höhere Seite).</summary>
     public double DeletePercent { get; internal set; }
 
-    /// <summary>Quelle (bei Zwei-Wege: eine Seite) fehlt oder ist nicht lesbar – Fehler, wird nie als „leer“ behandelt.</summary>
+    /// <summary>Quelle (bei Zwei-Wege: die linke Seite) fehlt oder ist nicht lesbar – Fehler, wird nie als „leer“ behandelt.</summary>
     public bool SourceMissing { get; internal set; }
 
-    /// <summary>Ziel nicht erreichbar (Laufwerk/Freigabe fehlt). Fehlt nur der Ordner, wird er angelegt.</summary>
+    /// <summary>Ziel nicht erreichbar (Laufwerk/Freigabe fehlt; bei Zwei-Wege: rechte Seite fehlt). Fehlt bei Spiegeln/Aktualisieren
+    /// nur der Ordner, wird er angelegt.</summary>
     public bool TargetMissing { get; internal set; }
 
     /// <summary>Quelle und Ziel sind derselbe Ordner (oder bei Zwei-Wege ineinander verschachtelt).</summary>

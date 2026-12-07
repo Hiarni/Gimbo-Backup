@@ -17,6 +17,13 @@ public static partial class SyncVersions
 {
     public const string StampFormat = "yyyy-MM-dd HHmmss";
 
+    /// <summary>
+    /// Merkdatei in einem selbst angelegten, frei gewählten Versionsordner. Nur dort (und im Standardordner
+    /// <see cref="SyncPaths.VersionFolderName"/>) räumt <see cref="Cleanup"/> auf – ein vom Benutzer gewählter, schon
+    /// vorhandener Ordner kann fremde Dateien enthalten, deren Namen zufällig wie Versionen aussehen.
+    /// </summary>
+    public const string MarkerName = ".gimbo-versionen.txt";
+
     [GeneratedRegex(@"^(?<base>.*) (?<stamp>\d{4}-\d{2}-\d{2} \d{6})(?: \((?<n>\d+)\))?(?<ext>\.[^.\\]*)?$")]
     private static partial Regex VersionName();
 
@@ -70,13 +77,40 @@ public static partial class SyncVersions
         return originalName.Length > 0;
     }
 
+    /// <summary>Versionsordner als eigenen markieren (beim Anlegen durch den Abgleich).</summary>
+    internal static void WriteMarker(string versionRoot)
+    {
+        try
+        {
+            string p = SyncPaths.Long(SyncPaths.Combine(versionRoot, MarkerName));
+            if (File.Exists(p)) return;
+            File.WriteAllText(p, L.T("Versionsordner von Gimbo Backup. Alte Versionen hierin werden nach den Aufbewahrungsregeln entfernt.\r\n",
+                                     "Version folder of Gimbo Backup. Old versions in here are removed according to the retention rules.\r\n"));
+            File.SetAttributes(p, FileAttributes.Hidden);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // ohne Merkdatei entscheidet beim Aufräumen der Inhalt (nur Versionen darin = eigener Ordner)
+        }
+    }
+
+    /// <summary>Gehört der Versionsordner sicher dem Abgleich? Standardname oder Merkdatei.</summary>
+    private static bool Owned(string versionRoot) =>
+        SyncPaths.NameOf(SyncPaths.Plain(versionRoot).TrimEnd('\\')).Equals(SyncPaths.VersionFolderName, StringComparison.OrdinalIgnoreCase)
+        || File.Exists(SyncPaths.Long(SyncPaths.Combine(versionRoot, MarkerName)));
+
     /// <summary>
     /// Alte Versionen entfernen: älter als keepDays (0 = nie) und mehr als keepCount je Datei (0 = ohne Grenze; die neuesten
     /// bleiben). Fremde Dateien im Versionsordner bleiben unangetastet; leere Unterordner werden entfernt.
+    /// Aufgeräumt wird nur ein eigener Versionsordner (Standardname oder Merkdatei <see cref="MarkerName"/>). Ein frei gewählter
+    /// Ordner ohne Merkdatei (z. B. von einer älteren Fassung angelegt) gilt als eigen, wenn darin nur Versionen liegen – dann
+    /// wird die Merkdatei nachgetragen. Liegen dort auch fremde Dateien, wird nichts entfernt (mit Hinweis im Protokoll).
     /// </summary>
     public static VersionCleanupResult Cleanup(string versionRoot, int keepDays, int keepCount, DateTime nowLocal, IRunLog? log = null, CancellationToken ct = default)
     {
         if ((keepDays <= 0 && keepCount <= 0) || !Directory.Exists(SyncPaths.Long(versionRoot))) return default;
+        bool owned = Owned(versionRoot);
+        bool foreign = false;
         var groups = new Dictionary<string, List<(string Path, DateTime Stamp, int Counter, long Size)>>(StringComparer.OrdinalIgnoreCase);
         var dirs = new List<string>();
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
@@ -93,10 +127,25 @@ public static partial class SyncVersions
                 if (!f.Link) dirs.Add(f.Path);
                 continue;
             }
-            if (f.Link || !TryParse(f.Name, out string original, out var stamp, out int counter)) continue;
+            if (f.Link || !TryParse(f.Name, out string original, out var stamp, out int counter))
+            {
+                if (!f.Name.Equals(MarkerName, StringComparison.OrdinalIgnoreCase)) foreign = true;
+                continue;
+            }
             string key = Path.Combine(Path.GetDirectoryName(f.Path) ?? "", original);
             if (!groups.TryGetValue(key, out var list)) groups[key] = list = new();
             list.Add((f.Path, stamp, counter, f.Size));
+        }
+
+        if (!owned)
+        {
+            if (foreign)
+            {
+                log.Warn(L.T($"Im Versionsordner liegen auch andere Dateien – alte Versionen werden dort nicht automatisch entfernt: {SyncPaths.Plain(versionRoot)}",
+                             $"The version folder also contains other files – old versions are not removed automatically there: {SyncPaths.Plain(versionRoot)}"));
+                return default;
+            }
+            WriteMarker(versionRoot); // nur Versionen darin: von einer älteren Fassung angelegt
         }
 
         int removed = 0, errors = 0, foldersRemoved = 0;

@@ -33,6 +33,10 @@ public sealed class SyncRunContext
 
     /// <summary>Anzahl der Paare der Aufgabe (für Unterordner im gemeinsamen Versionsordner).</summary>
     public int PairCount { get; init; } = 1;
+
+    /// <summary>Wird vor jedem eigenen Schreiben, Umbenennen oder Löschen mit dem vollständigen Pfad aufgerufen (z. B. damit die
+    /// Echtzeit-Beobachtung die eigenen Änderungen nicht als neue Änderungen des Benutzers wertet).</summary>
+    public Action<string>? OwnWrite { get; init; }
 }
 
 /// <summary>
@@ -285,9 +289,14 @@ public static class SyncExecutor
         private void EnsureDir(string fullDir)
         {
             if (_dirs.ContainsKey(fullDir)) return;
-            Directory.CreateDirectory(fullDir);
+            Own(fullDir);
+            // mit \\?\: Namen mit Punkt oder Leerzeichen am Ende würden sonst still gekürzt
+            Directory.CreateDirectory(SyncPaths.Long(fullDir));
             _dirs.TryAdd(fullDir, 0);
         }
+
+        /// <summary>Eigene Änderung melden (vor dem Schreiben).</summary>
+        private void Own(string full) => _c.OwnWrite?.Invoke(SyncPaths.Plain(full));
 
         private static string ParentOf(string full)
         {
@@ -372,6 +381,8 @@ public static class SyncExecutor
             var to = Tree(ToSide(a));
             string oldFull = to.FullPath(a.To);
             string newFull = SyncPaths.Combine(ParentOf(oldFull), Tree(FromSide(a))[a.From].Name);
+            Own(oldFull);
+            Own(newFull);
             if (!SyncNative.MoveFileEx(SyncPaths.Long(oldFull), SyncPaths.Long(newFull), 0))
                 throw Win32(SyncPaths.LastError(), L.T("Umbenennen", "Rename"));
             Interlocked.Increment(ref _r.RenamedN);
@@ -424,6 +435,7 @@ public static class SyncExecutor
                     Interlocked.Increment(ref _itemsDone);
                     continue;
                 }
+                Own(full);
                 if (Handling(side, full) == DeletionHandling.RecycleBin)
                 {
                     recycle.Add((i, full));
@@ -516,7 +528,10 @@ public static class SyncExecutor
                 string root = _versionRoots[side];
                 if (!_versionRootReady[side])
                 {
-                    Directory.CreateDirectory(root);
+                    bool existed = Directory.Exists(SyncPaths.Long(root));
+                    Directory.CreateDirectory(SyncPaths.Long(root));
+                    // eigener Ordner (nicht vom Benutzer vorgegeben und schon vorhanden): markieren, damit das Aufräumen ihn kennt
+                    if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root);
                     if (string.IsNullOrWhiteSpace(_s.VersionFolder))
                     {
                         string lp = SyncPaths.Long(root);
@@ -560,7 +575,8 @@ public static class SyncExecutor
             string lp = SyncPaths.Long(full);
             if (SyncNative.TryStat(lp, out var d, out _) && (d.Attributes & (uint)FileAttributes.Directory) == 0)
                 throw new IOException(L.T("Es gibt dort bereits eine Datei mit diesem Namen.", "A file with this name already exists there."));
-            Directory.CreateDirectory(full);
+            Own(full);
+            Directory.CreateDirectory(lp); // \\?\: Punkt/Leerzeichen am Ende bleiben erhalten
             _dirs.TryAdd(full, 0);
             var attr = from[a.From].Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly | FileAttributes.NotContentIndexed);
             if (attr != 0 && a.From != 0 && SyncNative.TryStat(lp, out d, out _)) SyncNative.SetFileAttributes(lp, d.Attributes | (uint)attr);
@@ -579,6 +595,7 @@ public static class SyncExecutor
                 Ok(i);
                 return;
             }
+            Own(full);
             if ((d.Attributes & (uint)FileAttributes.ReadOnly) != 0) SyncNative.SetFileAttributes(lp, d.Attributes & ~(uint)FileAttributes.ReadOnly);
             // nie rekursiv: liegt noch etwas darin (ausgeschlossen, neu, gesperrt), bleibt der Ordner
             if (SyncNative.RemoveDirectory(lp))
@@ -623,6 +640,8 @@ public static class SyncExecutor
             if (ok)
             {
                 EnsureDir(ParentOf(newFull));
+                Own(orphan);
+                Own(newFull);
                 if (SyncNative.MoveFileEx(SyncPaths.Long(orphan), SyncPaths.Long(newFull), 0))
                 {
                     Interlocked.Increment(ref _r.MovedN);
@@ -723,6 +742,13 @@ public static class SyncExecutor
                 rel = to.RelativePath(a.To);
                 toFull = to.FullPath(a.To);
                 expected = to[a.To];
+                if ((a.Flags & SyncActionFlags.UseSourceName) != 0)
+                {
+                    // Schreibweise wurde vorher angeglichen: mit dem neuen Namen ersetzen, sonst machte das Ersetzen sie rückgängig
+                    string name = from[a.From].Name;
+                    rel = SyncPaths.Combine(SyncPaths.ParentOf(rel), name).TrimStart('\\');
+                    toFull = SyncPaths.Combine(ParentOf(toFull), name);
+                }
             }
             else
             {
@@ -730,7 +756,7 @@ public static class SyncExecutor
                 toFull = SyncPaths.Combine(to.Root, rel);
             }
             Report(RunPhase.Copy, rel, force: false);
-            var res = Transfer(fromFull, from.Root, toFull, expected, side, rel);
+            var res = Transfer(fromFull, from.Root, toFull, expected, side, rel, (a.Flags & SyncActionFlags.KeepVersion) != 0);
             if (res == null)
             {
                 Skip(i, rel, a.Kind == SyncActionKind.Update ? ChangedReason() : L.T("Ziel inzwischen vorhanden", "target appeared meanwhile"));
@@ -766,14 +792,19 @@ public static class SyncExecutor
             }
             string conflictName = ConflictName(SyncPaths.NameOf(rFull), left, right, SyncPaths.ParentOf(rel));
             string rConf = SyncPaths.Combine(ParentOf(rFull), conflictName);
+            Own(rFull);
+            Own(rConf);
             if (!SyncNative.MoveFileEx(SyncPaths.Long(rFull), SyncPaths.Long(rConf), 0))
                 throw Win32(SyncPaths.LastError(), L.T("Konflikt-Fassung umbenennen", "Rename conflict version"));
             string confRel = SyncPaths.Combine(SyncPaths.ParentOf(rel), conflictName).TrimStart('\\');
             _log.Warn(L.T($"Konflikt (beide geändert): {rel} – rechte Fassung heißt jetzt „{conflictName}“", $"Conflict (both changed): {rel} – right version is now named “{conflictName}”"));
             Interlocked.Increment(ref _r.ConflictsN);
             // rechte Fassung nach links, linke Fassung nach rechts (unter dem ursprünglichen Namen)
-            Transfer(rConf, right.Root, SyncPaths.Combine(left.Root, confRel), null, 0, confRel);
-            Interlocked.Increment(ref _r.CopiedN);
+            if (Transfer(rConf, right.Root, SyncPaths.Combine(left.Root, confRel), null, 0, confRel) != null) Interlocked.Increment(ref _r.CopiedN);
+            else _log.Warn(L.T($"Konflikt-Fassung nicht nach links kopiert (Name dort inzwischen belegt), folgt beim nächsten Abgleich: {confRel}",
+                               $"Conflict version not copied to the left (name taken there meanwhile), follows with the next sync: {confRel}"));
+            // Schreibweise wurde vorher an links angeglichen: unter dem linken Namen ablegen
+            if ((a.Flags & SyncActionFlags.UseSourceName) != 0) rFull = SyncPaths.Combine(ParentOf(rFull), left[a.From].Name);
             var res = Transfer(lFull, left.Root, rFull, null, 1, rel)
                       ?? throw new IOException(L.T("Ziel inzwischen vorhanden", "Target appeared meanwhile"));
             Interlocked.Increment(ref _r.CopiedN);
@@ -802,8 +833,10 @@ public static class SyncExecutor
         /// Eine Datei übertragen: Quelle prüfen, unter Zwischennamen kopieren, Zeiten/Attribute (und ggf. Rechte) setzen,
         /// optional prüfen, dann atomar an den Platz. expected = bisherige Zieldatei (Ersetzen) oder null (neu).
         /// null als Ergebnis: Ziel hat sich geändert bzw. ist inzwischen vorhanden (übersprungen).
+        /// keepVersion: die ersetzte Fassung kommt in jedem Fall in den Versionsordner.
         /// </summary>
-        private (long SourceWrite, long TargetWrite, long Size)? Transfer(string fromFull, string fromRoot, string toFull, ScanEntry? expected, int toSide, string toRel)
+        private (long SourceWrite, long TargetWrite, long Size)? Transfer(string fromFull, string fromRoot, string toFull, ScanEntry? expected, int toSide, string toRel,
+            bool keepVersion = false)
         {
             string srcLong = SyncPaths.Long(fromFull);
             if (!SyncNative.TryStat(srcLong, out var sd, out int err))
@@ -828,6 +861,7 @@ public static class SyncExecutor
 
             string dir = ParentOf(toFull);
             EnsureDir(dir);
+            Own(toFull);
             string tmpLong = SyncPaths.Long(SyncPaths.Combine(dir, SyncPaths.TempNameFor(SyncPaths.NameOf(toFull))));
             string readPath = srcLong;
             err = CopyToTemp(readPath, tmpLong, sd, out bool creationSet);
@@ -864,6 +898,7 @@ public static class SyncExecutor
                     if (serr != 0) throw Win32(serr, L.T("Zeiten setzen", "Set times"));
                 }
                 _ct.ThrowIfCancellationRequested();
+                Own(toFull); // nochmals direkt vor dem Einsetzen (große Dateien brauchen lange)
                 if (!exists)
                 {
                     // ohne REPLACE_EXISTING: taucht das Ziel inzwischen auf, wird es nicht überschrieben.
@@ -881,7 +916,7 @@ public static class SyncExecutor
                 }
                 else
                 {
-                    Replace(tmpLong, toFull, toRel, toSide, td);
+                    Replace(tmpLong, toFull, toRel, toSide, td, keepVersion);
                 }
             }
             catch
@@ -920,14 +955,14 @@ public static class SyncExecutor
         }
 
         /// <summary>Vorhandene Zieldatei durch die fertige Zwischendatei ersetzen; die alte Fassung nach Löschregel.</summary>
-        private void Replace(string tmpLong, string toFull, string toRel, int side, in SyncNative.FileAttributeData old)
+        private void Replace(string tmpLong, string toFull, string toRel, int side, in SyncNative.FileAttributeData old, bool keepVersion = false)
         {
             string toLong = SyncPaths.Long(toFull);
             bool ro = (old.Attributes & (uint)FileAttributes.ReadOnly) != 0;
             if (ro) SyncNative.SetFileAttributes(toLong, old.Attributes & ~(uint)FileAttributes.ReadOnly);
             try
             {
-                var handling = Handling(side, toFull);
+                var handling = keepVersion ? DeletionHandling.Versioning : Handling(side, toFull);
                 if (handling == DeletionHandling.RecycleBin)
                 {
                     bool[] r;

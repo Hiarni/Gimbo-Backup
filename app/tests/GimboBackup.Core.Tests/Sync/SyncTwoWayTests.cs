@@ -105,6 +105,39 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public async Task FirstRun_FixedWinner_NewerKept_OlderInVersions()
+    {
+        // ohne Stand und mit „links gewinnt“ + endgültigem Löschen: die neuere rechte Fassung darf nicht verloren gehen
+        Write(Src, "x.txt", "links alt", T0);
+        Write(Dst, "x.txt", "rechts neuer", T0.AddHours(3));
+        var job = Job(SyncMode.TwoWay, s => { s.Conflicts = ConflictPolicy.LeftWins; s.Deletion = DeletionHandling.Permanent; });
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("rechts neuer", Read(Src, "x.txt"));
+        Assert.Equal("rechts neuer", Read(Dst, "x.txt"));
+        Assert.Single(VersionFiles(Src), v => v.StartsWith("x "));
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(job)).Outcome);
+    }
+
+    [Fact]
+    public async Task DifferentButUnchangedSinceLastRun_NoConflictLoop()
+    {
+        Write(Src, "x.txt", "basis");
+        var job = TwoWay();
+        await RunAsync(job);
+        // Stand von Hand so, als wären beide Seiten beim letzten Lauf mit diesen (verschiedenen) Zeiten abgeglichen worden
+        File.SetLastWriteTimeUtc(P(Dst, "x.txt"), T0.AddMinutes(5));
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.Single(plan.Pairs[0].Actions); // ohne passenden Stand: rechts gilt als geändert
+        var st = SyncState.Load(SyncState.PathFor(StateDir, job.Id, 0), plan.Pairs[0].LeftKey, plan.Pairs[0].RightKey, null, out _)!;
+        st.Tree.Items[st.Tree.Find("x.txt")].CreateTicks = T0.AddMinutes(5).Ticks;
+        st.Save(SyncState.PathFor(StateDir, job.Id, 0));
+        var again = await Engine().PlanAsync(job, Log);
+        Assert.Equal(0, again.Pairs[0].Totals.Conflicts);
+        Assert.Empty(again.Pairs[0].Actions);
+    }
+
+    [Fact]
     public async Task DeletedOnOneSide_ModifiedOnOther_ModificationWins()
     {
         Write(Src, "x.txt", "basis");

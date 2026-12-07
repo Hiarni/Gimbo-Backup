@@ -14,6 +14,11 @@ public sealed class SyncEngineOptions
     /// bekommen hat. Standard: Pfad unverändert.</summary>
     public Func<string, string?, string>? ResolvePath { get; init; }
 
+    /// <summary>Volume-ID des Laufwerks hinter einem aufgelösten Pfad (null = keins/unbekannt). Ist für eine Seite eine ID gemerkt,
+    /// muss genau dieses Laufwerk dahinterstecken – sonst gilt es als nicht angeschlossen. Standard:
+    /// <see cref="SyncPaths.VolumeIdOf"/>.</summary>
+    public Func<string, string?>? VolumeIdOf { get; init; }
+
     public ISourceSnapshotProvider? Snapshots { get; init; }
 
     public IRecycler? Recycler { get; init; }
@@ -34,6 +39,9 @@ public sealed class SyncRunOptions
     public PauseGate? Pause { get; init; }
 
     public IRunLog? Log { get; init; }
+
+    /// <summary>Eigene Änderungen des Laufs (vollständige Pfade), z. B. <see cref="SyncWatcher.NoteOwnWrite"/>.</summary>
+    public Action<string>? OwnWrite { get; init; }
 }
 
 /// <summary>
@@ -52,6 +60,24 @@ public sealed class SyncEngine
 
     private string Resolve(string path, string? volumeId) =>
         SyncPaths.NormalizeRoot(_o.ResolvePath != null && !string.IsNullOrEmpty(path) ? _o.ResolvePath(path, volumeId) : path);
+
+    /// <summary>
+    /// Volume-ID gemerkt, aber hinter dem aufgelösten Pfad steckt ein anderes Laufwerk (oder keins)? Fehlt das gemerkte
+    /// Laufwerk, bleibt der Pfad beim alten Buchstaben – den kann inzwischen ein anderes Laufwerk haben. Ohne diese Prüfung
+    /// würde dorthin abgeglichen (bei Zwei-Wege sogar mit dem Stand des richtigen Laufwerks).
+    /// </summary>
+    private bool WrongVolume(string resolved, string? volumeId)
+    {
+        if (string.IsNullOrEmpty(volumeId) || resolved.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+        return !SyncPaths.SameVolumeId((_o.VolumeIdOf ?? SyncPaths.VolumeIdOf)(resolved), volumeId);
+    }
+
+    private static string DriveNotConnected(string path, bool isSource)
+    {
+        string what = isSource ? L.T("der Quelle", "of the source") : L.T("des Ziels", "of the target");
+        return L.T($"Laufwerk {what} nicht angeschlossen: {path} – unter diesem Buchstaben ist ein anderes oder kein Laufwerk. Ist es doch das richtige, die Aufgabe einmal öffnen und speichern.",
+                   $"Drive {what} not connected: {path} – this letter belongs to a different drive or none. If it is the right drive, open and save the job once.");
+    }
 
     /// <summary>Alle Paare einer Aufgabe scannen und vergleichen (ändert nichts).</summary>
     public async Task<SyncJobPlan> PlanAsync(BackupJob job, IRunLog? log = null, IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default)
@@ -81,6 +107,16 @@ public sealed class SyncEngine
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException)
         {
             return Invalid(pairIndex, s.Mode, pair.Source, pair.Target, L.T($"Ungültiger Ordner: {ex.Message}", $"Invalid folder: {ex.Message}"));
+        }
+
+        // gemerktes Laufwerk (USB) nicht da, Buchstabe gehört einem anderen: Fehler, nie das falsche Laufwerk abgleichen
+        bool srcWrong = WrongVolume(src, pair.SourceVolumeId), dstWrong = WrongVolume(dst, pair.TargetVolumeId);
+        if (srcWrong || dstWrong)
+        {
+            string error = srcWrong ? DriveNotConnected(src, isSource: true) : DriveNotConnected(dst, isSource: false);
+            if (srcWrong && dstWrong) error += "\n" + DriveNotConnected(dst, isSource: false);
+            log.Error(error);
+            return new SyncPlan(pairIndex, s.Mode, new ScanTree(src), new ScanTree(dst)) { SourceMissing = srcWrong, TargetMissing = dstWrong, Error = error };
         }
 
         // gleiche oder (bei Zwei-Wege) ineinander liegende Ordner: nie abgleichen
@@ -123,15 +159,18 @@ public sealed class SyncEngine
             rightKey = SyncState.SideKey(dst, pair.TargetVolumeId);
             state = SyncState.Load(statePath, leftKey, rightKey, log, out bool damaged);
             if (damaged)
-                log.Warn(L.T("Abgleich-Stand beschädigt – dieser Lauf vereinigt nur und löscht nichts.", "Sync state damaged – this run only merges and deletes nothing."));
+                log.Warn(L.T("Abgleich-Stand beschädigt – dieser Lauf vereinigt nur und löscht nichts; überschriebene ältere Fassungen kommen in den Versionsordner.",
+                             "Sync state damaged – this run only merges and deletes nothing; overwritten older versions go to the version folder."));
         }
 
-        IReadOnlySet<long>? differs = null;
+        IReadOnlySet<long>? differs = null, unknown = null;
         if (s.Compare == CompareMethod.Content && left.RootState == ScanRootState.Ok && right.RootState == ScanRootState.Ok)
         {
             var candidates = SyncPlanner.FindContentCandidates(left, right, filter);
             int par = SyncPaths.IsNetwork(src) || SyncPaths.IsNetwork(dst) ? 4 : _o.IsRotational != null && (_o.IsRotational(src) || _o.IsRotational(dst)) ? 1 : 4;
-            differs = await Task.Run(() => ContentComparer.FindDifferences(left, right, candidates, par, progress, pause, ct), ct).ConfigureAwait(false);
+            var unreadable = new HashSet<long>();
+            differs = await Task.Run(() => ContentComparer.FindDifferences(left, right, candidates, par, progress, pause, ct, unreadable), ct).ConfigureAwait(false);
+            unknown = unreadable;
         }
 
         var plan = SyncPlanner.Plan(left, right, s, new SyncPlanInput
@@ -140,6 +179,7 @@ public sealed class SyncEngine
             Filter = filter,
             State = state,
             ContentDiffers = differs,
+            ContentUnknown = unknown,
             TargetVolumeAvailable = SyncPaths.VolumeAvailable(dst),
         });
         if (twoWay)
@@ -153,7 +193,12 @@ public sealed class SyncEngine
         else
         {
             log.Info(L.T($"Vergleich {src} → {dst}: {plan.Summary()}", $"Compared {src} → {dst}: {plan.Summary()}"));
-            if (plan.FirstTwoWayRun) log.Info(L.T("Erster Zwei-Wege-Abgleich: beide Seiten werden vereinigt, nichts wird gelöscht.", "First two-way sync: both sides are merged, nothing is deleted."));
+            if (plan.FirstTwoWayRun)
+                log.Info(s.Conflicts == ConflictPolicy.KeepBoth
+                    ? L.T("Erster Zwei-Wege-Abgleich: beide Seiten werden vereinigt, nichts wird gelöscht. Unterscheidet sich eine Datei, bleiben beide Fassungen erhalten.",
+                          "First two-way sync: both sides are merged, nothing is deleted. If a file differs, both versions are kept.")
+                    : L.T("Erster Zwei-Wege-Abgleich: beide Seiten werden vereinigt, nichts wird gelöscht. Unterscheidet sich eine Datei, gewinnt die neuere Fassung; die ältere kommt in den Versionsordner.",
+                          "First two-way sync: both sides are merged, nothing is deleted. If a file differs, the newer version wins; the older one goes to the version folder."));
             foreach (var w in plan.Warnings.Take(100)) log.Warn(w);
             if (plan.WarningCount > 100) log.Warn(L.T($"… und {plan.WarningCount - 100} weitere Hinweise.", $"… and {plan.WarningCount - 100} more notes."));
             if (plan.SuspiciousEmptySource)
@@ -236,6 +281,7 @@ public sealed class SyncEngine
                     IsRotational = _o.IsRotational,
                     MachineName = _o.MachineName,
                     PairCount = s.Pairs.Count,
+                    OwnWrite = options.OwnWrite,
                 }, ct).ConfigureAwait(false);
             }
             if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
@@ -251,12 +297,21 @@ public sealed class SyncEngine
     {
         var s = job.Sync ?? throw new ArgumentException(nameof(job));
         var roots = new List<string>();
-        foreach (var p in s.Pairs)
+        var versionRoots = new List<string>();
+        bool twoWay = s.Mode == SyncMode.TwoWay;
+        for (int i = 0; i < s.Pairs.Count; i++)
         {
-            roots.Add(Resolve(p.Source, p.SourceVolumeId));
-            if (s.Mode == SyncMode.TwoWay) roots.Add(Resolve(p.Target, p.TargetVolumeId));
+            var p = s.Pairs[i];
+            string src = Resolve(p.Source, p.SourceVolumeId), dst = Resolve(p.Target, p.TargetVolumeId);
+            // auch ein gerade fehlendes Laufwerk beobachten: der Beobachter verbindet sich, sobald es wieder da ist
+            // (ein Abgleich auf ein falsches Laufwerk scheitert ohnehin beim Planen)
+            roots.Add(src);
+            if (twoWay) roots.Add(dst);
+            // eigene Versionen (auch frei benannte Versionsordner) sind keine Änderungen des Benutzers
+            versionRoots.Add(SyncVersions.RootFor(src, s.VersionFolder, i, s.Pairs.Count, twoWay, true));
+            versionRoots.Add(SyncVersions.RootFor(dst, s.VersionFolder, i, s.Pairs.Count, twoWay, false));
         }
-        return new SyncWatcher(roots, TimeSpan.FromSeconds(Math.Max(1, job.Schedule.RealTimeDelaySeconds)), onChanges, log);
+        return new SyncWatcher(roots, TimeSpan.FromSeconds(Math.Max(1, job.Schedule.RealTimeDelaySeconds)), onChanges, log, ignoredFolders: versionRoots);
     }
 
     /// <summary>Versionen aller Paare nach den Aufbewahrungsregeln aufräumen (auch ohne Abgleich aufrufbar).</summary>
@@ -269,8 +324,15 @@ public sealed class SyncEngine
         for (int i = 0; i < s.Pairs.Count; i++)
         {
             var p = s.Pairs[i];
-            var roots = new List<string> { SyncVersions.RootFor(Resolve(p.Target, p.TargetVolumeId), s.VersionFolder, i, s.Pairs.Count, s.Mode == SyncMode.TwoWay, false) };
-            if (s.Mode == SyncMode.TwoWay) roots.Add(SyncVersions.RootFor(Resolve(p.Source, p.SourceVolumeId), s.VersionFolder, i, s.Pairs.Count, true, true));
+            // nie auf einem fremden Laufwerk aufräumen, das gerade den gemerkten Buchstaben hat
+            var roots = new List<string>();
+            string dst = Resolve(p.Target, p.TargetVolumeId);
+            if (!WrongVolume(dst, p.TargetVolumeId)) roots.Add(SyncVersions.RootFor(dst, s.VersionFolder, i, s.Pairs.Count, s.Mode == SyncMode.TwoWay, false));
+            if (s.Mode == SyncMode.TwoWay)
+            {
+                string src = Resolve(p.Source, p.SourceVolumeId);
+                if (!WrongVolume(src, p.SourceVolumeId)) roots.Add(SyncVersions.RootFor(src, s.VersionFolder, i, s.Pairs.Count, true, true));
+            }
             foreach (var root in roots)
             {
                 if (!done.Add(root)) continue;

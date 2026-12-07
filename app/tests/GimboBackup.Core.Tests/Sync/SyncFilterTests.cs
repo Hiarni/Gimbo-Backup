@@ -62,6 +62,19 @@ public class SyncFilterTests
     }
 
     [Fact]
+    public void LeadingBackslash_AnchorsToRoot()
+    {
+        var f = SyncFilter.Create(new FilterSet { Exclude = { "\\Temp", "/Cache/", "Logs\\" }, SkipJunk = false });
+        Assert.True(f.ExcludedByName("", "Temp", true));
+        Assert.True(f.ExcludedByName("", "Temp", false));
+        Assert.False(f.ExcludedByName("Projekt", "Temp", true)); // nur in der Wurzel
+        Assert.True(f.ExcludedByName("", "Cache", true));
+        Assert.False(f.ExcludedByName("x", "Cache", true));
+        Assert.False(f.ExcludedByName("", "Cache", false));      // „\“ am Ende = nur Ordner
+        Assert.True(f.ExcludedByName("x\\y", "Logs", true));     // ohne „\“ vorn: jede Tiefe
+    }
+
+    [Fact]
     public void Includes()
     {
         var f = SyncFilter.Create(new FilterSet { Include = { "*.jpg", "Dokumente\\" } });

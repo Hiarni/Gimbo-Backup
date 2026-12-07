@@ -184,8 +184,13 @@ public static class ContentComparer
 {
     private const int BlockSize = 1024 * 1024;
 
-    /// <summary>true = gleicher Inhalt. Lesefehler gelten als „verschieden“ (dann wird kopiert und der Fehler gemeldet).</summary>
-    public static bool SameContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null)
+    /// <summary>true = gleicher Inhalt. Lesefehler gelten als „verschieden“ (für Prüfungen nach dem Kopieren und vor dem
+    /// Verschieben: dann wird nichts als gleich angenommen).</summary>
+    public static bool SameContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null) =>
+        CompareContent(pathA, pathB, ct, pause) == true;
+
+    /// <summary>true = gleicher Inhalt, false = verschieden, null = nicht lesbar (unbekannt).</summary>
+    public static bool? CompareContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null)
     {
         byte[] a = ArrayPool<byte>.Shared.Rent(BlockSize), b = ArrayPool<byte>.Shared.Rent(BlockSize);
         try
@@ -210,7 +215,7 @@ public static class ContentComparer
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
         finally
         {
@@ -274,10 +279,11 @@ public static class ContentComparer
 
     /// <summary>
     /// Alle Kandidaten vergleichen (parallel begrenzt) und die verschiedenen als Schlüssel für
-    /// <see cref="SyncPlanInput.ContentDiffers"/> liefern.
+    /// <see cref="SyncPlanInput.ContentDiffers"/> liefern. Nicht lesbare Paare kommen nach <paramref name="unreadable"/>
+    /// (für <see cref="SyncPlanInput.ContentUnknown"/>), nicht zu den verschiedenen.
     /// </summary>
     public static HashSet<long> FindDifferences(ScanTree left, ScanTree right, IReadOnlyList<(int Left, int Right)> pairs, int parallelism,
-        IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default)
+        IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default, HashSet<long>? unreadable = null)
     {
         var differs = new HashSet<long>();
         if (pairs.Count == 0) return differs;
@@ -289,8 +295,14 @@ public static class ContentComparer
         Parallel.ForEach(pairs, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallelism), CancellationToken = ct }, p =>
         {
             string a = left.FullPath(p.Left), b = right.FullPath(p.Right);
-            if (!SameContent(a, b, ct, pause))
+            bool? same = CompareContent(a, b, ct, pause);
+            if (same == false)
                 lock (differs) differs.Add(SyncPlanner.ContentKey(p.Left, p.Right));
+            else if (same == null)
+            {
+                var set = unreadable ?? differs; // ohne eigene Liste wie bisher als „verschieden“
+                lock (set) set.Add(SyncPlanner.ContentKey(p.Left, p.Right));
+            }
             long d = Interlocked.Add(ref done, left[p.Left].Size);
             long n = Interlocked.Increment(ref items);
             long now = clock.ElapsedMilliseconds;

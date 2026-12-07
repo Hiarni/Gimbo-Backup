@@ -34,7 +34,8 @@ internal static class JobPaths
 
     /// <summary>
     /// Pfad am aktuellen Ort: Hat das Laufwerk mit der gemerkten Volume-ID inzwischen einen anderen Buchstaben (USB-Platte),
-    /// wird der Pfad darauf umgeschrieben. Ohne ID oder wenn das Laufwerk fehlt: unverändert.
+    /// wird der Pfad darauf umgeschrieben. Ohne ID oder wenn das Laufwerk fehlt: unverändert – den alten Buchstaben kann dann ein
+    /// anderes Laufwerk haben. Der Ordner-Abgleich prüft deshalb danach die Volume-ID (SyncEngine) und meldet „nicht angeschlossen“.
     /// </summary>
     public static string Resolve(string path, string? volumeId)
     {

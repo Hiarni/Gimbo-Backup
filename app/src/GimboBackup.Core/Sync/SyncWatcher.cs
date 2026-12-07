@@ -43,9 +43,22 @@ public sealed class SyncWatcher : IDisposable
     private bool _running;
     private bool _disposed;
 
+    /// <summary>Höchstzahl gemerkter eigener Pfade (darüber zählen weitere eigene Änderungen wie fremde: höchstens ein Lauf zu viel).</summary>
+    private const int MaxOwn = 200_000;
+
+    /// <summary>Nachlauf: so lange nach der letzten eigenen Änderung bzw. dem Laufende gelten Meldungen dazu noch als eigene.</summary>
+    private static readonly TimeSpan OwnGrace = TimeSpan.FromSeconds(3);
+
+    private readonly HashSet<string> _own = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _ownUntil;
+    private readonly string[] _ignored;
+
+    /// <param name="ignoredFolders">Ordner, deren Änderungen nie zählen (eigene Versionsordner, auch frei benannte).</param>
     public SyncWatcher(IEnumerable<string> roots, TimeSpan delay, Func<SyncWatchBatch, Task> onChanges, IRunLog? log = null,
-        TimeSpan? maxDelay = null, TimeSpan? retryInterval = null)
+        TimeSpan? maxDelay = null, TimeSpan? retryInterval = null, IEnumerable<string>? ignoredFolders = null)
     {
+        _ignored = (ignoredFolders ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => Key(SyncPaths.NormalizeRoot(f)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         _roots = roots.Select(SyncPaths.NormalizeRoot).Distinct(StringComparer.OrdinalIgnoreCase).Select(r => new Root(r)).ToList();
         _delay = delay < TimeSpan.FromMilliseconds(50) ? TimeSpan.FromMilliseconds(50) : delay;
         _maxDelay = maxDelay ?? TimeSpan.FromTicks(Math.Max(_delay.Ticks * 10, TimeSpan.FromMinutes(5).Ticks));
@@ -132,14 +145,56 @@ public sealed class SyncWatcher : IDisposable
         }
     }
 
+    /// <summary>
+    /// Eigene Änderung des Abgleichs melden (vor dem Schreiben; <see cref="SyncRunOptions.OwnWrite"/>). Meldungen zu diesem Pfad
+    /// (und zum Ordner darüber) zählen während des Laufs und kurz danach nicht als Änderung des Benutzers – sonst löste jeder
+    /// Echtzeit-Abgleich mit seinen eigenen Kopien gleich den nächsten aus.
+    /// </summary>
+    public void NoteOwnWrite(string fullPath)
+    {
+        if (string.IsNullOrEmpty(fullPath)) return;
+        string p = Key(fullPath);
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _ownUntil = DateTime.UtcNow + OwnGrace;
+            if (_own.Count >= MaxOwn) return;
+            _own.Add(p);
+            int i = p.LastIndexOf('\\');
+            if (i > 0) _own.Add(p[..i]);
+        }
+    }
+
+    private static string Key(string path) => SyncPaths.Plain(path).TrimEnd('\\');
+
+    private bool InIgnoredFolder(string path)
+    {
+        foreach (var f in _ignored)
+            if (path.StartsWith(f, StringComparison.OrdinalIgnoreCase) && (path.Length == f.Length || path[f.Length] == '\\')) return true;
+        return false;
+    }
+
     private void OnEvent(string fullPath)
     {
         // eigene Zwischendateien und Versionen sind keine Änderungen des Benutzers
         if (fullPath.EndsWith(SyncPaths.TempSuffix, StringComparison.OrdinalIgnoreCase)) return;
         if (fullPath.Contains("\\" + SyncPaths.VersionFolderName, StringComparison.OrdinalIgnoreCase)) return;
+        if (fullPath.EndsWith("\\" + SyncVersions.MarkerName, StringComparison.OrdinalIgnoreCase)) return;
+        if (_ignored.Length > 0 && InIgnoredFolder(Key(fullPath))) return;
         lock (_lock)
         {
             if (_disposed) return;
+            if (_own.Count > 0)
+            {
+                if (_running || DateTime.UtcNow < _ownUntil)
+                {
+                    if (_own.Contains(Key(fullPath))) return;
+                }
+                else
+                {
+                    _own.Clear();
+                }
+            }
             if (_pending.Count < MaxPaths) _pending.Add(fullPath);
             else _fullRescan = true;
             Schedule();
@@ -228,6 +283,7 @@ public sealed class SyncWatcher : IDisposable
             _fullRescan = false;
             _firstPending = null;
             _running = true;
+            _own.Clear(); // Pfade des vorigen Laufs
         }
         Task t;
         try { t = _onChanges(batch); }
@@ -238,6 +294,7 @@ public sealed class SyncWatcher : IDisposable
             lock (_lock)
             {
                 _running = false;
+                _ownUntil = DateTime.UtcNow + OwnGrace; // verspätete Meldungen der eigenen Änderungen
                 if (_pending.Count > 0 || _fullRescan) Schedule(); // während des Laufs Geändertes
             }
         }, TaskScheduler.Default);

@@ -125,6 +125,9 @@ public sealed class AutoTriggers : IDisposable
         private readonly object _lock = new();
         private HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Versionsordner der Aufgabe (vollständige Pfade); Änderungen darin lösen nichts aus.</summary>
+        private readonly List<string> _versionRoots = new();
+
         /// <summary>Puffer übergelaufen oder Beobachter neu: alles vergleichen statt nur der gemeldeten Pfade.</summary>
         private bool _full = true;
 
@@ -142,10 +145,23 @@ public sealed class AutoTriggers : IDisposable
             _quiet.Tick += (_, _) => Fire();
             // Quellen beobachten, bei Zwei-Wege auch die Ziele; gewechselte Laufwerksbuchstaben (USB) über die Volume-ID auflösen
             var roots = new List<string>();
-            foreach (var p in job.Sync.Pairs)
+            bool twoWay = job.Sync.Mode == SyncMode.TwoWay;
+            for (int i = 0; i < job.Sync.Pairs.Count; i++)
             {
-                roots.Add(JobPaths.Resolve(p.Source, p.SourceVolumeId));
-                if (job.Sync.Mode == SyncMode.TwoWay) roots.Add(JobPaths.Resolve(p.Target, p.TargetVolumeId));
+                var p = job.Sync.Pairs[i];
+                string src = JobPaths.Resolve(p.Source, p.SourceVolumeId), dst = JobPaths.Resolve(p.Target, p.TargetVolumeId);
+                roots.Add(src);
+                if (twoWay) roots.Add(dst);
+                // eigene Versionsordner (auch frei benannte) sind keine Änderungen des Benutzers
+                try
+                {
+                    _versionRoots.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(src, job.Sync.VersionFolder, i, job.Sync.Pairs.Count, twoWay, true).TrimEnd('\\'));
+                    _versionRoots.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(dst, job.Sync.VersionFolder, i, job.Sync.Pairs.Count, twoWay, false).TrimEnd('\\'));
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    // leerer oder ungültiger Ordner: dann gibt es dort auch keine Versionen
+                }
             }
             foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -184,10 +200,11 @@ public sealed class AutoTriggers : IDisposable
             _quiet.Start();
         }
 
-        private static bool Ignored(string path) =>
+        private bool Ignored(string path) =>
             path.Contains(@"\.gimbo-versionen", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".gimbo-tmp", StringComparison.OrdinalIgnoreCase)
-            || path.Contains(@"\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase);
+            || path.Contains(@"\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
+            || _versionRoots.Any(v => path.StartsWith(v, StringComparison.OrdinalIgnoreCase) && (path.Length == v.Length || path[v.Length] == '\\'));
 
         private void Add(string path)
         {

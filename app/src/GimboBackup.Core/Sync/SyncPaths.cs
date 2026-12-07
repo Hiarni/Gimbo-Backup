@@ -102,6 +102,24 @@ public static class SyncPaths
         catch { return false; }
     }
 
+    /// <summary>Volume-ID („\\?\Volume{…}\“) des Laufwerks, dessen Wurzel (Buchstabe) der Pfad hat; null, wenn es fehlt oder keine
+    /// hat (Netzwerk). Gleiche Abfrage wie beim Merken der ID in der Aufgabe.</summary>
+    public static unsafe string? VolumeIdOf(string fullPath)
+    {
+        string p = Plain(fullPath);
+        if (p.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+        string? root = Path.GetPathRoot(p);
+        if (string.IsNullOrEmpty(root)) return null;
+        if (!root.EndsWith('\\')) root += "\\";
+        char* buf = stackalloc char[128];
+        try { return Disks.Native.GetVolumeNameForVolumeMountPoint(root, buf, 128) ? new string(buf) : null; }
+        catch { return null; }
+    }
+
+    /// <summary>Gleiche Volume-ID (abschließender Trenner und Groß-/Kleinschreibung egal)?</summary>
+    public static bool SameVolumeId(string? a, string? b) =>
+        a != null && b != null && string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Kennung eines Ordners (Datenträger-Seriennummer + Datei-Index), um Aliase zu erkennen (Netzlaufwerk,
     /// subst, Verknüpfung auf denselben Ordner). null, wenn nicht ermittelbar.</summary>
     internal static (uint Volume, ulong Index)? FolderIdentity(string fullPath)

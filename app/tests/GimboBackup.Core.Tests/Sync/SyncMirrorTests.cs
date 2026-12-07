@@ -130,6 +130,52 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task CaseRenameAndChangedContent_KeepsNewName()
+    {
+        Write(Src, "Bericht.TXT", "neue Fassung", T0.AddHours(1));
+        Write(Dst, "bericht.txt", "alt");
+        foreach (var deletion in new[] { DeletionHandling.Versioning, DeletionHandling.Permanent })
+        {
+            var r = await RunAsync(Job(SyncMode.Mirror, s => s.Deletion = deletion));
+            Assert.Equal(RunOutcome.Success, r.Outcome);
+            var names = Directory.GetFiles(Dst).Select(Path.GetFileName).ToList();
+            Assert.Equal(["Bericht.TXT"], names);
+            Assert.Equal("neue Fassung", Read(Dst, "Bericht.TXT"));
+            // zweiter Durchgang: wieder alter Name und alter Inhalt
+            File.Move(P(Dst, "Bericht.TXT"), P(Dst, "bericht.txt"));
+            Write(Dst, "bericht.txt", "alt");
+        }
+    }
+
+    [Fact]
+    public async Task FoldersEndingInDotOrSpace_AreCreated()
+    {
+        Write(Src, "ordner.\\a.txt", "a");
+        Directory.CreateDirectory(SyncPaths.Long(P(Src, "leer ")));
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("a", Read(Dst, "ordner.\\a.txt"));
+        Assert.True(DirExists(Dst, "leer "));
+        Assert.False(DirExists(Dst, "ordner"));
+        Assert.False(DirExists(Dst, "leer"));
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(Job(SyncMode.Mirror))).Outcome);
+    }
+
+    [Fact]
+    public async Task FolderReplacesFile_WithLookalikeInside_Converges()
+    {
+        // „daten“ war eine Datei, jetzt ein Ordner mit einer gleich großen, gleich alten Datei gleichen Namens darin
+        Write(Dst, "daten", "1234567890");
+        Write(Src, "daten\\daten", "1234567890");
+        var c = File.GetCreationTimeUtc(P(Dst, "daten"));
+        File.SetCreationTimeUtc(P(Src, "daten\\daten"), c);
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("1234567890", Read(Dst, "daten\\daten"));
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(Job(SyncMode.Mirror))).Outcome);
+    }
+
+    [Fact]
     public async Task MoveDetection_RenamedFolderIsMovedNotCopied()
     {
         WriteBytes(Src, "Urlaub 2024\\a.jpg", 50_000, 1);

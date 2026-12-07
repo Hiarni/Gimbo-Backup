@@ -76,6 +76,58 @@ public class SyncWatcherTests : SyncTestBase
         Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal("sofort", Read(Dst, "live.txt"));
     }
+
+    [Fact]
+    public async Task OwnWritesAndCustomVersionFolder_DoNotTrigger()
+    {
+        string vroot = P(Src, "Versionen");
+        Directory.CreateDirectory(vroot);
+        var batches = new ConcurrentQueue<SyncWatchBatch>();
+        var got = new SemaphoreSlim(0);
+        using var w = new SyncWatcher([Src], TimeSpan.FromMilliseconds(200), b =>
+        {
+            batches.Enqueue(b);
+            got.Release();
+            return Task.CompletedTask;
+        }, ignoredFolders: [vroot]);
+        w.Start();
+        w.NoteOwnWrite(P(Src, "eigen.txt"));
+        Write(Src, "eigen.txt", "vom Abgleich");
+        Write(vroot, "a 2025-01-01 120000.txt", "Version");
+        Assert.False(await got.WaitAsync(TimeSpan.FromMilliseconds(1000)));
+        Write(Src, "benutzer.txt", "x");
+        Assert.True(await got.WaitAsync(TimeSpan.FromSeconds(5)));
+        var all = batches.SelectMany(b => b.Paths).ToList();
+        Assert.Contains(all, p => p.EndsWith("benutzer.txt"));
+        Assert.DoesNotContain(all, p => p.EndsWith("eigen.txt") || p.Contains("Versionen"));
+    }
+
+    [Fact]
+    public async Task EngineWatcher_TwoWay_OwnCopiesDoNotRetrigger()
+    {
+        var job = Job(SyncMode.TwoWay);
+        job.Schedule.Kind = TriggerKind.RealTime;
+        job.Schedule.RealTimeDelaySeconds = 1;
+        var engine = Engine();
+        int runs = 0;
+        var done = new SemaphoreSlim(0);
+        SyncWatcher? w = null;
+        w = engine.CreateWatcher(job, async _ =>
+        {
+            await engine.RunAsync(job, null, new SyncRunOptions { Log = Log, OwnWrite = w!.NoteOwnWrite });
+            Interlocked.Increment(ref runs);
+            done.Release();
+        }, Log);
+        using (w)
+        {
+            w.Start();
+            Write(Src, "live.txt", "sofort");
+            Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal("sofort", Read(Dst, "live.txt"));
+            await Task.Delay(2500);
+            Assert.Equal(1, Volatile.Read(ref runs)); // die eigene Kopie rechts löst keinen zweiten Lauf aus
+        }
+    }
 }
 
 [Collection("SyncPerformance")]

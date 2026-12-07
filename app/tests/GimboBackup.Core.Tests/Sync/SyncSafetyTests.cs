@@ -228,6 +228,7 @@ public class SyncSafetyTests : SyncTestBase
         Write(root, $"docs\\bericht {now:yyyy-MM-dd HHmmss} (2).docx", "v2");
         Write(root, $"anderes {now.AddDays(-100):yyyy-MM-dd HHmmss}", "ohne endung");
         Write(root, "fremde datei.txt", "bleibt");
+        Write(root, SyncVersions.MarkerName, ""); // vom Abgleich angelegter Versionsordner
         Directory.CreateDirectory(P(root, "leer\\ordner"));
 
         var r = SyncVersions.Cleanup(root, keepDays: 45, keepCount: 3, nowLocal: now);
@@ -238,6 +239,86 @@ public class SyncSafetyTests : SyncTestBase
         Assert.DoesNotContain(left, f => f.StartsWith("anderes"));
         Assert.Equal(5, r.FilesRemoved);
         Assert.False(DirExists(root, "leer"));
+    }
+
+    [Fact]
+    public void VersionCleanup_ForeignFolder_IsNotTouched()
+    {
+        // frei gewählter, schon vorhandener Ordner mit eigenen Dateien des Benutzers (Name sieht zufällig wie eine Version aus)
+        string root = P(Base, "archiv");
+        var now = new DateTime(2025, 6, 1, 12, 0, 0);
+        Write(root, $"foto {now.AddDays(-400):yyyy-MM-dd HHmmss}.jpg", "urlaub");
+        Write(root, "notizen.txt", "privat");
+        var r = SyncVersions.Cleanup(root, keepDays: 30, keepCount: 0, nowLocal: now, log: Log);
+        Assert.Equal(0, r.FilesRemoved);
+        Assert.Equal(2, Files(root).Count);
+        Assert.Contains(Log.Lines, l => l.Level == LogLevel.Warning);
+
+        // ein älterer, selbst angelegter Ordner nur mit Versionen (noch ohne Merkdatei) wird weiter aufgeräumt
+        string own = P(Base, "versionen-alt");
+        Write(own, $"a {now.AddDays(-400):yyyy-MM-dd HHmmss}.txt", "alt");
+        Write(own, $"a {now.AddDays(-1):yyyy-MM-dd HHmmss}.txt", "neu");
+        var r2 = SyncVersions.Cleanup(own, keepDays: 30, keepCount: 0, nowLocal: now);
+        Assert.Equal(1, r2.FilesRemoved);
+        Assert.True(Exists(own, SyncVersions.MarkerName));
+
+        // Standardordner gehört immer dem Abgleich
+        string def = P(Base, "z\\" + SyncPaths.VersionFolderName);
+        Write(def, $"b {now.AddDays(-400):yyyy-MM-dd HHmmss}.txt", "alt");
+        Write(def, "fremd.txt", "x");
+        Assert.Equal(1, SyncVersions.Cleanup(def, keepDays: 30, keepCount: 0, nowLocal: now).FilesRemoved);
+    }
+
+    [Fact]
+    public async Task CustomVersionFolder_CreatedByRun_IsMarkedAndCleaned()
+    {
+        string vroot = P(Base, "meine-versionen");
+        var job = Job(SyncMode.Mirror, s => { s.VersionFolder = vroot; s.VersionKeepCount = 1; s.VersionKeepDays = 0; });
+        for (int i = 0; i < 3; i++)
+        {
+            Write(Src, "a.txt", $"fassung {i}", T0.AddHours(i + 1));
+            var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler() });
+            var plan = await engine.PlanAsync(job, Log);
+            var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler(), StampLocal = new DateTime(2025, 1, 1).AddMinutes(i) });
+            Assert.Equal(RunOutcome.Success, r.Outcome);
+        }
+        Assert.True(Exists(vroot, SyncVersions.MarkerName));
+        Assert.Single(Files(vroot), f => f.StartsWith("a "));
+    }
+
+    [Fact]
+    public async Task VolumeIdMismatch_FailsAndTouchesNothing()
+    {
+        Write(Src, "a.txt", "a");
+        Write(Dst, "fremd.txt", "gehört einem anderen Laufwerk");
+        foreach (var mode in new[] { SyncMode.Mirror, SyncMode.TwoWay })
+        {
+            var job = Job(mode);
+            job.Sync!.Pairs[0].TargetVolumeId = @"\\?\Volume{11111111-1111-1111-1111-111111111111}\";
+            // unter dem Buchstaben steckt ein anderes Laufwerk
+            var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler(), VolumeIdOf = _ => @"\\?\Volume{22222222-2222-2222-2222-222222222222}\" });
+            var plan = await engine.PlanAsync(job, Log);
+            Assert.True(plan.Pairs[0].TargetMissing);
+            Assert.False(plan.Pairs[0].SourceMissing);
+            var r = await RunAsync(job, engine, confirm: true);
+            Assert.Equal(RunOutcome.Failed, r.Outcome);
+            Assert.Equal(["fremd.txt"], Files(Dst));
+            Assert.False(File.Exists(SyncState.PathFor(StateDir, job.Id, 0)));
+
+            // Quelle auf dem falschen Laufwerk ebenso
+            job.Sync.Pairs[0].TargetVolumeId = null;
+            job.Sync.Pairs[0].SourceVolumeId = @"\\?\Volume{11111111-1111-1111-1111-111111111111}\";
+            var p2 = await engine.PlanAsync(job, Log);
+            Assert.True(p2.Pairs[0].SourceMissing);
+            Assert.Equal(["fremd.txt"], Files(Dst));
+        }
+
+        // richtiges Laufwerk (ID passt, auch ohne abschließenden Trenner): läuft
+        var ok = Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0);
+        ok.Sync!.Pairs[0].TargetVolumeId = @"\\?\Volume{11111111-1111-1111-1111-111111111111}";
+        var okEngine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler(), VolumeIdOf = _ => @"\\?\Volume{11111111-1111-1111-1111-111111111111}\" });
+        Assert.Equal(RunOutcome.Success, (await RunAsync(ok, okEngine, confirm: true)).Outcome);
+        Assert.Equal(["a.txt"], Files(Dst));
     }
 
     [Fact]

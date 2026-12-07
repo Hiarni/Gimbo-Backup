@@ -11,7 +11,8 @@ namespace GimboBackup.Core.Sync;
 /// alte Datei beim Spiegeln gelöscht.</item>
 /// </list>
 /// Muster: <c>*</c> = beliebig viele Zeichen (auch über Ordnergrenzen), <c>?</c> = genau ein Zeichen (kein „\“).
-/// „\“ am Ende = nur Ordner. Muster ohne „\“ gelten für den Namen in jeder Tiefe, Muster mit „\“ für den Pfad ab der Wurzel.
+/// „\“ am Ende = nur Ordner. Muster ohne „\“ gelten für den Namen in jeder Tiefe, Muster mit „\“ (auch nur am Anfang, z. B.
+/// „\Temp“) für den Pfad ab der Wurzel.
 /// Ein ausgeschlossener Ordner schließt alles darin aus; ein eingeschlossener Ordner schließt alles darin ein.
 /// </summary>
 public sealed class SyncFilter
@@ -128,9 +129,11 @@ public sealed class SyncFilter
             if (string.IsNullOrWhiteSpace(raw)) continue;
             string p = raw.Trim().Replace('/', '\\');
             bool dirOnly = p.EndsWith('\\');
+            // „\“ am Anfang (oder innen) bindet an die Wurzel – vor dem Kürzen bestimmen, sonst gälte „\Temp“ in jeder Tiefe
+            bool anchored = p.TrimEnd('\\').Contains('\\');
             p = p.Trim('\\');
             if (p.Length == 0) continue;
-            list.Add(new Pattern(p, dirOnly, p.Contains('\\')));
+            list.Add(new Pattern(p, dirOnly, anchored));
         }
         return list.ToArray();
     }
