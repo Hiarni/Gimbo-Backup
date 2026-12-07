@@ -481,7 +481,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
         Time = ScheduleMath.TimeOf(new JobSchedule { Time = Time }).ToString("HH:mm", CultureInfo.InvariantCulture),
         Days = Days.Where(d => d.IsChecked).Select(d => d.DayOfWeek).Order().ToList(),
         MonthDay = Math.Clamp(MonthDay, 1, 28),
-        IntervalHours = Math.Clamp(IntervalHours, 1, 168),
+        IntervalHours = Math.Clamp(IntervalHours, ScheduleMath.MinIntervalHours, ScheduleMath.MaxIntervalHours),
         IdleMinutes = Math.Clamp(IdleMinutes, 1, 240),
         MinHoursBetween = Math.Clamp(MinHoursBetween, 0, 744),
         RealTimeDelaySeconds = Math.Clamp(RealTimeDelaySeconds, 2, 3600),

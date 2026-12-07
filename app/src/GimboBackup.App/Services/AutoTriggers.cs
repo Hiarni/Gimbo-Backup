@@ -1,6 +1,7 @@
 using System.Windows.Threading;
 using GimboBackup.App.ViewModels;
 using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
 using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.Services;
@@ -242,7 +243,21 @@ public sealed class AutoTriggers : IDisposable
 
         private async Task RunAsync(JobViewModel job, IReadOnlyCollection<string>? paths)
         {
-            await _owner._vm.RunJobAsync(job, "realtime", paths);
+            var result = await _owner._vm.RunJobAsync(job, "realtime", paths);
+            if (result is not { Outcome: RunOutcome.Success or RunOutcome.Warning })
+            {
+                // Lauf nicht gelungen oder gar nicht gestartet: die gemeldeten Änderungen wären sonst verloren. Beim nächsten
+                // Mal alles vergleichen, nach einem Fehler (z. B. Ziel nicht angeschlossen) frühestens in fünf Minuten
+                lock (_lock) _full = true;
+                if (result is { Outcome: RunOutcome.Failed })
+                {
+                    _quiet.Stop();
+                    _quiet.Interval = TimeSpan.FromMinutes(5);
+                    _quiet.Start();
+                }
+                else if (result == null) _pending = true;
+                return;
+            }
             // während des Laufs eingegangene Änderungen gleich hinterher
             bool more;
             lock (_lock) more = _changed.Count > 0 || _full;

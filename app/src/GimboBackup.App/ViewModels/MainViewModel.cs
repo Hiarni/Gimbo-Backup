@@ -282,6 +282,17 @@ public sealed partial class MainViewModel : ObservableObject
             if (ct.IsCancellationRequested)
             {
                 j.State = JobState.Idle;
+                // Automatischer Lauf, der noch wartete und abgebrochen wurde: als Lauf vermerken, sonst stellt ihn der
+                // Zeitplan nach einer halben Minute gleich wieder in die Schlange
+                if (automatic)
+                {
+                    var cur = j.Job;
+                    cur.LastRun = DateTime.Now;
+                    cur.LastOutcome = RunOutcome.Cancelled;
+                    cur.LastSummary = L.T("Abgebrochen, bevor der Lauf begann", "Cancelled before the run began");
+                    SaveJobs();
+                    j.Refresh();
+                }
                 RunsChanged();
                 return null;
             }
@@ -354,11 +365,13 @@ public sealed partial class MainViewModel : ObservableObject
         if (log is { Errors: > 0 } && result.Outcome == RunOutcome.Success)
             result = result with { Outcome = RunOutcome.Warning };
 
-        // Ergebnis in die Aufgabe, den Verlauf und die Oberfläche
-        job.LastRun = start;
-        job.LastOutcome = result.Outcome;
-        job.LastSummary = result.Summary;
-        if (result.Outcome is RunOutcome.Success or RunOutcome.Warning) job.LastSuccess = start;
+        // Ergebnis in die Aufgabe, den Verlauf und die Oberfläche. In die aktuelle Fassung: wurde die Aufgabe während des
+        // Laufs bearbeitet, ersetzt der Editor j.Job, und das Ergebnis ginge sonst in der alten Fassung verloren
+        var current = j.Job;
+        current.LastRun = start;
+        current.LastOutcome = result.Outcome;
+        current.LastSummary = result.Summary;
+        if (result.Outcome is RunOutcome.Success or RunOutcome.Warning) current.LastSuccess = start;
         SaveJobs();
         var problems = log?.Problems.Take(10).ToList() ?? new List<string>();
         try
@@ -388,7 +401,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
         log.Info(L.T("Befehl: ", "Command: ") + command);
-        var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /c " + command, 30 * 60 * 1000), ct);
+        var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /s /c \"" + command + "\"", 30 * 60 * 1000), ct);
         if (output.Trim().Length > 0) log.Info(output.Trim());
         if (code == 0) return null;
         string err = L.T($"Befehl endete mit Code {code}", $"Command ended with code {code}");
@@ -508,8 +521,17 @@ public sealed partial class MainViewModel : ObservableObject
         await Task.WhenAll(tasks);
     }
 
+    /// <summary>Hält den PC wach, solange eine Sicherung läuft oder wartet (sonst schläft er mitten im Lauf ein).</summary>
+    private bool _keepingAwake;
+
     private void RunsChanged()
     {
+        bool awake = !Demo && Jobs.Any(j => j.IsBusy);
+        if (awake != _keepingAwake)
+        {
+            _keepingAwake = awake;
+            Services.Power.KeepAwake(awake);
+        }
         OnPropertyChanged(nameof(ActiveJobs));
         OnPropertyChanged(nameof(HasActive));
         OnPropertyChanged(nameof(AllPaused));

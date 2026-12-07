@@ -298,13 +298,25 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         string? password = null;
         if (img.Encrypt)
         {
-            password = await passwords.GetAsync(job, Interactive(c) ? ui : null);
+            // neuer Speicher: ein hier eingegebenes Kennwort gilt für immer, also zweimal abfragen
+            password = await passwords.GetAsync(job, Interactive(c) ? ui : null, confirm: !Repository.Exists(folder));
             if (password == null)
                 return RunResult.Failed(L.T("Kennwort fehlt: In der Aufgabe speichern oder von Hand starten.", "Password missing: save it in the task or start by hand."));
         }
 
         c.Progress.Report(new RunProgress(RunPhase.Prepare, 0, 0));
-        using var repo = await Task.Run(() => Store.OpenOrCreate(folder, img, password), c.Token);
+        Repository repo;
+        try
+        {
+            repo = await Task.Run(() => Store.OpenOrCreate(folder, img, password), c.Token);
+        }
+        catch (WrongPasswordException ex)
+        {
+            // falsches Kennwort nicht für die Sitzung behalten, sonst scheitert jeder weitere Lauf ohne neue Rückfrage
+            passwords.Forget(job.Id);
+            return RunResult.Failed(ex.Message);
+        }
+        using var _ = repo;
         JobPaths.WriteMarker(folder, job);
         Directory.CreateDirectory(JobPaths.WorkDir);
 
@@ -411,7 +423,7 @@ internal static class Store
         }
         catch (WrongPasswordException)
         {
-            throw new RepoException(L.T("Das Kennwort passt nicht zu dieser Sicherung.", "The password does not match this backup."));
+            throw new WrongPasswordException(L.T("Das Kennwort passt nicht zu dieser Sicherung.", "The password does not match this backup."));
         }
     }
 }
@@ -421,7 +433,8 @@ internal sealed class PasswordCache
 {
     private readonly Dictionary<Guid, string> _session = new();
 
-    public async Task<string?> GetAsync(BackupJob job, EngineUi? ui)
+    /// <param name="confirm">Neuer Speicher: das Kennwort zur Sicherheit zweimal abfragen (ein Tippfehler wäre sonst für immer).</param>
+    public async Task<string?> GetAsync(BackupJob job, EngineUi? ui, bool confirm = false)
     {
         if (Dpapi.Unprotect(job.Image.ProtectedPassword) is { Length: > 0 } saved) return saved;
         lock (_session)
@@ -429,14 +442,26 @@ internal sealed class PasswordCache
         if (ui?.AskPassword is not { } ask) return null;
         string? entered = await ask(job, L.T($"Kennwort für „{job.Name}“", $"Password for “{job.Name}”"));
         if (string.IsNullOrEmpty(entered)) return null;
-        lock (_session) _session[job.Id] = entered;
+        if (confirm)
+        {
+            string? again = await ask(job, L.T($"Kennwort für „{job.Name}“ wiederholen", $"Repeat the password for “{job.Name}”"));
+            if (again != entered) return null;
+        }
+        Remember(job.Id, entered);
         return entered;
     }
 
-    public void Forget(BackupJob job)
+    public void Remember(Guid id, string password)
     {
-        lock (_session) _session.Remove(job.Id);
+        lock (_session) _session[id] = password;
     }
+
+    public void Forget(Guid id)
+    {
+        lock (_session) _session.Remove(id);
+    }
+
+    public void Forget(BackupJob job) => Forget(job.Id);
 }
 
 /// <summary>Sicherungsstände im echten Sicherungsspeicher: auflisten, prüfen, anheften, löschen, durchsuchen, wiederherstellen.</summary>

@@ -51,6 +51,8 @@ public partial class App
     /// <summary>Für einen Lauf aus der Aufgabenplanung oder der Befehlszeile gestartet (danach leise beenden, wenn nie geöffnet).</summary>
     private bool _startedForRun;
 
+    private Engines? _engines;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -131,7 +133,7 @@ public partial class App
         RunHistory.KeepDays = () => _settings.HistoryKeepDays;
         if (!demo) _ = Task.Run(() => { try { RunHistory.Prune(); } catch { } });
 
-        var engines = Engines.Create(demo);
+        var engines = _engines = Engines.Create(demo);
         _vm = new MainViewModel(_settings, demo, engines.Executor, engines.Catalog, engines.Machine)
         {
             ExePath = ExePath,
@@ -272,10 +274,19 @@ public partial class App
     {
         if (_vm == null) return null;
         var names = _vm.Jobs.Select(j => j.Name).ToList();
-        var w = new Views.JobEditorWindow(new JobEditorViewModel(job, preset, _vm.Machine, names));
+        var model = new JobEditorViewModel(job, preset, _vm.Machine, names);
+        var w = new Views.JobEditorWindow(model);
         if (_win is { IsVisible: true }) w.Owner = _win;
         else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        return w.ShowDialog() == true ? w.Result : null;
+        if (w.ShowDialog() != true || w.Result is not { } result) return null;
+        // Kennwort, das nicht gespeichert werden soll: bis zum Beenden merken, damit der erste Lauf nicht noch einmal fragt
+        // (bzw. ohne Rückfrage scheitert, wenn er von der Aufgabenplanung kommt)
+        if (_engines?.Passwords is { } pw)
+        {
+            if (result.Kind != JobKind.Image || !result.Image.Encrypt) pw.Forget(result.Id);
+            else if (model.Password.Length > 0) pw.Remember(result.Id, model.Password);
+        }
+        return result;
     }
 
     private RestoreRequest? ChooseRestoreTarget(JobViewModel job, SnapshotRow snap, Core.Repo.SnapshotManifest manifest, PartitionRow? part)
@@ -326,6 +337,9 @@ public partial class App
     /// <summary>Das Anhalten laufender Sicherungen ist schon bestätigt (Update): Beenden/Neustart fragen nicht noch einmal.</summary>
     private bool _stopConfirmed;
 
+    /// <summary>Exitcode beim Beenden (Befehlszeile: 1, wenn ein Lauf nicht gelang).</summary>
+    private int _exitCode;
+
     public async void ExitApp()
     {
         if (_exiting) return;
@@ -351,7 +365,7 @@ public partial class App
         if (_win != null) _win.ReallyClose = true;
         _win?.Close();
         _single?.Dispose();
-        Shutdown();
+        Shutdown(_exitCode);
     }
 
     /// <summary>Alle Läufe abbrechen und höchstens 15 Sekunden warten, bis sie sauber beendet und im Verlauf stehen.</summary>
@@ -521,6 +535,8 @@ public partial class App
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Befehl nicht verstanden", "Command not understood"), cmd.Error));
             return;
         }
+        var results = new List<RunResult?>();
+        bool failed = false;
         switch (cmd.Action)
         {
             case CliAction.List:
@@ -529,7 +545,7 @@ public partial class App
                 if (startedByIt && !_windowShown) ExitApp();
                 return;
             case CliAction.RunAll:
-                await _vm.RunAllAsync(cmd.Trigger);
+                results.AddRange(await Task.WhenAll(_vm.Jobs.Where(j => j.Enabled && !j.IsBusy).Select(j => _vm.RunJobAsync(j, cmd.Trigger))));
                 break;
             case CliAction.Run:
                 var jobs = new List<JobViewModel>();
@@ -542,17 +558,28 @@ public partial class App
                         ConsoleOut.Write(msg);
                         // Aufgabe gelöscht, Eintrag der Aufgabenplanung verwaist: still aufräumen statt jedes Mal zu melden
                         if (cmd.Trigger is "schedule" or "logon") _vm.SyncWindowsTasks();
-                        else ShowNotice(new Notice(NoticeKind.Warning, L.T("Befehl nicht ausgeführt", "Command not run"), msg));
+                        else
+                        {
+                            ShowNotice(new Notice(NoticeKind.Warning, L.T("Befehl nicht ausgeführt", "Command not run"), msg));
+                            failed = true;
+                        }
                         continue;
                     }
                     jobs.Add(j);
                 }
                 // Termin der Aufgabenplanung, inzwischen schon nachgeholt (z. B. von der App selbst): nicht doppelt sichern
-                if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job.Schedule, DateTime.Now.AddMinutes(1), Last(j.Job))).ToList();
-                await Task.WhenAll(jobs.Select(j => _vm.RunJobAsync(j, cmd.Trigger)));
+                // (die Windows-Aufgabe startet manchmal ein paar Sekunden vor dem Termin: der zählt dann schon)
+                if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job.Schedule, DateTime.Now, Last(j.Job), ScheduleMath.Slack)).ToList();
+                // Anmeldung: der Mindestabstand gilt wie bei den anderen Auslösern
+                if (cmd.Trigger == "logon") jobs = jobs.Where(j => ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun)).ToList();
+                results.AddRange(await Task.WhenAll(jobs.Select(j => _vm.RunJobAsync(j, cmd.Trigger))));
                 break;
         }
-        if (startedByIt && _startedForRun && !_windowShown && !_settings.StartWithWindows && !_vm.AnyRunning) ExitApp();
+        if (!startedByIt) return;
+        // Exitcode für Skripte: 1, wenn ein Lauf fehlschlug, abgebrochen wurde oder eine Aufgabe fehlte
+        if (failed || results.Any(r => r is { Outcome: not (RunOutcome.Success or RunOutcome.Warning) })) _exitCode = 1;
+        // --exit gilt immer; von der Aufgabenplanung gestartet bleibt Gimbo nur, wenn es ohnehin mit Windows startet
+        if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows) && !_vm.AnyRunning) ExitApp();
     }
 
     private static DateTime Last(BackupJob j) => j.LastRun > j.Created ? j.LastRun : j.Created;

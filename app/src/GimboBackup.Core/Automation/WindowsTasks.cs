@@ -157,7 +157,7 @@ public static class WindowsTasks
         };
         // Intervall: täglich ab der Uhrzeit, innerhalb des Tages alle n Stunden wiederholen
         string repetition = s.Kind == TriggerKind.Interval
-            ? $"<Repetition><Interval>PT{Math.Clamp(s.IntervalHours, 1, 23)}H</Interval><Duration>P1D</Duration><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>"
+            ? $"<Repetition><Interval>PT{Math.Clamp(s.IntervalHours, ScheduleMath.MinIntervalHours, ScheduleMath.MaxIntervalHours)}H</Interval><Duration>P1D</Duration><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>"
             : "";
         return Header(desc) + $"""
               <Triggers>

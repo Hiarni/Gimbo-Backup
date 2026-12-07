@@ -1,0 +1,56 @@
+using GimboBackup.Core.Jobs;
+
+namespace GimboBackup.Core.Tests.Jobs;
+
+public class ScheduleMathTests
+{
+    private static JobSchedule Every(int hours, string time = "08:00") =>
+        new() { Kind = TriggerKind.Interval, IntervalHours = hours, Time = time, CatchUp = true };
+
+    private static DateTime At(int day, int hour, int minute = 0) => new(2026, 12, day, hour, minute, 0);
+
+    [Fact]
+    public void IntervalRunsAllDayLikeTheWindowsTask()
+    {
+        // „alle 4 Stunden ab 08:00“: 08, 12, 16, 20, 00, 04, dann wieder 08 (wie die Windows-Aufgabe mit Wiederholung)
+        var s = Every(4);
+        Assert.Equal(At(7, 12), ScheduleMath.Last(s, At(7, 13)));
+        Assert.Equal(At(7, 16), ScheduleMath.Next(s, At(7, 13)));
+        Assert.Equal(At(8, 4), ScheduleMath.Last(s, At(8, 5)));
+        Assert.Equal(At(8, 8), ScheduleMath.Next(s, At(8, 5)));
+        // vor der Uhrzeit am Tag gehört der Termin zum Raster des Vortags
+        Assert.Equal(At(7, 4), ScheduleMath.Last(s, At(7, 7, 59)));
+    }
+
+    [Fact]
+    public void IntervalThatDoesNotDivideTheDayStartsAgainAtTheTime()
+    {
+        // alle 5 Stunden ab 08:00: 08, 13, 18, 23, 04, dann 08 (nicht 09)
+        var s = Every(5);
+        Assert.Equal(At(8, 4), ScheduleMath.Last(s, At(8, 7)));
+        Assert.Equal(At(8, 8), ScheduleMath.Next(s, At(8, 7)));
+        Assert.Equal(At(8, 8), ScheduleMath.Last(s, At(8, 8, 30)));
+    }
+
+    [Fact]
+    public void IntervalIsDueAfterEachStepNotOnlyOncePerDay()
+    {
+        var s = Every(2);
+        // um 10:05 lief zuletzt um 08:00: der Termin 10:00 ist fällig
+        Assert.True(ScheduleMath.IsDue(s, At(7, 10, 5), At(7, 8)));
+        // schon um 10:00 gelaufen: nicht noch einmal
+        Assert.False(ScheduleMath.IsDue(s, At(7, 10, 5), At(7, 10)));
+    }
+
+    [Fact]
+    public void AppDoesNotStartBeforeTheTimeButTheWindowsTaskMay()
+    {
+        var s = new JobSchedule { Kind = TriggerKind.Daily, Time = "20:00", CatchUp = true };
+        var lastRun = At(6, 20);
+        // drei Minuten vor dem Termin: die App startet noch nicht
+        Assert.False(ScheduleMath.IsDue(s, At(7, 19, 57), lastRun));
+        // die Windows-Aufgabe meldet sich ein paar Sekunden zu früh: zählt mit Vorlauf schon
+        Assert.True(ScheduleMath.IsDue(s, At(7, 19, 59), lastRun, ScheduleMath.Slack));
+        Assert.True(ScheduleMath.IsDue(s, At(7, 20, 1), lastRun));
+    }
+}

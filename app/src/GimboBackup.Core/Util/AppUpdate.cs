@@ -213,7 +213,12 @@ public static partial class AppUpdate
                 throw new InvalidOperationException(L.T("Keine Quelle für das Update.", "No source for the update."));
             }
 
-            // Lokale Datei: liegt neben der ZIP eine Prüfsumme (.sha256), muss sie passen. Fehlt sie, entscheidet die Versionsprüfung unten.
+            // Aus dem Netz nur mit Prüfsumme (GitHub nennt sie zu jeder Datei): ohne sie ließe sich eine abgebrochene oder
+            // veränderte Datei nicht erkennen. Lokale Datei: liegt neben der ZIP eine Prüfsumme (.sha256), muss sie passen.
+            // Fehlt sie dort, entscheidet die Versionsprüfung unten.
+            if (release.LocalFile == null && release.Sha256 is not { Length: 64 })
+                throw new InvalidOperationException(L.T("Zum Update fehlt die Prüfsumme, es lässt sich nicht sicher prüfen. Es wurde nichts geändert.",
+                                                        "The update has no checksum, so it cannot be verified. Nothing was changed."));
             if ((release.Sha256 ?? (release.LocalFile is { } lf ? SidecarSha256(lf) : null)) is { Length: 64 } expected)
             {
                 string actual;

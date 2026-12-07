@@ -20,8 +20,23 @@ public static class ScheduleMath
     /// <summary>Braucht die Aufgabe das laufende Programm (Leerlauf, Laufwerk angeschlossen, Echtzeit)?</summary>
     public static bool NeedsRunningApp(JobSchedule s) => s.Kind is TriggerKind.Idle or TriggerKind.DriveConnected or TriggerKind.RealTime;
 
+    /// <summary>Kleinstes und größtes Intervall „alle n Stunden“ (die Windows-Aufgabe wiederholt innerhalb eines Tages).</summary>
+    public const int MinIntervalHours = 1, MaxIntervalHours = 23;
+
+    /// <summary>
+    /// Termine „alle n Stunden“ wie die Windows-Aufgabe: jeden Tag ab der Uhrzeit, dann alle n Stunden bis zur Uhrzeit des
+    /// nächsten Tages (dort beginnt das Raster neu). Gibt den Tagesbeginn des Rasters zurück, in dem <paramref name="now"/> liegt.
+    /// </summary>
+    private static DateTime IntervalDay(DateTime now, TimeSpan time)
+    {
+        var d = now.Date + time;
+        return d <= now ? d : d.AddDays(-1);
+    }
+
+    private static TimeSpan IntervalStep(JobSchedule s) => TimeSpan.FromHours(Math.Clamp(s.IntervalHours, MinIntervalHours, MaxIntervalHours));
+
     /// <summary>Letzter planmäßiger Termin bis einschließlich <paramref name="now"/> (null ohne feste Termine).</summary>
-    public static DateTime? Last(JobSchedule s, DateTime now, DateTime anchor)
+    public static DateTime? Last(JobSchedule s, DateTime now)
     {
         var time = TimeOf(s).ToTimeSpan();
         switch (s.Kind)
@@ -49,12 +64,10 @@ public static class ScheduleMath
             }
             case TriggerKind.Interval:
             {
-                // Raster ab dem Anker (Anlegen der Aufgabe bzw. Tagesanfang), damit die Termine stabil bleiben
-                var step = TimeSpan.FromHours(Math.Max(1, s.IntervalHours));
-                var start = anchor == default ? now.Date + time : anchor;
-                if (start > now) return null;
-                long n = (now - start).Ticks / step.Ticks;
-                return start + TimeSpan.FromTicks(n * step.Ticks);
+                var day = IntervalDay(now, time);
+                var step = IntervalStep(s);
+                long n = (now - day).Ticks / step.Ticks;
+                return day + TimeSpan.FromTicks(n * step.Ticks);
             }
             default:
                 return null;
@@ -62,7 +75,7 @@ public static class ScheduleMath
     }
 
     /// <summary>Nächster Termin nach <paramref name="now"/> (null ohne feste Termine).</summary>
-    public static DateTime? Next(JobSchedule s, DateTime now, DateTime anchor = default)
+    public static DateTime? Next(JobSchedule s, DateTime now)
     {
         var time = TimeOf(s).ToTimeSpan();
         switch (s.Kind)
@@ -90,11 +103,11 @@ public static class ScheduleMath
             }
             case TriggerKind.Interval:
             {
-                var step = TimeSpan.FromHours(Math.Max(1, s.IntervalHours));
-                var start = anchor == default ? now.Date + time : anchor;
-                if (start > now) return start;
-                long n = (now - start).Ticks / step.Ticks + 1;
-                return start + TimeSpan.FromTicks(n * step.Ticks);
+                var day = IntervalDay(now, time);
+                var step = IntervalStep(s);
+                long n = (now - day).Ticks / step.Ticks + 1;
+                var next = day + TimeSpan.FromTicks(n * step.Ticks);
+                return next < day.AddDays(1) ? next : day.AddDays(1);
             }
             default:
                 return null;
@@ -104,12 +117,14 @@ public static class ScheduleMath
     /// <summary>
     /// Ist ein geplanter Lauf jetzt fällig? Ja, wenn seit dem letzten Termin noch keiner lief. So wird ein verpasster Termin
     /// nachgeholt (wenn CatchUp), ein doppelter Start der Windows-Aufgabe aber nicht.
+    /// <paramref name="early"/>: so viel früher darf der Termin noch zählen. Die Windows-Aufgabe startet manchmal ein paar
+    /// Sekunden zu früh (dort <see cref="Slack"/>); die App selbst prüft ohne Vorlauf, damit sie nie vor dem Termin startet.
     /// </summary>
-    public static bool IsDue(JobSchedule s, DateTime now, DateTime lastRun, DateTime anchor = default)
+    public static bool IsDue(JobSchedule s, DateTime now, DateTime lastRun, TimeSpan early = default)
     {
         if (!IsTimed(s)) return false;
         if (lastRun > now + Slack) return true; // Uhr wurde zurückgestellt
-        var last = Last(s, now + Slack, anchor);
+        var last = Last(s, now + early);
         if (last == null) return false;
         if (lastRun >= last.Value - Slack) return false;
         // ohne Nachholen nur, wenn der Termin gerade erst war

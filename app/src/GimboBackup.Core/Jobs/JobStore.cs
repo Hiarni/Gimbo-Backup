@@ -91,7 +91,7 @@ public static class JobStore
         s.Days.RemoveAll(d => d is < 0 or > 6);
         s.Time ??= "20:00";
         s.MonthDay = Math.Clamp(s.MonthDay, 1, 28);
-        s.IntervalHours = Math.Clamp(s.IntervalHours, 1, 168);
+        s.IntervalHours = Math.Clamp(s.IntervalHours, ScheduleMath.MinIntervalHours, ScheduleMath.MaxIntervalHours);
         s.IdleMinutes = Math.Clamp(s.IdleMinutes, 1, 240);
         s.MinHoursBetween = Math.Clamp(s.MinHoursBetween, 0, 24 * 31);
         s.RealTimeDelaySeconds = Math.Clamp(s.RealTimeDelaySeconds, 2, 3600);

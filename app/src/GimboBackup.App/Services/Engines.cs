@@ -9,6 +9,9 @@ public sealed record Engines(IJobExecutor Executor, IBackupCatalog Catalog, IMac
     /// <summary>Rückfragen der echten Engines (Sicherheitsbremse, Kennwort); die App setzt sie nach dem Start.</summary>
     public EngineUi Ui { get; init; } = new();
 
+    /// <summary>Kennwörter dieser Sitzung (nur bei den echten Engines).</summary>
+    internal PasswordCache? Passwords { get; init; }
+
     public static Engines Create(bool demo)
     {
         if (demo) return new Engines(new Demo.Executor(), new Demo.Catalog(), new Demo.Machine(), new DemoRescue());
@@ -27,6 +30,6 @@ public sealed record Engines(IJobExecutor Executor, IBackupCatalog Catalog, IMac
         });
         var ui = new EngineUi();
         var passwords = new PasswordCache();
-        return new Engines(new RealExecutor(ui, passwords), new RealCatalog(ui, passwords), new RealMachine(), new RealRescue()) { Ui = ui };
+        return new Engines(new RealExecutor(ui, passwords), new RealCatalog(ui, passwords), new RealMachine(), new RealRescue()) { Ui = ui, Passwords = passwords };
     }
 }
