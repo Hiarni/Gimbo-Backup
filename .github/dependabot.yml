@@ -1,0 +1,11 @@
+# Dependabot: einmal im Monat ein Pull Request, wenn eine GitHub Action aus .github/workflows
+# eine neuere Version hat (etwa actions/checkout).
+# Die NuGet-Pakete der App bleiben bewusst außen vor: sie werden mit einem Release von Hand aktualisiert.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "Actions"
