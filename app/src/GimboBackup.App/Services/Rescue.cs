@@ -47,3 +47,36 @@ public sealed class DemoRescue : IRescueBuilder
         return new RunResult(RunOutcome.Success, enabled ? L.T("Starteintrag angelegt", "Boot entry created") : L.T("Starteintrag entfernt", "Boot entry removed"));
     }
 }
+
+/// <summary>
+/// Rettungsumgebung auf diesem PC: erkennt, ob die Windows-Wiederherstellungsumgebung (WinRE) eingerichtet ist. Das Einbauen des
+/// Rückspiel-Werkzeugs (Starteintrag, USB-Stick) folgt in einer späteren Version; bis dahin melden die Knöpfe das ehrlich.
+/// </summary>
+public sealed class RealRescue : IRescueBuilder
+{
+    public Task<RescueState> StateAsync() => Task.Run(() =>
+    {
+        try
+        {
+            string xml = Path.Combine(Environment.SystemDirectory, "Recovery", "ReAgent.xml");
+            if (!File.Exists(xml))
+                return new RescueState(false, false, L.T("Keine Windows-Wiederherstellungsumgebung eingerichtet.", "No Windows recovery environment set up."));
+            var doc = System.Xml.Linq.XDocument.Load(xml);
+            string? state = doc.Descendants("InstallState").FirstOrDefault()?.Attribute("state")?.Value;
+            bool on = state == "1";
+            return new RescueState(false, on, on
+                ? L.T("Windows-Wiederherstellungsumgebung ist eingerichtet.", "Windows recovery environment is set up.")
+                : L.T("Windows-Wiederherstellungsumgebung ist ausgeschaltet (reagentc /enable schaltet sie ein).", "Windows recovery environment is turned off (reagentc /enable turns it on)."));
+        }
+        catch (Exception ex)
+        {
+            return new RescueState(false, false, ex.Message);
+        }
+    });
+
+    public Task<RunResult> CreateUsbAsync(VolumeChoice stick, IProgress<RunProgress> progress, CancellationToken ct) =>
+        Task.FromResult(RunResult.Failed(L.T("Der Rettungsstick kommt in einer der nächsten Versionen.", "The rescue stick comes in one of the next versions.")));
+
+    public Task<RunResult> SetBootEntryAsync(bool enabled, IProgress<RunProgress> progress, CancellationToken ct) =>
+        Task.FromResult(RunResult.Failed(L.T("Der Starteintrag kommt in einer der nächsten Versionen.", "The boot entry comes in one of the next versions.")));
+}

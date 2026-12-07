@@ -152,6 +152,17 @@ public partial class App
         _vm.RestartApp = () => _ = RestartAsync([]);
         _vm.EditDialog = EditJob;
         _vm.RestoreDialog = ChooseRestoreTarget;
+        // Rückfragen der Engines kommen aus Arbeits-Threads: im UI-Thread mit sichtbarem Fenster stellen
+        engines.Ui.ConfirmDeletions = (job, text) => Dispatcher.InvokeAsync(() =>
+        {
+            ShowMainWindow();
+            return Dialog.Ask(job.Name + ": " + text, DialogKind.Warning, defaultNo: true);
+        }).Task;
+        engines.Ui.AskPassword = (job, text) => Dispatcher.InvokeAsync(() =>
+        {
+            ShowMainWindow();
+            return Dialog.Password(text + "\n\n" + L.T("Die Sicherung ist verschlüsselt. Das Kennwort gilt bis zum Beenden von Gimbo Backup.", "The backup is encrypted. The password is kept until Gimbo Backup exits."));
+        }).Task;
         _vm.Notify += ShowNotice;
         _vm.RunCompleted += OnRunCompleted;
 

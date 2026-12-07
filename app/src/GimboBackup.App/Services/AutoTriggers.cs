@@ -139,12 +139,19 @@ public sealed class AutoTriggers : IDisposable
             _id = job.Id;
             _quiet = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(2, job.Schedule.RealTimeDelaySeconds)) };
             _quiet.Tick += (_, _) => Fire();
+            // Quellen beobachten, bei Zwei-Wege auch die Ziele; gewechselte Laufwerksbuchstaben (USB) über die Volume-ID auflösen
+            var roots = new List<string>();
             foreach (var p in job.Sync.Pairs)
+            {
+                roots.Add(JobPaths.Resolve(p.Source, p.SourceVolumeId));
+                if (job.Sync.Mode == SyncMode.TwoWay) roots.Add(JobPaths.Resolve(p.Target, p.TargetVolumeId));
+            }
+            foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
-                    if (!Directory.Exists(p.Source)) continue;
-                    var w = new FileSystemWatcher(p.Source)
+                    if (!Directory.Exists(root)) continue;
+                    var w = new FileSystemWatcher(root)
                     {
                         IncludeSubdirectories = true,
                         InternalBufferSize = 64 * 1024,

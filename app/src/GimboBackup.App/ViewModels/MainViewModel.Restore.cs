@@ -289,7 +289,15 @@ public sealed partial class MainViewModel
     private async Task TogglePinAsync()
     {
         if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
-        await Catalog.PinAsync(job.Job, snap.Id, !snap.Pinned);
+        try
+        {
+            await Catalog.PinAsync(job.Job, snap.Id, !snap.Pinned);
+        }
+        catch (Exception ex)
+        {
+            RestoreStatus = ex.Message;
+            return;
+        }
         string id = snap.Id;
         await LoadSnapshotsAsync();
         SelectedSnapshot = Snapshots.FirstOrDefault(s => s.Id == id) ?? Snapshots.FirstOrDefault();
@@ -301,7 +309,15 @@ public sealed partial class MainViewModel
         if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
         if (!Dialog.Ask(L.T($"Sicherungsstand vom {snap.DateText} endgültig löschen?\n\nDaten, die nur in diesem Stand stecken, sind danach weg. Andere Stände bleiben vollständig.",
                             $"Permanently delete the backup from {snap.DateText}?\n\nData that only exists in this backup will be gone. Other backups stay complete."), DialogKind.Warning, defaultNo: true)) return;
-        await Catalog.DeleteAsync(job.Job, snap.Id);
+        try
+        {
+            await Catalog.DeleteAsync(job.Job, snap.Id);
+        }
+        catch (Exception ex)
+        {
+            RestoreStatus = ex.Message;
+            return;
+        }
         await LoadSnapshotsAsync();
         _ = LoadStatsAsync(job);
     }

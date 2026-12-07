@@ -31,9 +31,19 @@ internal static class Dialog
     /// <summary>Nur ein Hinweis mit OK.</summary>
     public static void Info(string text, DialogKind kind = DialogKind.Info) => Show(text, kind, "OK", null, false);
 
-    private static bool Show(string text, DialogKind kind, string yes, string? no, bool defaultNo)
+    /// <summary>Kennwort erfragen (OK/Abbrechen). Rückgabe: Kennwort oder null.</summary>
+    public static string? Password(string text)
     {
-        var window = new DialogWindow(text, kind, yes, no, defaultNo);
+        var box = new Wpf.Ui.Controls.PasswordBox { PlaceholderText = L.T("Kennwort", "Password"), Margin = new Thickness(0, 16, 0, 0) };
+        var window = new DialogWindow(text, DialogKind.Question, "OK", L.T("Abbrechen", "Cancel"), false, box);
+        return Run(window) && box.Password.Length > 0 ? box.Password : null;
+    }
+
+    private static bool Show(string text, DialogKind kind, string yes, string? no, bool defaultNo) =>
+        Run(new DialogWindow(text, kind, yes, no, defaultNo));
+
+    private static bool Run(DialogWindow window)
+    {
         if (FindOwner() is { } owner)
         {
             // Während des Schließens (Rückfrage beim Beenden) ist das Hauptfenster noch gültig; scheitert es doch, ohne Besitzer.
@@ -56,7 +66,7 @@ internal sealed class DialogWindow : Window
 {
     private readonly System.Windows.Controls.Button _default;
 
-    public DialogWindow(string text, DialogKind kind, string yes, string? no, bool defaultNo)
+    public DialogWindow(string text, DialogKind kind, string yes, string? no, bool defaultNo, FrameworkElement? extra = null)
     {
         Title = App.Title;
         Icon = Application.Current?.MainWindow?.Icon;
@@ -95,6 +105,7 @@ internal sealed class DialogWindow : Window
         var texts = new StackPanel { MaxWidth = 480 };
         texts.Children.Add(title);
         if (body.Length > 0) texts.Children.Add(message);
+        if (extra != null) texts.Children.Add(extra);
         // Lange Texte (z. B. die Ordnerliste beim Löschen) scrollen, statt über den Bildschirm hinauszuwachsen.
         var scroll = new ScrollViewer
         {
@@ -143,7 +154,11 @@ internal sealed class DialogWindow : Window
             if (Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme() == Wpf.Ui.Appearance.ApplicationTheme.Dark)
                 Wpf.Ui.Appearance.WindowBackgroundManager.ApplyDarkThemeToWindow(this);
         };
-        Loaded += (_, _) => _default.Focus();
+        Loaded += (_, _) =>
+        {
+            if (extra != null) extra.Focus();
+            else _default.Focus();
+        };
     }
 
     /// <summary>

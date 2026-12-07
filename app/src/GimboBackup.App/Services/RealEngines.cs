@@ -1,0 +1,697 @@
+using System.Runtime.InteropServices;
+using GimboBackup.Core.Disks;
+using GimboBackup.Core.Disks.Vss;
+using GimboBackup.Core.Imaging;
+using GimboBackup.Core.Imaging.Vhdx;
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Repo;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Settings;
+using GimboBackup.Core.Sync;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.App.Services;
+
+/// <summary>Rückfragen der echten Engines an die Oberfläche (laufen im UI-Thread; null = niemand da, z. B. Befehlszeile).</summary>
+public sealed class EngineUi
+{
+    /// <summary>Sicherheitsbremse beim Abgleich: Text mit den Zahlen → true = trotzdem ausführen.</summary>
+    public Func<BackupJob, string, Task<bool>>? ConfirmDeletions { get; set; }
+
+    /// <summary>Kennwort einer verschlüsselten Sicherung erfragen (null = abgebrochen).</summary>
+    public Func<BackupJob, string, Task<string?>>? AskPassword { get; set; }
+}
+
+/// <summary>Pfade einer Aufgabe: wechselnde Laufwerksbuchstaben, Ordner des Sicherungsspeichers, Arbeitsordner.</summary>
+internal static class JobPaths
+{
+    /// <summary>Arbeitsordner für Schattenkopien und eingebundene Sicherungen (Merkdateien, VHDX zum Durchsuchen).</summary>
+    public static string WorkDir => Path.Combine(AppSettings.Folder, "work");
+
+    public static string MountDir => Path.Combine(AppSettings.Folder, "mount");
+
+    private const string Marker = "gimbo-job.txt";
+
+    /// <summary>
+    /// Pfad am aktuellen Ort: Hat das Laufwerk mit der gemerkten Volume-ID inzwischen einen anderen Buchstaben (USB-Platte),
+    /// wird der Pfad darauf umgeschrieben. Ohne ID oder wenn das Laufwerk fehlt: unverändert.
+    /// </summary>
+    public static string Resolve(string path, string? volumeId)
+    {
+        if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(volumeId) || path.StartsWith(@"\\", StringComparison.Ordinal)) return path;
+        string? root = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root)) return path;
+        string want = volumeId.TrimEnd('\\') + "\\";
+        if (string.Equals(RealMachine.VolumeId(root), want, StringComparison.OrdinalIgnoreCase)) return path;
+        string? mp = MountPointOf(want);
+        return mp == null ? path : Path.Combine(mp, path[root.Length..]);
+    }
+
+    /// <summary>
+    /// Ordner des Sicherungsspeichers einer Abbild-Aufgabe: „Ziel\Name der Aufgabe“. Eine Merkdatei mit der Aufgaben-Id hält ihn
+    /// der Aufgabe zu; wurde die Aufgabe umbenannt, wird der alte Ordner gefunden und (wenn möglich) mit umbenannt.
+    /// </summary>
+    public static string StoreFolder(BackupJob job, string target)
+    {
+        string wanted = Path.Combine(target, SafeName(job.Name));
+        string id = job.Id.ToString("N");
+        if (Directory.Exists(wanted))
+        {
+            string? owner = ReadMarker(wanted);
+            if (owner == null || owner == id) return wanted;
+        }
+        try
+        {
+            if (Directory.Exists(target))
+            {
+                foreach (var dir in Directory.EnumerateDirectories(target))
+                {
+                    if (ReadMarker(dir) != id) continue;
+                    if (Directory.Exists(wanted)) return dir;
+                    try
+                    {
+                        Directory.Move(dir, wanted);
+                        return wanted;
+                    }
+                    catch (IOException)
+                    {
+                        return dir; // gerade in Benutzung: alter Name bleibt
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        return dir;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Ziel nicht lesbar: der erwartete Ordner wird gemeldet, der Fehler kommt beim Öffnen
+        }
+        if (Directory.Exists(wanted) && ReadMarker(wanted) is { } other && other != id)
+            return Path.Combine(target, SafeName(job.Name) + " (" + id[..8] + ")");
+        return wanted;
+    }
+
+    public static void WriteMarker(string folder, BackupJob job)
+    {
+        try { File.WriteAllText(Path.Combine(folder, Marker), job.Id.ToString("N")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static string? ReadMarker(string folder)
+    {
+        try
+        {
+            string p = Path.Combine(folder, Marker);
+            return File.Exists(p) ? File.ReadAllText(p).Trim() : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static string SafeName(string name)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        string s = new string(name.Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
+        return s.Length == 0 ? "Sicherung" : s;
+    }
+
+    private static string? MountPointOf(string volumeGuid)
+    {
+        var buf = new char[1024];
+        if (!GetVolumePathNamesForVolumeName(volumeGuid, buf, buf.Length, out _)) return null;
+        // Liste aus nullterminierten Einträgen; der erste genügt (meist der Laufwerksbuchstabe)
+        int end = Array.IndexOf(buf, '\0');
+        return end > 0 ? new string(buf, 0, end) : null;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumePathNamesForVolumeName(string volumeName, [Out] char[] names, int length, out int needed);
+}
+
+/// <summary>
+/// Schonend arbeiten: Solange nur Läufe im Hintergrundmodus aktiv sind, arbeitet der ganze Prozess mit niedriger CPU-, E/A- und
+/// Speicherpriorität (Windows-Hintergrundmodus). Läuft auch ein normaler Lauf, gilt normale Priorität.
+/// </summary>
+internal static class BackgroundMode
+{
+    private static readonly object Gate = new();
+    private static int _background, _normal;
+    private static bool _on;
+
+    public static IDisposable Enter(bool background)
+    {
+        lock (Gate)
+        {
+            if (background) _background++;
+            else _normal++;
+            Apply();
+        }
+        return new Scope(background);
+    }
+
+    private static void Apply()
+    {
+        bool want = _background > 0 && _normal == 0;
+        if (want == _on) return;
+        if (SetPriorityClass(GetCurrentProcess(), want ? BackgroundBegin : BackgroundEnd)) _on = want;
+    }
+
+    private sealed class Scope(bool background) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) != 0) return;
+            lock (Gate)
+            {
+                if (background) _background--;
+                else _normal--;
+                Apply();
+            }
+        }
+    }
+
+    private const uint BackgroundBegin = 0x00100000, BackgroundEnd = 0x00200000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetPriorityClass(nint process, uint priorityClass);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetCurrentProcess();
+}
+
+/// <summary>Schattenkopie für den Ordner-Abgleich: gesperrte Dateien (Outlook, Datenbanken) werden aus ihr gelesen.</summary>
+internal sealed class VssSnapshots : ISourceSnapshotProvider
+{
+    public ISourceSnapshot? CreateSnapshot(string sourceRoot, IRunLog? log, CancellationToken ct)
+    {
+        if (!Environment.IsPrivilegedProcess) return null;
+        string? volume = Path.GetPathRoot(sourceRoot);
+        if (string.IsNullOrEmpty(volume) || volume.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+        try
+        {
+            Directory.CreateDirectory(JobPaths.WorkDir);
+            var set = ShadowCopySet.CreateAsync([volume], JobPaths.WorkDir, log, ct).GetAwaiter().GetResult();
+            return new Snapshot(set);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log.Warn(L.T($"Schattenkopie für {volume} nicht möglich: {ex.Message}", $"Shadow copy for {volume} not possible: {ex.Message}"));
+            return null;
+        }
+    }
+
+    private sealed class Snapshot(ShadowCopySet set) : ISourceSnapshot
+    {
+        public string? Map(string originalFullPath)
+        {
+            try { return set.MapPath(originalFullPath); }
+            catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException) { return null; }
+        }
+
+        public void Dispose() => set.Dispose();
+    }
+}
+
+/// <summary>Führt Aufgaben mit den echten Engines aus: Ordner-Abgleich und Abbild in den Sicherungsspeicher.</summary>
+internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobExecutor
+{
+    /// <summary>Von Hand gestartet: dann darf nachgefragt werden (Sicherheitsbremse, Kennwort).</summary>
+    private static bool Interactive(RunContext c) => c.Trigger is "manual" or "tray";
+
+    public async Task<RunResult> RunAsync(BackupJob job, RunContext context)
+    {
+        using var priority = BackgroundMode.Enter(context.Background);
+        return job.Kind == JobKind.Sync ? await SyncAsync(job, context) : await ImageAsync(job, context);
+    }
+
+    // ---------------- Ordner-Abgleich ----------------
+
+    private async Task<RunResult> SyncAsync(BackupJob job, RunContext c)
+    {
+        var s = job.Sync;
+        if (s.Pairs.Count == 0 || s.Pairs.All(p => p.Source.Length == 0 || p.Target.Length == 0))
+            return RunResult.Failed(L.T("Keine Ordner gewählt.", "No folders chosen."));
+        var engine = new SyncEngine(new SyncEngineOptions
+        {
+            ResolvePath = JobPaths.Resolve,
+            Snapshots = s.UseShadowCopy ? new VssSnapshots() : null,
+            MachineName = Environment.MachineName,
+        });
+
+        var plan = await engine.PlanAsync(job, c.Log, c.Progress, c.Pause, c.Token);
+        bool confirmed = false;
+        if (plan.NeedsConfirmation && !plan.HasError && Interactive(c) && ui.ConfirmDeletions is { } ask)
+        {
+            var empty = plan.Pairs.FirstOrDefault(p => p.SuspiciousEmptySource);
+            string text = empty != null
+                ? L.T($"Die Quelle {empty.Source.Root} ist leer.\n\nIm Ziel würde dadurch alles gelöscht. Ist die Quelle wirklich leer und soll der Abgleich trotzdem laufen?",
+                      $"The source {empty.Source.Root} is empty.\n\nThis would delete everything in the target. Is the source really empty and should the sync run anyway?")
+                : L.T($"{Fmt.Number(plan.Totals.Deletes)} Dateien würden gelöscht ({Fmt.Percent(plan.DeletePercent / 100)} des Ziels).\n\nDas ist mehr als die eingestellte Grenze von {s.MaxDeletePercent} %. Trotzdem abgleichen?",
+                      $"{Fmt.Number(plan.Totals.Deletes)} files would be deleted ({Fmt.Percent(plan.DeletePercent / 100)} of the target).\n\nThat is more than the set limit of {s.MaxDeletePercent} %. Sync anyway?");
+            confirmed = await ask(job, text);
+            if (!confirmed)
+            {
+                c.Log.Warn(L.T("Sicherheitsbremse: nicht bestätigt, nichts geändert.", "Safety brake: not confirmed, nothing changed."));
+                return RunResult.Cancelled(L.T("Nicht ausgeführt: zu viele Löschungen, nicht bestätigt", "Not run: too many deletions, not confirmed"));
+            }
+        }
+
+        var r = await engine.RunAsync(job, plan, new SyncRunOptions { ConfirmedDeletions = confirmed, Progress = c.Progress, Pause = c.Pause, Log = c.Log }, c.Token);
+        string summary = r.Outcome == RunOutcome.Skipped && r.Message == null
+            ? L.T("Alles aktuell, nichts zu tun", "Everything up to date, nothing to do")
+            : r.Message is { } m && r.Outcome is RunOutcome.Failed or RunOutcome.Cancelled ? m : r.Summary();
+        if (r.DiskFull) summary = L.T("Ziel voll · ", "Target full · ") + summary;
+        return new RunResult(r.Outcome, summary)
+        {
+            BytesTotal = plan.Totals.BytesToCopy,
+            BytesWritten = r.BytesCopied,
+            Files = r.Copied + r.Updated,
+        };
+    }
+
+    // ---------------- Abbild ----------------
+
+    private async Task<RunResult> ImageAsync(BackupJob job, RunContext c)
+    {
+        var img = job.Image;
+        if (!Environment.IsPrivilegedProcess)
+            return RunResult.Failed(L.T("Abbilder brauchen Administratorrechte. Bitte Gimbo Backup als Administrator starten.", "Images need administrator rights. Please start Gimbo Backup as administrator."));
+        string target = JobPaths.Resolve(img.Target, img.TargetVolumeId);
+        if (target.Length == 0) return RunResult.Failed(L.T("Kein Ziel gewählt.", "No target chosen."));
+        string? root = Path.GetPathRoot(target);
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+            return RunResult.Failed(L.T($"Ziel {target} ist nicht erreichbar. Ist die Platte angeschlossen?", $"Target {target} is not reachable. Is the drive connected?"));
+
+        string folder = JobPaths.StoreFolder(job, target);
+        string? password = null;
+        if (img.Encrypt)
+        {
+            password = await passwords.GetAsync(job, Interactive(c) ? ui : null);
+            if (password == null)
+                return RunResult.Failed(L.T("Kennwort fehlt: In der Aufgabe speichern oder von Hand starten.", "Password missing: save it in the task or start by hand."));
+        }
+
+        c.Progress.Report(new RunProgress(RunPhase.Prepare, 0, 0));
+        using var repo = await Task.Run(() => Store.OpenOrCreate(folder, img, password), c.Token);
+        JobPaths.WriteMarker(folder, job);
+        Directory.CreateDirectory(JobPaths.WorkDir);
+
+        ImageBackupResult backup;
+        string id;
+        long stored;
+        using (var writer = repo.BeginWrite(compression: img.Compression))
+        {
+            try
+            {
+                backup = await LiveImageBackup.RunAsync(img, writer, JobPaths.WorkDir,
+                    new ImageBackupOptions { JobId = job.Id.ToString("N"), JobName = job.Name }, c.Progress, c.Pause, c.Log, c.Token);
+                c.Progress.Report(new RunProgress(RunPhase.Commit, 0, 0));
+                id = writer.Commit(backup.Manifest);
+                stored = writer.StoredBytes;
+            }
+            catch
+            {
+                writer.Abort();
+                throw;
+            }
+        }
+        c.Log.Info(L.T($"Sicherungsstand {id} gespeichert: {backup.Summary}", $"Backup {id} saved: {backup.Summary}"));
+        var outcome = backup.Outcome;
+        var notes = new List<string>();
+
+        // Aufbewahrung: überzählige Stände löschen und den Platz freigeben
+        try
+        {
+            c.Progress.Report(new RunProgress(RunPhase.Cleanup, 0, 0));
+            var ret = await repo.ApplyRetentionAsync(img.Retention, null, c.Token);
+            if (ret.Deleted.Count > 0)
+            {
+                c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
+                var pr = await repo.PruneAsync(null, c.Progress, c.Token);
+                foreach (var p in pr.Problems) c.Log.Warn(p);
+                if (pr.BytesFreed > 0) notes.Add(L.T($"{Fmt.Bytes(pr.BytesFreed)} freigegeben", $"{Fmt.Bytes(pr.BytesFreed)} freed"));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            c.Log.Warn(L.T("Aufbewahrung nicht angewendet: ", "Retention not applied: ") + ex.Message);
+            outcome = Worse(outcome, RunOutcome.Warning);
+        }
+
+        // Prüfung: neue Blöcke nach jeder Sicherung, alles in größeren Abständen
+        if (img.VerifyAfterBackup || img.DeepVerifyWeeks > 0)
+        {
+            bool deep = img.DeepVerifyWeeks > 0 && DeepDue(repo, img.DeepVerifyWeeks);
+            if (deep || img.VerifyAfterBackup)
+            {
+                c.Log.Info(deep ? L.T("Vollständige Prüfung aller Stände …", "Full verification of all backups …") : L.T("Prüfung der neuen Blöcke …", "Verifying new blocks …"));
+                var v = deep
+                    ? await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token)
+                    : await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token, onlySnapshotId: id, onlyNewSinceLastFullVerify: true);
+                if (v.Ok) notes.Add(deep ? L.T("alles geprüft", "everything verified") : L.T("geprüft", "verified"));
+                else
+                {
+                    foreach (var p in v.Problems.Take(50)) c.Log.Error(p.Message);
+                    notes.Add(L.T($"Prüfung: {v.Problems.Count} Probleme", $"Verification: {v.Problems.Count} problems"));
+                    outcome = Worse(outcome, RunOutcome.Warning);
+                }
+            }
+        }
+
+        string summary = L.T($"{Fmt.Bytes(backup.BytesRead)} gesichert, {Fmt.Bytes(stored)} neu gespeichert", $"{Fmt.Bytes(backup.BytesRead)} backed up, {Fmt.Bytes(stored)} newly stored")
+                         + L.T($" in {Fmt.Duration(backup.Duration)}", $" in {Fmt.Duration(backup.Duration)}")
+                         + (notes.Count > 0 ? " · " + string.Join(" · ", notes) : "");
+        if (backup.UnreadableRanges > 0)
+            summary += L.T($" · {backup.UnreadableRanges} unlesbare Stellen", $" · {backup.UnreadableRanges} unreadable areas");
+        return new RunResult(outcome, summary) { BytesTotal = backup.BytesRead, BytesWritten = stored, SnapshotId = id };
+    }
+
+    private static bool DeepDue(Repository repo, int weeks)
+    {
+        var last = repo.LastFullVerify;
+        if (last != null) return DateTime.UtcNow - last.Value.ToUniversalTime() >= TimeSpan.FromDays(7 * weeks);
+        // noch nie vollständig geprüft: ab dem ältesten Stand gerechnet (die neuen Blöcke werden ohnehin bei jeder Sicherung geprüft)
+        var oldest = repo.ListSnapshots().Select(s => s.Created).DefaultIfEmpty(DateTime.Now).Min();
+        return DateTime.Now - oldest >= TimeSpan.FromDays(7 * weeks);
+    }
+
+    private static RunOutcome Worse(RunOutcome a, RunOutcome b)
+    {
+        static int Rank(RunOutcome o) => o switch { RunOutcome.Failed => 4, RunOutcome.Cancelled => 3, RunOutcome.Warning => 2, RunOutcome.Success => 1, _ => 0 };
+        return Rank(a) >= Rank(b) ? a : b;
+    }
+}
+
+/// <summary>Sicherungsspeicher öffnen oder neu anlegen.</summary>
+internal static class Store
+{
+    public static Repository OpenOrCreate(string folder, ImageSettings img, string? password)
+    {
+        if (Repository.Exists(folder)) return Open(folder, password);
+        return Repository.Create(folder, new RepoCreateOptions { Compression = Math.Clamp(img.Compression, 0, 2), Password = img.Encrypt ? password : null });
+    }
+
+    public static Repository Open(string folder, string? password)
+    {
+        try
+        {
+            return Repository.Open(folder, password);
+        }
+        catch (WrongPasswordException)
+        {
+            throw new RepoException(L.T("Das Kennwort passt nicht zu dieser Sicherung.", "The password does not match this backup."));
+        }
+    }
+}
+
+/// <summary>Kennwörter verschlüsselter Sicherungen: gespeichert (Windows-Datenschutz) oder in dieser Sitzung eingegeben.</summary>
+internal sealed class PasswordCache
+{
+    private readonly Dictionary<Guid, string> _session = new();
+
+    public async Task<string?> GetAsync(BackupJob job, EngineUi? ui)
+    {
+        if (Dpapi.Unprotect(job.Image.ProtectedPassword) is { Length: > 0 } saved) return saved;
+        lock (_session)
+            if (_session.TryGetValue(job.Id, out var pw)) return pw;
+        if (ui?.AskPassword is not { } ask) return null;
+        string? entered = await ask(job, L.T($"Kennwort für „{job.Name}“", $"Password for “{job.Name}”"));
+        if (string.IsNullOrEmpty(entered)) return null;
+        lock (_session) _session[job.Id] = entered;
+        return entered;
+    }
+
+    public void Forget(BackupJob job)
+    {
+        lock (_session) _session.Remove(job.Id);
+    }
+}
+
+/// <summary>Sicherungsstände im echten Sicherungsspeicher: auflisten, prüfen, anheften, löschen, durchsuchen, wiederherstellen.</summary>
+internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBackupCatalog
+{
+    private readonly List<MountedVhdx> _mounted = new();
+
+    private static string? FolderOf(BackupJob job)
+    {
+        string target = JobPaths.Resolve(job.Image.Target, job.Image.TargetVolumeId);
+        if (target.Length == 0) return null;
+        string folder = JobPaths.StoreFolder(job, target);
+        return Repository.Exists(folder) ? folder : null;
+    }
+
+    /// <summary>Speicher öffnen; bei Verschlüsselung mit gespeichertem oder erfragtem Kennwort (interactive = darf fragen).</summary>
+    private async Task<Repository?> OpenAsync(BackupJob job, bool interactive)
+    {
+        if (FolderOf(job) is not { } folder) return null;
+        string? pw = null;
+        if (job.Image.Encrypt)
+        {
+            pw = await passwords.GetAsync(job, interactive ? ui : null);
+            if (pw == null)
+            {
+                if (!interactive) return null;
+                throw new RepoException(L.T("Die Sicherung ist verschlüsselt. Ohne Kennwort lässt sie sich nicht öffnen.", "The backup is encrypted. It cannot be opened without the password."));
+            }
+        }
+        try
+        {
+            return await Task.Run(() => Store.Open(folder, pw));
+        }
+        catch (RepoException) when (pw != null)
+        {
+            passwords.Forget(job);
+            throw;
+        }
+    }
+
+    public async Task<StoreStats?> StatsAsync(BackupJob job, CancellationToken ct = default)
+    {
+        try
+        {
+            using var repo = await OpenAsync(job, false);
+            if (repo == null) return null;
+            return await Task.Run(() =>
+            {
+                var snaps = repo.ListSnapshots();
+                if (snaps.Count == 0) return null;
+                var st = repo.GetStats();
+                return new StoreStats(snaps.Count, st.StoredBytes, snaps.Max(s => s.TotalBytes), snaps.Max(s => s.Created));
+            }, ct);
+        }
+        catch (Exception ex) when (ex is RepoException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<SnapshotInfo>> ListAsync(BackupJob job, CancellationToken ct = default)
+    {
+        using var repo = await OpenAsync(job, true);
+        if (repo == null) return [];
+        return await Task.Run(() => (IReadOnlyList<SnapshotInfo>)repo.ListSnapshots().OrderByDescending(s => s.Created).ToList(), ct);
+    }
+
+    public async Task<SnapshotManifest?> ManifestAsync(BackupJob job, string snapshotId, CancellationToken ct = default)
+    {
+        using var repo = await OpenAsync(job, true);
+        if (repo == null) return null;
+        return await Task.Run(() => repo.LoadSnapshot(snapshotId), ct);
+    }
+
+    public async Task PinAsync(BackupJob job, string snapshotId, bool pinned)
+    {
+        using var repo = await OpenAsync(job, true);
+        if (repo != null) await Task.Run(() => repo.SetPinned(snapshotId, pinned));
+    }
+
+    public async Task DeleteAsync(BackupJob job, string snapshotId)
+    {
+        using var repo = await OpenAsync(job, true);
+        if (repo == null) return;
+        await repo.DeleteSnapshotsAsync([snapshotId]);
+        await repo.PruneAsync();
+    }
+
+    public async Task<RunResult> VerifyAsync(BackupJob job, string snapshotId, bool full, IProgress<RunProgress> progress, CancellationToken ct)
+    {
+        using var repo = await OpenAsync(job, true);
+        if (repo == null) return RunResult.Failed(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
+        var v = await repo.VerifyAsync(full ? VerifyLevel.Full : VerifyLevel.Quick, progress, ct, onlySnapshotId: snapshotId);
+        return v.Ok
+            ? new RunResult(RunOutcome.Success, L.T($"Alle Blöcke lesbar und unverändert ({Fmt.Bytes(v.BytesRead)} geprüft)", $"All blocks readable and unchanged ({Fmt.Bytes(v.BytesRead)} checked)")) { BytesTotal = v.BytesRead }
+            : new RunResult(RunOutcome.Failed, L.T($"{v.Problems.Count} Probleme: ", $"{v.Problems.Count} problems: ") + string.Join(" · ", v.Problems.Take(3).Select(p => p.Message)));
+    }
+
+    public async Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, IProgress<RunProgress> progress, CancellationToken ct)
+    {
+        if (!Environment.IsPrivilegedProcess) throw new InvalidOperationException(L.T("Zum Einbinden braucht Gimbo Backup Administratorrechte.", "Mounting needs administrator rights."));
+        using var repo = await OpenAsync(job, true) ?? throw new InvalidOperationException(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
+        var m = repo.LoadSnapshot(snapshotId);
+        var d = m.Disks.FirstOrDefault(x => x.Number == disk) ?? m.Disks.First();
+        Directory.CreateDirectory(JobPaths.MountDir);
+        string vhdx = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.vhdx");
+        if (!File.Exists(vhdx))
+        {
+            // neue IDs: die Kopie darf neben der Originalplatte eingebunden sein
+            using var reader = repo.OpenReader();
+            var r = await VhdxImaging.RestoreToNewVhdxAsync(vhdx, new SnapshotManifestRef(m, d), reader,
+                new RestoreOptions { NewIds = true, Verify = false, RepairBoot = false, ForceDismount = false }, progress, null, null, ct);
+            if (r.Outcome == RunOutcome.Failed) throw new IOException(r.Summary);
+        }
+        var mounted = await VhdxImaging.MountReadOnlyAsync(vhdx, null, ct);
+        lock (_mounted) _mounted.Add(mounted);
+        return mounted.Letters.Select(l => l + "\\").ToList();
+    }
+
+    public Task UnmountAllAsync() => Task.Run(() =>
+    {
+        List<MountedVhdx> list;
+        lock (_mounted)
+        {
+            list = _mounted.ToList();
+            _mounted.Clear();
+        }
+        foreach (var m in list)
+        {
+            string file = m.FilePath;
+            try { m.Dispose(); } catch { }
+            try { File.Delete(file); } catch { }
+        }
+        // Reste früherer Sitzungen (Absturz) gleich mit
+        try
+        {
+            if (Directory.Exists(JobPaths.MountDir))
+                foreach (var f in Directory.EnumerateFiles(JobPaths.MountDir, "*.vhdx"))
+                    try { File.Delete(f); } catch { }
+        }
+        catch { }
+    });
+
+    public async Task<IReadOnlyList<string>> CheckRestoreAsync(BackupJob job, string snapshotId, RestoreRequest request)
+    {
+        try
+        {
+            using var repo = await OpenAsync(job, true);
+            if (repo == null) return ["!" + L.T("Sicherung nicht erreichbar.", "Backup not reachable.")];
+            var src = Source(repo.LoadSnapshot(snapshotId), request);
+            if (request.Kind == RestoreKind.Vhdx)
+            {
+                string dir = Path.GetDirectoryName(request.Target) ?? "";
+                if (!Directory.Exists(dir)) return ["!" + L.T($"Ordner {dir} gibt es nicht.", $"Folder {dir} does not exist.")];
+                if (File.Exists(request.Target)) return ["!" + L.T("Die Datei gibt es schon.", "The file already exists.")];
+                long need = src.Disk.Partitions.Sum(p => p.UsedBytes);
+                long free = new DriveInfo(Path.GetPathRoot(request.Target)!).AvailableFreeSpace;
+                return free < need
+                    ? ["!" + L.T($"Zu wenig Platz: nötig etwa {Fmt.Bytes(need)}, frei {Fmt.Bytes(free)}.", $"Not enough space: about {Fmt.Bytes(need)} needed, {Fmt.Bytes(free)} free.")]
+                    : [];
+            }
+            return await Task.Run(() =>
+            {
+                var catalog = DiskCatalog.Read();
+                var (identity, offset) = TargetOf(request, catalog);
+                return (IReadOnlyList<string>)WindowsRestore.Check(src, identity, offset, keepIds: false, [repo.Folder], catalog)
+                    .Select(i => (i.Severity == SafetySeverity.Blocker ? "!" : "") + i.Text).ToList();
+            });
+        }
+        catch (Exception ex) when (ex is RepoException or IOException or InvalidOperationException or ArgumentException)
+        {
+            return ["!" + ex.Message];
+        }
+    }
+
+    public async Task<RunResult> RestoreAsync(BackupJob job, string snapshotId, RestoreRequest request, IProgress<RunProgress> progress, PauseGate pause, CancellationToken ct)
+    {
+        if (!Environment.IsPrivilegedProcess) return RunResult.Failed(L.T("Zum Wiederherstellen braucht Gimbo Backup Administratorrechte.", "Restoring needs administrator rights."));
+        using var repo = await OpenAsync(job, true);
+        if (repo == null) return RunResult.Failed(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
+        using var log = new RunLogFile(job, DateTime.Now);
+        var src = Source(repo.LoadSnapshot(snapshotId), request);
+        using var reader = repo.OpenReader();
+        var options = new RestoreOptions();
+        log.Info(L.T($"Wiederherstellen von {snapshotId} nach {request.Target}", $"Restoring {snapshotId} to {request.Target}"));
+        try
+        {
+            RestoreResult r;
+            if (request.Kind == RestoreKind.Vhdx)
+                r = await VhdxImaging.RestoreToNewVhdxAsync(request.Target, src, reader, options, progress, pause, log, ct);
+            else
+            {
+                var catalog = DiskCatalog.Read();
+                var (identity, offset) = TargetOf(request, catalog);
+                r = request.Kind == RestoreKind.Volume
+                    ? await WindowsRestore.RestorePartitionAsync(src, reader, identity, offset!.Value, options, [repo.Folder], progress, pause, log, ct)
+                    : await WindowsRestore.RestoreDiskAsync(src, reader, identity, options, [repo.Folder], progress, pause, log, ct);
+            }
+            log.Info(r.Summary);
+            return new RunResult(r.Outcome, r.Summary) { BytesTotal = r.BytesWritten, BytesWritten = r.BytesWritten };
+        }
+        catch (RestoreRefusedException ex)
+        {
+            log.Error(ex.Message);
+            return RunResult.Failed(ex.Message);
+        }
+    }
+
+    private static SnapshotManifestRef Source(SnapshotManifest m, RestoreRequest request)
+    {
+        var disk = m.Disks.FirstOrDefault(d => d.Number == request.SourceDisk)
+                   ?? throw new ArgumentException(L.T("Platte nicht im Sicherungsstand.", "Disk not in the backup."));
+        PartitionImage? part = null;
+        if (request.Kind == RestoreKind.Volume)
+            part = disk.Partitions.FirstOrDefault(p => p.Number == request.SourcePartition)
+                   ?? throw new ArgumentException(L.T("Partition nicht im Sicherungsstand.", "Partition not in the backup."));
+        return new SnapshotManifestRef(m, disk, part);
+    }
+
+    /// <summary>Ziel der Anfrage im aktuellen Plattenstand: Laufwerk (Volume-ID) → Platte und Partition, „\\.\PhysicalDriveN“ → Platte.</summary>
+    private static (DiskIdentity Disk, long? Offset) TargetOf(RestoreRequest request, DiskCatalogSnapshot catalog)
+    {
+        if (request.Kind == RestoreKind.Volume)
+        {
+            var v = catalog.FindVolume(request.Target) ?? throw new InvalidOperationException(L.T("Ziel-Laufwerk nicht gefunden.", "Target volume not found."));
+            var loc = catalog.Locate(v) ?? throw new InvalidOperationException(L.T("Partition des Ziel-Laufwerks nicht gefunden.", "Partition of the target volume not found."));
+            return (loc.Disk.Identity, loc.Partition.Offset);
+        }
+        const string prefix = @"\\.\PhysicalDrive";
+        if (!request.Target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !int.TryParse(request.Target[prefix.Length..], out int n))
+            throw new ArgumentException(L.T("Unbekanntes Ziel.", "Unknown target."));
+        var d = catalog.Disk(n) ?? throw new InvalidOperationException(L.T($"Platte {n} nicht gefunden.", $"Disk {n} not found."));
+        return (d.Identity, null);
+    }
+}
+
+/// <summary>Plattenliste aus dem Kern (Partitionstabellen, Seriennummern) für die Auswahl im Editor und beim Wiederherstellen.</summary>
+internal static class RealDisks
+{
+    public static IReadOnlyList<DiskChoice> Read(IReadOnlyList<VolumeChoice> volumes)
+    {
+        var catalog = DiskCatalog.Read();
+        var byDisk = new Dictionary<int, List<VolumeChoice>>();
+        foreach (var v in volumes)
+        {
+            var info = catalog.FindVolume(v.Id);
+            int n = info != null && catalog.Locate(info) is { } loc ? loc.Disk.Number : -1;
+            if (!byDisk.TryGetValue(n, out var list)) byDisk[n] = list = new();
+            list.Add(v with { Disk = n });
+        }
+        var result = catalog.Disks
+            .OrderBy(d => d.Number)
+            .Select(d => new DiskChoice(d.Number, d.StableId, d.Model.Length > 0 ? d.Model : L.T("Platte", "Disk"), d.Size, d.IsSystem, d.IsRemovable || d.Bus == "USB", d.Bus,
+                byDisk.TryGetValue(d.Number, out var l) ? l : []))
+            .ToList();
+        return result.Count > 0 ? result : throw new InvalidOperationException("keine Platten");
+    }
+}
