@@ -44,6 +44,9 @@ public sealed class RunContext
 
     /// <summary>Echtzeit-Abgleich: nur diese geänderten Pfade (null = alles vergleichen).</summary>
     public IReadOnlyCollection<string>? ChangedPaths { get; init; }
+
+    /// <summary>Ordner-Abgleich meldet jede eigene Änderung (vollständiger Pfad), damit die Echtzeit-Beobachtung sie übergeht.</summary>
+    public Action<string>? OwnWrite { get; init; }
 }
 
 /// <summary>Führt eine Aufgabe aus. Die App hat eine echte und eine Demo-Ausführung (für Vorschauen und Screenshots).</summary>

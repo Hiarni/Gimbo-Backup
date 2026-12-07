@@ -125,6 +125,13 @@ public sealed class AutoTriggers : IDisposable
         private readonly object _lock = new();
         private HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Was der laufende Abgleich selbst schreibt (Pfad und Ordner darüber): keine Änderung des Benutzers.</summary>
+        private readonly HashSet<string> _own = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Eigene Änderungen gelten während des Laufs und bis zu diesem Zeitpunkt danach (Meldungen kommen verzögert).</summary>
+        private bool _ownRunning;
+        private DateTime _ownUntil;
+
         /// <summary>Versionsordner der Aufgabe (vollständige Pfade); Änderungen darin lösen nichts aus.</summary>
         private readonly List<string> _versionRoots = new();
 
@@ -200,11 +207,32 @@ public sealed class AutoTriggers : IDisposable
             _quiet.Start();
         }
 
-        private bool Ignored(string path) =>
+        private bool Ignored(string path) => IsOwn(path) ||
             path.Contains(@"\.gimbo-versionen", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".gimbo-tmp", StringComparison.OrdinalIgnoreCase)
             || path.Contains(@"\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
             || _versionRoots.Any(v => path.StartsWith(v, StringComparison.OrdinalIgnoreCase) && (path.Length == v.Length || path[v.Length] == '\\'));
+
+        private bool IsOwn(string path)
+        {
+            lock (_lock)
+            {
+                if (_own.Count == 0 || (!_ownRunning && DateTime.UtcNow > _ownUntil)) return false;
+                return _own.Contains(path.TrimEnd('\\'));
+            }
+        }
+
+        private void NoteOwnWrite(string path)
+        {
+            string p = path.TrimEnd('\\');
+            lock (_lock)
+            {
+                if (_own.Count > 20000) return;
+                _own.Add(p);
+                int i = p.LastIndexOf('\\');
+                if (i > 0) _own.Add(p[..i]);
+            }
+        }
 
         private void Add(string path)
         {
@@ -260,7 +288,24 @@ public sealed class AutoTriggers : IDisposable
 
         private async Task RunAsync(JobViewModel job, IReadOnlyCollection<string>? paths)
         {
-            var result = await _owner._vm.RunJobAsync(job, "realtime", paths);
+            lock (_lock)
+            {
+                _own.Clear();
+                _ownRunning = true;
+            }
+            RunResult? result;
+            try
+            {
+                result = await _owner._vm.RunJobAsync(job, "realtime", paths, NoteOwnWrite);
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    _ownRunning = false;
+                    _ownUntil = DateTime.UtcNow.AddSeconds(3);
+                }
+            }
             if (result is not { Outcome: RunOutcome.Success or RunOutcome.Warning })
             {
                 // Lauf nicht gelungen oder gar nicht gestartet: die gemeldeten Änderungen wären sonst verloren. Beim nächsten

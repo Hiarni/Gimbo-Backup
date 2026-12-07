@@ -269,7 +269,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             }
         }
 
-        var r = await engine.RunAsync(job, plan, new SyncRunOptions { ConfirmedDeletions = confirmed, Progress = c.Progress, Pause = c.Pause, Log = c.Log }, c.Token);
+        var r = await engine.RunAsync(job, plan, new SyncRunOptions { ConfirmedDeletions = confirmed, Progress = c.Progress, Pause = c.Pause, Log = c.Log, OwnWrite = c.OwnWrite }, c.Token);
         string summary = r.Outcome == RunOutcome.Skipped && r.Message == null
             ? L.T("Alles aktuell, nichts zu tun", "Everything up to date, nothing to do")
             : r.Message is { } m && r.Outcome is RunOutcome.Failed or RunOutcome.Cancelled ? m : r.Summary();
