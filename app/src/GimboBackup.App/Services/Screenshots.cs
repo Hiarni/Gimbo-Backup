@@ -94,11 +94,26 @@ internal static class Screenshots
             await Task.Delay(800);
             App.Save(win, F("verlauf.png"));
             win.ShowPage("settings");
-            await Task.Delay(800);
-            App.Save(win, F("einstellungen.png"));
-            win.SettingsPage.ScrollToEnd();
-            await Task.Delay(500);
-            App.Save(win, F("einstellungen-unten.png"));
+            string[] tabs = ["einstellungen", "einstellungen-laeufe", "einstellungen-hinweise", "einstellungen-info"];
+            for (int t = 0; t < tabs.Length; t++)
+            {
+                vm.SettingsTab = t;
+                await Task.Delay(t == 0 ? 800 : 500);
+                App.Save(win, F(tabs[t] + ".png"));
+            }
+            vm.SettingsTab = 1;
+            // Breitbild (21:9) und schmales Fenster: die Spalte bleibt mittig und lesbar breit
+            win.Width = 2400;
+            win.Height = 1000;
+            await Task.Delay(700);
+            App.Save(win, F("einstellungen-breit.png"));
+            win.Width = 1000;
+            win.Height = 800;
+            await Task.Delay(700);
+            App.Save(win, F("einstellungen-schmal.png"));
+            win.Width = 1440;
+            win.Height = 900;
+            vm.SettingsTab = 0;
 
             // Schmales Fenster
             win.Width = 1040;

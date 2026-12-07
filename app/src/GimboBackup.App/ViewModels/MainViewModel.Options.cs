@@ -23,6 +23,50 @@ public sealed partial class MainViewModel
         (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(App).Assembly)?.InformationalVersion
          ?? typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?").Split('+')[0];
 
+    /// <summary>Reiter der Einstellungen: 0 Allgemein, 1 Sichern, 2 Hinweise, 3 Über.</summary>
+    [ObservableProperty] private int _settingsTab;
+
+    // ---------------- Zusammengefasste Auswahl (ein Feld statt mehrerer Schalter) ----------------
+
+    /// <summary>Schonend arbeiten: 0 aus, 1 nur automatische Läufe, 2 alle Läufe.</summary>
+    public int GentleIndex
+    {
+        get => !Settings.BackgroundPriority ? 0 : Settings.BackgroundPriorityManual ? 2 : 1;
+        set
+        {
+            Settings.BackgroundPriority = value > 0;
+            Settings.BackgroundPriorityManual = value == 2;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Benachrichtigen: 0 nach jedem Lauf, 1 nur bei Problemen. Fehler und Warnungen kommen immer.</summary>
+    public int NotifyIndex
+    {
+        get => Settings.Notifications && !Settings.NotifyOnlyProblems ? 0 : 1;
+        set
+        {
+            Settings.Notifications = true;
+            Settings.NotifyOnlyProblems = value == 1;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Updates: 0 automatisch installieren, 1 nur melden, 2 nicht suchen.</summary>
+    public int UpdateModeIndex
+    {
+        get => !Settings.UpdateCheck ? 2 : Settings.AutoUpdate ? 0 : 1;
+        set
+        {
+            Settings.UpdateCheck = value < 2;
+            Settings.AutoUpdate = value == 0;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
     // ---------------- Darstellung ----------------
 
     public int ThemeIndex
@@ -197,8 +241,8 @@ public sealed partial class MainViewModel
     }
 
     public string CommandLineText => L.T(
-        "gimbo-backup --run \"Windows-System\"   eine Aufgabe starten\ngimbo-backup --run-all                 alle aktiven Aufgaben\ngimbo-backup --list                    Aufgaben mit letztem Ergebnis",
-        "gimbo-backup --run \"Windows system\"   start one task\ngimbo-backup --run-all                 all enabled tasks\ngimbo-backup --list                    tasks with their last result");
+        "gimbo-backup --run \"Windows-System\"   eine Aufgabe starten\ngimbo-backup --run-all                alle aktiven Aufgaben\ngimbo-backup --list                   Aufgaben mit letztem Ergebnis",
+        "gimbo-backup --run \"Windows system\"   start one task\ngimbo-backup --run-all                all enabled tasks\ngimbo-backup --list                   tasks with their last result");
 
     public string LegalText => L.T(
         $"© {DateTime.Now.Year:0000} Hiarni · MIT-Lizenz. Bereitgestellt ohne Gewähr: Prüfe Sicherungen regelmäßig und bewahre wichtige Daten an mehr als einem Ort auf. Microsoft und Windows sind Marken der Microsoft-Unternehmensgruppe.",

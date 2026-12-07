@@ -87,6 +87,60 @@
                 </Setter>
             </Style>
 
+            <!-- Reiter einer Seite (Einstellungen), wie beim Gimbo Converter: Text, Akzentstrich, Trennlinie darunter -->
+            <Style x:Key="PageTab" TargetType="TabItem">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TabItem">
+                            <Border x:Name="Bd" Margin="0,0,2,0" Padding="14,8" Background="Transparent" CornerRadius="5" Cursor="Hand">
+                                <Grid>
+                                    <ContentPresenter x:Name="Hd" HorizontalAlignment="Center" ContentSource="Header" TextElement.Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Border x:Name="Line" Height="3" Margin="6,0,6,-8" VerticalAlignment="Bottom" Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="1.5" Visibility="Hidden" />
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Hd" Property="TextElement.Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <Setter TargetName="Hd" Property="TextElement.FontWeight" Value="SemiBold" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="PageTabs" TargetType="TabControl">
+                <Setter Property="ItemContainerStyle" Value="{StaticResource PageTab}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TabControl">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <!-- Tag = Höchstbreite der Seitenspalte: Reiter und Linie stehen dann mittig über dem Inhalt -->
+                                <ScrollViewer Margin="{TemplateBinding Padding}" MaxWidth="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue=Infinity}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <StackPanel Margin="0,0,0,6" IsItemsHost="True" Orientation="Horizontal" />
+                                </ScrollViewer>
+                                <Border Grid.Row="1" Height="1" Margin="{TemplateBinding Padding}" MaxWidth="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue=Infinity}" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                                <ContentPresenter Grid.Row="2" Margin="0,8,0,0" ContentSource="SelectedContent" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="GroupTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="2,20,0,8" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            </Style>
+
             <!-- Segmentschalter mit Symbol (Darstellung der Laufwerksliste) -->
             <Style x:Key="IconSegment" TargetType="RadioButton">
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
