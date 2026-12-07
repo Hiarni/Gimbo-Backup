@@ -1,0 +1,450 @@
+using GimboBackup.Core.Disks;
+using GimboBackup.Core.Imaging;
+using GimboBackup.Core.Repo;
+
+namespace GimboBackup.Core.Tests.Imaging;
+
+public class RestoreSafetyTests
+{
+    private const long GiB = 1L << 30;
+
+    private static DiskImage Image(string style = "GPT", int sector = 512, bool partial = false) => new()
+    {
+        Number = 0,
+        Model = "Samsung SSD 990 PRO 1TB",
+        Serial = "S1",
+        Size = 100 * GiB,
+        SectorSize = sector,
+        Style = style,
+        DiskId = new Guid("11111111-1111-1111-1111-111111111111"),
+        Signature = style == "MBR" ? 0xCAFEu : 0,
+        Partial = partial,
+        Partitions =
+        [
+            new PartitionImage { Number = 1, Offset = 1 << 20, Length = 100 << 20, Role = "Efi", Id = new Guid("22222222-2222-2222-2222-222222222222"), MbrType = 0xEF },
+            new PartitionImage { Number = 2, Offset = 101 << 20, Length = 50 * GiB, Role = "Basic", Id = new Guid("33333333-3333-3333-3333-333333333333"), MbrType = 0x07 },
+        ],
+    };
+
+    private static DiskInfo Disk(int n, long size = 200 * GiB, int sector = 512, Action<DiskInfo>? tweak = null)
+    {
+        var d = new DiskInfo
+        {
+            Number = n,
+            Model = "Disk " + n,
+            Serial = "SER" + n,
+            Size = size,
+            SectorSize = sector,
+            Style = DiskStyle.Gpt,
+            DiskId = Guid.NewGuid(),
+            LayoutKnown = true,
+        };
+        d.Partitions.Add(new PartitionInfo
+        {
+            Number = 1,
+            Offset = 1 << 20,
+            Length = 150 * GiB,
+            Role = PartitionRole.Basic,
+            Id = Guid.NewGuid(),
+            Volume = new VolumeInfo { GuidPath = $@"\\?\Volume{{{Guid.NewGuid()}}}\", MountPoints = ["E:\\"], FileSystem = "NTFS", Label = "Daten", Size = 150 * GiB, Free = 50 * GiB },
+        });
+        tweak?.Invoke(d);
+        return d;
+    }
+
+    private static DiskCatalogSnapshot Catalog(params DiskInfo[] disks) => new() { Disks = disks.ToList(), Volumes = disks.SelectMany(d => d.Partitions).Select(p => p.Volume).OfType<VolumeInfo>().ToList() };
+
+    private static IReadOnlyList<SafetyIssue> Check(DiskInfo? target, DiskCatalogSnapshot cat, DiskImage? img = null, bool keepIds = false,
+        int[]? repo = null, PartitionImage? part = null, PartitionInfo? targetPart = null, bool vhdx = false, bool extended = false) =>
+        RestoreSafety.Check(new RestoreSafetyRequest
+        {
+            Image = img ?? Image(),
+            TargetDisk = target,
+            Partition = part,
+            TargetPartition = targetPart,
+            KeepIds = keepIds,
+            RepositoryDisks = repo ?? [],
+            TargetIsNewVhdx = vhdx,
+            MbrExtended = extended,
+        }, cat);
+
+    public static TheoryData<string, string> BlockerCases => new()
+    {
+        { "system", "target-system" },
+        { "repository", "target-repository" },
+        { "pagefile", "target-pagefile" },
+        { "unsupported", "target-unsupported" },
+        { "unknown", "target-unknown-layout" },
+        { "writeprotect", "target-write-protected" },
+        { "sector", "sector-size" },
+        { "small", "too-small" },
+        { "partial", "partial" },
+        { "missing", "target-missing" },
+        { "collision", "id-collision" },
+        { "mbr-extended", "mbr-extended" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BlockerCases))]
+    public void Blockers(string scenario, string code)
+    {
+        var sys = Disk(0, tweak: d => d.IsSystem = true);
+        DiskInfo target = scenario switch
+        {
+            "system" => sys,
+            "pagefile" => Disk(1, tweak: d => d.HasPageFile = true),
+            "unsupported" => Disk(1, tweak: d => d.Unsupported = "Dynamischer Datenträger"),
+            "unknown" => Disk(1, tweak: d => d.LayoutKnown = false),
+            "writeprotect" => Disk(1, tweak: d => d.IsWriteProtected = true),
+            "sector" => Disk(1, sector: 4096),
+            "small" => Disk(1, size: 50 * GiB),
+            _ => Disk(1),
+        };
+        var others = new List<DiskInfo> { sys };
+        if (scenario == "collision") others.Add(Disk(2, tweak: d => d.DiskId = Image().DiskId));
+        if (target != sys) others.Add(target);
+        var cat = Catalog(others.ToArray());
+        var issues = Check(scenario == "missing" ? null : target, cat,
+            img: scenario switch { "partial" => Image(partial: true), "mbr-extended" => Image("MBR"), _ => null },
+            keepIds: scenario == "collision",
+            repo: scenario == "repository" ? [1] : null,
+            extended: scenario == "mbr-extended");
+        Assert.Contains(issues, i => i.Code == code && i.Severity == SafetySeverity.Blocker);
+        Assert.False(RestoreSafety.IsAllowed(issues));
+        Assert.All(issues, i => Assert.False(string.IsNullOrWhiteSpace(i.Text)));
+    }
+
+    [Fact]
+    public void CleanTargetIsAllowedWithDataLossWarning()
+    {
+        var target = Disk(1);
+        var issues = Check(target, Catalog(Disk(0, tweak: d => d.IsSystem = true), target));
+        Assert.True(RestoreSafety.IsAllowed(issues));
+        var w = Assert.Single(issues, i => i.Severity == SafetySeverity.Warning);
+        Assert.Equal("data-loss", w.Code);
+        Assert.Contains("E:", w.Text);
+    }
+
+    [Fact]
+    public void ExactSizeFitsGpt()
+    {
+        var img = Image();
+        long need = img.Partitions[1].Offset + img.Partitions[1].Length + 33 * 512;
+        Assert.True(RestoreSafety.IsAllowed(Check(Disk(1, size: need), Catalog(Disk(1, size: need)), img)));
+        Assert.False(RestoreSafety.IsAllowed(Check(Disk(1, size: need - 512), Catalog(Disk(1, size: need - 512)), img)));
+    }
+
+    [Fact]
+    public void PartialAllowedForNewVhdx()
+    {
+        var target = Disk(1);
+        target.Partitions.Clear();
+        var issues = Check(target, Catalog(target), Image(partial: true), vhdx: true);
+        Assert.True(RestoreSafety.IsAllowed(issues));
+        Assert.Empty(issues);
+    }
+
+    [Fact]
+    public void OriginalDiskIsInfoAndKeepIdsAllowedThere()
+    {
+        var target = Disk(1, tweak: d => d.DiskId = Image().DiskId);
+        var issues = Check(target, Catalog(target), keepIds: true);
+        Assert.True(RestoreSafety.IsAllowed(issues));
+        Assert.Contains(issues, i => i.Code == "target-original" && i.Severity == SafetySeverity.Info);
+        Assert.True(RestoreSafety.SuggestKeepIds(Image(), Catalog(target), 1));
+        Assert.False(RestoreSafety.SuggestKeepIds(Image(), Catalog(target, Disk(2)), 2));
+    }
+
+    [Fact]
+    public void ReadOnlyAndOfflineAreInfos()
+    {
+        var target = Disk(1, tweak: d => { d.IsReadOnly = true; d.IsOffline = true; });
+        var issues = Check(target, Catalog(target));
+        Assert.True(RestoreSafety.IsAllowed(issues));
+        Assert.Contains(issues, i => i.Code == "target-readonly");
+        Assert.Contains(issues, i => i.Code == "target-offline");
+    }
+
+    [Fact]
+    public void PartitionChecks()
+    {
+        var img = Image();
+        var target = Disk(1);
+        var tp = target.Partitions[0];
+        var cat = Catalog(Disk(0, tweak: d => d.IsSystem = true), target);
+        // passt (150 GiB ≥ 50 GiB)
+        var ok = Check(target, cat, img, part: img.Partitions[1], targetPart: tp);
+        Assert.True(RestoreSafety.IsAllowed(ok));
+        Assert.Contains(ok, i => i.Code == "data-loss");
+        // zu klein
+        var small = new PartitionInfo { Number = 2, Offset = 160 * GiB, Length = 10 * GiB, Role = PartitionRole.Basic };
+        target.Partitions.Add(small);
+        Assert.Contains(Check(target, cat, img, part: img.Partitions[1], targetPart: small), i => i.Code == "partition-too-small");
+        // gibt es nicht
+        Assert.Contains(Check(target, cat, img, part: img.Partitions[1], targetPart: new PartitionInfo { Offset = 5, Length = 5 }), i => i.Code == "partition-missing");
+        // Windows-Partition
+        tp.Volume!.IsWindows = true;
+        Assert.Contains(Check(target, cat, img, part: img.Partitions[1], targetPart: tp), i => i.Code == "partition-windows");
+        // Behälter
+        var ext = new PartitionInfo { Offset = 170 * GiB, Length = 20 * GiB, Role = PartitionRole.Extended, MbrType = 0x0F };
+        target.Partitions.Add(ext);
+        Assert.Contains(Check(target, cat, img, part: img.Partitions[1], targetPart: ext), i => i.Code == "partition-container");
+    }
+
+    [Fact]
+    public void PartitionOnSystemDiskIsRefused()
+    {
+        var sys = Disk(0, tweak: d => d.IsSystem = true);
+        var img = Image();
+        var issues = Check(sys, Catalog(sys), img, part: img.Partitions[1], targetPart: sys.Partitions[0]);
+        Assert.Contains(issues, i => i.Code == "target-system");
+    }
+}
+
+public class RestoreLayoutTests
+{
+    private const long MiB = 1 << 20;
+
+    private static DiskImage Img(string style, int sector, params (long Off, long Len)[] parts) => new()
+    {
+        Style = style,
+        SectorSize = sector,
+        Size = 100 * MiB,
+        DiskId = Guid.NewGuid(),
+        Signature = 0xABCD,
+        Partitions = parts.Select((p, i) => new PartitionImage { Number = i + 1, Offset = p.Off, Length = p.Len, Id = Guid.NewGuid(), Type = PartitionTypes.BasicData, MbrType = 7 }).ToList(),
+    };
+
+    [Theory]
+    [InlineData(512, 17408, 16896)]
+    [InlineData(4096, 24576, 20480)]
+    public void GptReservedAreas(int sector, long head, long tail)
+    {
+        Assert.Equal(head, RestoreLayout.GptHead(sector));
+        Assert.Equal(tail, RestoreLayout.GptTail(sector));
+    }
+
+    [Fact]
+    public void BiggerTargetKeepsOffsets()
+    {
+        var img = Img("GPT", 512, (MiB, 10 * MiB), (11 * MiB, 50 * MiB));
+        var l = RestoreLayout.Plan(img, 1000 * MiB, 512, newIds: false);
+        Assert.Equal(img.DiskId, l.DiskId);
+        Assert.Equal(img.Partitions.Select(p => (p.Offset, p.Length, p.Id)), l.Partitions.Select(p => (p.Offset, p.Length, p.Id)));
+        Assert.Equal(1000 * MiB - 17408 - 16896, l.GptUsableLength);
+    }
+
+    [Fact]
+    public void NewIdsAreFreshAndDeterministicWithGenerator()
+    {
+        var img = Img("GPT", 4096, (MiB, 10 * MiB));
+        int n = 0;
+        var l = RestoreLayout.Plan(img, 100 * MiB, 4096, newIds: true, newGuid: () => new Guid(++n, 0, 0, new byte[8]));
+        Assert.Equal(new Guid(1, 0, 0, new byte[8]), l.DiskId);
+        Assert.Equal(new Guid(2, 0, 0, new byte[8]), l.Partitions[0].Id);
+        var mbr = RestoreLayout.Plan(Img("MBR", 512, (MiB, 10 * MiB)), 100 * MiB, 512, newIds: true, newSignature: () => 42);
+        Assert.Equal(42u, mbr.Signature);
+        Assert.Equal(0xABCDu, RestoreLayout.Plan(Img("MBR", 512, (MiB, 10 * MiB)), 100 * MiB, 512, newIds: false).Signature);
+    }
+
+    [Theory]
+    [InlineData("GPT", 512, 61 * MiB + 16896, true)]
+    [InlineData("GPT", 512, 61 * MiB + 16896 - 512, false)]
+    [InlineData("MBR", 512, 61 * MiB, true)]
+    [InlineData("MBR", 512, 61 * MiB - 512, false)]
+    public void SmallerTarget(string style, int sector, long size, bool fits)
+    {
+        var img = Img(style, sector, (MiB, 10 * MiB), (11 * MiB, 50 * MiB));
+        if (fits) Assert.NotNull(RestoreLayout.Plan(img, size, sector, true));
+        else Assert.Equal("too-small", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(img, size, sector, true)).Code);
+    }
+
+    [Fact]
+    public void Refusals()
+    {
+        Assert.Equal("sector-size", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(Img("GPT", 512, (MiB, MiB)), 100 * MiB, 4096, true)).Code);
+        Assert.Equal("raw-style", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(Img("RAW", 512, (MiB, MiB)), 100 * MiB, 512, true)).Code);
+        Assert.Equal("mbr-extended", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(Img("MBR", 512, (MiB, MiB)), 100 * MiB, 512, true, mbrExtended: true)).Code);
+        Assert.Equal("mbr-extended", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(Img("MBR", 512, (MiB, MiB), (2 * MiB, MiB), (3 * MiB, MiB), (4 * MiB, MiB), (5 * MiB, MiB)), 100 * MiB, 512, true)).Code);
+        Assert.Equal("overlap", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(Img("GPT", 512, (MiB, 2 * MiB), (2 * MiB, MiB)), 100 * MiB, 512, true)).Code);
+        Assert.Equal("alignment", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(Img("GPT", 4096, (MiB + 512, MiB)), 100 * MiB, 4096, true)).Code);
+        Assert.Equal("alignment", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(Img("GPT", 512, (1024, MiB)), 100 * MiB, 512, true)).Code);
+        // MBR über 2 TiB
+        var big = Img("MBR", 512, (MiB, 3L << 40));
+        Assert.Equal("mbr-limit", Assert.Throws<RestoreLayoutException>(() => RestoreLayout.Plan(big, 4L << 40, 512, true)).Code);
+        // GPT über 2 TiB geht
+        var gptBig = Img("GPT", 512, (MiB, 3L << 40));
+        Assert.Equal(3L << 40, RestoreLayout.Plan(gptBig, 4L << 40, 512, true).Partitions[0].Length);
+    }
+
+    [Fact]
+    public void CompareFindsDifferences()
+    {
+        var img = Img("GPT", 512, (MiB, 10 * MiB), (11 * MiB, 50 * MiB));
+        var l = RestoreLayout.Plan(img, 100 * MiB, 512, true);
+        var same = DiskStructs.ParseLayout(DiskStructs.BuildLayout(l, 512));
+        Assert.Null(RestoreLayout.Compare(l, same));
+        same.Partitions[1].Length -= 512;
+        Assert.NotNull(RestoreLayout.Compare(l, same));
+        var other = DiskStructs.ParseLayout(DiskStructs.BuildLayout(l, 512));
+        other.DiskId = Guid.NewGuid();
+        Assert.NotNull(RestoreLayout.Compare(l, other));
+    }
+}
+
+public class DiskStructsTests
+{
+    [Fact]
+    public void GptLayoutRoundTrip()
+    {
+        var l = new DiskLayout
+        {
+            Style = DiskStyle.Gpt,
+            DiskId = Guid.NewGuid(),
+            GptUsableStart = 17408,
+            GptUsableLength = 1_000_000_000,
+            Partitions =
+            [
+                new LayoutPartition { Offset = 1 << 20, Length = 100 << 20, Type = PartitionTypes.Efi, Id = Guid.NewGuid(), Name = "EFI system partition", Attributes = 0x8000000000000000 },
+                new LayoutPartition { Offset = 101 << 20, Length = 16 << 20, Type = PartitionTypes.Msr, Id = Guid.NewGuid(), Name = "Microsoft reserved partition" },
+                new LayoutPartition { Offset = 117 << 20, Length = 500 << 20, Type = PartitionTypes.Recovery, Id = Guid.NewGuid(), Name = new string('x', 40), Attributes = 0x8000000000000001 },
+            ],
+        };
+        var buf = DiskStructs.BuildLayout(l, 512);
+        Assert.Equal(48 + 3 * 144, buf.Length);
+        var p = DiskStructs.ParseLayout(buf);
+        Assert.Equal(DiskStyle.Gpt, p.Style);
+        Assert.Equal(l.DiskId, p.DiskId);
+        Assert.Equal(17408, p.GptUsableStart);
+        Assert.Equal(128, p.GptMaxPartitions);
+        Assert.Equal(3, p.Partitions.Count);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(l.Partitions[i].Offset, p.Partitions[i].Offset);
+            Assert.Equal(l.Partitions[i].Length, p.Partitions[i].Length);
+            Assert.Equal(l.Partitions[i].Type, p.Partitions[i].Type);
+            Assert.Equal(l.Partitions[i].Id, p.Partitions[i].Id);
+            Assert.Equal(l.Partitions[i].Attributes, p.Partitions[i].Attributes);
+            Assert.Equal(i + 1, p.Partitions[i].Number);
+        }
+        Assert.Equal(new string('x', 36), p.Partitions[2].Name); // GPT-Namen haben höchstens 36 Zeichen
+        Assert.Equal(1, buf[48 + 28]); // RewritePartition
+    }
+
+    [Fact]
+    public void MbrLayoutHasFourEntries()
+    {
+        var l = new DiskLayout
+        {
+            Style = DiskStyle.Mbr,
+            Signature = 0xDEADBEEF,
+            Partitions = [new LayoutPartition { Offset = 1 << 20, Length = 50 << 20, MbrType = 0x07, MbrActive = true }],
+        };
+        var buf = DiskStructs.BuildLayout(l, 512);
+        Assert.Equal(48 + 4 * 144, buf.Length);
+        Assert.Equal(4, BitConverter.ToInt32(buf, 4));
+        Assert.Equal(1, buf[48 + 144 * 3 + 28]); // auch leere Einträge werden geschrieben
+        Assert.Equal(2048u, BitConverter.ToUInt32(buf, 48 + 32 + 4)); // HiddenSectors
+        var p = DiskStructs.ParseLayout(buf);
+        Assert.Equal(0xDEADBEEFu, p.Signature);
+        var e = Assert.Single(p.Partitions);
+        Assert.True(e.MbrActive);
+        Assert.Equal(0x07, e.MbrType);
+        Assert.False(e.IsLogical);
+        l.Partitions[0].IsLogical = true;
+        Assert.Throws<NotSupportedException>(() => DiskStructs.BuildLayout(l, 512));
+    }
+
+    [Fact]
+    public void MbrLogicalEntriesAreMarked()
+    {
+        // 8 Einträge: 4 primär (1 Daten, 1 Behälter), dann EBR-Gruppe mit einem logischen Laufwerk
+        var buf = new byte[48 + 8 * 144];
+        BitConverter.GetBytes(0).CopyTo(buf, 0);
+        BitConverter.GetBytes(8).CopyTo(buf, 4);
+        void Entry(int i, long off, long len, byte type)
+        {
+            int o = 48 + i * 144;
+            BitConverter.GetBytes(off).CopyTo(buf, o + 8);
+            BitConverter.GetBytes(len).CopyTo(buf, o + 16);
+            buf[o + 32] = type;
+        }
+        Entry(0, 1 << 20, 10 << 20, 0x07);
+        Entry(1, 11 << 20, 50 << 20, 0x0F);
+        Entry(4, 12 << 20, 20 << 20, 0x07);
+        var l = DiskStructs.ParseLayout(buf);
+        Assert.Equal(3, l.Partitions.Count);
+        Assert.Equal(PartitionRole.Extended, PartitionTypes.FromMbr(l.Partitions[1].MbrType));
+        Assert.True(l.Partitions[2].IsLogical);
+    }
+
+    [Fact]
+    public void CreateDiskBuffer()
+    {
+        var g = Guid.NewGuid();
+        var b = DiskStructs.BuildCreateDisk(DiskStyle.Gpt, g, 0);
+        Assert.Equal(24, b.Length);
+        Assert.Equal(1, BitConverter.ToInt32(b, 0));
+        Assert.Equal(g, new Guid(b.AsSpan(4, 16)));
+        Assert.Equal(128, BitConverter.ToInt32(b, 20));
+        var m = DiskStructs.BuildCreateDisk(DiskStyle.Mbr, Guid.Empty, 0x1234);
+        Assert.Equal(0, BitConverter.ToInt32(m, 0));
+        Assert.Equal(0x1234u, BitConverter.ToUInt32(m, 4));
+    }
+
+    [Fact]
+    public void DeviceDescriptorAndExtents()
+    {
+        var d = new byte[128];
+        BitConverter.GetBytes(64).CopyTo(d, 12); // Vendor
+        BitConverter.GetBytes(72).CopyTo(d, 16); // Product
+        BitConverter.GetBytes(100).CopyTo(d, 24); // Serial
+        BitConverter.GetBytes(17).CopyTo(d, 28); // NVMe
+        d[10] = 0;
+        "NVMe\0"u8.CopyTo(d.AsSpan(64));
+        "Samsung SSD 990 \0"u8.CopyTo(d.AsSpan(72));
+        "  S6Z1NJ0W  \0"u8.CopyTo(d.AsSpan(100));
+        var (v, p, s, bus, rem) = DiskStructs.ParseDeviceDescriptor(d);
+        Assert.Equal(("NVMe", "Samsung SSD 990", "S6Z1NJ0W", 17, false), (v, p, s, bus, rem));
+        Assert.Equal("NVMe", DiskStructs.BusName(bus));
+        Assert.Equal("USB", DiskStructs.BusName(7));
+
+        var e = new byte[8 + 2 * 24];
+        BitConverter.GetBytes(2).CopyTo(e, 0);
+        BitConverter.GetBytes(3).CopyTo(e, 8);
+        BitConverter.GetBytes(1L << 20).CopyTo(e, 16);
+        BitConverter.GetBytes(5L << 30).CopyTo(e, 24);
+        BitConverter.GetBytes(4).CopyTo(e, 32);
+        var x = DiskStructs.ParseDiskExtents(e);
+        Assert.Equal(2, x.Count);
+        Assert.Equal(new VolumeExtent(3, 1 << 20, 5L << 30), x[0]);
+        Assert.Equal(4, x[1].Disk);
+    }
+
+    [Fact]
+    public void Roles()
+    {
+        Assert.Equal(PartitionRole.Efi, PartitionTypes.FromGpt(new Guid("c12a7328-f81f-11d2-ba4b-00a0c93ec93b")));
+        Assert.Equal(PartitionRole.Msr, PartitionTypes.FromGpt(new Guid("e3c9e316-0b5c-4db8-817d-f92df00215ae")));
+        Assert.Equal(PartitionRole.Recovery, PartitionTypes.FromGpt(new Guid("de94bba4-06d1-4d40-a16a-bfd50179d6ac")));
+        Assert.Equal(PartitionRole.Basic, PartitionTypes.FromGpt(new Guid("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7")));
+        Assert.Equal(PartitionRole.Dynamic, PartitionTypes.FromGpt(PartitionTypes.LdmData));
+        Assert.Equal(PartitionRole.StoragePool, PartitionTypes.FromGpt(PartitionTypes.StorageSpaces));
+        Assert.Equal(PartitionRole.Recovery, PartitionTypes.FromMbr(0x27));
+        Assert.Equal(PartitionRole.Efi, PartitionTypes.FromMbr(0xEF));
+        Assert.Equal(PartitionRole.Dynamic, PartitionTypes.FromMbr(0x42));
+        Assert.Equal(PartitionRole.Extended, PartitionTypes.FromMbr(0x05));
+        Assert.Equal("Efi", PartitionTypes.ToManifestRole(PartitionRole.Efi));
+        Assert.Equal("Other", PartitionTypes.ToManifestRole(PartitionRole.Dynamic));
+        Assert.Equal(PartitionRole.Recovery, PartitionTypes.FromManifestRole("Recovery"));
+        Assert.NotEmpty(PartitionTypes.RoleText(PartitionRole.Efi));
+    }
+
+    [Fact]
+    public void PageFileRootsAndOsText()
+    {
+        Assert.Equal(new[] { "C:\\", "D:\\" }, DiskCatalog.ParsePageFileRoots([@"\??\C:\pagefile.sys", @"\??\d:\pagefile.sys", @"\??\C:\swapfile.sys", ""]));
+        Assert.Equal("Windows 11 Pro 25H2 (26200.1234)", SystemInfo.Describe("Windows 10 Pro", "25H2", "26200", 1234));
+        Assert.Equal("Windows 10 Pro 22H2 (19045)", SystemInfo.Describe("Windows 10 Pro", "22H2", "19045", -1));
+    }
+}
