@@ -48,6 +48,15 @@ internal static class JobPaths
         return mp == null ? path : Path.Combine(mp, path[root.Length..]);
     }
 
+    /// <summary>Liegt der Pfad auf dem Laufwerk mit der gemerkten Volume-ID? Ohne ID und im Netzwerk immer ja.</summary>
+    public static bool OnExpectedVolume(string path, string? volumeId)
+    {
+        if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(volumeId) || path.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+        string? root = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root)) return true;
+        return string.Equals(RealMachine.VolumeId(root)?.TrimEnd('\\'), volumeId.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// Ordner des Sicherungsspeichers einer Abbild-Aufgabe: „Ziel\Name der Aufgabe“. Eine Merkdatei mit der Aufgaben-Id hält ihn
     /// der Aufgabe zu; wurde die Aufgabe umbenannt, wird der alte Ordner gefunden und (wenn möglich) mit umbenannt.
@@ -294,6 +303,11 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         string? root = Path.GetPathRoot(target);
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             return RunResult.Failed(L.T($"Ziel {target} ist nicht erreichbar. Ist die Platte angeschlossen?", $"Target {target} is not reachable. Is the drive connected?"));
+
+        // Fehlt die gemerkte Platte, kann unter dem alten Buchstaben ein anderes Laufwerk stecken: dort nicht sichern
+        if (!JobPaths.OnExpectedVolume(target, img.TargetVolumeId))
+            return RunResult.Failed(L.T($"Das Ziel-Laufwerk ist nicht angeschlossen ({root} ist ein anderes Laufwerk). Wurde es neu formatiert, die Aufgabe einmal öffnen und speichern.",
+                                        $"The target drive is not connected ({root} is a different drive). If it was reformatted, open and save the task once."));
 
         string folder = JobPaths.StoreFolder(job, target);
         string? password = null;
