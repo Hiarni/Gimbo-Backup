@@ -79,6 +79,12 @@ jobs:
         shell: pwsh
         run: |
           Rename-Item 'publish\GimboBackup.exe' 'Gimbo Backup.exe'
+          # Die EXE muss die Version des Projekts melden: der Updater und die Einstellungen lesen die Produktversion
+          $proj = [xml](Get-Content 'app/src/GimboBackup.App/GimboBackup.App.csproj')
+          $want = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
+          $got = (Get-Item 'publish\Gimbo Backup.exe').VersionInfo.ProductVersion.Split('+')[0]
+          if ($got -ne $want) { throw "Die EXE meldet Version $got, das Projekt sagt $want (InformationalVersion pruefen)" }
+          "EXE meldet Version $got"
           Copy-Item 'LICENSE' 'publish\LICENSE.txt'
           Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
           Compress-Archive -Path 'publish\Gimbo Backup.exe', 'publish\LICENSE.txt', 'publish\THIRD-PARTY-NOTICES.txt' -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal

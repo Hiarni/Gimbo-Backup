@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.0.3
+
+- Update fixed: since 1.0.1 the program file still reported version 1.0.0, so the update stopped after downloading and the settings showed the wrong version
+
 ## 1.0.2
 
 - Safer restores: the target disk is recognised by number, size, model and serial number; if anything changes between choosing and writing, nothing is written. The boot disk of the running Windows and the place where Gimbo Backup itself lives are now protected too, and the final confirmation lists every warning. Single partitions next to Windows (such as D:) can now be restored

@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.0.3
+
+- Update repariert: Die Programmdatei meldete seit 1.0.1 weiter Version 1.0.0, deshalb brach das Update nach dem Herunterladen ab und die Einstellungen zeigten die falsche Version
+
 ## 1.0.2
 
 - Sicherer zurückschreiben: Die Zielplatte wird an Nummer, Größe, Modell und Seriennummer erkannt; ändert sich zwischen Auswahl und Schreiben etwas, wird nichts geschrieben. Geschützt sind jetzt auch die Startplatte des laufenden Windows und der Ort von Gimbo Backup selbst, die letzte Rückfrage nennt alle Warnungen. Einzelne Partitionen neben Windows (etwa D:) lassen sich jetzt zurückschreiben
