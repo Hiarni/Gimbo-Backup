@@ -1,0 +1,244 @@
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Sync;
+
+namespace GimboBackup.Core.Tests.Sync;
+
+public class SyncTwoWayTests : SyncTestBase
+{
+    private BackupJob TwoWay(ConflictPolicy policy = ConflictPolicy.KeepBoth) => Job(SyncMode.TwoWay, s => s.Conflicts = policy);
+
+    [Fact]
+    public async Task FirstRun_MergesWithoutDeleting()
+    {
+        Write(Src, "links.txt", "L");
+        Write(Dst, "rechts.txt", "R");
+        Write(Src, "gleich.txt", "G");
+        Write(Dst, "gleich.txt", "G");
+        var job = TwoWay();
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(["gleich.txt", "links.txt", "rechts.txt"], Files(Src));
+        Assert.Equal(["gleich.txt", "links.txt", "rechts.txt"], Files(Dst));
+        Assert.True(File.Exists(SyncState.PathFor(StateDir, job.Id, 0)));
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(job)).Outcome);
+    }
+
+    [Fact]
+    public async Task ChangesAndDeletionsOnBothSides()
+    {
+        Write(Src, "a.txt", "a");
+        Write(Src, "b.txt", "b");
+        Write(Src, "c.txt", "c");
+        Write(Src, "d.txt", "d");
+        Write(Src, "ordner\\x.txt", "x");
+        var job = TwoWay();
+        await RunAsync(job);
+        Assert.Equal(5, Files(Dst).Count);
+
+        Write(Src, "a.txt", "a links geändert", T0.AddHours(1));       // links geändert
+        Write(Dst, "b.txt", "b rechts geändert", T0.AddHours(1));      // rechts geändert
+        File.Delete(P(Src, "c.txt"));                                  // links gelöscht
+        File.Delete(P(Dst, "d.txt"));                                  // rechts gelöscht
+        Directory.Delete(P(Dst, "ordner"), true);                      // Ordner rechts gelöscht
+        Write(Dst, "neu-rechts\\n.txt", "n");
+
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("a links geändert", Read(Dst, "a.txt"));
+        Assert.Equal("b rechts geändert", Read(Src, "b.txt"));
+        Assert.False(Exists(Dst, "c.txt"));
+        Assert.False(Exists(Src, "d.txt"));
+        Assert.False(DirExists(Src, "ordner"));
+        Assert.Equal("n", Read(Src, "neu-rechts\\n.txt"));
+        Assert.Equal(Files(Src), Files(Dst));
+        // Gelöschtes liegt auf der jeweiligen Seite in den Versionen
+        Assert.Contains(VersionFiles(Dst), v => v.StartsWith("c "));
+        Assert.Contains(VersionFiles(Src), v => v.StartsWith("d "));
+        Assert.Contains(VersionFiles(Src), v => v.StartsWith("ordner\\x "));
+
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(job)).Outcome);
+    }
+
+    [Fact]
+    public async Task Conflict_KeepBoth()
+    {
+        Write(Src, "bericht.docx", "basis");
+        var job = TwoWay(ConflictPolicy.KeepBoth);
+        await RunAsync(job);
+        Write(Src, "bericht.docx", "links", T0.AddHours(1));
+        Write(Dst, "bericht.docx", "rechts!", T0.AddHours(2));
+        var r = await RunAsync(job);
+        Assert.Equal(1, r.Conflicts);
+        var files = Files(Src);
+        Assert.Equal(2, files.Count);
+        Assert.Equal(files, Files(Dst));
+        string conflict = files.Single(f => f != "bericht.docx");
+        Assert.Contains("PC1", conflict);
+        Assert.EndsWith(".docx", conflict);
+        Assert.Equal("links", Read(Src, "bericht.docx"));
+        Assert.Equal("links", Read(Dst, "bericht.docx"));
+        Assert.Equal("rechts!", Read(Src, conflict));
+        Assert.Equal("rechts!", Read(Dst, conflict));
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(job)).Outcome);
+    }
+
+    [Theory]
+    [InlineData(ConflictPolicy.NewerWins, "rechts neuer")]
+    [InlineData(ConflictPolicy.LeftWins, "links")]
+    [InlineData(ConflictPolicy.RightWins, "rechts neuer")]
+    public async Task Conflict_Policies(ConflictPolicy policy, string expected)
+    {
+        Write(Src, "x.txt", "basis");
+        var job = TwoWay(policy);
+        await RunAsync(job);
+        Write(Src, "x.txt", "links", T0.AddHours(1));
+        Write(Dst, "x.txt", "rechts neuer", T0.AddHours(3));
+        var r = await RunAsync(job);
+        Assert.Equal(1, r.Conflicts);
+        Assert.Equal(expected, Read(Src, "x.txt"));
+        Assert.Equal(expected, Read(Dst, "x.txt"));
+        Assert.Single(Files(Src));
+        // die unterlegene Fassung liegt in den Versionen
+        var loserSide = expected == "links" ? Dst : Src;
+        Assert.Single(VersionFiles(loserSide));
+    }
+
+    [Fact]
+    public async Task DeletedOnOneSide_ModifiedOnOther_ModificationWins()
+    {
+        Write(Src, "x.txt", "basis");
+        var job = TwoWay();
+        await RunAsync(job);
+        File.Delete(P(Src, "x.txt"));
+        Write(Dst, "x.txt", "geändert", T0.AddHours(1));
+        await RunAsync(job);
+        Assert.Equal("geändert", Read(Src, "x.txt"));
+        Assert.Equal("geändert", Read(Dst, "x.txt"));
+    }
+
+    [Fact]
+    public async Task MoveOnOneSide_IsMovedOnOther()
+    {
+        WriteBytes(Src, "alt\\film.mkv", 100_000, 7);
+        var job = TwoWay();
+        await RunAsync(job);
+        Directory.Move(P(Dst, "alt"), P(Dst, "neu"));
+        var r = await RunAsync(job);
+        Assert.Equal(1, r.Moved);
+        Assert.Equal(0, r.BytesCopied);
+        Assert.Equal(["neu\\film.mkv"], Files(Src));
+        Assert.Equal(["neu\\film.mkv"], Files(Dst));
+    }
+
+    [Fact]
+    public async Task CaseRename_IsTakenOverFromTheRenamingSide()
+    {
+        Write(Src, "Foto.JPG", "x");
+        var job = TwoWay();
+        await RunAsync(job);
+        File.Move(P(Dst, "Foto.JPG"), P(Dst, "foto.jpg"));
+        var r = await RunAsync(job);
+        Assert.Equal(1, r.Renamed);
+        Assert.Equal("foto.jpg", Path.GetFileName(Directory.GetFiles(Src).Single()));
+    }
+
+    [Fact]
+    public async Task FailedActions_AreRetriedNextRun_StateKeepsOld()
+    {
+        Write(Src, "a.txt", "a");
+        Write(Src, "b.txt", "b");
+        var job = TwoWay();
+        await RunAsync(job);
+        Write(Src, "a.txt", "a2", T0.AddHours(1));
+        File.Delete(P(Src, "b.txt"));
+        // rechts sind beide Dateien gesperrt: Ersetzen und Löschen scheitern
+        using (new FileStream(P(Dst, "a.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new FileStream(P(Dst, "b.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var r = await RunAsync(job);
+            Assert.Equal(RunOutcome.Warning, r.Outcome);
+            Assert.Equal(2, r.Failed);
+        }
+        // nächster Lauf: dieselben Änderungen werden erneut erkannt und jetzt übernommen
+        var r2 = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r2.Outcome);
+        Assert.Equal("a2", Read(Dst, "a.txt"));
+        Assert.False(Exists(Dst, "b.txt"));
+    }
+
+    [Fact]
+    public async Task StateOfOtherFolders_IsIgnored_NothingDeleted()
+    {
+        Write(Src, "a.txt", "a");
+        var job = TwoWay();
+        await RunAsync(job);
+        // Paar zeigt jetzt auf andere Ordner: alter Stand darf nicht zu Löschungen führen
+        string src2 = P(Base, "anders-links"), dst2 = P(Base, "anders-rechts");
+        Write(src2, "x.txt", "x");
+        Write(dst2, "a.txt", "a");
+        job.Sync!.Pairs[0].Source = src2;
+        job.Sync.Pairs[0].Target = dst2;
+        var r = await RunAsync(job);
+        Assert.Equal(0, r.Deleted);
+        Assert.True(Exists(dst2, "a.txt"));
+        Assert.True(Exists(dst2, "x.txt"));
+        Assert.True(Exists(src2, "a.txt"));
+    }
+
+    [Fact]
+    public async Task DamagedState_MergesOnly()
+    {
+        Write(Src, "a.txt", "a");
+        var job = TwoWay();
+        await RunAsync(job);
+        File.Delete(P(Src, "a.txt"));
+        string state = SyncState.PathFor(StateDir, job.Id, 0);
+        File.WriteAllBytes(state, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        File.Delete(state + ".bak");
+        var r = await RunAsync(job);
+        Assert.Equal(0, r.Deleted);
+        Assert.True(Exists(Src, "a.txt")); // zurückkopiert statt rechts gelöscht
+        Assert.Contains(Log.Lines, l => l.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public void StateRoundTrip()
+    {
+        var tree = ScanTree.FromEntries("", [ScanItem.File("a\\b.txt", 5, T0), ScanItem.File("c.txt", 7, T0.AddDays(1)), ScanItem.Dir("leer")]);
+        var st = new SyncState(tree, "LINKS", "RECHTS", DateTime.UtcNow);
+        string path = P(StateDir, "x.state");
+        st.Save(path);
+        st.Save(path); // zweites Speichern legt .bak an
+        Assert.True(File.Exists(path + ".bak"));
+        var back = SyncState.Load(path, "links", "rechts", Log, out bool damaged);
+        Assert.False(damaged);
+        Assert.NotNull(back);
+        Assert.Equal(2, back!.FileCount);
+        Assert.Equal(5, back.Tree[back.Tree.Find("a\\b.txt")].Size);
+        Assert.Null(SyncState.Load(path, "andere", "rechts", Log, out _));
+        File.WriteAllText(path, "kaputt");
+        Assert.NotNull(SyncState.Load(path, "LINKS", "RECHTS", Log, out _)); // .bak greift
+    }
+
+    [Fact]
+    public async Task UnreadableFolderOnOneSide_StateKept_NothingDeleted()
+    {
+        Write(Src, "geheim\\a.txt", "a");
+        Write(Src, "offen.txt", "o");
+        var job = TwoWay();
+        await RunAsync(job);
+        using (AccessDenier.Deny(P(Dst, "geheim")))
+        {
+            File.Delete(P(Src, "offen.txt"));
+            var r = await RunAsync(job);
+            Assert.Equal(RunOutcome.Warning, r.Outcome);
+            Assert.True(Exists(Src, "geheim\\a.txt"));
+        }
+        Assert.True(Exists(Dst, "geheim\\a.txt"));
+        Assert.False(Exists(Dst, "offen.txt"));
+        // wieder lesbar: Stand für „geheim“ ist erhalten, nichts wird doppelt oder gelöscht
+        var r2 = await RunAsync(job);
+        Assert.Equal(RunOutcome.Skipped, r2.Outcome);
+    }
+}

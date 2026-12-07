@@ -1,0 +1,413 @@
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Sync;
+
+namespace GimboBackup.Core.Tests.Sync;
+
+public class SyncMirrorTests : SyncTestBase
+{
+    [Fact]
+    public void FileCopier_SetsCreationTimeDuringCopy_KeepsWriteTimeAndAttributes()
+    {
+        Write(Src, "a.txt", "inhalt");
+        File.SetCreationTimeUtc(P(Src, "a.txt"), T0.AddDays(-7));
+        File.SetAttributes(P(Src, "a.txt"), FileAttributes.Hidden | FileAttributes.ReadOnly);
+        Directory.CreateDirectory(Dst);
+        var ctx = new FileCopier.Context { CreateTicks = T0.AddDays(-7).Ticks };
+        Assert.Equal(0, FileCopier.Copy(SyncPaths.Long(P(Src, "a.txt")), SyncPaths.Long(P(Dst, "a.txt")), 6, ctx));
+        Assert.True(ctx.CreationSet); // schneller Weg über das Ziel-Handle hat gegriffen
+        Assert.Equal(T0.AddDays(-7), File.GetCreationTimeUtc(P(Dst, "a.txt")));
+        Assert.Equal(T0, MTime(Dst, "a.txt"));
+        Assert.Equal(FileAttributes.Hidden | FileAttributes.ReadOnly, File.GetAttributes(P(Dst, "a.txt")) & (FileAttributes.Hidden | FileAttributes.ReadOnly));
+        File.SetAttributes(P(Src, "a.txt"), FileAttributes.Normal);
+        File.SetAttributes(P(Dst, "a.txt"), FileAttributes.Normal);
+    }
+
+    [Fact]
+    public void HResults_AreMappedToWin32Codes()
+    {
+        // CopyFile2 liefert HRESULTs; „Platte voll“ und „gesperrt“ müssen als Win32-Code erkannt werden
+        Assert.Equal(SyncNative.ERROR_DISK_FULL, SyncNative.Win32FromHResult(unchecked((int)0x80070070)));
+        Assert.Equal(SyncNative.ERROR_SHARING_VIOLATION, SyncNative.Win32FromHResult(unchecked((int)0x80070020)));
+        Assert.Equal(unchecked((int)0x80004005), SyncNative.Win32FromHResult(unchecked((int)0x80004005)));
+    }
+
+    [Fact]
+    public async Task Mirror_CopiesUpdatesDeletes_WithVersions()
+    {
+        Write(Src, "a.txt", "A");
+        Write(Src, "sub\\b.txt", "B neu", T0.AddHours(2));
+        Write(Src, "sub\\tief\\c.txt", "C");
+        Directory.CreateDirectory(P(Src, "leer\\auch-leer"));
+        File.SetCreationTimeUtc(P(Src, "a.txt"), T0.AddDays(-3));
+        Write(Dst, "sub\\b.txt", "B alt");
+        Write(Dst, "weg.txt", "weg");
+        Write(Dst, "altordner\\x.txt", "x");
+
+        var job = Job(SyncMode.Mirror);
+        var r = await RunAsync(job);
+
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(["a.txt", "sub\\b.txt", "sub\\tief\\c.txt"], Files(Dst));
+        Assert.Equal("B neu", Read(Dst, "sub\\b.txt"));
+        Assert.Equal(T0, MTime(Dst, "a.txt"));
+        Assert.Equal(T0.AddHours(2), MTime(Dst, "sub\\b.txt"));
+        Assert.Equal(T0.AddDays(-3), File.GetCreationTimeUtc(P(Dst, "a.txt")));
+        Assert.True(DirExists(Dst, "leer\\auch-leer"));
+        Assert.False(DirExists(Dst, "altordner"));
+        Assert.Equal(2, r.Copied);
+        Assert.Equal(1, r.Updated);
+        Assert.Equal(2, r.Deleted);
+
+        // Versionsordner: versteckt, alte Fassung von b.txt und gelöschte Dateien mit Zeitstempel
+        var vroot = P(Dst, SyncPaths.VersionFolderName);
+        Assert.True((File.GetAttributes(vroot) & FileAttributes.Hidden) != 0);
+        var versions = VersionFiles(Dst);
+        Assert.Equal(3, versions.Count);
+        Assert.Contains(versions, v => v.StartsWith("sub\\b ") && v.EndsWith(".txt"));
+        Assert.Contains(versions, v => v.StartsWith("altordner\\x "));
+        var bVersion = versions.Single(v => v.StartsWith("sub\\b "));
+        Assert.Equal("B alt", File.ReadAllText(Path.Combine(vroot, bVersion)));
+        Assert.True(SyncVersions.TryParse(Path.GetFileName(bVersion), out string orig, out _, out _));
+        Assert.Equal("b.txt", orig);
+
+        // zweiter Lauf: nichts zu tun
+        var r2 = await RunAsync(job);
+        Assert.Equal(RunOutcome.Skipped, r2.Outcome);
+        Assert.Equal(0, r2.Copied + r2.Updated + r2.Deleted);
+    }
+
+    [Fact]
+    public async Task Update_CopiesNewer_NeverDeletes_KeepsNewerTarget()
+    {
+        Write(Src, "neu.txt", "neu");
+        Write(Src, "geändert.txt", "quelle neuer", T0.AddHours(5));
+        Write(Src, "ziel-neuer.txt", "quelle alt", T0);
+        Write(Dst, "geändert.txt", "ziel alt", T0);
+        Write(Dst, "ziel-neuer.txt", "ziel neu!", T0.AddDays(1));
+        Write(Dst, "nur-im-ziel.txt", "bleibt");
+
+        var r = await RunAsync(Job(SyncMode.Update));
+
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("neu", Read(Dst, "neu.txt"));
+        Assert.Equal("quelle neuer", Read(Dst, "geändert.txt"));
+        Assert.Equal("ziel neu!", Read(Dst, "ziel-neuer.txt"));
+        Assert.Equal("bleibt", Read(Dst, "nur-im-ziel.txt"));
+        Assert.Equal(0, r.Deleted);
+    }
+
+    [Fact]
+    public async Task TimeTolerance_2s_HourOnlyOnFat()
+    {
+        Write(Src, "fat.txt", "gleich", T0.AddSeconds(2));
+        Write(Dst, "fat.txt", "gleich", T0);
+        Write(Src, "dst.txt", "gleich", T0.AddHours(1));
+        Write(Dst, "dst.txt", "gleich", T0);
+        Write(Src, "anders.txt", "gleich", T0.AddSeconds(5));
+        Write(Dst, "anders.txt", "gleich", T0);
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(2, r.Updated); // NTFS: genau 1 h ist eine echte Änderung (nur FAT/exFAT verschiebt bei Zeitumstellung)
+        Assert.Equal(T0, MTime(Dst, "fat.txt"));
+        Assert.Equal(T0.AddHours(1), MTime(Dst, "dst.txt"));
+        Assert.Equal(T0.AddSeconds(5), MTime(Dst, "anders.txt"));
+    }
+
+    [Fact]
+    public async Task CaseRename_IsApplied()
+    {
+        Write(Src, "foto.jpg", "bild");
+        Write(Src, "bilder\\x.txt", "x");
+        Write(Dst, "Foto.JPG", "bild");
+        Write(Dst, "Bilder\\x.txt", "x");
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(2, r.Renamed);
+        var names = Directory.GetFileSystemEntries(Dst).Select(Path.GetFileName).ToList();
+        Assert.Contains("foto.jpg", names);
+        Assert.Contains("bilder", names);
+        Assert.Equal(0, r.Copied + r.Deleted);
+    }
+
+    [Fact]
+    public async Task MoveDetection_RenamedFolderIsMovedNotCopied()
+    {
+        WriteBytes(Src, "Urlaub 2024\\a.jpg", 50_000, 1);
+        WriteBytes(Src, "Urlaub 2024\\b.jpg", 60_000, 2);
+        WriteBytes(Dst, "Urlaub\\a.jpg", 50_000, 1);
+        WriteBytes(Dst, "Urlaub\\b.jpg", 60_000, 2);
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(2, r.Moved);
+        Assert.Equal(0, r.Copied);
+        Assert.Equal(0, r.BytesCopied);
+        Assert.Equal(["Urlaub 2024\\a.jpg", "Urlaub 2024\\b.jpg"], Files(Dst));
+        Assert.False(DirExists(Dst, "Urlaub"));
+        Assert.Empty(VersionFiles(Dst)); // verschoben, nicht gelöscht
+    }
+
+    [Fact]
+    public async Task ContentCompare_FindsSameSizeSameTimeDifference()
+    {
+        Write(Src, "a.txt", "AAAA");
+        Write(Dst, "a.txt", "BBBB");
+        var r1 = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Skipped, r1.Outcome); // Zeit und Größe gleich
+        var r2 = await RunAsync(Job(SyncMode.Mirror, s => s.Compare = CompareMethod.Content));
+        Assert.Equal(1, r2.Updated);
+        Assert.Equal("AAAA", Read(Dst, "a.txt"));
+    }
+
+    [Fact]
+    public async Task Filters_ExcludedIsNeitherCopiedNorDeleted()
+    {
+        Write(Src, "doc.txt", "d");
+        Write(Src, "x.log", "log");
+        Write(Src, "Cache\\c.bin", "c");
+        Write(Src, "Thumbs.db", "junk");
+        Write(Dst, "ziel.log", "bleibt");
+        Write(Dst, "Cache\\alt.bin", "bleibt");
+        Write(Dst, "ordner\\ausgeschlossen.log", "bleibt");
+        Write(Dst, "ordner\\weg.txt", "weg");
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.Filter.Exclude.AddRange(["*.log", "Cache\\"])));
+        Assert.Equal(["Cache\\alt.bin", "doc.txt", "ordner\\ausgeschlossen.log", "ziel.log"], Files(Dst));
+        Assert.Equal(1, r.KeptDirs); // „ordner“ bleibt wegen der ausgeschlossenen Datei
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+    }
+
+    [Fact]
+    public async Task Filters_IncludeOnly()
+    {
+        Write(Src, "a\\bild.jpg", "j");
+        Write(Src, "a\\text.txt", "t");
+        Write(Src, "Dokumente\\x.txt", "x");
+        await RunAsync(Job(SyncMode.Mirror, s => s.Filter.Include.AddRange(["*.jpg", "Dokumente\\"])));
+        Assert.Equal(["a\\bild.jpg", "Dokumente\\x.txt"], Files(Dst));
+    }
+
+    [Fact]
+    public async Task HiddenAndSystemFilters()
+    {
+        Write(Src, "sichtbar.txt", "s");
+        Write(Src, "versteckt.txt", "v");
+        File.SetAttributes(P(Src, "versteckt.txt"), FileAttributes.Hidden);
+        Write(Src, "geheim\\x.txt", "x");
+        File.SetAttributes(P(Src, "geheim"), FileAttributes.Directory | FileAttributes.Hidden);
+        Write(Dst, "geheim\\bleibt.txt", "b");
+        await RunAsync(Job(SyncMode.Mirror, s => s.Filter.SkipHidden = true));
+        Assert.Equal(["geheim\\bleibt.txt", "sichtbar.txt"], Files(Dst));
+
+        // ohne Filter: Attribut „versteckt“ wird mitkopiert
+        await RunAsync(Job(SyncMode.Mirror));
+        Assert.True((File.GetAttributes(P(Dst, "versteckt.txt")) & FileAttributes.Hidden) != 0);
+    }
+
+    [Fact]
+    public async Task ReadOnlyTargets_AreReplacedAndDeleted()
+    {
+        Write(Src, "ro.txt", "neu", T0.AddHours(3));
+        Write(Dst, "ro.txt", "alt");
+        File.SetAttributes(P(Dst, "ro.txt"), FileAttributes.ReadOnly);
+        Write(Dst, "ro-weg.txt", "weg");
+        File.SetAttributes(P(Dst, "ro-weg.txt"), FileAttributes.ReadOnly);
+        Write(Src, "quelle-ro.txt", "q");
+        File.SetAttributes(P(Src, "quelle-ro.txt"), FileAttributes.ReadOnly);
+
+        foreach (var handling in new[] { DeletionHandling.Versioning, DeletionHandling.Permanent })
+        {
+            var r = await RunAsync(Job(SyncMode.Mirror, s => s.Deletion = handling));
+            Assert.Equal(RunOutcome.Success, r.Outcome);
+            Assert.Equal("neu", Read(Dst, "ro.txt"));
+            Assert.False(Exists(Dst, "ro-weg.txt"));
+            Assert.True((File.GetAttributes(P(Dst, "quelle-ro.txt")) & FileAttributes.ReadOnly) != 0);
+            // für den zweiten Durchgang wieder herstellen
+            File.SetAttributes(P(Dst, "ro.txt"), FileAttributes.Normal);
+            Write(Dst, "ro.txt", "alt");
+            File.SetAttributes(P(Dst, "ro.txt"), FileAttributes.ReadOnly);
+            Write(Dst, "ro-weg.txt", "weg");
+            File.SetAttributes(P(Dst, "ro-weg.txt"), FileAttributes.ReadOnly);
+        }
+    }
+
+    [Fact]
+    public async Task UnicodeNames()
+    {
+        string[] names = ["Ärger über Öl.txt", "日本語のファイル.txt", "emoji 😀.txt", "Ελληνικά\\Αρχείο.txt", "ﬁ ligature.txt", "trailing.dots..txt"];
+        foreach (var n in names) Write(Src, n, n);
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        foreach (var n in names) Assert.Equal(n, Read(Dst, n));
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(Job(SyncMode.Mirror))).Outcome);
+    }
+
+    [Fact]
+    public async Task LongPaths()
+    {
+        string deep = string.Join("\\", Enumerable.Range(0, 12).Select(i => $"ordner-mit-langem-namen-{i:00}"));
+        string rel = deep + "\\datei-am-ende-eines-sehr-langen-pfades.txt";
+        Assert.True(P(Src, rel).Length > 300);
+        Write(Src, rel, "tief");
+        Write(Dst, deep + "\\alt.txt", "alt");
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("tief", Read(Dst, rel));
+        Assert.False(Exists(Dst, deep + "\\alt.txt"));
+        Assert.Contains(VersionFiles(Dst), v => v.Contains("alt "));
+    }
+
+    [Fact]
+    public async Task EmptyFolders_CreatedAndRemoved()
+    {
+        Directory.CreateDirectory(P(Src, "a\\b\\c"));
+        Directory.CreateDirectory(P(Dst, "x\\y"));
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.True(DirExists(Dst, "a\\b\\c"));
+        Assert.False(DirExists(Dst, "x"));
+        Assert.Equal(3, r.DirsCreated);
+        Assert.Equal(2, r.DirsDeleted);
+    }
+
+    [Fact]
+    public async Task TargetFolderIsCreated_WhenMissing()
+    {
+        Write(Src, "a.txt", "a");
+        ForceDelete(Dst);
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs[0].Target = P(Dst, "tief\\drin");
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("a", Read(P(Dst, "tief\\drin"), "a.txt"));
+    }
+
+    [Fact]
+    public async Task StaleTempFiles_AreRemoved_OwnTempNeverSynced()
+    {
+        Write(Src, "a.txt", "a");
+        Write(Dst, ".a.txt" + SyncPaths.TempSuffix, "halb");
+        File.SetCreationTimeUtc(P(Dst, ".a.txt" + SyncPaths.TempSuffix), T0);
+        Write(Src, ".frisch.txt" + SyncPaths.TempSuffix, "läuft noch");
+        File.SetCreationTimeUtc(P(Src, ".frisch.txt" + SyncPaths.TempSuffix), DateTime.UtcNow);
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(["a.txt"], Files(Dst));
+    }
+
+    [Fact]
+    public async Task RecycleBin_UsesRecycler_AndFallsBackToVersions()
+    {
+        Write(Src, "a.txt", "neu", T0.AddHours(1));
+        Write(Dst, "a.txt", "alt");
+        Write(Dst, "weg.txt", "weg");
+        var bin = P(Base, "papierkorb");
+        var rec = new FakeRecycler(bin);
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.RecycleBin), Engine(rec));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(2, rec.Recycled.Count); // gelöschte und überschriebene Fassung
+        Assert.Equal(2, Directory.GetFiles(bin).Length);
+        Assert.Empty(VersionFiles(Dst));
+
+        // kein Papierkorb (Netzwerk/USB): Versionsordner
+        Write(Src, "a.txt", "neuer", T0.AddHours(2));
+        Write(Dst, "weg2.txt", "weg");
+        var r2 = await RunAsync(Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.RecycleBin), Engine(new FakeRecycler(bin, canRecycle: false)));
+        Assert.Equal(RunOutcome.Success, r2.Outcome);
+        Assert.Equal(2, VersionFiles(Dst).Count);
+        Assert.Contains(Log.Lines, l => l.Text.Contains(SyncPaths.VersionFolderName));
+    }
+
+    [Fact]
+    public async Task VerifyAndPermissions()
+    {
+        Write(Src, "a.txt", "inhalt");
+        var r = await RunAsync(Job(SyncMode.Mirror, s => { s.VerifyCopies = true; s.CopyPermissions = true; }));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("inhalt", Read(Dst, "a.txt"));
+    }
+
+    [Fact]
+    public async Task Junction_IsNotFollowed()
+    {
+        Write(Base, "anderswo\\geheim.txt", "nicht kopieren");
+        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{P(Src, "verknüpft")}\" \"{P(Base, "anderswo")}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using (var proc = System.Diagnostics.Process.Start(psi)!)
+        {
+            proc.WaitForExit(10000);
+            Assert.Equal(0, proc.ExitCode);
+        }
+        Write(Src, "normal.txt", "n");
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(["normal.txt"], Files(Dst));
+        Assert.Contains(Log.Lines, l => l.Text.Contains("verknüpft"));
+        Directory.Delete(P(Src, "verknüpft")); // Junction entfernen, nicht den Inhalt
+        Assert.True(Exists(Base, "anderswo\\geheim.txt"));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+    }
+
+    [Fact]
+    public async Task NestedTargetInsideSource_IsExcluded()
+    {
+        Write(Src, "a.txt", "a");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs[0].Target = P(Src, "Backup");
+        var r1 = await RunAsync(job);
+        var r2 = await RunAsync(job);
+        Assert.Equal(["a.txt"], Files(P(Src, "Backup")));
+        Assert.Equal(RunOutcome.Success, r1.Outcome);
+        Assert.Equal(RunOutcome.Skipped, r2.Outcome);
+    }
+
+    [Fact]
+    public async Task SameFolder_IsRejected()
+    {
+        Write(Src, "a.txt", "a");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs[0].Target = Src + "\\";
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Failed, r.Outcome);
+        Assert.True(Exists(Src, "a.txt"));
+    }
+
+    [Fact]
+    public async Task MultiplePairs_AndPreviewPlanIsExecuted()
+    {
+        Write(Src, "a.txt", "a");
+        string src2 = P(Base, "quelle2"), dst2 = P(Base, "ziel2");
+        Write(src2, "b.txt", "b");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = src2, Target = dst2 });
+        var engine = Engine();
+        var plan = await engine.PlanAsync(job, Log);
+        Assert.Equal(2, plan.Pairs.Count);
+        Assert.Equal(2, plan.Totals.Copies);
+        Assert.False(plan.HasError);
+        var r = await engine.RunAsync(job, plan, new SyncRunOptions { Log = Log });
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("a", Read(Dst, "a.txt"));
+        Assert.Equal("b", Read(dst2, "b.txt"));
+    }
+
+    [Fact]
+    public async Task ChangedSincePlan_IsSkippedNotOverwritten()
+    {
+        Write(Src, "a.txt", "quelle", T0.AddHours(1));
+        Write(Dst, "a.txt", "ziel");
+        Write(Dst, "weg.txt", "weg");
+        var engine = Engine();
+        var job = Job(SyncMode.Mirror);
+        var plan = await engine.PlanAsync(job, Log);
+        // zwischen Vorschau und Ausführung ändert jemand das Ziel
+        Write(Dst, "a.txt", "ganz neu im ziel", T0.AddDays(2));
+        Write(Dst, "weg.txt", "doch wichtig", T0.AddDays(2));
+        var r = await engine.RunAsync(job, plan, new SyncRunOptions { Log = Log });
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+        Assert.Equal(2, r.Skipped);
+        Assert.Equal("ganz neu im ziel", Read(Dst, "a.txt"));
+        Assert.Equal("doch wichtig", Read(Dst, "weg.txt"));
+    }
+}

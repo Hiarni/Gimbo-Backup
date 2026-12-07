@@ -1,0 +1,306 @@
+using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Sync;
+
+namespace GimboBackup.Core.Tests.Sync;
+
+/// <summary>Verweigert dem aktuellen Benutzer das Auflisten eines Ordners (ohne Adminrechte; Besitzer darf die DACL ändern).</summary>
+internal sealed class AccessDenier : IDisposable
+{
+    private readonly DirectoryInfo _dir;
+    private readonly FileSystemAccessRule _rule;
+
+    private AccessDenier(string path)
+    {
+        _dir = new DirectoryInfo(path);
+        _rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var acl = _dir.GetAccessControl();
+        acl.AddAccessRule(_rule);
+        _dir.SetAccessControl(acl);
+    }
+
+    public static AccessDenier Deny(string path) => new(path);
+
+    public void Dispose()
+    {
+        var acl = _dir.GetAccessControl();
+        acl.RemoveAccessRule(_rule);
+        _dir.SetAccessControl(acl);
+    }
+}
+
+public class SyncSafetyTests : SyncTestBase
+{
+    [Fact]
+    public async Task MissingSource_FailsAndTouchesNothing()
+    {
+        Write(Dst, "wichtig.txt", "x");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs[0].Source = P(Base, "gibt-es-nicht");
+        var r = await RunAsync(job, confirm: true);
+        Assert.Equal(RunOutcome.Failed, r.Outcome);
+        Assert.True(Exists(Dst, "wichtig.txt"));
+        Assert.Empty(VersionFiles(Dst));
+    }
+
+    [Fact]
+    public async Task MissingTargetDrive_Fails()
+    {
+        Write(Src, "a.txt", "a");
+        var job = Job(SyncMode.Mirror);
+        // ein Laufwerksbuchstabe, den es nicht gibt
+        char free = Enumerable.Range('D', 22).Select(c => (char)c).First(c => !Directory.Exists(c + ":\\"));
+        job.Sync!.Pairs[0].Target = free + ":\\Backup";
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.True(plan.Pairs[0].TargetMissing);
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Failed, r.Outcome);
+    }
+
+    [Fact]
+    public async Task EmptySource_BrakeStops_ConfirmProceeds()
+    {
+        for (int i = 0; i < 5; i++) Write(Dst, $"f{i}.txt", "x");
+        var job = Job(SyncMode.Mirror);
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.True(plan.NeedsConfirmation);
+        Assert.True(plan.Pairs[0].SuspiciousEmptySource);
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Failed, r.Outcome);
+        Assert.Equal(5, Files(Dst).Count);
+        var r2 = await RunAsync(job, confirm: true);
+        Assert.Equal(RunOutcome.Success, r2.Outcome);
+        Assert.Empty(Files(Dst));
+        Assert.Equal(5, VersionFiles(Dst).Count);
+    }
+
+    [Fact]
+    public async Task TooManyDeletions_BrakeStops()
+    {
+        for (int i = 0; i < 30; i++) Write(Dst, $"f{i}.txt", "x");
+        for (int i = 0; i < 5; i++) Write(Src, $"f{i}.txt", "x");
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.MaxDeletePercent = 50));
+        Assert.Equal(RunOutcome.Failed, r.Outcome);
+        Assert.Equal(30, Files(Dst).Count);
+        Assert.Contains("%", r.Message);
+    }
+
+    [Fact]
+    public async Task UnreadableSourceSubfolder_NothingDeletedInTarget()
+    {
+        Write(Src, "gesperrt\\a.txt", "a");
+        Write(Src, "ok.txt", "o");
+        Write(Dst, "gesperrt\\a.txt", "a");
+        Write(Dst, "gesperrt\\nur-im-ziel.txt", "bleibt");
+        Write(Dst, "weg.txt", "weg");
+        RunOutcome outcome;
+        using (AccessDenier.Deny(P(Src, "gesperrt")))
+        {
+            var r = await RunAsync(Job(SyncMode.Mirror));
+            outcome = r.Outcome;
+        }
+        Assert.Equal(RunOutcome.Warning, outcome);
+        Assert.True(Exists(Dst, "gesperrt\\a.txt"));
+        Assert.True(Exists(Dst, "gesperrt\\nur-im-ziel.txt"));
+        Assert.False(Exists(Dst, "weg.txt"));
+        Assert.Contains(Log.Lines, l => l.Level == LogLevel.Warning && l.Text.Contains("gesperrt"));
+    }
+
+    [Fact]
+    public async Task UnreadableSourceRoot_IsError()
+    {
+        Write(Src, "a.txt", "a");
+        Write(Dst, "b.txt", "b");
+        using (AccessDenier.Deny(Src))
+        {
+            var r = await RunAsync(Job(SyncMode.Mirror), confirm: true);
+            Assert.Equal(RunOutcome.Failed, r.Outcome);
+        }
+        Assert.True(Exists(Dst, "b.txt"));
+    }
+
+    [Fact]
+    public async Task Cancel_DuringLargeFile_LeavesNoPartialFile()
+    {
+        WriteBytes(Src, "gross.bin", 40 * 1024 * 1024, 3);
+        Write(Dst, "gross.bin", "alte fassung");
+        using var cts = new CancellationTokenSource();
+        var job = Job(SyncMode.Mirror, s => s.BandwidthLimit = 8 * 1024 * 1024);
+        var progress = new SyncProgressProbe();
+        var engine = Engine();
+        var task = engine.RunAsync(job, null, new SyncRunOptions { Log = Log, Progress = progress }, cts.Token);
+        var sw = Stopwatch.StartNew();
+        while (progress.MaxDone < 2 * 1024 * 1024 && sw.ElapsedMilliseconds < 20000) await Task.Delay(20);
+        cts.Cancel();
+        var r = await task;
+        Assert.Equal(RunOutcome.Cancelled, r.Outcome);
+        Assert.Equal("alte fassung", Read(Dst, "gross.bin"));
+        Assert.DoesNotContain(Directory.GetFiles(Dst, "*", SearchOption.AllDirectories), f => f.EndsWith(SyncPaths.TempSuffix));
+        Assert.Empty(VersionFiles(Dst));
+    }
+
+    [Fact]
+    public async Task PauseAndResume()
+    {
+        for (int i = 0; i < 20; i++) Write(Src, $"f{i}.txt", "x");
+        var gate = new PauseGate();
+        gate.Pause();
+        var task = Engine().RunAsync(Job(SyncMode.Mirror), null, new SyncRunOptions { Log = Log, Pause = gate });
+        await Task.Delay(400);
+        Assert.False(task.IsCompleted);
+        Assert.Empty(Files(Dst));
+        gate.Resume();
+        var r = await task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(20, Files(Dst).Count);
+    }
+
+    [Fact]
+    public async Task BandwidthLimit_IsRoughlyKept()
+    {
+        WriteBytes(Src, "a.bin", 3 * 1024 * 1024, 1);
+        WriteBytes(Src, "b.bin", 3 * 1024 * 1024, 2);
+        var sw = Stopwatch.StartNew();
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.BandwidthLimit = 3 * 1024 * 1024));
+        sw.Stop();
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        // 6 MB bei 3 MB/s ≈ 2 s (abzüglich kleinem Startvorrat)
+        Assert.InRange(sw.Elapsed.TotalSeconds, 1.4, 10);
+    }
+
+    [Fact]
+    public async Task LockedSource_IsReadFromSnapshot()
+    {
+        Write(Src, "outlook.pst", "postfach");
+        string snapRoot = P(Base, "schattenkopie");
+        Write(snapRoot, "outlook.pst", "postfach");
+        var provider = new FakeSnapshots(Src, snapRoot);
+        var job = Job(SyncMode.Mirror, s => s.UseShadowCopy = true);
+        SyncResult r;
+        using (new FileStream(P(Src, "outlook.pst"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            r = await RunAsync(job, Engine(snapshots: provider));
+        Assert.True(r.Outcome == RunOutcome.Success, string.Join(Environment.NewLine, Log.Lines.Select(l => l.Text)));
+        Assert.Equal("postfach", Read(Dst, "outlook.pst"));
+        Assert.Equal(1, provider.Created);
+        Assert.True(provider.Disposed);
+    }
+
+    [Fact]
+    public async Task LockedSource_WithoutSnapshot_IsErrorButRunContinues()
+    {
+        Write(Src, "gesperrt.db", "x");
+        Write(Src, "frei.txt", "y");
+        SyncResult r;
+        using (new FileStream(P(Src, "gesperrt.db"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+        Assert.Equal(1, r.Failed);
+        Assert.Single(r.Errors);
+        Assert.True(Exists(Dst, "frei.txt"));
+        Assert.False(Exists(Dst, "gesperrt.db"));
+        Assert.DoesNotContain(Directory.GetFiles(Dst), f => f.EndsWith(SyncPaths.TempSuffix));
+    }
+
+    [Fact]
+    public void ShellRecycler_RefusingSinkPreventsDeletion()
+    {
+        // prüft die COM-Verdrahtung: der Empfänger lehnt ab, die Datei bleibt (der echte Papierkorb wird nicht benutzt)
+        Write(Base, "probe\\nicht-löschen.txt", "x");
+        var rec = new ShellRecycler { RefuseAllForTest = true };
+        string path = P(Base, "probe\\nicht-löschen.txt");
+        Assert.True(rec.CanRecycle(path));
+        Assert.False(rec.CanRecycle(@"\\server\freigabe\a.txt"));
+        var result = rec.Recycle([path]);
+        Assert.False(result[0]);
+        Assert.True(Exists(Base, "probe\\nicht-löschen.txt"));
+        Assert.True(rec.PreDeleteCalls >= 1);
+    }
+
+    [Fact]
+    public void VersionCleanup_ByCountAndAge()
+    {
+        string root = P(Base, "versionen");
+        var now = new DateTime(2025, 6, 1, 12, 0, 0);
+        for (int d = 0; d < 6; d++) Write(root, $"docs\\bericht {now.AddDays(-d * 10):yyyy-MM-dd HHmmss}.docx", "v");
+        Write(root, $"docs\\bericht {now:yyyy-MM-dd HHmmss} (2).docx", "v2");
+        Write(root, $"anderes {now.AddDays(-100):yyyy-MM-dd HHmmss}", "ohne endung");
+        Write(root, "fremde datei.txt", "bleibt");
+        Directory.CreateDirectory(P(root, "leer\\ordner"));
+
+        var r = SyncVersions.Cleanup(root, keepDays: 45, keepCount: 3, nowLocal: now);
+        var left = Files(root);
+        Assert.Contains("fremde datei.txt", left);
+        Assert.Equal(3, left.Count(f => f.StartsWith("docs\\bericht")));
+        Assert.Contains($"docs\\bericht {now:yyyy-MM-dd HHmmss} (2).docx", left);
+        Assert.DoesNotContain(left, f => f.StartsWith("anderes"));
+        Assert.Equal(5, r.FilesRemoved);
+        Assert.False(DirExists(root, "leer"));
+    }
+
+    [Fact]
+    public void VersionNames()
+    {
+        var t = new DateTime(2026, 12, 7, 14, 30, 5);
+        Assert.Equal(@"V\a\b\foto 2026-12-07 143005.jpg", SyncVersions.VersionPath("V", @"a\b\foto.jpg", t));
+        Assert.Equal(@"V\.bashrc 2026-12-07 143005", SyncVersions.VersionPath("V", ".bashrc", t));
+        Assert.Equal(@"V\archiv.tar 2026-12-07 143005 (2).gz", SyncVersions.VersionPath("V", "archiv.tar.gz", t, 2));
+        Assert.True(SyncVersions.TryParse("archiv.tar 2026-12-07 143005 (2).gz", out var o, out var st, out int n));
+        Assert.Equal("archiv.tar.gz", o);
+        Assert.Equal(t, st);
+        Assert.Equal(2, n);
+        Assert.False(SyncVersions.TryParse("urlaub.jpg", out _, out _, out _));
+    }
+
+    [Fact]
+    public async Task VersionKeepCount_AppliedAfterRun()
+    {
+        var job = Job(SyncMode.Mirror, s => { s.VersionKeepCount = 2; s.VersionKeepDays = 0; });
+        for (int i = 0; i < 4; i++)
+        {
+            Write(Src, "a.txt", $"fassung {i}", T0.AddHours(i + 1));
+            Write(Dst, "a.txt", $"ziel {i}", T0);
+            var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler() });
+            var plan = await engine.PlanAsync(job, Log);
+            var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler(), StampLocal = new DateTime(2025, 1, 1).AddMinutes(i) });
+            Assert.Equal(RunOutcome.Success, r.Outcome);
+        }
+        Assert.Equal(2, VersionFiles(Dst).Count);
+    }
+
+    private sealed class SyncProgressProbe : IProgress<RunProgress>
+    {
+        private long _max;
+
+        public long MaxDone => Interlocked.Read(ref _max);
+
+        public void Report(RunProgress value)
+        {
+            long cur;
+            while (value.Done > (cur = Interlocked.Read(ref _max)) && Interlocked.CompareExchange(ref _max, value.Done, cur) != cur) { }
+        }
+    }
+
+    private sealed class FakeSnapshots(string sourceRoot, string snapRoot) : ISourceSnapshotProvider
+    {
+        public int Created { get; private set; }
+
+        public bool Disposed { get; private set; }
+
+        public ISourceSnapshot? CreateSnapshot(string root, IRunLog? log, CancellationToken ct)
+        {
+            Created++;
+            return new Snap(this, sourceRoot, snapRoot);
+        }
+
+        private sealed class Snap(FakeSnapshots owner, string sourceRoot, string snapRoot) : ISourceSnapshot
+        {
+            public string? Map(string originalFullPath) =>
+                SyncPaths.TryGetRelative(sourceRoot, originalFullPath, out string rel) ? Path.Combine(snapRoot, rel) : null;
+
+            public void Dispose() => owner.Disposed = true;
+        }
+    }
+}

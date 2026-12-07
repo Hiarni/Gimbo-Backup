@@ -1,0 +1,266 @@
+using System.IO.Compression;
+using System.Text;
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Sync;
+
+/// <summary>
+/// Stand des letzten Zwei-Wege-Abgleichs: je Pfad Größe und Änderungszeit links und rechts. Daran erkennt der Planer, auf
+/// welcher Seite sich etwas geändert hat oder gelöscht wurde. Intern ein <see cref="ScanTree"/>
+/// (WriteTicks = links, CreateTicks = rechts).
+/// </summary>
+public sealed class SyncState
+{
+    private const uint Magic = 0x53534247; // „GBSS“
+    private const int Version = 1;
+
+    internal SyncState(ScanTree tree, string leftKey, string rightKey, DateTime savedUtc)
+    {
+        Tree = tree;
+        LeftKey = leftKey;
+        RightKey = rightKey;
+        SavedUtc = savedUtc;
+    }
+
+    internal ScanTree Tree { get; }
+
+    /// <summary>Kennung der linken Seite beim Speichern (Pfad bzw. Volume-ID + Pfad ohne Laufwerk).</summary>
+    public string LeftKey { get; }
+
+    public string RightKey { get; }
+
+    public DateTime SavedUtc { get; }
+
+    public long FileCount => Tree.FileCount;
+
+    /// <summary>Standardordner: %APPDATA%\GimboBackup\state.</summary>
+    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GimboBackup", "state");
+
+    /// <summary>Datei für Aufgabe und Paar: &lt;Ordner&gt;\&lt;jobId&gt;-&lt;paarIndex&gt;.state.</summary>
+    public static string PathFor(string folder, Guid jobId, int pairIndex) => Path.Combine(folder, $"{jobId:N}-{pairIndex}.state");
+
+    /// <summary>
+    /// Kennung einer Seite: mit Volume-ID (wechselnde Laufwerksbuchstaben) „Volume-ID|Pfad ohne Laufwerk“, sonst der Pfad.
+    /// Passt der gespeicherte Stand nicht mehr zu den Ordnern, wird er verworfen (dann wird nur vereinigt, nichts gelöscht).
+    /// </summary>
+    public static string SideKey(string resolvedPath, string? volumeId)
+    {
+        string p = SyncPaths.Plain(resolvedPath).ToUpperInvariant();
+        if (string.IsNullOrEmpty(volumeId)) return p;
+        string root = Path.GetPathRoot(p) ?? "";
+        return volumeId.ToUpperInvariant() + "|" + p[root.Length..];
+    }
+
+    /// <summary>Stand laden; null, wenn es keinen gibt, er beschädigt ist oder zu anderen Ordnern gehört (damaged: Datei da,
+    /// aber unlesbar).</summary>
+    public static SyncState? Load(string path, string leftKey, string rightKey, IRunLog? log, out bool damaged)
+    {
+        damaged = false;
+        bool any = false;
+        foreach (var f in new[] { path, path + ".bak" })
+        {
+            if (!File.Exists(f)) continue;
+            any = true;
+            try
+            {
+                var s = Read(f);
+                if (!s.LeftKey.Equals(leftKey, StringComparison.OrdinalIgnoreCase) || !s.RightKey.Equals(rightKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    log.Info(L.T("Gespeicherter Abgleich-Stand gehört zu anderen Ordnern und wird nicht verwendet (es wird nur vereinigt, nichts gelöscht).",
+                                 "Saved sync state belongs to different folders and is not used (folders are merged, nothing is deleted)."));
+                    return null;
+                }
+                return s;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or ArgumentException)
+            {
+                log.Warn(L.T($"Abgleich-Stand nicht lesbar ({ex.Message}): {f}", $"Sync state not readable ({ex.Message}): {f}"));
+            }
+        }
+        damaged = any;
+        return null;
+    }
+
+    internal static SyncState Read(string file)
+    {
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        using (var head = new BinaryReader(fs, Encoding.UTF8, leaveOpen: true))
+        {
+            if (head.ReadUInt32() != Magic) throw new InvalidDataException("magic");
+            if (head.ReadInt32() != Version) throw new InvalidDataException("version");
+        }
+        using var z = new BrotliStream(fs, CompressionMode.Decompress);
+        using var r = new BinaryReader(new BufferedStream(z, 1 << 16), Encoding.UTF8);
+        string left = r.ReadString();
+        string right = r.ReadString();
+        var saved = new DateTime(r.ReadInt64(), DateTimeKind.Utc);
+        int count = r.ReadInt32();
+        if (count < 1 || count > 200_000_000) throw new InvalidDataException("count");
+        var tree = new ScanTree("");
+        tree.Items = new ScanEntry[count];
+        long files = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var e = new ScanEntry
+            {
+                Name = r.ReadString(),
+                Flags = (ScanFlags)r.ReadByte(),
+                Size = r.ReadInt64(),
+                WriteTicks = r.ReadInt64(),
+                CreateTicks = r.ReadInt64(),
+                Parent = r.ReadInt32(),
+                ChildStart = r.ReadInt32(),
+                ChildCount = r.ReadInt32(),
+            };
+            // Verweise prüfen: ein kaputter Stand darf nie zu falschen Löschungen führen
+            if (i == 0 ? e.Parent != -1 : e.Parent < 0 || e.Parent >= i) throw new InvalidDataException("parent");
+            if (e.ChildCount < 0 || e.ChildStart < 0 || (long)e.ChildStart + e.ChildCount > count) throw new InvalidDataException("children");
+            if (e.ChildCount > 0 && (e.ChildStart <= i || !e.IsDirectory)) throw new InvalidDataException("children");
+            if (!e.IsDirectory) files++;
+            tree.Items[i] = e;
+        }
+        if (r.ReadUInt32() != Magic) throw new InvalidDataException("end");
+        tree.ItemCount = count;
+        tree.FileCount = files;
+        return new SyncState(tree, left, right, saved);
+    }
+
+    /// <summary>Atomar speichern (erst vollständig schreiben, dann ersetzen; die vorige Fassung bleibt als „.bak“).</summary>
+    internal void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string tmp = path + ".tmp";
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+        {
+            using (var head = new BinaryWriter(fs, Encoding.UTF8, leaveOpen: true))
+            {
+                head.Write(Magic);
+                head.Write(Version);
+            }
+            using (var z = new BrotliStream(fs, CompressionLevel.Fastest, leaveOpen: true))
+            using (var w = new BinaryWriter(new BufferedStream(z, 1 << 16), Encoding.UTF8))
+            {
+                w.Write(LeftKey);
+                w.Write(RightKey);
+                w.Write(SavedUtc.Ticks);
+                w.Write(Tree.Count);
+                for (int i = 0; i < Tree.Count; i++)
+                {
+                    ref readonly var e = ref Tree[i];
+                    w.Write(e.Name);
+                    w.Write((byte)(e.Flags & ScanFlags.Directory));
+                    w.Write(e.Size);
+                    w.Write(e.WriteTicks);
+                    w.Write(e.CreateTicks);
+                    w.Write(e.Parent);
+                    w.Write(e.ChildStart);
+                    w.Write(e.ChildCount);
+                }
+                w.Write(Magic);
+            }
+            fs.Flush(true);
+        }
+        if (File.Exists(path))
+        {
+            try
+            {
+                File.Replace(tmp, path, path + ".bak", ignoreMetadataErrors: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                try { File.Copy(path, path + ".bak", true); } catch { }
+            }
+        }
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>Stand löschen (z. B. wenn eine Aufgabe entfernt oder ihre Ordner geändert werden).</summary>
+    public static void Delete(string path)
+    {
+        foreach (var f in new[] { path, path + ".bak", path + ".tmp" })
+        {
+            try { File.Delete(f); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Neuen Stand nach einem Lauf bauen: für erfolgreiche (oder unnötige) Aktionen der neue Zustand, für fehlgeschlagene
+    /// der alte – so wird beim nächsten Lauf genau das Fehlgeschlagene erneut erkannt.
+    /// </summary>
+    internal static SyncState Build(StateRecord[] records, Func<int, bool> actionSucceeded, string leftKey, string rightKey)
+    {
+        int n = records.Length;
+        var keep = new bool[n];
+        var useNew = new bool[n];
+        for (int i = 1; i < n; i++)
+        {
+            ref var r = ref records[i];
+            bool ok = r.Action < 0 || actionSucceeded(r.Action);
+            useNew[i] = ok;
+            keep[i] = ok ? r.NewExists : r.OldExists;
+        }
+        keep[0] = true;
+        // Eltern vor Kindern erzeugt (Parent < Index): rückwärts reicht ein Durchgang, damit Vorfahren behaltener Einträge bleiben
+        for (int i = n - 1; i > 0; i--)
+            if (keep[i]) keep[records[i].Parent] = true;
+
+        var childCount = new int[n];
+        int kept = 0;
+        for (int i = 1; i < n; i++)
+        {
+            if (!keep[i]) continue;
+            childCount[records[i].Parent]++;
+            kept++;
+        }
+        var kids = new int[n][];
+        for (int i = 0; i < n; i++)
+            if (childCount[i] > 0) kids[i] = new int[childCount[i]];
+        var fill = new int[n];
+        for (int i = 1; i < n; i++)
+        {
+            if (!keep[i]) continue;
+            int p = records[i].Parent;
+            kids[p][fill[p]++] = i;
+        }
+
+        var tree = new ScanTree("");
+        tree.Items = new ScanEntry[kept + 1];
+        tree.Items[0] = new ScanEntry { Name = "", Parent = -1, Flags = ScanFlags.Directory };
+        tree.ItemCount = 1;
+        var queue = new Queue<(int Record, int Index)>();
+        queue.Enqueue((0, 0));
+        var list = new List<ScanEntry>();
+        var order = new List<int>();
+        long files = 0;
+        while (queue.Count > 0)
+        {
+            var (rec, idx) = queue.Dequeue();
+            var k = kids[rec];
+            if (k == null) continue;
+            list.Clear();
+            order.Clear();
+            Array.Sort(k, (a, b) => string.Compare(records[a].Name, records[b].Name, StringComparison.OrdinalIgnoreCase));
+            foreach (int c in k)
+            {
+                ref var r = ref records[c];
+                bool dir;
+                long size, left, right;
+                if (useNew[c] && r.NewExists) { dir = r.IsDirectory; size = r.NewSize; left = r.NewLeft; right = r.NewRight; }
+                else if (!useNew[c] && r.OldExists) { dir = r.OldIsDirectory; size = r.OldSize; left = r.OldLeft; right = r.OldRight; }
+                else { dir = true; size = 0; left = 0; right = 0; } // nur als Vorfahr behalten
+                if (kids[c] != null) dir = true;
+                if (!dir) files++;
+                list.Add(new ScanEntry { Name = r.Name, Size = dir ? 0 : size, WriteTicks = left, CreateTicks = right, Flags = dir ? ScanFlags.Directory : ScanFlags.None });
+                order.Add(c);
+            }
+            int start = tree.AppendChildren(idx, list);
+            for (int i = 0; i < order.Count; i++)
+                if (kids[order[i]] != null) queue.Enqueue((order[i], start + i));
+        }
+        tree.FileCount = files;
+        return new SyncState(tree, leftKey, rightKey, DateTime.UtcNow);
+    }
+}
