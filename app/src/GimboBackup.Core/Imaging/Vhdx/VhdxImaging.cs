@@ -25,6 +25,9 @@ public sealed class MountedVhdx : IDisposable
 
     public IEnumerable<string> Letters => Volumes.Select(v => v.Letter).OfType<string>();
 
+    /// <summary>Laufwerke („X:\“), das der Partition an <paramref name="partitionOffset"/> zuerst.</summary>
+    public IReadOnlyList<string> RootsFor(long? partitionOffset) => VhdxImaging.OrderRoots(Volumes, partitionOffset);
+
     public void Dispose() => _disk.Dispose();
 }
 
@@ -80,7 +83,7 @@ public static class VhdxImaging
             using (var t = PhysicalDiskTarget.Open(disk.Identity, allowPartial: true, options.ForceDismount))
                 result = await new ImageRestoreEngine(source, options).RestoreDiskAsync(src.Snapshot, img, t, progress, pause, log, ct).ConfigureAwait(false);
             if (options.NewIds && options.RepairBoot && result.Outcome == RunOutcome.Success)
-                BootRepair.TryRepair(n, img, log);
+                result = BootRepair.Apply(result, BootRepair.TryRepair(n, img, log), vhdx: true);
             ok = result.Outcome != RunOutcome.Failed;
             return result;
         }
@@ -97,6 +100,16 @@ public static class VhdxImaging
             }
         }
     }
+
+    /// <summary>
+    /// Laufwerke einer eingebundenen VHDX, das Volume der gesuchten Partition zuerst. Die Partitionen liegen in der VHDX an ihren
+    /// Original-Offsets (die Platte wird nicht verkleinert), daher passt der Offset aus dem Sicherungsstand. Ohne Treffer: wie gefunden.
+    /// </summary>
+    public static IReadOnlyList<string> OrderRoots(IEnumerable<VolumeInfo> volumes, long? partitionOffset) =>
+        volumes.Where(v => v.Letter != null)
+            .OrderBy(v => partitionOffset is long o && v.Extents.Any(e => e.Offset == o) ? 0 : 1)
+            .Select(v => v.Letter + "\\")
+            .ToList();
 
     /// <summary>Bindet eine VHDX schreibgeschützt ein; Windows vergibt Laufwerksbuchstaben. Wartet bis zu 10 s auf die Volumes.</summary>
     public static async Task<MountedVhdx> MountReadOnlyAsync(string vhdxPath, IRunLog? log = null, CancellationToken ct = default)

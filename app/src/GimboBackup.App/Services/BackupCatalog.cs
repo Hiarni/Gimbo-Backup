@@ -44,8 +44,11 @@ public interface IBackupCatalog
     /// <summary>Stand prüfen: Quick liest nur die Verzeichnisse, sonst jeden Block samt Prüfsumme.</summary>
     Task<RunResult> VerifyAsync(BackupJob job, string snapshotId, bool full, IProgress<RunProgress> progress, CancellationToken ct);
 
-    /// <summary>Partitionen eines Stands schreibgeschützt als Laufwerk einbinden (zum Durchsuchen). Rückgabe: Ordner bzw. Laufwerk.</summary>
-    Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, IProgress<RunProgress> progress, CancellationToken ct);
+    /// <summary>
+    /// Partitionen einer Platte des Stands schreibgeschützt als Laufwerk einbinden (zum Durchsuchen); ist sie schon eingebunden,
+    /// wird sie wiederverwendet. Rückgabe: Laufwerke, das der Partition an <paramref name="partitionOffset"/> (falls angegeben) zuerst.
+    /// </summary>
+    Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct);
 
     Task UnmountAllAsync();
 

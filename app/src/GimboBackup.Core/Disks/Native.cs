@@ -141,6 +141,12 @@ internal static unsafe partial class Native
     {
         string name = guidPath.TrimEnd('\\');
         if (name.StartsWith(@"\\?\", StringComparison.Ordinal)) name = name[4..];
+        return DosDeviceTarget(name);
+    }
+
+    /// <summary>Erstes Ziel eines DOS-Gerätenamens („D:“ → „\Device\HarddiskVolume3“, bei subst „\??\C:\Ordner“); null, wenn unbekannt.</summary>
+    public static string? DosDeviceTarget(string name)
+    {
         if (name.Length == 0) return null;
         char* buf = stackalloc char[1024];
         int n = QueryDosDevice(name, buf, 1024);

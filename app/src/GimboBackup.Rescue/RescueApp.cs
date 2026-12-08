@@ -466,13 +466,15 @@ internal sealed class RescueApp(RescueConfig? config)
         progress.Finish();
         Console.WriteLine();
         Console.WriteLine();
-        bool ok = result?.Outcome == RunOutcome.Success && error == null;
+        // Warnung (z. B. Windows-Start nicht eingerichtet): geschrieben und geprüft, aber mit Hinweis statt „Fertig“
+        bool ok = error == null && result?.Outcome is RunOutcome.Success or RunOutcome.Warning;
         if (ok) log.Info(result!.Summary);
         // Das Temp-Verzeichnis liegt in der Rettungsumgebung im Arbeitsspeicher: Protokoll zur Sicherung oder auf den Stick kopieren
         string? saved = log.Path != null ? RescueLogFile.CopyTo(log.Path, [c.Repo!.Folder, .. RescueLogFile.StickRoots()]) : null;
         if (ok)
         {
-            Tui.Ok("OK  " + L.T("Fertig. ", "Done. ") + result!.Summary);
+            if (result!.Outcome == RunOutcome.Warning) Tui.Warn("!  " + L.T("Fertig, mit Warnung. ", "Done, with a warning. ") + result.Summary);
+            else Tui.Ok("OK  " + L.T("Fertig. ", "Done. ") + result.Summary);
             if (result.VerifyErrors == 0 && result.VerifiedBytes > 0)
                 Tui.Ok("OK  " + L.T($"Geprüft: {Fmt.Bytes(result.VerifiedBytes)} stimmen mit der Sicherung überein.", $"Verified: {Fmt.Bytes(result.VerifiedBytes)} match the backup."));
         }

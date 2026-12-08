@@ -473,7 +473,7 @@ public static class WindowsRestore
         using (var t = PhysicalDiskTarget.Open(target, allowPartial: false, options.ForceDismount))
             result = await new ImageRestoreEngine(source, options).RestoreDiskAsync(src.Snapshot, src.Disk, t, progress, pause, log, ct).ConfigureAwait(false);
         if (options.NewIds && options.RepairBoot && result.Outcome == RunOutcome.Success)
-            BootRepair.TryRepair(target.Number, src.Disk, log);
+            result = BootRepair.Apply(result, BootRepair.TryRepair(target.Number, src.Disk, log));
         return result;
     }
 

@@ -126,7 +126,7 @@
                             <StackPanel>
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <ui:Button Margin="0,0,8,0" Command="{Binding VerifySnapshotCommand}" Content="{l:T 'Prüfen', 'Verify'}" Icon="{ui:SymbolIcon ShieldCheckmark24}" ToolTip="{l:T 'Jeden Block lesen und mit seiner Prüfsumme vergleichen', 'Read every block and compare it with its checksum'}" />
+                                        <ui:Button Margin="0,0,8,0" Command="{Binding VerifySnapshotCommand}" IsEnabled="{Binding RestoreBusy, Converter={StaticResource Not}}" Content="{l:T 'Prüfen', 'Verify'}" Icon="{ui:SymbolIcon ShieldCheckmark24}" ToolTip="{l:T 'Jeden Block lesen und mit seiner Prüfsumme vergleichen', 'Read every block and compare it with its checksum'}" />
                                         <ui:Button Margin="0,0,8,0" Command="{Binding TogglePinCommand}" Icon="{ui:SymbolIcon Pin24}" ToolTip="{l:T 'Anheften: nie automatisch löschen', 'Pin: never delete automatically'}" />
                                         <ui:Button Command="{Binding DeleteSnapshotCommand}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'Diesen Stand löschen', 'Delete this restore point'}" />
                                     </StackPanel>
@@ -136,7 +136,7 @@
                                         <TextBlock Margin="0,2,0,0" Style="{StaticResource Faint}" Text="{Binding ManifestText}" />
                                     </StackPanel>
                                 </DockPanel>
-                                <ui:Button Margin="0,14,0,0" Appearance="Primary" Command="{Binding BrowseSnapshotCommand}" Content="{l:T 'Dateien durchsuchen', 'Browse files'}" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="{l:T 'Bindet den Stand schreibgeschützt als Laufwerk ein und öffnet den Explorer', 'Mounts the restore point read-only as a drive and opens Explorer'}" />
+                                <ui:Button Margin="0,14,0,0" Appearance="Primary" Command="{Binding BrowseSnapshotCommand}" IsEnabled="{Binding RestoreBusy, Converter={StaticResource Not}}" Content="{l:T 'Dateien durchsuchen', 'Browse files'}" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="{l:T 'Bindet den Stand schreibgeschützt als Laufwerk ein und öffnet den Explorer', 'Mounts the restore point read-only as a drive and opens Explorer'}" />
                             </StackPanel>
                         </Border>
 
@@ -156,7 +156,10 @@
                         <!-- Partitionen -->
                         <Border Style="{StaticResource Panel}">
                             <StackPanel>
-                                <c:PanelHeader Subtitle="{Binding DiskText}" Symbol="Storage24" Title="{l:T 'Enthaltene Laufwerke', 'Drives included'}" Tone="{Binding Path=(c:Tones.Accent)}" />
+                                <c:PanelHeader Subtitle="{Binding DiskText}" Symbol="Storage24" Title="{l:T 'Enthaltene Laufwerke', 'Drives included'}" Tone="{Binding Path=(c:Tones.Accent)}">
+                                    <!-- Stand mit mehreren Platten: welche gezeigt, durchsucht und als Ganzes zurückgeschrieben wird -->
+                                    <ComboBox Width="250" DisplayMemberPath="Display" IsEnabled="{Binding RestoreBusy, Converter={StaticResource Not}}" ItemsSource="{Binding SourceDisks}" SelectedItem="{Binding SourceDisk}" ToolTip="{l:T 'Gesicherte Platte wählen', 'Choose the backed-up disk'}" Visibility="{Binding HasManySourceDisks, Converter={StaticResource Vis}}" />
+                                </c:PanelHeader>
                                 <ItemsControl ItemsSource="{Binding Partitions}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:PartitionRow}">
@@ -174,8 +177,8 @@
                                                         <ProgressBar Height="3" MaxWidth="320" HorizontalAlignment="Left" Maximum="1" Value="{Binding UsedFraction, Mode=OneWay}" Width="220" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
-                                                        <ui:Button Margin="0,0,6,0" Padding="8,5" Command="{Binding DataContext.BrowseSnapshotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Durchsuchen', 'Browse'}" Icon="{ui:SymbolIcon FolderOpen24}" Visibility="{Binding CanBrowse, Converter={StaticResource Vis}}" />
-                                                        <ui:Button Padding="8,5" Command="{Binding DataContext.RestorePartitionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Zurückschreiben …', 'Restore …'}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" />
+                                                        <ui:Button Margin="0,0,6,0" Padding="8,5" Command="{Binding DataContext.BrowseSnapshotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Durchsuchen', 'Browse'}" IsEnabled="{Binding DataContext.RestoreBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Not}}" Icon="{ui:SymbolIcon FolderOpen24}" Visibility="{Binding CanBrowse, Converter={StaticResource Vis}}" />
+                                                        <ui:Button Padding="8,5" Command="{Binding DataContext.RestorePartitionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Zurückschreiben …', 'Restore …'}" IsEnabled="{Binding DataContext.RestoreBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Not}}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" />
                                                     </StackPanel>
                                                 </Grid>
                                             </Border>
@@ -183,7 +186,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                                    <ui:Button Margin="0,0,8,0" Command="{Binding RestorePartitionCommand}" Content="{l:T 'Ganze Platte zurückschreiben …', 'Restore whole disk …'}" Icon="{ui:SymbolIcon Storage24}" />
+                                    <ui:Button Margin="0,0,8,0" Command="{Binding RestorePartitionCommand}" IsEnabled="{Binding RestoreBusy, Converter={StaticResource Not}}" Content="{l:T 'Ganze Platte zurückschreiben …', 'Restore whole disk …'}" Icon="{ui:SymbolIcon Storage24}" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
