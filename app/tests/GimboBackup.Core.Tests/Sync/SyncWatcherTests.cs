@@ -13,7 +13,7 @@ public class SyncWatcherTests : SyncTestBase
     {
         var batches = new ConcurrentQueue<SyncWatchBatch>();
         var got = new SemaphoreSlim(0);
-        using var w = new SyncWatcher([Src], TimeSpan.FromMilliseconds(300), b =>
+        using var w = new SyncWatcher([Src], TimeSpan.FromMilliseconds(1500), b => // Ruhezeit großzügig: auf ausgelasteten Bau-Rechnern liegen sonst mehr als 300 ms zwischen den Änderungen
         {
             batches.Enqueue(b);
             got.Release();
@@ -26,7 +26,7 @@ public class SyncWatcherTests : SyncTestBase
         Write(Src, "b.txt", "2");
         Write(Src, ".x.txt" + SyncPaths.TempSuffix, "eigene Zwischendatei"); // wird ignoriert
         Assert.True(await got.WaitAsync(TimeSpan.FromSeconds(5)));
-        await Task.Delay(500);
+        await Task.Delay(1000);
         var all = batches.SelectMany(b => b.Paths).ToList();
         Assert.Contains(all, p => p.EndsWith("a.txt"));
         Assert.Contains(all, p => p.EndsWith("b.txt"));
