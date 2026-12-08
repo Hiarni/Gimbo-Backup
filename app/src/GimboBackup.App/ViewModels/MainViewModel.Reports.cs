@@ -26,7 +26,7 @@ public sealed record ReportRow(ReportFile File)
 
     public UiTone KindTone => File.Kind switch
     {
-        ReportKind.Sync => UiTone.Info,
+        ReportKind.Sync => UiTone.Accent,
         ReportKind.Image => UiTone.Accent,
         _ => UiTone.Neutral,
     };

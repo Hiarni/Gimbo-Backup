@@ -11,7 +11,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
     <DockPanel MaxWidth="1480" Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde. Doppelklick öffnet den Bericht.', 'After every run: what was new, replaced, moved and deleted. Double-click opens the report.'}" Symbol="DocumentBulletList24" Title="{l:T 'Berichte', 'Reports'}" Tone="Info">
+        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde. Doppelklick öffnet den Bericht.', 'After every run: what was new, replaced, moved and deleted. Double-click opens the report.'}" Symbol="DocumentBulletList24" Title="{l:T 'Berichte', 'Reports'}" Tone="Accent">
             <StackPanel Orientation="Horizontal">
                 <Border Margin="0,0,10,0" Padding="2" VerticalAlignment="Center" Style="{StaticResource Inset}">
                     <StackPanel Orientation="Horizontal">
@@ -38,7 +38,7 @@
                 <Border Padding="8" Style="{StaticResource Card}">
                     <Grid>
                         <StackPanel Margin="0,40" HorizontalAlignment="Center" VerticalAlignment="Top" Visibility="{Binding Reports.Count, Converter={x:Static c:UiConverters.ZeroVisible}}">
-                            <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="DocumentBulletList24" Tone="Neutral" />
+                            <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="DocumentBulletList24" Tone="Accent" />
                             <TextBlock Margin="0,12,0,0" HorizontalAlignment="Center" Style="{StaticResource H2}" Text="{Binding ReportEmptyText}" />
                             <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Nach dem nächsten Lauf steht hier sein Bericht.', 'After the next run, its report appears here.'}" />
                         </StackPanel>
@@ -57,7 +57,7 @@
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                                                 <c:UiChip Margin="10,0,0,0" Text="{Binding OutcomeText}" Tone="{Binding OutcomeTone}" />
-                                                <c:UiChip Margin="6,0,0,0" ShowDot="False" Text="{Binding KindText}" Tone="{Binding KindTone}" />
+                                                <c:UiChip Margin="6,0,0,0" ShowDot="False" Text="{Binding KindText}" Tone="Neutral" />
                                             </StackPanel>
                                             <TextBlock Margin="0,2,0,0" Style="{StaticResource Muted}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}" />
                                         </StackPanel>
@@ -82,7 +82,7 @@
                     <Border Margin="0,0,0,8" Style="{StaticResource Card}">
                         <DockPanel>
                             <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportAfterRun}" />
-                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="SaveSync20" Tone="Ok" />
+                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="SaveSync20" Tone="Neutral" />
                             <StackPanel Margin="12,0,0,0">
                                 <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Nach jedem Lauf speichern', 'Save after every run'}" TextWrapping="Wrap" />
                                 <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Auch für automatische Läufe. Echtzeit-Läufe nur bei Problemen.', 'Also for automatic runs. Real-time runs only when there are problems.'}" TextWrapping="Wrap" />
@@ -92,7 +92,7 @@
                     <Border Margin="0,0,0,8" Style="{StaticResource Card}">
                         <DockPanel IsEnabled="{Binding ReportAfterRun}">
                             <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportOnlyChanges}" />
-                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Filter24" Tone="Purple" />
+                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Filter24" Tone="Neutral" />
                             <StackPanel Margin="12,0,0,0">
                                 <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Nur bei Änderungen', 'Only when something changed'}" TextWrapping="Wrap" />
                                 <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Kein Bericht, wenn schon alles aktuell war.', 'No report when everything was already up to date.'}" TextWrapping="Wrap" />
@@ -102,7 +102,7 @@
                     <Border Margin="0,0,0,8" Style="{StaticResource Card}">
                         <DockPanel IsEnabled="{Binding ReportAfterRun}">
                             <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportOpenManual}" />
-                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Open24" Tone="Accent" />
+                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Open24" Tone="Neutral" />
                             <StackPanel Margin="12,0,0,0">
                                 <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Gleich öffnen', 'Open right away'}" TextWrapping="Wrap" />
                                 <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Nach einem von Hand gestarteten Lauf im Browser.', 'In the browser after a run you started by hand.'}" TextWrapping="Wrap" />
@@ -112,7 +112,7 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <DockPanel>
-                                <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Folder24" Tone="Warn" />
+                                <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Folder24" Tone="Neutral" />
                                 <StackPanel Margin="12,0,0,0">
                                     <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Speicherort', 'Location'}" />
                                     <TextBlock Style="{StaticResource Muted}" Text="{Binding ReportFolderDisplay}" TextWrapping="Wrap" ToolTip="{Binding ReportFolder}" />

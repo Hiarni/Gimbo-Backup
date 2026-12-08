@@ -50,10 +50,10 @@
 
             <!-- Kennzahlen -->
             <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="220">
-                <c:KpiCard Caption="{l:T 'Letzte Sicherung', 'Last backup'}" Detail="{Binding LastBackupDetail}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Green)}" Value="{Binding LastBackupText}" />
+                <c:KpiCard Caption="{l:T 'Letzte Sicherung', 'Last backup'}" Detail="{Binding LastBackupDetail}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastBackupText}" />
                 <c:KpiCard Caption="{l:T 'Nächster Lauf', 'Next run'}" Detail="{Binding NextRunDetail}" Symbol="CalendarClock24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding NextRunText}" />
-                <c:KpiCard Caption="{l:T 'Sicherungsspeicher', 'Backup storage'}" Detail="{Binding StoredDetail}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Purple)}" Value="{Binding StoredText}" />
-                <c:KpiCard Caption="{l:T 'Aktive Aufgaben', 'Active tasks'}" Detail="{Binding JobsDetail}" Symbol="TaskListLtr24" Tone="{Binding Path=(c:Tones.Teal)}" Value="{Binding JobsText}" />
+                <c:KpiCard Caption="{l:T 'Sicherungsspeicher', 'Backup storage'}" Detail="{Binding StoredDetail}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding StoredText}" />
+                <c:KpiCard Caption="{l:T 'Aktive Aufgaben', 'Active tasks'}" Detail="{Binding JobsDetail}" Symbol="TaskListLtr24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding JobsText}" />
             </c:AdaptiveGrid>
 
             <!-- Laufende Aufgaben -->
@@ -119,7 +119,7 @@
                         </ui:Button>
                         <ui:Button Padding="16,14" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding NewJobCommand}" CommandParameter="drive">
                             <StackPanel Orientation="Horizontal">
-                                <c:UiIconBadge Margin="0,0,12,0" Size="36" Symbol="Storage24" Tone="Info" />
+                                <c:UiIconBadge Margin="0,0,12,0" Size="36" Symbol="Storage24" Tone="Accent" />
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock FontWeight="SemiBold" Text="{l:T 'Laufwerk sichern', 'Back up a drive'}" />
                                     <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Ganze Laufwerke als Abbild', 'Whole drives as an image'}" />
@@ -128,7 +128,7 @@
                         </ui:Button>
                         <ui:Button Padding="16,14" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding NewJobCommand}" CommandParameter="mirror">
                             <StackPanel Orientation="Horizontal">
-                                <c:UiIconBadge Margin="0,0,12,0" Size="36" Symbol="FolderSync24" Tone="Ok" />
+                                <c:UiIconBadge Margin="0,0,12,0" Size="36" Symbol="FolderSync24" Tone="Accent" />
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock FontWeight="SemiBold" Text="{l:T 'Ordner spiegeln', 'Mirror folders'}" />
                                     <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Immer eine aktuelle Kopie', 'Always a current copy'}" />
@@ -137,7 +137,7 @@
                         </ui:Button>
                         <ui:Button Padding="16,14" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding NewJobCommand}" CommandParameter="versions">
                             <StackPanel Orientation="Horizontal">
-                                <c:UiIconBadge Margin="0,0,12,0" Size="36" Symbol="History24" Tone="Purple" />
+                                <c:UiIconBadge Margin="0,0,12,0" Size="36" Symbol="History24" Tone="Accent" />
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock FontWeight="SemiBold" Text="{l:T 'Ordner mit Versionen', 'Folders with versions'}" />
                                     <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Ältere Fassungen behalten', 'Keep older versions'}" />
@@ -157,7 +157,7 @@
                 </Grid.ColumnDefinitions>
                 <Border Style="{StaticResource Panel}">
                     <StackPanel>
-                        <c:PanelHeader Symbol="TaskListLtr24" Title="{l:T 'Deine Aufgaben', 'Your tasks'}" Tone="{Binding Path=(c:Tones.Teal)}">
+                        <c:PanelHeader Symbol="TaskListLtr24" Title="{l:T 'Deine Aufgaben', 'Your tasks'}" Tone="{Binding Path=(c:Tones.Accent)}">
                             <ui:Button Command="{Binding NavigateCommand}" CommandParameter="jobs" Content="{l:T 'Alle verwalten', 'Manage all'}" Icon="{ui:SymbolIcon ChevronRight24}" />
                         </c:PanelHeader>
                         <ItemsControl ItemsSource="{Binding Jobs}">
@@ -193,7 +193,7 @@
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource Panel}">
                     <StackPanel>
-                        <c:PanelHeader Symbol="History24" Title="{l:T 'Letzte Läufe', 'Recent runs'}" Tone="{Binding Path=(c:Tones.Purple)}">
+                        <c:PanelHeader Symbol="History24" Title="{l:T 'Letzte Läufe', 'Recent runs'}" Tone="{Binding Path=(c:Tones.Accent)}">
                             <ui:Button Command="{Binding NavigateCommand}" CommandParameter="history" Content="{l:T 'Verlauf', 'History'}" Icon="{ui:SymbolIcon ChevronRight24}" />
                         </c:PanelHeader>
                         <TextBlock Margin="2,4" Style="{StaticResource Muted}" Text="{l:T 'Noch keine Läufe.', 'No runs yet.'}" Visibility="{Binding RecentRuns.Count, Converter={x:Static c:UiConverters.ZeroVisible}}" />

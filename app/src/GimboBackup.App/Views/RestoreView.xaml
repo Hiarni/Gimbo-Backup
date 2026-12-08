@@ -11,7 +11,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
     <DockPanel Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Einzelne Dateien herausholen, ein Laufwerk zurücksetzen oder ältere Fassungen deiner Ordner öffnen.', 'Get single files back, reset a drive or open older versions of your folders.'}" Symbol="ArrowCounterclockwise24" Title="{l:T 'Zurückholen', 'Restore'}" Tone="Ok">
+        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Einzelne Dateien herausholen, ein Laufwerk zurücksetzen oder ältere Fassungen deiner Ordner öffnen.', 'Get single files back, reset a drive or open older versions of your folders.'}" Symbol="ArrowCounterclockwise24" Title="{l:T 'Zurückholen', 'Restore'}" Tone="Accent">
             <ui:Button Command="{Binding UnmountAllCommand}" Content="{l:T 'Eingebundene trennen', 'Detach mounted'}" Icon="{ui:SymbolIcon PlugDisconnected24}" ToolTip="{l:T 'Alle zum Durchsuchen eingebundenen Sicherungen wieder trennen', 'Detach all backups mounted for browsing'}" />
         </c:UiPageHeader>
 
@@ -64,7 +64,7 @@
                                     <DataTemplate DataType="{x:Type vm:JobViewModel}">
                                         <DockPanel Margin="0,4">
                                             <ui:Button Padding="8,5" Command="{Binding DataContext.OpenVersionsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Öffnen', 'Open'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon FolderOpen24}" />
-                                            <c:UiIconBadge Margin="0,0,10,0" Size="28" Symbol="History24" Tone="Purple" />
+                                            <c:UiIconBadge Margin="0,0,10,0" Size="28" Symbol="History24" Tone="Accent" />
                                             <TextBlock VerticalAlignment="Center" Style="{StaticResource Body}" Text="{Binding Name}" />
                                         </DockPanel>
                                     </DataTemplate>
@@ -115,7 +115,7 @@
                 <StackPanel>
                     <Border Style="{StaticResource Panel}" Visibility="{Binding HasSnapshot, Converter={StaticResource NotVis}}">
                         <StackPanel Margin="0,30">
-                            <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="ArrowCounterclockwise24" Tone="Neutral" />
+                            <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="ArrowCounterclockwise24" Tone="Accent" />
                             <TextBlock Style="{StaticResource EmptyTitle}" Text="{l:T 'Wähle einen Sicherungsstand', 'Choose a restore point'}" />
                             <TextBlock Style="{StaticResource EmptyText}" Text="{l:T 'Jeder Stand ist vollständig: Du kannst jeden einzeln durchsuchen oder zurückschreiben, egal wie alt er ist.', 'Every restore point is complete: you can browse or restore each one, no matter how old.'}" />
                         </StackPanel>

@@ -64,7 +64,7 @@
                                 Margin="0,8,0,0"
                                 FontSize="24"
                                 FontWeight="SemiBold"
-                                Foreground="{Binding Tone, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Readable}, ConverterParameter=0}"
+                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                 Text="{TemplateBinding Value}"
                                 TextTrimming="CharacterEllipsis" />
                             <TextBlock

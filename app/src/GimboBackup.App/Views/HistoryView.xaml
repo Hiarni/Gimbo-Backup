@@ -11,7 +11,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
     <DockPanel Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Alle Läufe, neueste oben. Doppelklick öffnet den Bericht, sonst das Protokoll.', 'All runs, latest first. Double-click opens the report, otherwise the log.'}" Symbol="History24" Title="{l:T 'Verlauf', 'History'}" Tone="Purple">
+        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Alle Läufe, neueste oben. Doppelklick öffnet den Bericht, sonst das Protokoll.', 'All runs, latest first. Double-click opens the report, otherwise the log.'}" Symbol="History24" Title="{l:T 'Verlauf', 'History'}" Tone="Accent">
             <StackPanel Orientation="Horizontal">
                 <Border Margin="0,0,10,0" Padding="2" VerticalAlignment="Center" Style="{StaticResource Inset}">
                     <StackPanel Orientation="Horizontal">
@@ -34,7 +34,7 @@
         <Border Padding="8" Style="{StaticResource Card}">
             <Grid>
                 <StackPanel Margin="0,40" HorizontalAlignment="Center" VerticalAlignment="Top" Visibility="{Binding History.Count, Converter={x:Static c:UiConverters.ZeroVisible}}">
-                    <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="History24" Tone="Neutral" />
+                    <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="History24" Tone="Accent" />
                     <TextBlock Margin="0,12,0,0" HorizontalAlignment="Center" Style="{StaticResource H2}" Text="{Binding HistoryEmptyText}" />
                     <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Nach dem ersten Lauf steht hier, was gesichert wurde.', 'After the first run, this shows what was backed up.'}" />
                 </StackPanel>

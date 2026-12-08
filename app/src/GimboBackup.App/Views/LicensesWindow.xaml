@@ -22,7 +22,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <ui:TitleBar x:Name="Bar" ShowMaximize="False" ShowMinimize="False" />
-        <c:UiPageHeader x:Name="Head" Grid.Row="1" Margin="24,4,24,8" Symbol="Certificate24" Tone="Info" />
+        <c:UiPageHeader x:Name="Head" Grid.Row="1" Margin="24,4,24,8" Symbol="Certificate24" Tone="Accent" />
         <StackPanel Grid.Row="2" Margin="24,0,24,10" Orientation="Horizontal">
             <ui:Button x:Name="BtnNotices" Margin="0,0,8,0" Appearance="Primary" Click="OnNotices" />
             <ui:Button x:Name="BtnLicense" Click="OnLicense" />

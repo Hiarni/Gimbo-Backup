@@ -54,7 +54,7 @@
                                 <RadioButton GroupName="target" IsChecked="{Binding IsChecked}" IsEnabled="{Binding Allowed}" Style="{StaticResource UiChoiceCard}">
                                     <DockPanel>
                                         <c:UiChip Margin="12,0,0,0" DockPanel.Dock="Right" Text="{Binding Badge}" Tone="{Binding BadgeTone}" Visibility="{Binding Badge, Converter={StaticResource Vis}}" />
-                                        <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="{Binding Symbol}" Tone="Info" />
+                                        <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="{Binding Symbol}" Tone="Accent" />
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock FontWeight="SemiBold" Text="{Binding Title}" />
                                             <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Detail}" TextWrapping="Wrap" />
@@ -74,7 +74,7 @@
                                 <RadioButton GroupName="target" IsChecked="{Binding IsChecked}" IsEnabled="{Binding Allowed}" Style="{StaticResource UiChoiceCard}">
                                     <DockPanel>
                                         <c:UiChip Margin="12,0,0,0" DockPanel.Dock="Right" Text="{Binding Badge}" Tone="{Binding BadgeTone}" Visibility="{Binding Badge, Converter={StaticResource Vis}}" />
-                                        <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="{Binding Symbol}" Tone="Info" />
+                                        <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="{Binding Symbol}" Tone="Accent" />
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock FontWeight="SemiBold" Text="{Binding Title}" />
                                             <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Detail}" TextWrapping="Wrap" />
@@ -86,7 +86,7 @@
                     </ItemsControl>
                     <RadioButton GroupName="target" IsChecked="{Binding AsVhdx}" Style="{StaticResource UiChoiceCard}">
                         <DockPanel>
-                            <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="Save24" Tone="Purple" />
+                            <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="Save24" Tone="Accent" />
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock FontWeight="SemiBold" Text="{l:T 'Als VHDX-Datei speichern', 'Save as VHDX file'}" />
                                 <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Zum Einbinden per Doppelklick oder für eine virtuelle Maschine. Nichts wird überschrieben.', 'To mount with a double-click or for a virtual machine. Nothing is overwritten.'}" TextWrapping="Wrap" />

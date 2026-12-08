@@ -13,13 +13,13 @@
     mc:Ignorable="d">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,24,20">
-            <c:UiPageHeader Subtitle="{l:T 'Damit du Windows auch dann zurückholen kannst, wenn es nicht mehr startet oder die Platte getauscht ist.', 'So you can restore Windows even if it no longer starts or the disk has been replaced.'}" Symbol="UsbStick24" Title="{l:T 'Rettung', 'Rescue'}" Tone="Warn" />
+            <c:UiPageHeader Subtitle="{l:T 'Damit du Windows auch dann zurückholen kannst, wenn es nicht mehr startet oder die Platte getauscht ist.', 'So you can restore Windows even if it no longer starts or the disk has been replaced.'}" Symbol="UsbStick24" Title="{l:T 'Rettung', 'Rescue'}" Tone="Accent" />
 
             <!-- So funktioniert es -->
             <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="240">
                 <Border Style="{StaticResource Panel}" Margin="0">
                     <StackPanel>
-                        <c:UiIconBadge HorizontalAlignment="Left" Size="40" Symbol="UsbStick24" Tone="Warn" />
+                        <c:UiIconBadge HorizontalAlignment="Left" Size="40" Symbol="UsbStick24" Tone="Accent" />
                         <TextBlock Margin="0,12,0,4" Style="{StaticResource H2}" Text="{l:T '1. Rettung bereitlegen', '1. Prepare rescue'}" />
                         <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Einmal einen USB-Stick einrichten oder den Starteintrag anlegen. Beides enthält eine schlanke Windows-Umgebung mit Gimbo Backup.', 'Set up a USB stick once or create the boot entry. Both contain a lean Windows environment with Gimbo Backup.'}" TextWrapping="Wrap" />
                     </StackPanel>
@@ -33,7 +33,7 @@
                 </Border>
                 <Border Style="{StaticResource Panel}" Margin="0">
                     <StackPanel>
-                        <c:UiIconBadge HorizontalAlignment="Left" Size="40" Symbol="ArrowCounterclockwise24" Tone="Ok" />
+                        <c:UiIconBadge HorizontalAlignment="Left" Size="40" Symbol="ArrowCounterclockwise24" Tone="Accent" />
                         <TextBlock Margin="0,12,0,4" Style="{StaticResource H2}" Text="{l:T '3. Stand wählen, fertig', '3. Pick a restore point, done'}" />
                         <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Gimbo findet deine Sicherungen auf allen angeschlossenen Platten und schreibt Windows samt Starteinträgen zurück, auch auf eine neue, größere Platte.', 'Gimbo finds your backups on all connected drives and writes Windows back including boot entries, even to a new, larger disk.'}" TextWrapping="Wrap" />
                     </StackPanel>

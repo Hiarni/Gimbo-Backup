@@ -118,7 +118,7 @@ public sealed partial class JobViewModel : ObservableObject
         ? Job.Image.Sources.Any(s => s.Kind == ImageSourceKind.System) ? SymbolRegular.ShieldCheckmark24 : SymbolRegular.Storage24
         : Job.Sync.Mode == SyncMode.TwoWay ? SymbolRegular.ArrowSync24 : SymbolRegular.FolderSync24;
 
-    public UiTone KindTone => Job.Kind == JobKind.Image ? UiTone.Accent : Job.Sync.Mode == SyncMode.TwoWay ? UiTone.Purple : UiTone.Info;
+    public UiTone KindTone => UiTone.Accent; // einheitlich, die Art zeigt das Symbol
 
     public string SourceText => Job.Kind == JobKind.Image
         ? string.Join(", ", Job.Image.Sources.Select(s => s.Kind == ImageSourceKind.System ? L.T("Windows (alles zum Starten)", "Windows (everything to boot)") : s.Label))

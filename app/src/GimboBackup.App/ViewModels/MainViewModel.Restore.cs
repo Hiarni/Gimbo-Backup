@@ -61,7 +61,7 @@ public sealed class PartitionRow(DiskImage disk, PartitionImage p)
         _ => SymbolRegular.Storage24,
     };
 
-    public UiTone Tone => Partition.IsWindows ? UiTone.Accent : Partition.Role is "Basic" ? UiTone.Info : UiTone.Neutral;
+    public UiTone Tone => Partition.Role is "Basic" || Partition.IsWindows ? UiTone.Accent : UiTone.Neutral;
 
     /// <summary>Hat ein lesbares Dateisystem und lässt sich durchsuchen.</summary>
     public bool CanBrowse => Partition.FileSystem is "NTFS" or "FAT32" or "exFAT" or "ReFS";

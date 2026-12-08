@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.1
+
+- Ruhigere, einheitliche Optik: Symbole durchgehend in der Akzentfarbe, große Zahlen in Schriftfarbe, Optionen mit grauen Symbolen. Farbe steht nur noch, wo sie etwas bedeutet: Status, Warnungen und das Lauf-Feld
+
 ## 1.1.0
 
 - Lauf-Feld zeigt, was gerade geschieht: welche Datei kopiert, ersetzt, verschoben oder gelöscht wird und wohin, farbig je Art, mit den Schritten des Laufs und dem, was noch übrig ist (Änderungen je Art, Datenmenge, Zeit). In Übersicht, Aufgaben und Infobereich, abschaltbar

@@ -11,7 +11,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
     <DockPanel Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Was gesichert wird, wohin und wann. Abbilder für Systeme und Laufwerke, Abgleich für Ordner.', 'What is backed up, where and when. Images for systems and drives, sync for folders.'}" Symbol="TaskListLtr24" Title="{l:T 'Aufgaben', 'Tasks'}" Tone="Info">
+        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Was gesichert wird, wohin und wann. Abbilder für Systeme und Laufwerke, Abgleich für Ordner.', 'What is backed up, where and when. Images for systems and drives, sync for folders.'}" Symbol="TaskListLtr24" Title="{l:T 'Aufgaben', 'Tasks'}" Tone="Accent">
             <ui:Button Appearance="Primary" Command="{Binding NewJobCommand}" Content="{l:T 'Neue Aufgabe', 'New task'}" Icon="{ui:SymbolIcon Add24}" />
         </c:UiPageHeader>
 
@@ -26,7 +26,7 @@
             <Border Padding="6" Style="{StaticResource Card}">
                 <Grid>
                     <StackPanel Margin="12,40" VerticalAlignment="Top" Visibility="{Binding HasJobs, Converter={StaticResource NotVis}}">
-                        <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="TaskListLtr24" Tone="Neutral" />
+                        <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="TaskListLtr24" Tone="Accent" />
                         <TextBlock Style="{StaticResource EmptyTitle}" Text="{l:T 'Noch keine Aufgaben', 'No tasks yet'}" />
                         <TextBlock Style="{StaticResource EmptyText}" Text="{l:T 'Lege oben rechts die erste Aufgabe an.', 'Create the first task at the top right.'}" />
                     </StackPanel>
@@ -72,7 +72,7 @@
                                 <TextBlock FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                                 <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
                                     <c:UiChip Margin="0,0,8,0" Symbol="{Binding StateSymbol}" Text="{Binding StateText}" Tone="{Binding StateTone}" />
-                                    <c:UiChip Margin="0,0,8,0" Text="{Binding KindText}" Tone="{Binding KindTone}" />
+                                    <c:UiChip Margin="0,0,8,0" Text="{Binding KindText}" Tone="Neutral" />
                                     <c:UiChip Symbol="CalendarClock24" Text="{Binding ScheduleText}" Tone="Neutral" />
                                 </StackPanel>
                             </StackPanel>
@@ -131,16 +131,16 @@
 
                     <!-- Kennzahlen -->
                     <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="190">
-                        <c:KpiCard Caption="{l:T 'Letzter Lauf', 'Last run'}" Detail="{Binding StateText}" Symbol="History24" Tone="{Binding Path=(c:Tones.Purple)}" Value="{Binding LastRunText}" />
-                        <c:KpiCard Caption="{l:T 'Zuletzt erfolgreich', 'Last success'}" Detail="{Binding Job.LastSummary}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Green)}" Value="{Binding LastSuccessText}" />
+                        <c:KpiCard Caption="{l:T 'Letzter Lauf', 'Last run'}" Detail="{Binding StateText}" Symbol="History24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastRunText}" />
+                        <c:KpiCard Caption="{l:T 'Zuletzt erfolgreich', 'Last success'}" Detail="{Binding Job.LastSummary}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastSuccessText}" />
                         <c:KpiCard Caption="{l:T 'Nächster Lauf', 'Next run'}" Detail="{Binding ScheduleText}" Symbol="CalendarClock24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding NextRunText}" />
-                        <c:KpiCard Caption="{l:T 'Sicherungsstände', 'Restore points'}" Detail="{Binding StoredText}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Teal)}" Value="{Binding SnapshotCount}" Visibility="{Binding IsImage, Converter={StaticResource Vis}}" />
+                        <c:KpiCard Caption="{l:T 'Sicherungsstände', 'Restore points'}" Detail="{Binding StoredText}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding SnapshotCount}" Visibility="{Binding IsImage, Converter={StaticResource Vis}}" />
                     </c:AdaptiveGrid>
 
                     <!-- Eigenschaften -->
                     <Border Style="{StaticResource Panel}">
                         <StackPanel>
-                            <c:PanelHeader Symbol="Settings24" Title="{l:T 'So arbeitet diese Aufgabe', 'How this task works'}" Tone="{Binding Path=(c:Tones.Slate)}" />
+                            <c:PanelHeader Symbol="Settings24" Title="{l:T 'So arbeitet diese Aufgabe', 'How this task works'}" Tone="{Binding Path=(c:Tones.Accent)}" />
                             <ItemsControl ItemsSource="{Binding Highlights}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>

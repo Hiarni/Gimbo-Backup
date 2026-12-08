@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.1
+
+- Calmer, consistent look: icons throughout in the accent colour, large numbers in text colour, options with grey icons. Colour is used only where it means something: status, warnings and the run panel
+
 ## 1.1.0
 
 - The run panel shows what is happening: which file is being copied, replaced, moved or deleted and where to, colour-coded by kind, with the steps of the run and what is left (changes per kind, amount of data, time). In Overview, Tasks and the notification area, can be turned off

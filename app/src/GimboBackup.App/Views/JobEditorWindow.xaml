@@ -130,21 +130,21 @@
                             </Button>
                             <Button Margin="0,0,0,10" Command="{Binding ChooseKindCommand}" CommandParameter="1" Style="{StaticResource KindCard}">
                                 <StackPanel>
-                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="Storage24" Tone="Info" />
+                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="Storage24" Tone="Accent" />
                                     <TextBlock Margin="0,14,0,4" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Laufwerk oder Platte', 'Drive or disk'}" />
                                     <TextBlock FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Ausgewählte Laufwerke komplett als Abbild, mit allen Rechten. Jede weitere Sicherung speichert nur Änderungen.', 'Selected drives completely as an image, with all permissions. Each further backup stores only changes.'}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Button>
                             <Button Margin="0,0,10,10" Command="{Binding ChooseKindCommand}" CommandParameter="2" Style="{StaticResource KindCard}">
                                 <StackPanel>
-                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="FolderSync24" Tone="Ok" />
+                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="FolderSync24" Tone="Accent" />
                                     <TextBlock Margin="0,14,0,4" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Ordner spiegeln', 'Mirror folders'}" />
                                     <TextBlock FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Das Ziel wird eine genaue, jederzeit lesbare Kopie. Auch in beide Richtungen, etwa mit einem Stick.', 'The target becomes an exact copy, readable anytime. Also in both directions, e.g. with a stick.'}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Button>
                             <Button Margin="0,0,0,10" Command="{Binding ChooseKindCommand}" CommandParameter="3" Style="{StaticResource KindCard}">
                                 <StackPanel>
-                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="History24" Tone="Purple" />
+                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="History24" Tone="Accent" />
                                     <TextBlock Margin="0,14,0,4" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Ordner mit Versionen', 'Folders with versions'}" />
                                     <TextBlock FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Neues und Geändertes kommt dazu, ältere Fassungen bleiben. Schützt auch vor versehentlichem Überschreiben.', 'New and changed files are added, older versions stay. Also protects against accidental overwriting.'}" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -175,7 +175,7 @@
                                         <Border Style="{StaticResource UiRow}">
                                             <DockPanel>
                                                 <CheckBox Margin="0,0,10,0" VerticalAlignment="Center" IsChecked="{Binding IsChecked}" />
-                                                <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="Storage24" Tone="Info" />
+                                                <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="Storage24" Tone="Accent" />
                                                 <StackPanel VerticalAlignment="Center">
                                                     <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Display}" />
                                                     <TextBlock Margin="0,2,0,4" Style="{StaticResource Faint}" Text="{Binding Detail}" />
@@ -249,7 +249,7 @@
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Richtung', 'Direction'}" />
                             <RadioButton GroupName="mode" IsChecked="{Binding ModeIndex, Converter={StaticResource Eq}, ConverterParameter=0}" Style="{StaticResource UiChoiceCard}">
                                 <DockPanel>
-                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="ArrowRight24" Tone="Ok" />
+                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="ArrowRight24" Tone="Accent" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock FontWeight="SemiBold" Text="{l:T 'Spiegeln', 'Mirror'}" />
                                         <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Ziel = Quelle. Was in der Quelle gelöscht wird, verschwindet auch im Ziel (vorher in den Versionsordner).', 'Target = source. What is deleted in the source also disappears in the target (into the versions folder first).'}" TextWrapping="Wrap" />
@@ -258,7 +258,7 @@
                             </RadioButton>
                             <RadioButton GroupName="mode" IsChecked="{Binding ModeIndex, Converter={StaticResource Eq}, ConverterParameter=1}" Style="{StaticResource UiChoiceCard}">
                                 <DockPanel>
-                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="AddCircle24" Tone="Purple" />
+                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="AddCircle24" Tone="Accent" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock FontWeight="SemiBold" Text="{l:T 'Ergänzen', 'Update'}" />
                                         <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Neues und Geändertes kommt ins Ziel, im Ziel wird nie etwas gelöscht.', 'New and changed files go to the target, nothing is ever deleted there.'}" TextWrapping="Wrap" />
@@ -267,7 +267,7 @@
                             </RadioButton>
                             <RadioButton GroupName="mode" IsChecked="{Binding ModeIndex, Converter={StaticResource Eq}, ConverterParameter=2}" Style="{StaticResource UiChoiceCard}">
                                 <DockPanel>
-                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="ArrowSync24" Tone="Info" />
+                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="ArrowSync24" Tone="Accent" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock FontWeight="SemiBold" Text="{l:T 'In beide Richtungen', 'Two-way'}" />
                                         <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Änderungen auf beiden Seiten werden übernommen, auch Löschungen. Gimbo merkt sich den letzten Stand und erkennt Konflikte.', 'Changes on both sides are applied, deletions too. Gimbo remembers the last state and detects conflicts.'}" TextWrapping="Wrap" />

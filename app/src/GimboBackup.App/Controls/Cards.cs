@@ -8,7 +8,7 @@ using Wpf.Ui.Controls;
 namespace GimboBackup.App.Controls;
 
 /// <summary>
-/// Kennzahlkarte: Symbol im getönten Kreis, Beschriftung, große Zahl in der Kartenfarbe, Nebenzeile und optional ein dünner Anteilsbalken.
+/// Kennzahlkarte: Symbol im getönten Kreis, Beschriftung, große Zahl in Schriftfarbe (ruhig, Farbe nur am Symbol), Nebenzeile und optional ein dünner Anteilsbalken.
 /// Aussehen in Controls/Visuals.xaml.
 /// </summary>
 public sealed class KpiCard : Control
