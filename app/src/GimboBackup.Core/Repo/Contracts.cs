@@ -38,8 +38,20 @@ public readonly record struct ChunkId(ulong Hi, ulong Lo) : IComparable<ChunkId>
 
 public sealed class ChunkIdJsonConverter : JsonConverter<ChunkId>
 {
-    public override ChunkId Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
-        ChunkId.Parse(reader.GetString() ?? throw new FormatException("ChunkId fehlt"));
+    // Fehler als JsonException: ein beschädigtes Hex-Zeichen in einem Stand ist ein Datenfehler dieses Stands, kein Programmfehler
+    public override ChunkId Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (reader.TokenType != System.Text.Json.JsonTokenType.String)
+            throw new System.Text.Json.JsonException("ChunkId: Zeichenkette erwartet");
+        try
+        {
+            return ChunkId.Parse(reader.GetString()!);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new System.Text.Json.JsonException(ex.Message, ex);
+        }
+    }
 
     public override void Write(System.Text.Json.Utf8JsonWriter writer, ChunkId value, System.Text.Json.JsonSerializerOptions options) =>
         writer.WriteStringValue(value.ToString());
@@ -76,6 +88,9 @@ public class RepoException(string message, Exception? inner = null) : Exception(
 
 /// <summary>Daten fehlen oder sind beschädigt.</summary>
 public sealed class RepoCorruptException(string message, Exception? inner = null) : RepoException(message, inner);
+
+/// <summary>Aufräumen abgebrochen, weil der Index unlesbar ist oder ihm benötigte Blöcke fehlen (ein Neuaufbau kann helfen).</summary>
+public sealed class RepoIndexDamagedException(string message) : RepoException(message);
 
 /// <summary>Falsches Kennwort für eine verschlüsselte Sicherung.</summary>
 public sealed class WrongPasswordException(string message) : RepoException(message);

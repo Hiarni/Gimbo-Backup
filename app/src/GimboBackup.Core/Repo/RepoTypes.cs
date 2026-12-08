@@ -88,6 +88,18 @@ public sealed class PruneOptions
     /// <summary>Unvollständige Packs (ohne Index) und Temp-Dateien erst ab diesem Alter löschen.</summary>
     public TimeSpan OrphanMinAge { get; init; } = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// Packs abgebrochener Sicherungen (mit Index, aber ohne Stand) bleiben für den nächsten Versuch stehen, solange der letzte
+    /// abgebrochene Versuch jünger ist als das und seither kein Stand erfolgreich gespeichert wurde.
+    /// </summary>
+    public TimeSpan KeepUnfinishedFor { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>Ist der Index unlesbar oder fehlen ihm benötigte Blöcke: unter derselben Sperre neu aufbauen und dann aufräumen
+    /// (höchstens einmal je <see cref="AutoRebuildEvery"/>, denn der Neuaufbau liest die ganze Sicherung).</summary>
+    public bool RebuildDamagedIndex { get; init; }
+
+    public TimeSpan AutoRebuildEvery { get; init; } = TimeSpan.FromDays(7);
+
     public bool DryRun { get; init; }
 
     public bool TakeOverForeignLock { get; init; }
@@ -119,6 +131,12 @@ public sealed class PruneResult
 
     /// <summary>Packs blieben, weil gerade ein anderer Vorgang aus der Sicherung liest (Reste und Temp-Dateien sind trotzdem weg).</summary>
     public bool SkippedForReaders { get; set; }
+
+    /// <summary>Packs abgebrochener Sicherungen, die für den nächsten Versuch stehen blieben.</summary>
+    public int PacksKeptForRetry { get; set; }
+
+    /// <summary>Der Index war beschädigt und wurde vor dem Aufräumen neu aufgebaut (Meldungen dazu in <see cref="Problems"/>).</summary>
+    public RebuildIndexResult? IndexRebuild { get; set; }
 }
 
 public sealed class RebuildIndexResult

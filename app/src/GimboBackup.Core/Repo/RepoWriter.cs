@@ -33,6 +33,8 @@ public sealed class RepoWriter : IChunkSink, IDisposable
     private readonly Dictionary<ChunkId, Pending> _pending = new();
     private readonly Dictionary<ChunkId, TaskCompletionSource> _inflight = new();
     private readonly List<IndexPack> _sealedWithoutIndex = new();
+    private readonly List<string> _sealedNames = new();
+    private readonly string _runName = RepoFormat.NewName();
     private PackAppender? _current;
     private Exception? _failure;
     private volatile int _state; // 0 offen, 1 übernommen (Commit), 2 abgebrochen, 3 Commit läuft
@@ -249,6 +251,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
                     if (_pending.TryGetValue(e.Id, out var p) && ReferenceEquals(p.Pack, pack)) _pending.Remove(e.Id);
                 }
                 _sealedWithoutIndex.Add(ip);
+                _sealedNames.Add(pack.Name);
                 writeIndex = _sealedWithoutIndex.Count >= Math.Max(1, _repo.IndexEveryPacks);
             }
             if (writeIndex) WritePendingIndex();
@@ -277,6 +280,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
             {
                 // Ohne gültige Sperre nichts Gemeinsames mehr schreiben (ein anderer Vorgang könnte gerade aufräumen)
                 _lock.EnsureHeld();
+                WriteUnfinishedMarker();
                 string name = RepoFormat.NewName();
                 Durable.WriteAtomic(RepoFormat.IndexPath(_repo.Folder, name), IndexFile.Build(batch, _codec.Keys), overwrite: false);
                 _repo.AfterIndexFileWritten(name + RepoFormat.IndexExt);
@@ -286,6 +290,26 @@ public sealed class RepoWriter : IChunkSink, IDisposable
                 lock (_sync) _sealedWithoutIndex.InsertRange(0, batch);
                 throw;
             }
+        }
+    }
+
+    /// <summary>
+    /// Merkt vor jeder Indexdatei alle bisher fertigen Packs dieses Laufs (unfinished\&lt;name&gt;.run). Bricht der Lauf ab oder
+    /// stürzt er ab, lässt das Aufräumen diese Packs für den nächsten Versuch stehen, der dagegen entdoppelt; ein erfolgreicher
+    /// Stand löscht die Merkdateien wieder. Gelingt das Schreiben nicht, fehlt nur diese Erleichterung.
+    /// </summary>
+    private void WriteUnfinishedMarker()
+    {
+        string text;
+        lock (_sync) text = string.Join("\n", _sealedNames) + "\n";
+        try
+        {
+            Durable.WriteAtomic(Path.Combine(_repo.Folder, RepoFormat.UnfinishedDir, _runName + RepoFormat.UnfinishedExt),
+                System.Text.Encoding.ASCII.GetBytes(text), overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // nur eine Erleichterung für den nächsten Versuch
         }
     }
 
@@ -389,6 +413,9 @@ public sealed class RepoWriter : IChunkSink, IDisposable
             }
         }
         _state = 1;
+        // Ein erfolgreicher Stand hatte alle Packs abgebrochener Läufe im Index und konnte dagegen entdoppeln: was er nicht
+        // braucht, darf das Aufräumen nun entfernen.
+        Repository.ClearUnfinishedMarkers(_repo.Folder);
         Release();
     }
 

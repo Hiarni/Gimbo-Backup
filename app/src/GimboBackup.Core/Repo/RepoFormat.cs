@@ -18,6 +18,11 @@ namespace GimboBackup.Core.Repo;
 //                              verschlüsselt als Ganzes, XxHash64 am Ende. Ein Pack ohne Index gilt als unvollständig.
 //   snapshots\<id>.json        SnapshotManifest (verschlüsselt: „GIMBOENC“-Umschlag), als Letztes atomar geschrieben.
 //   verified.json              Welche Packs die letzte vollständige Prüfung schon gelesen hat.
+//   unfinished\<name>.run      Packs (ein Name je Zeile) einer abgebrochenen Sicherung mit Index: das Aufräumen lässt sie für
+//                              den nächsten Versuch stehen (bis zum nächsten erfolgreichen Stand, höchstens einige Tage).
+//   prune.pending              Ein Aufräumen wurde wegen Lesern verschoben: beim nächsten Lauf nachholen.
+//   index-rebuilt              Zeitpunkt des letzten automatischen Index-Neuaufbaus (nicht ständig wiederholen).
+//   Ältere Versionen kennen die letzten drei nicht und lassen sie in Ruhe.
 //
 // Alle Zahlen little-endian, ChunkIds big-endian (wie ChunkId.Write).
 internal static class RepoFormat
@@ -33,6 +38,10 @@ internal static class RepoFormat
     public const string IndexDir = "index";
     public const string SnapshotsDir = "snapshots";
     public const string VerifyStateFile = "verified.json";
+    public const string UnfinishedDir = "unfinished";
+    public const string UnfinishedExt = ".run";
+    public const string PrunePendingFile = "prune.pending";
+    public const string RebuildStateFile = "index-rebuilt";
     public const string PackExt = ".pack";
     public const string IndexExt = ".idx";
     public const string SnapshotExt = ".json";

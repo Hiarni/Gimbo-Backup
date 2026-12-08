@@ -104,8 +104,37 @@ public sealed partial class Repository : IDisposable
             cfg.HashSeed = seed.ToString("x16", CultureInfo.InvariantCulture);
         }
         // Konfiguration zuletzt: erst mit ihr gilt der Ordner als Sicherung.
-        WriteConfig(folder, cfg);
+        WriteNewConfig(folder, cfg);
         return new Repository(folder, cfg, keys);
+    }
+
+    /// <summary>
+    /// Konfiguration einer neuen Sicherung: Hauptdatei ohne Überschreiben (legen zwei Vorgänge gleichzeitig an, gewinnt genau
+    /// einer; der andere ersetzt nie Seed und Schlüssel des ersten), erst danach die Kopie.
+    /// </summary>
+    private static void WriteNewConfig(string folder, RepoConfig cfg)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(cfg, GimboJson.Default.RepoConfig);
+        string main = Path.Combine(folder, RepoFormat.ConfigFile);
+        string backup = Path.Combine(folder, RepoFormat.ConfigBackupFile);
+        try
+        {
+            Durable.WriteAtomic(main, bytes, overwrite: false);
+        }
+        catch (IOException) when (File.Exists(main))
+        {
+            throw new RepoException(L.T("In diesem Ordner liegt schon eine Sicherung.", "This folder already contains a backup."));
+        }
+        try
+        {
+            Durable.WriteAtomic(backup, bytes, overwrite: false);
+        }
+        catch
+        {
+            // ohne Kopie nicht als angelegt gelten lassen (die Hauptdatei ist unsere eigene, eben angelegte)
+            Durable.TryDelete(main);
+            throw;
+        }
     }
 
     public static Repository Open(string folder, string? password)
@@ -183,7 +212,7 @@ public sealed partial class Repository : IDisposable
 
     /// <summary>
     /// Schreibt Konfiguration und Kopie. Erst die Kopie, dann die Hauptdatei: <see cref="Open"/> liest die Hauptdatei zuerst.
-    /// Scheitert die Hauptdatei, kommt die Kopie wieder auf <paramref name="previous"/> (beim Anlegen: weg). So bleibt nie ein
+    /// Scheitert die Hauptdatei, kommt die Kopie wieder auf <paramref name="previous"/> (ohne: weg). So bleibt nie ein
     /// altes Kennwort über eine der beiden Dateien gültig, wenn die Änderung als gelungen gemeldet wurde, und nach einer
     /// gescheiterten Änderung öffnet auch kein halb übernommenes neues.
     /// </summary>
@@ -410,11 +439,14 @@ public sealed partial class Repository : IDisposable
         {
             m = JsonSerializer.Deserialize(json, GimboJson.Default.SnapshotManifest);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or ArgumentException)
         {
+            // Bitfehler im Stand: nur dieser Stand ist unlesbar, nie die ganze Liste
             throw new InvalidDataException(ex.Message, ex);
         }
         if (m == null || m.Id != expectedId) throw new InvalidDataException(L.T("Id im Stand passt nicht zum Dateinamen", "Snapshot id does not match file name"));
+        if (m.Disks == null || m.Disks.Any(d => d?.Partitions == null || d.Partitions.Any(p => p?.BlockList == null)))
+            throw new InvalidDataException(L.T("Stand ist unvollständig", "Snapshot is incomplete"));
         return m;
     }
 

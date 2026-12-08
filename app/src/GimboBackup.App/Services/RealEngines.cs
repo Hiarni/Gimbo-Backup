@@ -423,10 +423,10 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 c.Log.Info(L.T("Aufbewahrung verschoben: Ein anderer Vorgang liest gerade aus der Sicherung.", "Retention postponed: another operation is currently reading from the backup."));
             if (ret.Deleted.Count > 0)
                 c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
-            if (ret.Deleted.Count > 0 || job.LastOutcome == RunOutcome.Failed)
+            // auch ein wegen Lesern verschobenes Aufräumen nachholen und einen beschädigten Index reparieren
+            if (ret.Deleted.Count > 0 || job.LastOutcome == RunOutcome.Failed || repo.PrunePending || repo.IndexProblems.Count > 0)
             {
-                var pr = await repo.PruneAsync(null, c.Progress, c.Token);
-                foreach (var p in pr.Problems) c.Log.Warn(p);
+                var pr = await PruneWithRepairAsync(repo, c);
                 if (pr.BytesFreed > 0) notes.Add(L.T($"{Fmt.Bytes(pr.BytesFreed)} freigegeben", $"{Fmt.Bytes(pr.BytesFreed)} freed"));
             }
         }
@@ -473,8 +473,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             var ret = await repo.ApplyRetentionAsync(img.Retention, null, c.Token);
             if (ret.Deleted.Count > 0)
                 c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
-            var pr = await repo.PruneAsync(null, c.Progress, c.Token);
-            foreach (var p in pr.Problems) c.Log.Warn(p);
+            var pr = await PruneWithRepairAsync(repo, c);
             if (pr.BytesFreed > 0)
                 c.Log.Info(L.T($"Aufräumen nach dem Fehler: {Fmt.Bytes(pr.BytesFreed)} freigegeben", $"Cleanup after the error: {Fmt.Bytes(pr.BytesFreed)} freed"));
         }
@@ -486,6 +485,23 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         {
             c.Log.Warn(L.T("Aufräumen nach dem Fehler nicht möglich: ", "Cleanup after the error not possible: ") + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Aufräumen im Lauf: Packs eines abgebrochenen Laufs bleiben für den nächsten Versuch; ist der Index beschädigt, wird er
+    /// unter derselben Sperre neu aufgebaut (höchstens einmal je Woche) und danach aufgeräumt. Meldungen ins Protokoll.
+    /// </summary>
+    private static async Task<PruneResult> PruneWithRepairAsync(Repository repo, RunContext c)
+    {
+        var pr = await repo.PruneAsync(new PruneOptions { RebuildDamagedIndex = true }, c.Progress, c.Token);
+        foreach (var p in pr.Problems) c.Log.Warn(p);
+        if (pr.IndexRebuild is { } rb)
+            c.Log.Info(L.T($"Index neu aufgebaut: {rb.PacksScanned} Packs gelesen, {Fmt.Number(rb.ChunksIndexed)} Blöcke im Index",
+                           $"Index rebuilt: {rb.PacksScanned} packs read, {Fmt.Number(rb.ChunksIndexed)} blocks in the index"));
+        if (pr.PacksKeptForRetry > 0)
+            c.Log.Info(L.T($"{pr.PacksKeptForRetry} Packs des abgebrochenen Laufs bleiben für den nächsten Versuch",
+                           $"{pr.PacksKeptForRetry} packs of the interrupted run are kept for the next attempt"));
+        return pr;
     }
 
     private static bool DeepDue(Repository repo, int weeks)
@@ -510,7 +526,15 @@ internal static class Store
     public static Repository OpenOrCreate(string folder, ImageSettings img, string? password)
     {
         if (Repository.Exists(folder)) return Open(folder, password);
-        return Repository.Create(folder, new RepoCreateOptions { Compression = Math.Clamp(img.Compression, 0, 2), Password = img.Encrypt ? password : null });
+        try
+        {
+            return Repository.Create(folder, new RepoCreateOptions { Compression = Math.Clamp(img.Compression, 0, 2), Password = img.Encrypt ? password : null });
+        }
+        catch (RepoException) when (Repository.Exists(folder))
+        {
+            // gleichzeitig von einem anderen Vorgang angelegt: dessen Speicher benutzen
+            return Open(folder, password);
+        }
     }
 
     public static Repository Open(string folder, string? password)
@@ -662,6 +686,8 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
     {
         if (!Environment.IsPrivilegedProcess) throw new InvalidOperationException(L.T("Zum Einbinden braucht Gimbo Backup Administratorrechte.", "Mounting needs administrator rights."));
         using var repo = await OpenAsync(job, true) ?? throw new InvalidOperationException(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
+        // Lesemarke vor dem Laden des Stands: sonst könnte ein Aufräumen dazwischen seine Packs löschen
+        using var reader = repo.OpenReader();
         var m = repo.LoadSnapshot(snapshotId);
         var d = m.Disks.FirstOrDefault(x => x.Number == disk) ?? m.Disks.First();
         Directory.CreateDirectory(JobPaths.MountDir);
@@ -677,7 +703,6 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             string partial = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.partial.vhdx");
             if (File.Exists(partial)) File.Delete(partial);
             // neue IDs: die Kopie darf neben der Originalplatte eingebunden sein
-            using var reader = repo.OpenReader();
             var r = await VhdxImaging.RestoreToNewVhdxAsync(partial, new SnapshotManifestRef(m, d), reader,
                 new RestoreOptions { NewIds = true, Verify = false, RepairBoot = false, ForceDismount = false }, progress, null, null, ct);
             if (r.Outcome == RunOutcome.Failed)
@@ -758,8 +783,9 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         log.Info(L.T($"Wiederherstellen von {snapshotId} nach {request.Target}", $"Restoring {snapshotId} to {request.Target}"));
         try
         {
-            var src = Source(repo.LoadSnapshot(snapshotId), request);
+            // Lesemarke vor dem Laden des Stands: sonst könnte ein Aufräumen dazwischen seine Packs löschen
             using var reader = repo.OpenReader();
+            var src = Source(repo.LoadSnapshot(snapshotId), request);
             RestoreResult r;
             if (request.Kind == RestoreKind.Vhdx)
                 r = await VhdxImaging.RestoreToNewVhdxAsync(request.Target, src, reader, options, progress, pause, log, ct);

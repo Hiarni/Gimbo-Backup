@@ -128,7 +128,7 @@ public class PruneTests
         using (var repo = Kit.Open(tmp.Path))
         {
             Assert.NotEmpty(repo.IndexProblems);
-            var ex = await Assert.ThrowsAsync<RepoException>(() => repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero }));
+            var ex = await Assert.ThrowsAsync<RepoIndexDamagedException>(() => repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero }));
             Assert.Contains("Index", ex.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(packCount, Kit.PackFiles(tmp.Path).Length);
             var v = await repo.VerifyAsync();
