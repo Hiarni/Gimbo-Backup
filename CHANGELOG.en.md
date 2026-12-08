@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.0.5
+
+- New app icon: its own colour and a large symbol, easy to tell apart in the taskbar and notification area
+
 ## 1.0.4
 
 - Installer as the main download: sets up Gimbo Backup in *Program Files*, with a Start menu entry, an entry under *Apps* and a clean uninstall (closes Gimbo and removes schedules and autostart). Soon also via winget: `winget install Hiarni.GimboBackup`. The ZIP without installation is still available

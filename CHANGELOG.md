@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.0.5
+
+- Neues App-Icon: eigene Farbe und großes Motiv, in Taskleiste und Infobereich klar zu unterscheiden
+
 ## 1.0.4
 
 - Installer als Hauptdownload: richtet Gimbo Backup unter *Programme* ein, mit Startmenü-Eintrag, Eintrag unter *Apps* und sauberer Deinstallation (beendet Gimbo und entfernt Zeitpläne und Autostart). Künftig auch über winget: `winget install Hiarni.GimboBackup`. Die ZIP ohne Installation gibt es weiter
