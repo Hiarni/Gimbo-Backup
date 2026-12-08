@@ -113,7 +113,7 @@ public static class RestoreSafety
                   $"Sector size mismatch: backup {r.Image.SectorSize} bytes, {nameEn} {t.SectorSize} bytes.");
 
         if (r.Partition == null) CheckDisk(r, catalog, t, name, nameEn, list, Block, Warn, Info);
-        else CheckPartition(r, catalog, t, name, nameEn, Block, Warn);
+        else CheckPartition(r, t, name, nameEn, Block, Warn);
         return list;
     }
 
@@ -155,7 +155,7 @@ public static class RestoreSafety
         }
     }
 
-    private static void CheckPartition(RestoreSafetyRequest r, DiskCatalogSnapshot catalog, DiskInfo t, string name, string nameEn,
+    private static void CheckPartition(RestoreSafetyRequest r, DiskInfo t, string name, string nameEn,
         Action<string, string, string> Block, Action<string, string, string> Warn)
     {
         var src = r.Partition!;
@@ -186,9 +186,8 @@ public static class RestoreSafety
         if (tp.Length < src.Length)
             Block("partition-too-small", $"Die Zielpartition ist zu klein: gebraucht {Fmt.Bytes(src.Length)} ({src.Length:N0} Bytes), vorhanden {Fmt.Bytes(tp.Length)} ({tp.Length:N0} Bytes).",
                   $"The target partition is too small: {Fmt.Bytes(src.Length)} ({src.Length:N0} bytes) needed, it has {Fmt.Bytes(tp.Length)} ({tp.Length:N0} bytes).");
-        if (r.KeepIds && src.Id != Guid.Empty && catalog.Disks.Any(d => d.Partitions.Any(p => p.Id == src.Id && !(d.Number == t.Number && p.Offset == tp.Offset))))
-            Block("id-collision", "Die Originalpartition ist noch angeschlossen; mit der alten Partitions-GUID gäbe es sie doppelt.",
-                  "The original partition is still connected; keeping the old partition GUID would duplicate it.");
+        // Keine Prüfung auf doppelte IDs: Beim Zurückschreiben einer Partition bleibt die Partitionstabelle des Ziels unberührt,
+        // die Zielpartition behält ihre eigene GUID (auch mit „alte IDs behalten“). Es kann also nichts doppelt werden.
         string what = tp.Volume != null ? (tp.Volume.Used > 0 ? $"{tp.Volume.Display} · {Fmt.Bytes(tp.Volume.Used)}" : tp.Volume.Display) : PartitionTypes.RoleText(tp.Role);
         Warn("data-loss", $"Die Partition {what} auf {name} wird überschrieben.", $"Partition {what} on {nameEn} will be overwritten.");
     }

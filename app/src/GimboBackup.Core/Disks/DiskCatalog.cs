@@ -331,13 +331,37 @@ public static unsafe class DiskCatalog
         if (string.IsNullOrWhiteSpace(path)) return [];
         if (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)) return []; // Netzwerk
         string? full;
-        try { full = Path.GetFullPath(path); }
+        try { full = ResolveSubst(Path.GetFullPath(path), Native.DosDeviceTarget); }
         catch { return []; }
+        if (full.StartsWith(@"\\", StringComparison.Ordinal) && !full.StartsWith(@"\\?\", StringComparison.Ordinal)) return []; // subst auf Netzwerk
         // Pfad muss nicht existieren: zum nächsten vorhandenen Elternordner gehen
         string? probe = full;
         while (probe != null && !Directory.Exists(probe) && !File.Exists(probe)) probe = Path.GetDirectoryName(probe);
         string? guid = Native.VolumeGuidForPath(probe ?? full);
         var v = guid != null ? snap.FindVolume(guid) : null;
         return v != null ? v.Extents.ToList() : [];
+    }
+
+    /// <summary>
+    /// Bildet einen Pfad auf einem subst-Laufwerk auf den echten Pfad ab („S:\Sicherung“ mit S: → „\??\D:\Daten“ ergibt
+    /// „D:\Daten\Sicherung“, auf eine Freigabe „\??\UNC\nas\x“ ergibt „\\nas\x\…“). Ohne diese Abbildung findet Windows zum
+    /// subst-Laufwerk kein Volume, und die Platte mit dem Sicherungsspeicher wäre beim Wiederherstellen nicht geschützt.
+    /// Echte Laufwerke („\Device\HarddiskVolume3“) und andere Pfade bleiben, wie sie sind. Verschachtelte subst werden aufgelöst.
+    /// </summary>
+    public static string ResolveSubst(string fullPath, Func<string, string?> dosDeviceTarget)
+    {
+        string p = fullPath;
+        for (int depth = 0; depth < 8; depth++)
+        {
+            if (p.Length < 2 || !char.IsAsciiLetter(p[0]) || p[1] != ':') return p;
+            string? target = dosDeviceTarget(p[..2]);
+            if (target == null || !target.StartsWith(@"\??\", StringComparison.Ordinal)) return p;
+            string real = target[4..].TrimEnd('\\');
+            if (real.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase)) real = @"\\" + real[4..];
+            else if (real.Length < 2 || !char.IsAsciiLetter(real[0]) || real[1] != ':') return p;
+            string rest = p[2..].TrimStart('\\');
+            p = rest.Length > 0 ? real + "\\" + rest : (real.Length == 2 ? real + "\\" : real);
+        }
+        return p;
     }
 }

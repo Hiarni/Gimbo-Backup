@@ -1,6 +1,8 @@
 using GimboBackup.Core.Disks;
 using GimboBackup.Core.Imaging;
+using GimboBackup.Core.Imaging.Vhdx;
 using GimboBackup.Core.Repo;
+using GimboBackup.Core.Runs;
 
 namespace GimboBackup.Core.Tests.Imaging;
 
@@ -192,6 +194,38 @@ public class RestoreSafetyTests
         var ext = new PartitionInfo { Offset = 170 * GiB, Length = 20 * GiB, Role = PartitionRole.Extended, MbrType = 0x0F };
         target.Partitions.Add(ext);
         Assert.Contains(Check(target, cat, img, part: img.Partitions[1], targetPart: ext), i => i.Code == "partition-container");
+    }
+
+    [Fact]
+    public void PartitionWithKeepIdsIsAllowedNextToOriginal()
+    {
+        // Original-Platte samt Originalpartition steckt noch; beim Zurückschreiben einer Partition werden keine GUIDs geschrieben
+        var img = Image();
+        var original = Disk(2, tweak: d => { d.DiskId = img.DiskId; d.Partitions[0].Id = img.Partitions[1].Id; });
+        var target = Disk(1);
+        var issues = Check(target, Catalog(original, target), img, keepIds: true, part: img.Partitions[1], targetPart: target.Partitions[0]);
+        Assert.True(RestoreSafety.IsAllowed(issues));
+        Assert.DoesNotContain(issues, i => i.Code == "id-collision");
+        // die ganze Platte mit alten IDs weiterhin nicht
+        Assert.Contains(Check(target, Catalog(original, target), img, keepIds: true), i => i.Code == "id-collision" && i.Severity == SafetySeverity.Blocker);
+    }
+
+    [Fact]
+    public void FailedBootRepairTurnsSuccessIntoWarning()
+    {
+        var ok = new RestoreResult { Outcome = RunOutcome.Success, BytesWritten = 42, VerifiedBytes = 42, Summary = "42 B geschrieben" };
+        Assert.Same(ok, BootRepair.Apply(ok, BootRepairOutcome.Repaired));
+        Assert.Same(ok, BootRepair.Apply(ok, BootRepairOutcome.NotNeeded));
+        var warned = BootRepair.Apply(ok, BootRepairOutcome.Failed);
+        Assert.Equal(RunOutcome.Warning, warned.Outcome);
+        Assert.StartsWith(ok.Summary, warned.Summary);
+        Assert.True(warned.Summary.Length > ok.Summary.Length);
+        Assert.Equal(42, warned.BytesWritten);
+        Assert.Equal(42, warned.VerifiedBytes);
+        Assert.NotEqual(warned.Summary, BootRepair.Apply(ok, BootRepairOutcome.Failed, vhdx: true).Summary);
+        // ein schon gescheiterter Lauf bleibt gescheitert
+        var failed = new RestoreResult { Outcome = RunOutcome.Failed, Summary = "x" };
+        Assert.Same(failed, BootRepair.Apply(failed, BootRepairOutcome.Failed));
     }
 
     [Fact]
@@ -542,6 +576,49 @@ public class DiskStructsTests
         Assert.Equal("Other", PartitionTypes.ToManifestRole(PartitionRole.Dynamic));
         Assert.Equal(PartitionRole.Recovery, PartitionTypes.FromManifestRole("Recovery"));
         Assert.NotEmpty(PartitionTypes.RoleText(PartitionRole.Efi));
+    }
+
+    [Fact]
+    public void BrowseOpensTheDriveOfTheChosenPartition()
+    {
+        // Eingebundene VHDX als Platte 7: C-Kopie bei 101 MiB, D-Kopie bei 60 GiB, EFI ohne Buchstaben
+        VolumeInfo Vol(string? letter, long offset) => new()
+        {
+            GuidPath = $@"\\?\Volume{{{Guid.NewGuid()}}}\", MountPoints = letter != null ? [letter] : [], Extents = [new VolumeExtent(7, offset, 1L << 30)],
+        };
+        var vols = new[] { Vol(null, 1 << 20), Vol(@"F:\", 101 << 20), Vol(@"G:\", 60L << 30) };
+        Assert.Equal(new[] { @"G:\", @"F:\" }, VhdxImaging.OrderRoots(vols, 60L << 30));
+        Assert.Equal(new[] { @"F:\", @"G:\" }, VhdxImaging.OrderRoots(vols, 101 << 20));
+        // ohne Partition bzw. ohne Treffer: wie gefunden
+        Assert.Equal(new[] { @"F:\", @"G:\" }, VhdxImaging.OrderRoots(vols, null));
+        Assert.Equal(new[] { @"F:\", @"G:\" }, VhdxImaging.OrderRoots(vols, 5));
+    }
+
+    [Fact]
+    public void SubstDrivesMapToTheRealPath()
+    {
+        var dos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["S:"] = @"\??\D:\Daten\Sicherung",
+            ["T:"] = @"\??\S:\Unter",          // subst auf ein subst-Laufwerk
+            ["R:"] = @"\??\E:\",               // subst auf einen Laufwerksstamm
+            ["N:"] = @"\??\UNC\nas\backup",    // subst auf eine Freigabe
+            ["D:"] = @"\Device\HarddiskVolume3",
+            ["L:"] = @"\??\L:\",               // auf sich selbst: endet nach wenigen Schritten
+        };
+        string? Q(string n) => dos.TryGetValue(n, out var t) ? t : null;
+        Assert.Equal(@"D:\Daten\Sicherung\Gimbo", DiskCatalog.ResolveSubst(@"S:\Gimbo", Q));
+        Assert.Equal(@"D:\Daten\Sicherung", DiskCatalog.ResolveSubst(@"S:\", Q));
+        Assert.Equal(@"D:\Daten\Sicherung\Unter\x", DiskCatalog.ResolveSubst(@"T:\x", Q));
+        Assert.Equal(@"E:\Gimbo", DiskCatalog.ResolveSubst(@"R:\Gimbo", Q));
+        Assert.Equal(@"E:\", DiskCatalog.ResolveSubst(@"R:\", Q));
+        Assert.Equal(@"\\nas\backup\Gimbo", DiskCatalog.ResolveSubst(@"N:\Gimbo", Q));
+        Assert.Equal(@"L:\x", DiskCatalog.ResolveSubst(@"L:\x", Q));
+        // echte Laufwerke, unbekannte Laufwerke und andere Pfade bleiben
+        Assert.Equal(@"D:\Gimbo", DiskCatalog.ResolveSubst(@"D:\Gimbo", Q));
+        Assert.Equal(@"X:\Gimbo", DiskCatalog.ResolveSubst(@"X:\Gimbo", Q));
+        Assert.Equal(@"\\nas\x", DiskCatalog.ResolveSubst(@"\\nas\x", Q));
+        Assert.Equal(@"\\?\Volume{1}\x", DiskCatalog.ResolveSubst(@"\\?\Volume{1}\x", Q));
     }
 
     [Fact]

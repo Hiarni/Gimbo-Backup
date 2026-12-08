@@ -67,6 +67,15 @@ public sealed class PartitionRow(DiskImage disk, PartitionImage p)
     public bool CanBrowse => Partition.FileSystem is "NTFS" or "FAT32" or "exFAT" or "ReFS";
 }
 
+/// <summary>Eine gesicherte Platte eines Stands (Auswahl, wenn der Stand mehrere enthält).</summary>
+public sealed class SourceDiskRow(DiskImage disk)
+{
+    public DiskImage Disk { get; } = disk;
+
+    public string Display => $"{L.T("Platte", "Disk")} {Disk.Number} · {(Disk.Model.Length > 0 ? Disk.Model : L.T("unbekannt", "unknown"))} · {Fmt.Bytes(Disk.Size)}"
+                             + (Disk.IsSystem ? " · Windows" : "");
+}
+
 /// <summary>Wiederherstellen: Stände der Abbild-Aufgaben, Dateien durchsuchen, Laufwerke zurückschreiben, Versionen der Ordner.</summary>
 public sealed partial class MainViewModel
 {
@@ -77,6 +86,14 @@ public sealed partial class MainViewModel
     public ObservableCollection<SnapshotRow> Snapshots { get; } = new();
 
     public ObservableCollection<PartitionRow> Partitions { get; } = new();
+
+    /// <summary>Gesicherte Platten des gewählten Stands; die Seite zeigt immer genau eine davon (<see cref="SourceDisk"/>).</summary>
+    public ObservableCollection<SourceDiskRow> SourceDisks { get; } = new();
+
+    [ObservableProperty] private SourceDiskRow? _sourceDisk;
+
+    /// <summary>Der Stand enthält mehrere Platten: Auswahl der Quellplatte zeigen.</summary>
+    public bool HasManySourceDisks => SourceDisks.Count > 1;
 
     [ObservableProperty] private JobViewModel? _restoreJob;
     [ObservableProperty] private SnapshotRow? _selectedSnapshot;
@@ -99,7 +116,7 @@ public sealed partial class MainViewModel
         $"{Manifest.Machine} · {Manifest.OsVersion} · gesichert in {Fmt.Duration(TimeSpan.FromSeconds(Manifest.Seconds))}",
         $"{Manifest.Machine} · {Manifest.OsVersion} · backed up in {Fmt.Duration(TimeSpan.FromSeconds(Manifest.Seconds))}");
 
-    public string DiskText => Manifest?.Disks.FirstOrDefault() is { } d
+    public string DiskText => SourceDisk?.Disk is { } d
         ? $"{L.T("Platte", "Disk")} {d.Number} · {d.Model} · {Fmt.Bytes(d.Size)} · {d.Style}" + (d.Partial ? L.T(" · nur ausgewählte Partitionen", " · selected partitions only") : "")
         : "";
 
@@ -117,10 +134,38 @@ public sealed partial class MainViewModel
 
     partial void OnManifestChanged(SnapshotManifest? value)
     {
+        SourceDisks.Clear();
+        if (value != null)
+            foreach (var d in value.Disks)
+                SourceDisks.Add(new SourceDiskRow(d));
+        // Vorgabe wie beim Zurückschreiben der ganzen Platte bisher: die Windows-Platte, sonst die erste
+        SourceDisk = SourceDisks.FirstOrDefault(r => r.Disk.IsSystem) ?? SourceDisks.FirstOrDefault();
+        OnPropertyChanged(nameof(HasManySourceDisks));
         OnPropertyChanged(nameof(ManifestText));
         OnPropertyChanged(nameof(DiskText));
         OnPropertyChanged(nameof(IsSystemSnapshot));
     }
+
+    /// <summary>Andere Quellplatte gewählt: ihre Partitionen zeigen; Durchsuchen und „Ganze Platte“ beziehen sich auf sie.</summary>
+    partial void OnSourceDiskChanged(SourceDiskRow? value)
+    {
+        Partitions.Clear();
+        if (value != null)
+            foreach (var p in value.Disk.Partitions)
+                Partitions.Add(new PartitionRow(value.Disk, p));
+        OnPropertyChanged(nameof(DiskText));
+    }
+
+    /// <summary>
+    /// Der Stand, wie ihn der Zieldialog sehen soll: nur mit der Platte, um die es geht. So stellt er genau diese Platte wieder her
+    /// (statt immer der Windows-Platte) und nennt den Hinweis zum laufenden Windows nur, wenn es wirklich auf ihr liegt.
+    /// </summary>
+    private static SnapshotManifest ForDisk(SnapshotManifest m, DiskImage disk) => new()
+    {
+        Format = m.Format, Id = m.Id, Created = m.Created, Seconds = m.Seconds, JobId = m.JobId, JobName = m.JobName, Machine = m.Machine,
+        OsVersion = m.OsVersion, Note = m.Note, Pinned = m.Pinned, Disks = [disk], TotalBytes = m.TotalBytes, NewBytes = m.NewBytes,
+        StoredBytes = m.StoredBytes, Meta = m.Meta,
+    };
 
     /// <summary>Seite geöffnet: Liste der Aufgaben auffrischen, erste Abbild-Aufgabe wählen.</summary>
     public void OpenRestorePage()
@@ -178,11 +223,7 @@ public sealed partial class MainViewModel
         {
             var m = await Catalog.ManifestAsync(RestoreJob.Job, row.Id);
             if (row != SelectedSnapshot) return;
-            Manifest = m;
-            if (m == null) return;
-            foreach (var d in m.Disks)
-                foreach (var p in d.Partitions)
-                    Partitions.Add(new PartitionRow(d, p));
+            Manifest = m; // füllt Plattenauswahl und Partitionen der gewählten Platte
         }
         catch (Exception ex)
         {
@@ -193,7 +234,7 @@ public sealed partial class MainViewModel
     /// <summary>Lässt eine Aktion mit Fortschritt auf der Seite laufen (eine zur Zeit).</summary>
     private async Task<RunResult?> RestoreActionAsync(string text, Func<IProgress<RunProgress>, CancellationToken, Task<RunResult>> action)
     {
-        if (RestoreBusy) return null;
+        if (RefuseWhileRestoreBusy()) return null;
         RestoreBusy = true;
         RestoreBusyText = text;
         RestoreProgress = 0;
@@ -230,6 +271,18 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>
+    /// Läuft schon eine Aktion (Wiederherstellen, Einbinden, Prüfen), sagt es das und gibt true zurück. Die Knöpfe sind dann zwar
+    /// gesperrt; das hier fängt ab, was in der Zwischenzeit (Zieldialog, Prüfung, Rückfrage) doch noch gestartet wurde.
+    /// </summary>
+    private bool RefuseWhileRestoreBusy()
+    {
+        if (!RestoreBusy) return false;
+        Dialog.Info(L.T("Auf dieser Seite läuft schon eine Aktion. Bitte warten, bis sie fertig ist, oder sie abbrechen.",
+                        "An action is already running on this page. Please wait until it has finished, or cancel it."));
+        return true;
+    }
+
     [RelayCommand]
     private void CancelRestoreAction() => _restoreCts?.Cancel();
 
@@ -237,16 +290,17 @@ public sealed partial class MainViewModel
     private async Task BrowseSnapshotAsync(PartitionRow? part)
     {
         if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
-        int disk = part?.Disk.Number ?? Manifest?.Disks.FirstOrDefault()?.Number ?? 0;
+        int disk = part?.Disk.Number ?? SourceDisk?.Disk.Number ?? 0;
         IReadOnlyList<string> paths = [];
         await RestoreActionAsync(L.T("Sicherungsstand wird eingebunden …", "Mounting backup …"), async (p, ct) =>
         {
-            paths = await Catalog.MountAsync(job.Job, snap.Id, disk, p, ct);
+            // Das Laufwerk der gewählten Partition kommt zuerst zurück: der Explorer öffnet genau sie
+            paths = await Catalog.MountAsync(job.Job, snap.Id, disk, part?.Partition.Offset, p, ct);
             return new RunResult(RunOutcome.Success, paths.Count == 0
                 ? L.T("Keine lesbare Partition gefunden.", "No readable partition found.")
                 : L.T($"Eingebunden als {string.Join(", ", paths)} (nur lesen). Dateien einfach herauskopieren.", $"Mounted as {string.Join(", ", paths)} (read-only). Simply copy files out."));
         });
-        string? open = part?.Partition.Letter is { } l ? paths.FirstOrDefault() : paths.FirstOrDefault();
+        string? open = paths.FirstOrDefault();
         if (open != null && !Demo)
         {
             try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{open}\"") { UseShellExecute = true }); } catch { }
@@ -264,7 +318,10 @@ public sealed partial class MainViewModel
     private async Task RestorePartitionAsync(PartitionRow? part)
     {
         if (RestoreJob is not { } job || SelectedSnapshot is not { } snap || Manifest is not { } m) return;
-        if (RestoreDialog?.Invoke(job, snap, m, part) is not { } request) return;
+        if (RefuseWhileRestoreBusy()) return;
+        // Ganze Platte: die oben gewählte Quellplatte (bei mehreren gesicherten Platten), sonst die Platte der Partition
+        if ((part?.Disk ?? SourceDisk?.Disk) is not { } disk) return;
+        if (RestoreDialog?.Invoke(job, snap, ForDisk(m, disk), part) is not { } request) return;
         var notes = await Catalog.CheckRestoreAsync(job.Job, snap.Id, request);
         var stop = notes.FirstOrDefault(n => n.StartsWith('!'));
         if (stop != null)

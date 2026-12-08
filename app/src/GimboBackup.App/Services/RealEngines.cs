@@ -612,7 +612,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             : new RunResult(RunOutcome.Failed, L.T($"{v.Problems.Count} Probleme: ", $"{v.Problems.Count} problems: ") + string.Join(" · ", v.Problems.Take(3).Select(p => p.Message)));
     }
 
-    public async Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, IProgress<RunProgress> progress, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) throw new InvalidOperationException(L.T("Zum Einbinden braucht Gimbo Backup Administratorrechte.", "Mounting needs administrator rights."));
         using var repo = await OpenAsync(job, true) ?? throw new InvalidOperationException(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
@@ -620,6 +620,10 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         var d = m.Disks.FirstOrDefault(x => x.Number == disk) ?? m.Disks.First();
         Directory.CreateDirectory(JobPaths.MountDir);
         string vhdx = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.vhdx");
+        // Schon eingebunden (zweites „Durchsuchen“ derselben Platte): wiederverwenden, ein zweites Anhängen schlüge fehl
+        MountedVhdx? already;
+        lock (_mounted) already = _mounted.FirstOrDefault(x => string.Equals(Path.GetFullPath(x.FilePath), Path.GetFullPath(vhdx), StringComparison.OrdinalIgnoreCase));
+        if (already != null) return already.RootsFor(partitionOffset);
         if (!File.Exists(vhdx))
         {
             // Erst unter Zwischennamen schreiben und nach Erfolg umbenennen: eine nach einem Absturz halb geschriebene Datei
@@ -639,7 +643,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         }
         var mounted = await VhdxImaging.MountReadOnlyAsync(vhdx, null, ct);
         lock (_mounted) _mounted.Add(mounted);
-        return mounted.Letters.Select(l => l + "\\").ToList();
+        return mounted.RootsFor(partitionOffset);
     }
 
     public Task UnmountAllAsync() => Task.Run(() =>

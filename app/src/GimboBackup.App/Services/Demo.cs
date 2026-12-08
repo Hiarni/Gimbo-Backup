@@ -312,7 +312,7 @@ public static class Demo
             return new RunResult(RunOutcome.Success, L.T("Alle Blöcke lesbar und unverändert", "All blocks readable and unchanged")) { BytesTotal = s.TotalBytes };
         }
 
-        public Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, IProgress<RunProgress> progress, CancellationToken ct) =>
+        public Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<string>>(["X:\\"]);
 
         public Task UnmountAllAsync() => Task.CompletedTask;

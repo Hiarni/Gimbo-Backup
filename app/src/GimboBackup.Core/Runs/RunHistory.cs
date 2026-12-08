@@ -154,14 +154,26 @@ public sealed class RunLogFile : IRunLog, IDisposable
     public static string Folder => System.IO.Path.Combine(AppSettings.Folder, "logs");
 
     public RunLogFile(BackupJob job, DateTime start)
+        : this(System.IO.Path.Combine(Folder, job.Id.ToString("N")[..8], start.ToString("yyyyMMdd-HHmmss") + ".log"),
+               $"Gimbo Backup · {job.Name} · {start:yyyy-MM-dd HH:mm:ss}")
+    {
+    }
+
+    /// <param name="flushInterval">
+    /// Spätestens nach dieser Zeit landen auch Info-Zeilen in der Datei (Warnungen und Fehler sofort). So fehlen nach einem harten
+    /// Ende (Absturz, Strom weg) höchstens die letzten Sekunden, ohne dass jede der vielen Info-Zeilen einzeln auf die Platte muss.
+    /// </param>
+    internal RunLogFile(string path, string header, TimeSpan? flushInterval = null)
     {
         try
         {
-            string dir = System.IO.Path.Combine(Folder, job.Id.ToString("N")[..8]);
-            Directory.CreateDirectory(dir);
-            Path = System.IO.Path.Combine(dir, start.ToString("yyyyMMdd-HHmmss") + ".log");
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            Path = path;
             _w = new StreamWriter(new FileStream(Path, FileMode.Create, FileAccess.Write, FileShare.Read), new System.Text.UTF8Encoding(true)) { AutoFlush = false };
-            _w.WriteLine($"Gimbo Backup · {job.Name} · {start:yyyy-MM-dd HH:mm:ss}");
+            _w.WriteLine(header);
+            _w.Flush();
+            var every = flushInterval ?? TimeSpan.FromSeconds(2);
+            _timer = new Timer(_ => FlushPending(), null, every, every);
         }
         catch
         {
@@ -169,6 +181,9 @@ public sealed class RunLogFile : IRunLog, IDisposable
             _w = null;
         }
     }
+
+    private readonly Timer? _timer;
+    private bool _pending;
 
     public void Write(LogLevel level, string text)
     {
@@ -179,18 +194,36 @@ public sealed class RunLogFile : IRunLog, IDisposable
             if (level != LogLevel.Info && _problems.Count < 50) _problems.Add(text);
             try
             {
-                _w?.WriteLine($"{DateTime.Now:HH:mm:ss} {(level == LogLevel.Info ? " " : level == LogLevel.Warning ? "!" : "X")} {text}");
-                if (level != LogLevel.Info) _w?.Flush();
+                if (_w == null) return;
+                _w.WriteLine($"{DateTime.Now:HH:mm:ss} {(level == LogLevel.Info ? " " : level == LogLevel.Warning ? "!" : "X")} {text}");
+                if (level != LogLevel.Info)
+                {
+                    _w.Flush();
+                    _pending = false;
+                }
+                else _pending = true;
             }
             catch { }
         }
     }
 
-    public void Dispose()
+    private void FlushPending()
     {
         lock (_lock)
         {
+            if (!_pending || _w == null) return;
+            try { _w.Flush(); } catch { }
+            _pending = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        lock (_lock)
+        {
             try { _w?.Flush(); _w?.Dispose(); } catch { }
+            _pending = false;
         }
     }
 
