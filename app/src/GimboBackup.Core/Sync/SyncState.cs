@@ -74,7 +74,9 @@ public sealed class SyncState
                 }
                 return s;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or ArgumentException)
+            // FormatException: kaputtes Längenpräfix eines Namens; OverflowException: unsinnige Zahlen – beschädigt wie die anderen
+            catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or ArgumentException
+                                          or FormatException or OverflowException)
             {
                 log.Warn(L.T($"Abgleich-Stand nicht lesbar ({ex.Message}): {f}", $"Sync state not readable ({ex.Message}): {f}"));
             }
@@ -150,7 +152,8 @@ public sealed class SyncState
                 {
                     ref readonly var e = ref Tree[i];
                     w.Write(e.Name);
-                    w.Write((byte)(e.Flags & ScanFlags.Directory));
+                    // NameUnconfirmed ist neu: ältere Fassungen lesen das Bit mit und werten es nicht aus, ältere Stände haben es nie
+                    w.Write((byte)(e.Flags & (ScanFlags.Directory | ScanFlags.NameUnconfirmed)));
                     w.Write(e.Size);
                     w.Write(e.WriteTicks);
                     w.Write(e.CreateTicks);
@@ -253,7 +256,11 @@ public sealed class SyncState
                 else { dir = true; size = 0; left = 0; right = 0; } // nur als Vorfahr behalten
                 if (kids[c] != null) dir = true;
                 if (!dir) files++;
-                list.Add(new ScanEntry { Name = r.Name, Size = dir ? 0 : size, WriteTicks = left, CreateTicks = right, Flags = dir ? ScanFlags.Directory : ScanFlags.None });
+                // Schreibweise: neuer Name nur, wenn die Umbenennung gelungen ist – sonst machte der nächste Lauf die Umbenennung
+                // des Benutzers rückgängig
+                string name = r.NameAction >= 0 && r.OldName != null && !actionSucceeded(r.NameAction) ? r.OldName : r.Name;
+                var flags = (dir ? ScanFlags.Directory : ScanFlags.None) | (r.NameUnconfirmed ? ScanFlags.NameUnconfirmed : ScanFlags.None);
+                list.Add(new ScanEntry { Name = name, Size = dir ? 0 : size, WriteTicks = left, CreateTicks = right, Flags = flags });
                 order.Add(c);
             }
             int start = tree.AppendChildren(idx, list);

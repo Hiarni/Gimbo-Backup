@@ -408,6 +408,115 @@ public class SyncPlannerTests
     }
 
     [Fact]
+    public void TwoWay_StateWithoutEntry_FixedWinner_NeverOverwritesNewerSide()
+    {
+        // Stand vorhanden, aber ohne Eintrag für a.txt (z. B. erster Lauf abgebrochen): wie ohne Stand
+        var st = State(("anderes.txt", 1, T, T));
+        var l = Tree("L:", F("a.txt", 1, T), F("anderes.txt", 1));
+        var r = Tree("R:", F("a.txt", 2, T.AddDays(1)), F("anderes.txt", 1));
+        var plan = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay, s => s.Conflicts = ConflictPolicy.LeftWins), new SyncPlanInput { State = st });
+        var a = Assert.Single(plan.Actions);
+        Assert.Equal(SyncDirection.RightToLeft, a.Direction);
+        Assert.True((a.Flags & SyncActionFlags.KeepVersion) != 0);
+    }
+
+    [Fact]
+    public void TwoWay_NewerWins_AlwaysKeepsOlderAsVersion()
+    {
+        var st = State(("a.txt", 3, T.AddDays(-1), T.AddDays(-1)));
+        var l = Tree("L:", F("a.txt", 1, T));
+        var r = Tree("R:", F("a.txt", 2, T.AddDays(1)));
+        var plan = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay, s => s.Conflicts = ConflictPolicy.NewerWins), new SyncPlanInput { State = st });
+        var a = Assert.Single(plan.Actions);
+        Assert.Equal(SyncDirection.RightToLeft, a.Direction);
+        Assert.True((a.Flags & SyncActionFlags.KeepVersion) != 0);
+    }
+
+    [Fact]
+    public void TwoWay_ContentDiffers_UnchangedSinceState_IsConflictWithVersion()
+    {
+        // Größe und Zeit wie im Stand, Inhalt aber verschieden (mit erhaltener Zeit geändert): nicht still als abgeglichen werten
+        var st = State(("a.txt", 100, T, T));
+        var l = Tree("L:", F("a.txt", 100, T));
+        var r = Tree("R:", F("a.txt", 100, T));
+        var c = Assert.Single(SyncPlanner.FindContentCandidates(l, r));
+        var input = new SyncPlanInput { State = st, ContentDiffers = new HashSet<long> { SyncPlanner.ContentKey(c.Left, c.Right) } };
+        var plan = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay, s => { s.Compare = CompareMethod.Content; s.Conflicts = ConflictPolicy.LeftWins; }), input);
+        var a = Assert.Single(plan.Actions);
+        Assert.Equal(SyncActionKind.Update, a.Kind);
+        Assert.Equal(SyncDirection.LeftToRight, a.Direction);
+        Assert.True((a.Flags & SyncActionFlags.Conflict) != 0);
+        Assert.True((a.Flags & SyncActionFlags.KeepVersion) != 0);
+        Assert.Equal(1, plan.Totals.Conflicts);
+
+        // nur nach Größe und Zeit: wie bisher abgeglichen
+        var timeOnly = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay, s => s.Conflicts = ConflictPolicy.LeftWins), new SyncPlanInput { State = st });
+        Assert.Empty(timeOnly.Actions);
+    }
+
+    [Fact]
+    public void AgeFilter_ChangedSourceWithOldTarget_IsTransferred()
+    {
+        var filter = SyncFilter.Create(new FilterSet { MaxAgeDays = 30 }, null, T.AddDays(10));
+        // Quelle frisch geändert, Ziel alt (außerhalb des Alters): Einweg – die Quelle entscheidet
+        var src = Tree("S:", F("a.txt", 200, T.AddDays(5)), F("b.txt", 200, T.AddDays(-100)));
+        var dst = Tree("D:", F("a.txt", 100, T.AddDays(-100)), F("b.txt", 100, T.AddDays(5)));
+        var acts = Plan(src, dst, S(), new SyncPlanInput { Filter = filter });
+        var a = Assert.Single(acts);
+        Assert.Equal(SyncActionKind.Update, a.Kind);
+        Assert.Equal("a.txt", a.Path);
+        // Mindestgröße ebenso
+        var sizeFilter = SyncFilter.Create(new FilterSet { MinSize = 150 });
+        var bySize = Plan(Tree("S:", F("x.bin", 200, T.AddDays(1))), Tree("D:", F("x.bin", 100, T)), S(), new SyncPlanInput { Filter = sizeFilter });
+        Assert.Single(bySize);
+
+        // Zwei-Wege: eine Seite im Alter reicht, beide alt = ausgeschlossen
+        var l = Tree("L:", F("a.txt", 200, T.AddDays(5)), F("c.txt", 1, T.AddDays(-100)));
+        var r = Tree("R:", F("a.txt", 100, T.AddDays(-100)), F("c.txt", 2, T.AddDays(-90)));
+        var two = Plan(l, r, S(SyncMode.TwoWay, s => s.Conflicts = ConflictPolicy.NewerWins), new SyncPlanInput { Filter = filter });
+        Assert.Contains(two, x => x.Path == "a.txt" && x.Direction == SyncDirection.LeftToRight);
+        Assert.DoesNotContain(two, x => x.Path == "c.txt");
+
+        // versteckt/System: eine Seite reicht weiterhin
+        var sysFilter = SyncFilter.Create(new FilterSet { SkipSystem = true });
+        var sys = ScanItem.File("s.txt", 100, T, FileAttributes.System);
+        Assert.Empty(Plan(Tree("S:", F("s.txt", 200, T.AddDays(1))), Tree("D:", sys), S(), new SyncPlanInput { Filter = sysFilter }));
+    }
+
+    [Fact]
+    public void SafetyBrake_UnreadableSourceFolder_DoesNotDiluteShare()
+    {
+        // nicht lesbarer Quellordner mit vielen Zieldateien darin: diese Dateien behandelt der Abgleich nicht
+        var gesperrt = Enumerable.Range(0, 100).Select(i => F($"gesperrt\\f{i}.txt"));
+        var dst = Tree("D:", gesperrt.Concat(Enumerable.Range(0, 12).Select(i => F($"a{i}.txt"))).ToArray());
+        var src = Tree("S:", ScanItem.Dir("gesperrt", flags: ScanFlags.Unreadable), F("a0.txt"), F("a1.txt"));
+        var plan = SyncPlanner.Plan(src, dst, S(c: s => s.MaxDeletePercent = 50));
+        Assert.Equal(10, plan.Totals.Deletes);
+        Assert.Equal(10.0 / 12 * 100, plan.DeletePercent, 3);
+        Assert.True(plan.TooManyDeletions);
+    }
+
+    [Fact]
+    public void TwoWay_CaseDiffersWithoutState_NameUnconfirmed()
+    {
+        var l = Tree("L:", F("Foto.JPG"));
+        var r = Tree("R:", F("foto.jpg"));
+        var plan = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay));
+        Assert.Empty(plan.Actions);
+        Assert.True(plan.StateRecords!.Single(x => x.Name.Equals("foto.jpg", StringComparison.OrdinalIgnoreCase)).NameUnconfirmed);
+
+        // unbestätigter Name im Stand: keine Umbenennung, auch wenn er einer Seite gleicht
+        var st = State(("Foto.JPG", 100, T, T));
+        st.Tree.Items[st.Tree.Find("Foto.JPG")].Flags |= ScanFlags.NameUnconfirmed;
+        var again = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay), new SyncPlanInput { State = st });
+        Assert.DoesNotContain(again.Actions, a => a.Kind == SyncActionKind.RenameCase);
+
+        // bestätigter Name: die andere Seite hat umbenannt
+        var confirmed = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay), new SyncPlanInput { State = State(("Foto.JPG", 100, T, T)) });
+        Assert.Contains(confirmed.Actions, a => a.Kind == SyncActionKind.RenameCase);
+    }
+
+    [Fact]
     public void TwoWay_MoveOnOneSide()
     {
         var st = State(("alt\\film.mkv", 5000, T, T));

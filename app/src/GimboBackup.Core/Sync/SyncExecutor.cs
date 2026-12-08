@@ -37,6 +37,9 @@ public sealed class SyncRunContext
     /// <summary>Wird vor jedem eigenen Schreiben, Umbenennen oder Löschen mit dem vollständigen Pfad aufgerufen (z. B. damit die
     /// Echtzeit-Beobachtung die eigenen Änderungen nicht als neue Änderungen des Benutzers wertet).</summary>
     public Action<string>? OwnWrite { get; init; }
+
+    /// <summary>Aufgabe des Laufs: steht in der Merkdatei eines frei gewählten Versionsordners, damit nur sie dort aufräumt.</summary>
+    public Guid? JobId { get; init; }
 }
 
 /// <summary>
@@ -531,7 +534,7 @@ public static class SyncExecutor
                     bool existed = Directory.Exists(SyncPaths.Long(root));
                     Directory.CreateDirectory(SyncPaths.Long(root));
                     // eigener Ordner (nicht vom Benutzer vorgegeben und schon vorhanden): markieren, damit das Aufräumen ihn kennt
-                    if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root);
+                    if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root, _c.JobId);
                     if (string.IsNullOrWhiteSpace(_s.VersionFolder))
                     {
                         string lp = SyncPaths.Long(root);
@@ -899,6 +902,25 @@ public static class SyncExecutor
                 }
                 _ct.ThrowIfCancellationRequested();
                 Own(toFull); // nochmals direkt vor dem Einsetzen (große Dateien brauchen lange)
+                if (exists)
+                {
+                    // Erneut prüfen: während einer langen Kopie kann jemand das Ziel gespeichert haben – das darf nicht
+                    // überschrieben werden (und der Stand bekäme sonst die neue Zielzeit, der nächste Lauf sähe keinen Konflikt)
+                    if (!SyncNative.TryStat(toLong, out var cur, out _))
+                    {
+                        exists = false; // inzwischen entfernt: wie ein fehlendes Ziel einsetzen (ohne Ersetzen)
+                    }
+                    else if ((cur.Attributes & (uint)FileAttributes.Directory) != 0 || cur.Size != expected!.Value.Size
+                             || SyncNative.TicksFromFileTime(cur.LastWrite) != expected.Value.WriteTicks)
+                    {
+                        SyncVersions.DeleteFile(tmpLong);
+                        return null;
+                    }
+                    else
+                    {
+                        td = cur;
+                    }
+                }
                 if (!exists)
                 {
                     // ohne REPLACE_EXISTING: taucht das Ziel inzwischen auf, wird es nicht überschrieben.
@@ -965,13 +987,28 @@ public static class SyncExecutor
                 var handling = keepVersion ? DeletionHandling.Versioning : Handling(side, toFull);
                 if (handling == DeletionHandling.RecycleBin)
                 {
-                    bool[] r;
-                    try { r = _recycler.Recycle([toFull]); } catch { r = [false]; }
-                    if (r[0] || !SyncNative.TryStat(toLong, out _, out _))
+                    // Erst einen festen Link der alten Fassung unter einem Zwischennamen: scheitert das Einsetzen, nachdem die alte
+                    // Fassung im Papierkorb liegt, kommt sie darüber zurück – das Ziel fehlt nie. Ohne feste Links (FAT) wie beim
+                    // Versionsordner (dort wird bei Fehler zurückverschoben).
+                    string asideLong = SyncPaths.Long(SyncPaths.Combine(ParentOf(toFull), SyncPaths.TempNameFor(SyncPaths.NameOf(toFull) + ".alt")));
+                    SyncNative.DeleteFile(asideLong); // Rest eines abgebrochenen Laufs
+                    if (SyncNative.CreateHardLink(asideLong, toLong, 0))
                     {
-                        if (!SyncNative.MoveFileEx(tmpLong, toLong, 0)) throw Win32(SyncPaths.LastError(), L.T("Ersetzen", "Replace"));
-                        ro = false;
-                        return;
+                        bool[] r;
+                        try { r = _recycler.Recycle([toFull]); } catch { r = [false]; }
+                        if (r[0] || !SyncNative.TryStat(toLong, out _, out _))
+                        {
+                            if (!SyncNative.MoveFileEx(tmpLong, toLong, 0))
+                            {
+                                int e = SyncPaths.LastError();
+                                SyncNative.MoveFileEx(asideLong, toLong, 0); // alte Fassung zurück (liegt zusätzlich im Papierkorb)
+                                throw Win32(e, L.T("Ersetzen", "Replace"));
+                            }
+                            SyncNative.DeleteFile(asideLong);
+                            ro = false;
+                            return;
+                        }
+                        SyncNative.DeleteFile(asideLong);
                     }
                     handling = DeletionHandling.Versioning;
                 }
@@ -1048,7 +1085,7 @@ public static class SyncExecutor
             {
                 try
                 {
-                    var r = SyncVersions.Cleanup(root, _s.VersionKeepDays, _s.VersionKeepCount, _stamp, _log, _ct);
+                    var r = SyncVersions.Cleanup(root, _s.VersionKeepDays, _s.VersionKeepCount, _stamp, _log, _ct, _c.JobId);
                     _r.VersionsRemoved += r.FilesRemoved;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

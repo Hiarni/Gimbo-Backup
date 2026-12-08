@@ -388,12 +388,35 @@ public sealed partial class MainViewModel
     private void OpenVersions(JobViewModel? job)
     {
         if (job == null) return;
-        var pair = job.Job.Sync.Pairs.FirstOrDefault();
-        if (pair == null) return;
-        string folder = job.Job.Sync.VersionFolder.Length > 0 ? job.Job.Sync.VersionFolder : Path.Combine(pair.Target, ".gimbo-versionen");
-        if (!Directory.Exists(folder))
+        var s = job.Job.Sync;
+        if (s.Pairs.Count == 0) return;
+        // Wie der Abgleich selbst: Laufwerk über die Volume-ID auflösen, relative Ordner je Seite, Unterordner je Paar/Seite.
+        // Ein frei gewählter absoluter Ordner wird als Ganzes geöffnet (darin liegen ggf. „1“, „2“ bzw. „left“/„right“).
+        bool twoWay = s.Mode == GimboBackup.Core.Jobs.SyncMode.TwoWay;
+        var candidates = new List<string>();
+        try
         {
-            Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{folder}", $"There are no older versions yet.\n\n{folder}"));
+            if (s.VersionFolder.Length > 0 && Path.IsPathFullyQualified(s.VersionFolder))
+                candidates.Add(GimboBackup.Core.Sync.SyncPaths.NormalizeRoot(s.VersionFolder));
+            for (int i = 0; i < s.Pairs.Count; i++)
+            {
+                var p = s.Pairs[i];
+                candidates.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(GimboBackup.Core.Sync.SyncPaths.NormalizeRoot(JobPaths.Resolve(p.Target, p.TargetVolumeId)),
+                    s.VersionFolder, i, s.Pairs.Count, twoWay, leftSide: false));
+                if (twoWay)
+                    candidates.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(GimboBackup.Core.Sync.SyncPaths.NormalizeRoot(JobPaths.Resolve(p.Source, p.SourceVolumeId)),
+                        s.VersionFolder, i, s.Pairs.Count, true, leftSide: true));
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException)
+        {
+            // ungültiger Pfad in der Aufgabe: unten mit dem, was sich bestimmen ließ
+        }
+        if (candidates.Count == 0) return;
+        string? folder = candidates.FirstOrDefault(Directory.Exists);
+        if (folder == null)
+        {
+            Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{candidates[0]}", $"There are no older versions yet.\n\n{candidates[0]}"));
             return;
         }
         try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true }); } catch { }
