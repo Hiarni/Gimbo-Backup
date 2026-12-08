@@ -55,6 +55,30 @@ public sealed partial class JobViewModel : ObservableObject
     /// <summary>Von der Automatik angehalten (Benutzung, Vollbild, Akku), nicht vom Nutzer.</summary>
     internal bool AutoPaused { get; set; }
 
+    /// <summary>
+    /// Der Nutzer hat diesen Lauf trotz automatischer Pause fortgesetzt: die Automatik hält ihn bis zum Ende des Laufs nicht
+    /// wieder an (sonst pausierte sie ihn zwei Sekunden später erneut, und Fortsetzen wirkte wie kaputt).
+    /// </summary>
+    internal bool KeepRunning { get; set; }
+
+    /// <summary>Pausieren oder Fortsetzen von Hand (Knopf der Aufgabe, „Alle pausieren“, Infobereich).</summary>
+    internal void SetPausedByUser(bool pause, bool autoReasonActive)
+    {
+        bool wasAuto = AutoPaused;
+        AutoPaused = false;
+        if (pause)
+        {
+            KeepRunning = false;
+            Pause.Pause();
+        }
+        else
+        {
+            if (wasAuto || autoReasonActive) KeepRunning = true;
+            Pause.Resume();
+        }
+        OnPropertyChanged(nameof(StateText));
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBusy), nameof(IsRunning), nameof(StateText), nameof(StateTone), nameof(StateSymbol), nameof(PauseSymbol), nameof(PauseText), nameof(StatusLine))]
     private JobState _state = JobState.Idle;
@@ -75,7 +99,9 @@ public sealed partial class JobViewModel : ObservableObject
 
     public bool IsRunning => State is JobState.Running or JobState.Paused;
 
-    public string StateText => State == JobState.Idle && Job.LastOutcome is { } o ? OutcomeText(o) : UiConverters.TextOf(State);
+    public string StateText => State == JobState.Idle && Job.LastOutcome is { } o ? OutcomeText(o)
+        : State == JobState.Paused && AutoPaused ? L.T("Pausiert (automatisch)", "Paused (automatically)")
+        : UiConverters.TextOf(State);
 
     public UiTone StateTone => State == JobState.Idle ? LastTone : UiConverters.ToneOf(State);
 
@@ -269,11 +295,7 @@ public sealed partial class JobViewModel : ObservableObject
     private void Run() => _ = _owner.RunJobAsync(this, "manual");
 
     [RelayCommand]
-    private void TogglePause()
-    {
-        if (Pause.IsPaused) Pause.Resume();
-        else Pause.Pause();
-    }
+    private void TogglePause() => SetPausedByUser(!Pause.IsPaused, _owner.AutoPauseReason.Length > 0);
 
     [RelayCommand]
     private void Stop() => _owner.StopJob(this);

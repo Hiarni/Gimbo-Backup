@@ -50,7 +50,7 @@
                     <ProgressBar Height="6" Margin="0,10,0,0" IsIndeterminate="{Binding RescueProgress, Converter={x:Static l:ZeroConverters.IsZero}}" Maximum="1" Value="{Binding RescueProgress}" />
                 </StackPanel>
             </Border>
-            <c:UiInfoBar Margin="0,0,0,12" Symbol="Info24" Text="{Binding RescueStatus}" Tone="Info" Visibility="{Binding RescueBusy, Converter={StaticResource NotVis}}" />
+            <c:UiInfoBar Margin="0,0,0,12" Symbol="{Binding RescueStatusSymbol}" Text="{Binding RescueStatus}" Tone="{Binding RescueStatusTone}" Visibility="{Binding RescueBusy, Converter={StaticResource NotVis}}" />
 
             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Starteintrag auf diesem PC', 'Boot entry on this PC'}" />
             <c:SettingGroup>

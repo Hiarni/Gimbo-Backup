@@ -12,6 +12,11 @@
 
 </div>
 
+## 1.1.5
+
+- Pause and resume: an automatic run held by the automatic pause (PC in use, full screen, battery) can now be resumed by hand and then runs to the end. Before, the automatic pause stopped it again two seconds later, for example after another run had opened its report, and only stopping and restarting helped. The task now shows “Paused (automatically)”
+- Rescue stick: the check now compares block by block and says how much the stick did not store correctly and where it starts. The message now appears in red instead of blue
+
 ## 1.1.4
 
 - Tidier on large screens: in a maximized window, Tasks, Reports, History, Restore and Rescue no longer stretch across the full width but sit in a centered column like Overview and Settings (as in the other Gimbo apps)

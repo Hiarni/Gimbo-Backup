@@ -12,6 +12,11 @@
 
 </div>
 
+## 1.1.5
+
+- Pausieren und Fortsetzen: Ein automatischer Lauf, den die automatische Pause angehalten hat (PC in Benutzung, Vollbild, Akku), lässt sich jetzt von Hand fortsetzen und läuft dann bis zum Ende weiter. Bisher pausierte ihn die Automatik zwei Sekunden später wieder, etwa nachdem ein anderer Lauf seinen Bericht geöffnet hatte, und half nur Stoppen und neu Starten. Die Aufgabe zeigt jetzt „Pausiert (automatisch)“
+- Rettungsstick: Die Prüfung vergleicht jetzt Block für Block und sagt, wie viel der Stick nicht richtig gespeichert hat und ab wo. Der Hinweis erscheint rot statt blau
+
 ## 1.1.4
 
 - Aufgeräumt auf großen Bildschirmen: Im maximierten Fenster ziehen sich Aufgaben, Berichte, Verlauf, Zurückholen und Rettung nicht mehr über die ganze Breite, sondern stehen wie Übersicht und Einstellungen in einer mittigen Spalte (wie in den anderen Gimbo-Programmen)

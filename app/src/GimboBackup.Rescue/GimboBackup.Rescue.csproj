@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>GimboRescue</AssemblyName>
     <RootNamespace>GimboBackup.Rescue</RootNamespace>
-    <Version>1.1.4</Version>
+    <Version>1.1.5</Version>
     <Product>Gimbo Backup</Product>
     <AssemblyTitle>Gimbo Backup Rettung</AssemblyTitle>
     <Company>Hiarni</Company>

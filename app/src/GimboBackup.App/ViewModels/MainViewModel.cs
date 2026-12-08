@@ -334,6 +334,8 @@ public sealed partial class MainViewModel : ObservableObject
         var start = DateTime.Now;
         j.RunStart = start;
         j.State = JobState.Running;
+        j.AutoPaused = false;
+        j.KeepRunning = false;
         j.Pause.Resume();
         j.PhaseText = L.T("Startet …", "Starting …");
         j.CurrentItem = "";
@@ -566,12 +568,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var running = Jobs.Where(j => j.IsRunning).ToList();
         bool resume = running.Count > 0 && running.All(j => j.Pause.IsPaused);
-        foreach (var j in running)
-        {
-            j.AutoPaused = false;
-            if (resume) j.Pause.Resume();
-            else j.Pause.Pause();
-        }
+        foreach (var j in running) j.SetPausedByUser(!resume, AutoPauseReason.Length > 0);
         RunsChanged();
     }
 
@@ -620,7 +617,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (Settings.PauseOnBattery && onBattery) reason = L.T("Akkubetrieb", "On battery");
         else reason = UserPresence.BusyReason(Settings.PauseOnFullscreen, Settings.PauseWhenUserActive, 1);
         AutoPauseReason = reason ?? "";
-        foreach (var j in Jobs.Where(j => j.IsRunning && j.Trigger is not ("manual" or "tray" or "cli")))
+        // Von Hand gestartete Läufe und solche, die der Nutzer trotz Pause fortgesetzt hat, hält die Automatik nicht an
+        foreach (var j in Jobs.Where(j => j.IsRunning && !j.KeepRunning && j.Trigger is not ("manual" or "tray" or "cli")))
         {
             if (reason != null && !j.Pause.IsPaused)
             {

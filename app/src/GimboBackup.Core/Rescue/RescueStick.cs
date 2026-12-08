@@ -169,9 +169,13 @@ public static class RescueStick
             // Kopieren 0–75 %, Zurücklesen 75–100 % des Stick-Abschnitts
             await CopyWriteThroughAsync(wim, partial, (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Copy, d, t, 0, 0.75)), ct).ConfigureAwait(false);
             log.Info(L.T("Stick prüfen", "Verifying stick"));
-            string a = RescueImageBuilder.HashFile(wim);
-            string b = HashUncached(partial, (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Verify, d, t, 0.75, 1)), ct);
-            if (a != b) throw new IOException(L.T("Beim Zurücklesen vom Stick stimmten die Daten nicht. Der Stick ist vermutlich defekt.", "The data did not match when reading back from the stick. The stick is probably faulty."));
+            var check = CompareUncached(wim, partial, (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Verify, d, t, 0.75, 1)), ct);
+            if (!check.Ok)
+            {
+                log.Warn(L.T($"Zurückgelesen: {check.BadMegabytes} MB anders als geschrieben, erster Fehler bei {Fmt.Bytes(check.FirstBad)} von {Fmt.Bytes(check.Length)}",
+                             $"Read back: {check.BadMegabytes} MB differ from what was written, first error at {Fmt.Bytes(check.FirstBad)} of {Fmt.Bytes(check.Length)}"));
+                throw new IOException(BadStickMessage(check));
+            }
             File.Move(partial, target, overwrite: true);
         }
         catch
@@ -268,25 +272,62 @@ public static class RescueStick
         dst.Flush(true);
     }
 
-    /// <summary>SHA-256 einer Datei, am Zwischenspeicher vorbei vom Gerät gelesen (FILE_FLAG_NO_BUFFERING).</summary>
-    private static unsafe string HashUncached(string path, Action<long, long> progress, CancellationToken ct)
+    /// <summary>Ergebnis des Zurücklesens: wie viele MB anders vom Stick kamen und wo der erste Fehler liegt.</summary>
+    internal readonly record struct VerifyResult(long Length, long BadMegabytes, long FirstBad)
     {
-        const int Chunk = 4 << 20;
-        using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, (FileOptions)0x20000000);
-        long total = RandomAccess.GetLength(h), pos = 0;
-        using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        public bool Ok => BadMegabytes == 0;
+    }
+
+    internal static string BadStickMessage(VerifyResult r) => L.T(
+        $"Der Stick hat einen Teil des Rettungs-Abbilds nicht richtig gespeichert: Beim Zurücklesen kamen {r.BadMegabytes} MB anders heraus, als geschrieben wurde (erste Stelle bei {Fmt.Bytes(r.FirstBad)}). " +
+        "Kleine Dateien können auf so einem Stick trotzdem funktionieren, für die Rettung ist er aber nicht verlässlich. Bitte einen anderen Stick nehmen.",
+        $"The stick did not store part of the rescue image correctly: reading it back, {r.BadMegabytes} MB came out different from what was written (first at {Fmt.Bytes(r.FirstBad)}). " +
+        "Small files may still work on such a stick, but it is not reliable for the rescue. Please use another stick.");
+
+    /// <summary>
+    /// Vergleicht die Quelle Block für Block mit der Kopie, die am Zwischenspeicher vorbei vom Gerät gelesen wird
+    /// (FILE_FLAG_NO_BUFFERING): so zählt, was wirklich auf dem Stick steht, und die Meldung kann sagen, wie viel und wo.
+    /// </summary>
+    internal static unsafe VerifyResult CompareUncached(string source, string copy, Action<long, long> progress, CancellationToken ct)
+    {
+        const int Chunk = 4 << 20, Mb = 1 << 20;
+        using var src = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+        using var h = File.OpenHandle(copy, FileMode.Open, FileAccess.Read, FileShare.Read, (FileOptions)0x20000000);
+        long total = src.Length, pos = 0, bad = 0, first = -1;
+        if (RandomAccess.GetLength(h) != total) return new VerifyResult(total, Math.Max(1, (total + Mb - 1) / Mb), 0);
+        var want = new byte[Chunk];
         void* mem = NativeMemory.AlignedAlloc(Chunk, 4096);
         try
         {
-            var span = new Span<byte>(mem, Chunk);
+            var got = new Span<byte>(mem, Chunk);
             while (pos < total)
             {
                 ct.ThrowIfCancellationRequested();
-                int n = RandomAccess.Read(h, span, pos);
-                if (n <= 0) break;
-                int use = (int)Math.Min(n, total - pos);
-                sha.AppendData(span[..use]);
-                pos += use;
+                int len = (int)Math.Min(Chunk, total - pos);
+                src.ReadExactly(want, 0, len);
+                int n = 0;
+                while (n < len)
+                {
+                    // ohne Zwischenspeicher nur ab Sektorgrenzen lesen: Kurzes Lesen kommt in ganzen Sektoren oder am Dateiende
+                    int r = RandomAccess.Read(h, got[n..], pos + n);
+                    if (r <= 0) break;
+                    n += r;
+                }
+                for (int off = 0; off < len; off += Mb)
+                {
+                    int part = Math.Min(Mb, len - off);
+                    if (off + part > n || !got.Slice(off, part).SequenceEqual(want.AsSpan(off, part)))
+                    {
+                        bad++;
+                        if (first < 0)
+                        {
+                            int i = off;
+                            while (i < off + part && i < n && got[i] == want[i]) i++;
+                            first = pos + i;
+                        }
+                    }
+                }
+                pos += len;
                 progress(pos, total);
             }
         }
@@ -294,7 +335,7 @@ public static class RescueStick
         {
             NativeMemory.AlignedFree(mem);
         }
-        return Convert.ToHexString(sha.GetHashAndReset());
+        return new VerifyResult(total, bad, Math.Max(first, 0));
     }
 
     private static string? FreeLetter() => ChooseLetter(Native.GetLogicalDrives(), SavedNetworkDrives());

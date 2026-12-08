@@ -96,6 +96,43 @@ public class RescueTests
     }
 
     [Fact]
+    public void StickVerifyFindsWhereDataDiffers()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "gimbo-verify-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string a = Path.Combine(dir, "quelle.wim"), b = Path.Combine(dir, "kopie.wim");
+            var data = new byte[(11 << 20) + 12345]; // nicht auf Sektoren und Blöcke ausgerichtet, wie ein echtes Abbild
+            new Random(7).NextBytes(data);
+            File.WriteAllBytes(a, data);
+            File.WriteAllBytes(b, data);
+            long last = 0;
+            var ok = RescueStick.CompareUncached(a, b, (d, t) => last = d, default);
+            Assert.True(ok.Ok);
+            Assert.Equal(data.Length, last);
+
+            // ein Stick, der einen Bereich nicht gespeichert hat: 2 MB ab 5 MB + 1000 Bytes kommen anders zurück
+            var broken = (byte[])data.Clone();
+            for (int i = (5 << 20) + 1000; i < (7 << 20) + 1000; i++) broken[i] ^= 0x5A;
+            File.WriteAllBytes(b, broken);
+            var bad = RescueStick.CompareUncached(a, b, (_, _) => { }, default);
+            Assert.False(bad.Ok);
+            Assert.Equal(3, bad.BadMegabytes); // MB 5, 6 und 7 sind betroffen
+            Assert.Equal((5 << 20) + 1000, bad.FirstBad);
+            Assert.Contains("3 MB", RescueStick.BadStickMessage(bad));
+
+            // abgeschnittene Kopie
+            File.WriteAllBytes(b, data[..(4 << 20)]);
+            Assert.False(RescueStick.CompareUncached(a, b, (_, _) => { }, default).Ok);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void ToolTailSkipsProgressLines()
     {
         var r = new ToolResult(5, "Deployment Image Servicing\r\n[=====   40.0%   ]\r\n\r\nError: 5\r\n\r\nAccess is denied.\r\n");

@@ -450,6 +450,19 @@ public sealed partial class MainViewModel
     [ObservableProperty] private double _rescueProgress;
     [ObservableProperty] private string _rescueStatus = "";
 
+    /// <summary>Farbe des Hinweisbands: Fehler rot, Erfolg grün, alles andere (Bitte wählen …) blau.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RescueStatusSymbol))] private UiTone _rescueStatusTone = UiTone.Info;
+
+    public SymbolRegular RescueStatusSymbol => RescueStatusTone switch
+    {
+        UiTone.Error => SymbolRegular.ErrorCircle24,
+        UiTone.Ok => SymbolRegular.CheckmarkCircle24,
+        UiTone.Warn => SymbolRegular.Warning24,
+        _ => SymbolRegular.Info24,
+    };
+
+    partial void OnRescueStatusChanged(string value) => RescueStatusTone = UiTone.Info;
+
     public ObservableCollection<RescueStickChoice> RescueSticks { get; } = new();
 
     private string? _rescueSource;
@@ -596,11 +609,13 @@ public sealed partial class MainViewModel
         {
             var r = await action(new Progress<RunProgress>(p => RescueProgress = p.Fraction), CancellationToken.None);
             RescueStatus = r.Summary;
+            RescueStatusTone = r.Outcome == RunOutcome.Success ? UiTone.Ok : r.Outcome == RunOutcome.Failed ? UiTone.Error : UiTone.Warn;
             return r;
         }
         catch (Exception ex)
         {
             RescueStatus = ex.Message;
+            RescueStatusTone = UiTone.Error;
             return null;
         }
         finally
