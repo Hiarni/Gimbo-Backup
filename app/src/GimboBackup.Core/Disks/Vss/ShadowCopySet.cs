@@ -92,7 +92,20 @@ public sealed class ShadowCopySet : IDisposable
             if (rv == 0 && !string.IsNullOrEmpty(id))
             {
                 // zuerst merken: auch wenn danach etwas scheitert (oder der Prozess stirbt), räumt CleanupStale die Kopie weg
-                ShadowJournal.Add(workDir, new ShadowJournalEntry(id, volume, DateTime.UtcNow, Environment.ProcessId, ShadowJournal.CurrentProcessStartTicks()));
+                try
+                {
+                    ShadowJournal.Add(workDir, new ShadowJournalEntry(id, volume, DateTime.UtcNow, Environment.ProcessId, ShadowJournal.CurrentProcessStartTicks()));
+                }
+                catch
+                {
+                    // nicht gemerkt: dann fände sie auch CleanupStale nie, also gleich wieder löschen
+                    try { Delete(id); }
+                    catch
+                    {
+                        // bleibt liegen; der Fehler beim Merken ist die eigentliche Ursache
+                    }
+                    throw;
+                }
                 ShadowCopy? copy;
                 try { copy = Query(id); }
                 catch

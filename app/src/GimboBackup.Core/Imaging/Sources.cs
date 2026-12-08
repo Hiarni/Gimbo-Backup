@@ -5,8 +5,8 @@ using GimboBackup.Core.Util;
 namespace GimboBackup.Core.Imaging;
 
 /// <summary>
-/// Eine geöffnete Partition zum Lesen: Gerät (Platte mit Offset oder Schattenkopie mit Offset 0), Belegung (null = roh) und
-/// ausgeschlossene Cluster. Der Bereich hinter dem Ende des Geräts bzw. ein dort nicht lesbarer Rest hinter dem letzten Cluster
+/// Eine geöffnete Partition zum Lesen: Gerät (Platte mit Offset, Schattenkopie oder Volume mit Offset 0), Belegung (null = roh)
+/// und ausgeschlossene Cluster. Der Bereich hinter dem Ende des Geräts bzw. ein dort nicht lesbarer Rest hinter dem letzten Cluster
 /// kommt aus <see cref="TailDevice"/> (Schattenkopien geben den NTFS-Sicherungs-Bootsektor nicht immer heraus).
 /// </summary>
 public sealed class PartitionSource : IDisposable
@@ -148,30 +148,14 @@ public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
     public virtual PartitionSource Open(PlannedPartition p, ImageBackupOptions options, IRunLog? log)
     {
         var disk = DiskDevice(p.Disk);
+        if (p.Method != ReadMethod.Raw && p.Partition.Volume != null && ImagePlanner.IsLiveDataVolume(p)) return OpenLive(p, disk);
         var src = new PartitionSource(disk, p.Partition.Offset, p.Partition.Length, null);
         if (p.Method != ReadMethod.Raw && p.Partition.Volume != null)
         {
             try
             {
-                string dev = Native.VolumeDevicePath(p.Partition.Volume.GuidPath);
-                WindowsVolumeAllocation alloc;
-                if (ImagePlanner.IsLiveDataVolume(p))
-                {
-                    // FAT/exFAT kennt keine Schattenkopie: sperren (stimmig) oder wenigstens leeren (Warnung)
-                    alloc = WindowsVolumeAllocation.OpenForLiveRead(dev, out var state);
-                    src.Owned.Add(alloc);
-                    if (state == LiveVolumeState.Locked)
-                        src.Notes.Add(L.T($"{p.Display}: ohne Schattenkopie (FAT/exFAT), während der Sicherung gesperrt; der Stand ist stimmig.",
-                                          $"{p.Display}: no shadow copy (FAT/exFAT), locked during the backup; the state is consistent."));
-                    else
-                        src.Warnings.Add(L.T($"{p.Display}: ohne Schattenkopie gesichert (FAT/exFAT, in Benutzung und nicht sperrbar). Dateien, die sich währenddessen geändert haben, können im Abbild uneinheitlich sein.",
-                                             $"{p.Display}: saved without a snapshot (FAT/exFAT, in use and could not be locked). Files that changed meanwhile may be inconsistent in the image."));
-                }
-                else
-                {
-                    alloc = WindowsVolumeAllocation.Open(dev);
-                    src.Owned.Add(alloc);
-                }
+                var alloc = WindowsVolumeAllocation.Open(Native.VolumeDevicePath(p.Partition.Volume.GuidPath));
+                src.Owned.Add(alloc);
                 // Belegung einmal festhalten: Bestimmen der Blöcke und Nullen beim Lesen sehen dieselbe Bitmap
                 src.Allocation = BitmapAllocation.Capture(alloc) ?? (IVolumeAllocation)alloc;
             }
@@ -179,10 +163,66 @@ public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
             {
                 src.Notes.Add(L.T($"{p.Display}: Belegung nicht lesbar ({ex.Message}), es wird jeder Sektor gesichert.",
                                   $"{p.Display}: allocation not readable ({ex.Message}), every sector is backed up."));
-                if (ImagePlanner.IsLiveDataVolume(p) && src.Warnings.Count == 0)
-                    src.Warnings.Add(L.T($"{p.Display}: ohne Schattenkopie und ohne Sperre gesichert (FAT/exFAT). Dateien, die sich währenddessen geändert haben, können im Abbild uneinheitlich sein.",
-                                         $"{p.Display}: saved without a snapshot and without a lock (FAT/exFAT). Files that changed meanwhile may be inconsistent in the image."));
             }
+        }
+        return src;
+    }
+
+    /// <summary>
+    /// Datenvolume ohne Schattenkopie (FAT/exFAT, Wechseldatenträger): sperren (stimmig) oder wenigstens leeren (Warnung) und
+    /// über das Volume lesen, mit demselben Handle wie die Sperre (ein zweites ließe die Sperre nicht zu). So passen Daten und
+    /// Belegung zusammen, auch mit BitLocker (auf der Platte stünde dort nur Geheimtext). Ein Rest hinter dem Ende des Volumes
+    /// kommt von der Platte; lässt sich das Volume nicht als Gerät lesen, alles wie bisher von der Platte.
+    /// </summary>
+    private static PartitionSource OpenLive(PlannedPartition p, WindowsBlockDevice disk)
+    {
+        string dev = Native.VolumeDevicePath(p.Partition.Volume!.GuidPath);
+        string fs = p.Partition.Volume.FileSystem;
+        bool fat = fs.StartsWith("FAT", StringComparison.OrdinalIgnoreCase) || fs.Equals("exFAT", StringComparison.OrdinalIgnoreCase);
+        string why = fat ? "FAT/exFAT" : L.T($"{fs} auf Wechseldatenträger", $"{fs} on removable media");
+        WindowsVolumeAllocation alloc;
+        LiveVolumeState state;
+        try
+        {
+            alloc = WindowsVolumeAllocation.OpenForLiveRead(dev, out state);
+        }
+        catch (Exception ex)
+        {
+            var raw = new PartitionSource(disk, p.Partition.Offset, p.Partition.Length, null);
+            raw.Notes.Add(L.T($"{p.Display}: Belegung nicht lesbar ({ex.Message}), es wird jeder Sektor gesichert.",
+                              $"{p.Display}: allocation not readable ({ex.Message}), every sector is backed up."));
+            raw.Warnings.Add(L.T($"{p.Display}: ohne Schattenkopie und ohne Sperre gesichert ({why}). Dateien, die sich währenddessen geändert haben, können im Abbild uneinheitlich sein.",
+                                 $"{p.Display}: saved without a snapshot and without a lock ({why}). Files that changed meanwhile may be inconsistent in the image."));
+            return raw;
+        }
+        WindowsBlockDevice? volume = null;
+        string? volumeError = null;
+        try { volume = WindowsBlockDevice.FromHandle(alloc.Handle, dev, writable: false, p.Disk.SectorSize); }
+        catch (Exception ex) { volumeError = ex.Message; }
+        var src = volume != null
+            ? new PartitionSource(volume, 0, p.Partition.Length, null) { TailDevice = disk, TailDeviceOffset = p.Partition.Offset }
+            : new PartitionSource(disk, p.Partition.Offset, p.Partition.Length, null);
+        // Freigabe rückwärts: zuerst das Gerät (Handle gehört der Belegung), dann Sperre und Handle
+        src.Owned.Add(alloc);
+        if (volume != null) src.Owned.Add(volume);
+        if (volumeError != null)
+            src.Notes.Add(L.T($"{p.Display}: Volume nicht als Gerät lesbar ({volumeError}), es wird von der Platte gelesen.",
+                              $"{p.Display}: volume not readable as a device ({volumeError}), reading from the disk."));
+        if (state == LiveVolumeState.Locked)
+            src.Notes.Add(L.T($"{p.Display}: ohne Schattenkopie ({why}), während der Sicherung gesperrt; der Stand ist stimmig.",
+                              $"{p.Display}: no shadow copy ({why}), locked during the backup; the state is consistent."));
+        else
+            src.Warnings.Add(L.T($"{p.Display}: ohne Schattenkopie gesichert ({why}, in Benutzung und nicht sperrbar). Dateien, die sich währenddessen geändert haben, können im Abbild uneinheitlich sein.",
+                                 $"{p.Display}: saved without a snapshot ({why}, in use and could not be locked). Files that changed meanwhile may be inconsistent in the image."));
+        try
+        {
+            // Belegung einmal festhalten: Bestimmen der Blöcke und Nullen beim Lesen sehen dieselbe Bitmap
+            src.Allocation = BitmapAllocation.Capture(alloc) ?? (IVolumeAllocation)alloc;
+        }
+        catch (Exception ex)
+        {
+            src.Notes.Add(L.T($"{p.Display}: Belegung nicht lesbar ({ex.Message}), es wird jeder Sektor gesichert.",
+                              $"{p.Display}: allocation not readable ({ex.Message}), every sector is backed up."));
         }
         return src;
     }

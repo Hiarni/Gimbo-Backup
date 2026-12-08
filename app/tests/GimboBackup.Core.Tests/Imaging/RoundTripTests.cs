@@ -232,6 +232,47 @@ public class RoundTripTests
     }
 
     [Fact]
+    public async Task BadSectorsInFreeSpaceDoNotCount()
+    {
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
+        var faulty = new FaultyDevice(disk.Device);
+        // defekter Sektor in einem freien Cluster eines Blocks, der wegen belegter Nachbarn gesichert wird
+        var p2 = disk.Partitions[2];
+        var a = p2.Allocation!;
+        long BlockOf(long c) => (p2.DataOffset + c * p2.ClusterSize) / MiB;
+        long free = Enumerable.Range(0, (int)p2.ClusterCount).First(c => !a.IsUsed(c)
+            && Enumerable.Range(0, (int)p2.ClusterCount).Any(u => a.IsUsed(u) && BlockOf(u) == BlockOf(c)));
+        long bad = (p2.Offset + p2.DataOffset + free * p2.ClusterSize) / 512 + 2;
+        faulty.BadSectors.Add(bad);
+        var log = new MemoryRunLog();
+        var (r, store) = await Backup(disk, provider: new TestSourceProvider(disk, faulty), log: log);
+
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(0, r.UnreadableRanges);
+        Assert.False(r.Manifest.Meta.ContainsKey(ImageMeta.UnreadableKey));
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 40 * MiB, 512);
+        await new ImageRestoreEngine(store).RestoreDiskAsync(r.Manifest, r.Manifest.Disks[0], new FileDiskTarget(target));
+        AssertRestored(disk, target);
+    }
+
+    [Fact]
+    public void TouchesSavedDataChecksUsedClustersAndEdges()
+    {
+        var a = new BitmapAllocation(4096, 100, dataOffset: 8192);
+        a.Set(10, 5);
+        var cursor = new BitmapCursor(a, [new ClusterRange(12, 1)]);
+        long C(long c) => 8192 + c * 4096;
+        Assert.True(SaveMap.TouchesSavedData(0, 512, a, cursor)); // vor Cluster 0
+        Assert.True(SaveMap.TouchesSavedData(C(100), C(100) + 512, a, cursor)); // hinter dem letzten Cluster
+        Assert.True(SaveMap.TouchesSavedData(C(10), C(10) + 512, a, cursor)); // belegt
+        Assert.True(SaveMap.TouchesSavedData(C(9) + 3584, C(10) + 512, a, cursor)); // reicht in den belegten hinein
+        Assert.False(SaveMap.TouchesSavedData(C(9), C(9) + 512, a, cursor)); // frei
+        Assert.False(SaveMap.TouchesSavedData(C(12), C(12) + 4096, a, cursor)); // ausgeschlossen
+        Assert.False(SaveMap.TouchesSavedData(C(20), C(30), a, cursor));
+    }
+
+    [Fact]
     public async Task LostDeviceFailsTheBackup()
     {
         using var tmp = new TempDir();
