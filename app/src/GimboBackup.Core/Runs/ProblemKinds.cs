@@ -43,7 +43,7 @@ public static class Problems
     public static ProblemKinds Classify(Exception ex) => CodeOf(ex) switch
     {
         32 or 33 => ProblemKinds.InUse,          // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
-        5 => ProblemKinds.AccessDenied,          // ERROR_ACCESS_DENIED
+        5 or 1920 or 1921 => ProblemKinds.AccessDenied, // ERROR_ACCESS_DENIED, ERROR_CANT_ACCESS_FILE, ERROR_CANT_RESOLVE_FILENAME
         2 or 3 => ProblemKinds.Vanished,         // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
         _ => ProblemKinds.None,
     };

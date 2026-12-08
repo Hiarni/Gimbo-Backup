@@ -99,6 +99,15 @@ public static class SyncScanner
     /// <summary>Echter Link (Symlink, Junction, Mount-Punkt …) statt z. B. OneDrive-Platzhalter oder deduplizierter Datei?</summary>
     internal static bool IsNameSurrogate(uint tag) => tag != 0 && (tag & NameSurrogateBit) != 0;
 
+    /// <summary>
+    /// App-Verknüpfung von Windows (IO_REPARSE_TAG_APPEXECLINK, z. B. in AppData\Local\Microsoft\WindowsApps): verweist auf eine
+    /// Store-App, lässt sich nicht lesen (Fehler 1920) und wird von Windows selbst neu angelegt.
+    /// </summary>
+    internal const uint AppExecLinkTag = 0x8000001B;
+
+    /// <summary>Wie ein Link behandeln: nicht folgen, nicht kopieren, nur im Protokoll vermerken.</summary>
+    internal static bool IsLinkLike(uint tag) => IsNameSurrogate(tag) || tag == AppExecLinkTag;
+
     private readonly record struct Work(int Index, string FullPath, string Relative);
 
     private readonly struct RawEntry
@@ -259,7 +268,7 @@ public static class SyncScanner
                     if ((raw.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
                         string full = SyncPaths.Combine(w.FullPath, raw.Name);
-                        if (IsNameSurrogate(ReparseTag(full)))
+                        if (IsLinkLike(ReparseTag(full)))
                         {
                             e.Flags |= ScanFlags.Link;
                             _tree.NoteLink(Rel(w.Relative, raw.Name));

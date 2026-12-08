@@ -139,6 +139,20 @@ public class SyncJournalTests : SyncTestBase
         Assert.Equal(0, r.Ignored);
     }
 
+    [Fact]
+    public async Task AppExecutionAliases_AreSkippedNotFailed()
+    {
+        // Windows legt unter AppData\Local\Microsoft\WindowsApps App-Verknüpfungen an (python.exe, winget.exe …), die sich nicht lesen lassen
+        string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps");
+        if (!Directory.Exists(apps) || !Directory.EnumerateFiles(apps, "*.exe").Any()) return;
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs[0].Source = apps;
+        var (r, j) = await RunWithJournalAsync(job);
+        Assert.Equal(0, r.Failed);
+        Assert.Equal(0, j.Count(JournalKind.Failed));
+        Assert.Empty(Directory.EnumerateFiles(Dst, "*.exe"));
+    }
+
     /// <summary>Fortschritt ohne SynchronizationContext (sofort, im Thread des Laufs).</summary>
     private sealed class SyncProgress(Action<RunProgress> report) : IProgress<RunProgress>
     {

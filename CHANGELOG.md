@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.2
+
+- Ordner-Abgleich: App-Verknüpfungen von Windows (etwa `python.exe` oder `winget.exe` unter *AppData\Local\Microsoft\WindowsApps*) werden übersprungen statt als Fehler gemeldet, und „Das System kann auf die Datei nicht zugreifen“ (1920) zählt jetzt zur Ausnahme „Zugriff verweigert“
+
 ## 1.1.1
 
 - Ruhigere, einheitliche Optik: Symbole durchgehend in der Akzentfarbe, große Zahlen in Schriftfarbe, Optionen mit grauen Symbolen. Farbe steht nur noch, wo sie etwas bedeutet: Status, Warnungen und das Lauf-Feld

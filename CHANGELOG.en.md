@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.2
+
+- Folder sync: Windows app aliases (such as `python.exe` or `winget.exe` under *AppData\Local\Microsoft\WindowsApps*) are skipped instead of being reported as errors, and “The file cannot be accessed by the system” (1920) now counts towards the “access denied” exception
+
 ## 1.1.1
 
 - Calmer, consistent look: icons throughout in the accent colour, large numbers in text colour, options with grey icons. Colour is used only where it means something: status, warnings and the run panel

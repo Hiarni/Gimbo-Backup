@@ -44,11 +44,23 @@ public class ReportJournalTests : IDisposable
     [InlineData(32, ProblemKinds.InUse)]
     [InlineData(33, ProblemKinds.InUse)]
     [InlineData(5, ProblemKinds.AccessDenied)]
+    [InlineData(1920, ProblemKinds.AccessDenied)] // „Das System kann auf die Datei nicht zugreifen“ (z. B. App-Verknüpfungen)
+    [InlineData(1921, ProblemKinds.AccessDenied)]
     [InlineData(2, ProblemKinds.Vanished)]
     [InlineData(3, ProblemKinds.Vanished)]
     [InlineData(112, ProblemKinds.None)] // Platte voll ist nie eine Ausnahme
     public void Problems_ClassifyByWin32Code(int code, ProblemKinds expected) =>
         Assert.Equal(expected, Problems.Classify(new CodedIOException(code, "x")));
+
+    [Theory]
+    [InlineData(0xA000000Cu, true)]  // symbolischer Link
+    [InlineData(0xA0000003u, true)]  // Junction
+    [InlineData(0x8000001Bu, true)]  // App-Verknüpfung (WindowsApps\python.exe …)
+    [InlineData(0x9000001Au, false)] // OneDrive-Platzhalter: normale Datei
+    [InlineData(0x80000013u, false)] // entdoppelte Datei: normale Datei
+    [InlineData(0u, false)]
+    public void Scanner_TreatsAppLinksLikeLinks(uint tag, bool linkLike) =>
+        Assert.Equal(linkLike, GimboBackup.Core.Sync.SyncScanner.IsLinkLike(tag));
 
     [Fact]
     public void Problems_ClassifyPlainExceptions()
