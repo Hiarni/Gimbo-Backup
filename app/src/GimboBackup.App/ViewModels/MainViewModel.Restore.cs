@@ -350,7 +350,14 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _rescueNote = "";
     [ObservableProperty] private bool _winReAvailable = true;
     [ObservableProperty] private RescueStickChoice? _rescueStick;
-    [ObservableProperty] private bool _rescueBusy;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RescueCanAct), nameof(RescueBootCanAct))]
+    private bool _rescueBusy;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RescueCanAct), nameof(RescueBootCanAct))]
+    private string _rescueUnsupported = "";
+    /// <summary>USB-Platten, die wegen Sicherungen darauf nicht angeboten werden, mit Grund (leer = keine).</summary>
+    [ObservableProperty] private string _rescueStickRefused = "";
     [ObservableProperty] private string _rescueBusyText = "";
     [ObservableProperty] private double _rescueProgress;
     [ObservableProperty] private string _rescueStatus = "";
@@ -359,6 +366,16 @@ public sealed partial class MainViewModel
 
     private string? _rescueSource;
     private string? _rescueTool;
+    private string? _rescueBootWarning;
+
+    /// <summary>Zuletzt vom Benutzer gewählter Stick: nur er wird wieder ausgewählt, wenn er neu eingesteckt wird.</summary>
+    private RescueStickChoice? _rescueStickChosen;
+
+    /// <summary>Stick erstellen geht: nichts läuft gerade und dieser PC kann eine Rettung bauen.</summary>
+    public bool RescueCanAct => !RescueBusy && RescueUnsupported.Length == 0;
+
+    /// <summary>Starteintrag schalten geht; ausschalten auch dann, wenn dieser PC keine Rettung mehr bauen kann.</summary>
+    public bool RescueBootCanAct => !RescueBusy && (RescueUnsupported.Length == 0 || RescueBootEntry);
 
     public string RescueCreatedText => Settings.RescueCreated == default
         ? L.T("Noch kein Rettungsstick erstellt", "No rescue stick created yet")
@@ -377,7 +394,8 @@ public sealed partial class MainViewModel
 
     public string RescueBootText =>
         L.T("Eintrag „Gimbo Backup Rettung“ beim Einschalten, etwa 600 MB auf der Systemplatte.", "Entry “Gimbo Backup Rescue” at startup, about 600 MB on the system disk.")
-        + (RescueBootOutdated ? L.T(" · Gimbo Backup hat seitdem ein neueres Rettungswerkzeug, bitte einmal aus- und wieder einschalten", " · Gimbo Backup has a newer rescue tool since, please switch it off and on again") : "");
+        + (RescueBootOutdated ? L.T(" · Gimbo Backup hat seitdem ein neueres Rettungswerkzeug, bitte einmal aus- und wieder einschalten", " · Gimbo Backup has a newer rescue tool since, please switch it off and on again") : "")
+        + (RescueBootEntry && _rescueBootWarning != null ? " · " + _rescueBootWarning : "");
 
     public async Task OpenRescuePageAsync()
     {
@@ -391,6 +409,9 @@ public sealed partial class MainViewModel
             RescueNote = st.WinReNote;
             _rescueSource = st.Source;
             _rescueTool = st.Tool;
+            _rescueBootWarning = st.BootWarning;
+            RescueUnsupported = st.Unsupported ?? "";
+            OnPropertyChanged(nameof(RescueBootCanAct));
         }
         catch (Exception ex)
         {
@@ -404,14 +425,23 @@ public sealed partial class MainViewModel
     public async Task RefreshRescueSticksAsync()
     {
         if (RescueBusy) return;
-        IReadOnlyList<RescueStickChoice> list;
+        RescueStickList list;
         try { list = await RescueBuilder.SticksAsync(); }
-        catch { list = []; }
+        catch { list = new RescueStickList([], []); }
         if (RescueBusy) return;
-        var keep = RescueStick;
+        var keep = _rescueStickChosen;
         RescueSticks.Clear();
-        foreach (var s in list) RescueSticks.Add(s);
-        RescueStick = (keep != null ? RescueSticks.FirstOrDefault(s => s.SameStick(keep)) : null) ?? RescueSticks.FirstOrDefault();
+        foreach (var s in list.Sticks) RescueSticks.Add(s);
+        // Nie von selbst einen Stick vorwählen (der Knopf löscht ihn): nur die frühere Wahl, wenn genau dieser Stick wieder da ist
+        RescueStick = keep != null ? RescueSticks.FirstOrDefault(s => s.SameStick(keep)) : null;
+        RescueStickRefused = list.Refused.Count == 0 ? ""
+            : L.T("Nicht angeboten: ", "Not offered: ") + string.Join(" · ", list.Refused);
+    }
+
+    partial void OnRescueStickChanged(RescueStickChoice? value)
+    {
+        // Abgezogen heißt nicht abgewählt: steckt derselbe Stick wieder, ist er wieder gewählt
+        if (value != null) _rescueStickChosen = value;
     }
 
     partial void OnRescueBootEntryChanged(bool value) => _ = SetBootEntryAsync(value);
@@ -424,6 +454,7 @@ public sealed partial class MainViewModel
         var st = await RescueBuilder.StateAsync();
         _rescueBootEntry = st.BootEntry;
         _rescueTool = st.Tool;
+        _rescueBootWarning = st.BootWarning;
         Settings.RescueBootEntry = st.BootEntry;
         // Mit welchem Rettungswerkzeug der Eintrag gebaut wurde: nach einem Update zeigt die Seite, dass er neu gebaut werden sollte
         if (!st.BootEntry) Settings.RescueBootTool = null;
@@ -431,12 +462,18 @@ public sealed partial class MainViewModel
         Settings.Save();
         OnPropertyChanged(nameof(RescueBootEntry));
         OnPropertyChanged(nameof(RescueBootText));
+        OnPropertyChanged(nameof(RescueBootCanAct));
     }
 
     [RelayCommand]
     private async Task CreateRescueUsbAsync()
     {
-        if (RescueStick is not { } chosen || RescueBusy) return;
+        if (RescueBusy || RescueUnsupported.Length > 0) return;
+        if (RescueStick is not { } chosen)
+        {
+            RescueStatus = L.T("Bitte zuerst den Stick wählen, der gelöscht und als Rettungsstick eingerichtet werden soll.", "Please first choose the stick to be erased and set up as a rescue stick.");
+            return;
+        }
         // Liste frisch lesen: die Rückfrage nennt den Stick, wie er jetzt heißt, und ein gewechselter Stick fällt auf
         await RefreshRescueSticksAsync();
         if (RescueSticks.FirstOrDefault(s => s.SameStick(chosen)) is not { } stick)

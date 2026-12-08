@@ -30,11 +30,18 @@ public sealed class RescueImageBuilder(string workDir)
     public static string DefaultWorkDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GimboBackup", "Rettung");
 
+    /// <summary>
+    /// Arbeitsordner nur für Administratoren, samt seiner Elternordner unter ProgramData (die könnte sonst ein normales Konto
+    /// vorher anlegen und darin den Arbeitsordner austauschen).
+    /// </summary>
+    public static void SecureWorkDir(string workDir) =>
+        SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), workDir);
+
     /// <summary>Liefert ein aktuelles Abbild (baut es, wenn nötig). Fortschritt 0 bis 1 in <see cref="RunProgress.Fraction"/>.</summary>
     public async Task<RescueBuildStamp> EnsureAsync(string toolExe, RescueConfig config, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct)
     {
         // Vor dem Wiederverwenden: der Ordner darf nur Administratoren gehören, sonst könnte das Abbild untergeschoben sein
-        SecureFolder.AdminOnly(WorkDir);
+        SecureWorkDir(WorkDir);
         var winre = WinRe.Locate();
         if (!winre.Found || winre.WimPath == null) throw new IOException(winre.Note);
         var src = new FileInfo(winre.WimPath);
@@ -64,8 +71,16 @@ public sealed class RescueImageBuilder(string workDir)
 
         // 1. Kopie der Wiederherstellungsumgebung (0–25 %)
         log.Info(L.T($"Windows-Wiederherstellungsumgebung kopieren ({Fmt.Bytes(src.Length)})", $"Copying Windows recovery environment ({Fmt.Bytes(src.Length)})"));
-        await CopyWithProgressAsync(src.FullName, TempWim, (d, t) => progress?.Report(new RunProgress(RunPhase.Copy, d / 4, t)), ct).ConfigureAwait(false);
-        File.SetAttributes(TempWim, FileAttributes.Normal);
+        try
+        {
+            await CopyWithProgressAsync(src.FullName, TempWim, (d, t) => progress?.Report(new RunProgress(RunPhase.Copy, d / 4, t)), ct).ConfigureAwait(false);
+            File.SetAttributes(TempWim, FileAttributes.Normal);
+        }
+        catch
+        {
+            TryDelete(TempWim); // eine halbe Kopie (0,5–1 GB) nicht liegen lassen
+            throw;
+        }
 
         // 2. Einhängen (25–45 %)
         progress?.Report(new RunProgress(RunPhase.Prepare, 25, 100));
@@ -102,7 +117,18 @@ public sealed class RescueImageBuilder(string workDir)
         finally
         {
             if (!committed)
-                await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, CancellationToken.None).ConfigureAwait(false);
+            {
+                var discard = await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, CancellationToken.None).ConfigureAwait(false);
+                // Gescheiterter Bau: die Kopie (0,5–1 GB) und den Einhängeordner nicht liegen lassen. Nur wenn sicher nichts mehr
+                // eingehängt ist (Verwerfen geklappt oder Ordner leer), sonst räumt der nächste Lauf über DiscardStaleMountAsync auf.
+                if (!discard.Ok && MountDirEmpty())
+                    await SystemTools.RunAsync("dism.exe", ["/English", "/Cleanup-Mountpoints"], DismTimeout, CancellationToken.None).ConfigureAwait(false);
+                if (discard.Ok || MountDirEmpty())
+                {
+                    TryDeleteDir(MountDir);
+                    TryDelete(TempWim);
+                }
+            }
         }
         TryDeleteDir(MountDir);
         File.Move(TempWim, WimPath, overwrite: true);
@@ -170,11 +196,18 @@ public sealed class RescueImageBuilder(string workDir)
         fs.Write(data);
     }
 
-    internal static async Task CopyWithProgressAsync(string from, string to, Action<long, long>? progress, CancellationToken ct)
+    private bool MountDirEmpty()
+    {
+        try { return !Directory.Exists(MountDir) || !Directory.EnumerateFileSystemEntries(MountDir).Any(); }
+        catch { return false; }
+    }
+
+    /// <param name="mode">FileMode.CreateNew, wo eine schon vorhandene Datei nie weiterverwendet werden darf (Starteintrag).</param>
+    internal static async Task CopyWithProgressAsync(string from, string to, Action<long, long>? progress, CancellationToken ct, FileMode mode = FileMode.Create)
     {
         const int Buffer = 4 << 20;
         await using var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, Buffer, FileOptions.SequentialScan | FileOptions.Asynchronous);
-        await using var dst = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, Buffer, FileOptions.Asynchronous);
+        await using var dst = new FileStream(to, mode, FileAccess.Write, FileShare.None, Buffer, FileOptions.Asynchronous);
         long total = src.Length, done = 0;
         dst.SetLength(total);
         var buf = new byte[Buffer];
@@ -211,10 +244,35 @@ public sealed class RescueImageBuilder(string workDir)
     {
         try
         {
-            if (!Directory.Exists(path)) return;
-            foreach (var f in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-            Directory.Delete(path, true);
+            var top = new DirectoryInfo(path);
+            if (!top.Exists) return;
+            // Verknüpfung (Junction, symbolischer Link): nur sie selbst entfernen, nie im Ziel etwas ändern oder löschen
+            if ((top.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                top.Delete(false);
+                return;
+            }
+            ClearAttributes(top);
+            top.Delete(true);
         }
         catch { }
+    }
+
+    /// <summary>Schreibschutz und Systemattribut entfernen, damit sich alles löschen lässt; Verknüpfungen darin werden nicht verfolgt.</summary>
+    private static void ClearAttributes(DirectoryInfo dir)
+    {
+        foreach (var e in dir.EnumerateFileSystemInfos())
+        {
+            try
+            {
+                if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (e is DirectoryInfo d) ClearAttributes(d);
+                else e.Attributes = FileAttributes.Normal;
+            }
+            catch
+            {
+                // Löschen versucht es trotzdem
+            }
+        }
     }
 }

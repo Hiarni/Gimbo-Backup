@@ -16,8 +16,12 @@ public static class RescueStick
     /// <summary>Darüber formatiert Windows kein FAT32: größere Sticks bekommen eine Partition dieser Größe.</summary>
     private const long MaxFat32 = 32000L << 20;
 
-    /// <summary>Größere Platten sind keine Sticks, sondern meist Sicherungsplatten: nie anbieten und nie löschen.</summary>
-    public const long MaxStickSize = 300L << 30;
+    /// <summary>
+    /// Größere Platten sind keine Sticks, sondern meist Sicherungsplatten: nie anbieten und nie löschen. Dezimal gerechnet wie auf
+    /// der Packung: „256 GB“-Sticks passen, die kleinsten USB-Platten („320 GB“) nicht mehr. Den eigentlichen Schutz der
+    /// Sicherungsplatten leistet <see cref="BackupRefusal"/>, die Grenze fängt nur Platten ab, die Gimbo nicht kennt.
+    /// </summary>
+    public const long MaxStickSize = 300_000_000_000L;
 
     /// <summary>Kleinere Platten tauchen gar nicht erst in der Auswahl auf (das Rettungs-Abbild braucht etwa 700 MB).</summary>
     public const long MinStickSize = 900L << 20;
@@ -34,9 +38,50 @@ public static class RescueStick
         return null;
     }
 
+    /// <summary>
+    /// Liegt auf der Platte etwas, das nie gelöscht werden darf: das Ziel einer Aufgabe (<paramref name="jobVolumes"/>, Volume-Kennungen
+    /// „\\?\Volume{…}\“) oder ein Sicherungsspeicher von Gimbo Backup? null = nein, sonst der Grund.
+    /// <paramref name="hasStore"/> nur für Tests (sonst <see cref="StoreFinder.HasStore"/>).
+    /// </summary>
+    public static string? BackupRefusal(DiskInfo disk, IReadOnlyCollection<string> jobVolumes, Func<string, bool>? hasStore = null)
+    {
+        hasStore ??= root => StoreFinder.HasStore(root);
+        var keep = new HashSet<string>(jobVolumes.Select(NormalizeVolumeId), StringComparer.OrdinalIgnoreCase);
+        foreach (var v in disk.Partitions.Select(p => p.Volume).OfType<VolumeInfo>())
+        {
+            string name = v.Letter ?? (v.Label.Length > 0 ? v.Label : v.Display);
+            if (v.GuidPath.Length > 0 && keep.Contains(NormalizeVolumeId(v.GuidPath)))
+                return L.T($"Auf {name} sichert eine Aufgabe von Gimbo Backup. Diese Platte wird nie als Rettungsstick gelöscht.",
+                           $"A Gimbo Backup task backs up to {name}. This disk is never erased as a rescue stick.");
+            string root = v.GuidPath.Length > 0 ? v.GuidPath : v.Letter != null ? v.Letter + "\\" : "";
+            if (root.Length > 0 && v.FileSystem.Length > 0 && hasStore(root))
+                return L.T($"Auf {name} liegen Sicherungen von Gimbo Backup. Diese Platte wird nie als Rettungsstick gelöscht.",
+                           $"{name} holds Gimbo Backup backups. This disk is never erased as a rescue stick.");
+        }
+        return null;
+    }
+
+    private static string NormalizeVolumeId(string id) => id.Trim().TrimEnd('\\');
+
     /// <summary>Platten, die als Rettungsstick angeboten werden: Wechseldatenträger oder USB, die <see cref="Refusal"/> zulässt.</summary>
     public static List<DiskInfo> Candidates(DiskCatalogSnapshot catalog) =>
         catalog.Disks.Where(d => d.Size >= MinStickSize && Refusal(d, 0) == null).OrderBy(d => d.Number).ToList();
+
+    /// <summary>
+    /// Wie <see cref="Candidates(DiskCatalogSnapshot)"/>, aber ohne Platten mit Sicherungen (<see cref="BackupRefusal"/>). Diese
+    /// kommen mit Grund in <paramref name="refused"/>, damit die Seite sagen kann, warum sie fehlen.
+    /// </summary>
+    public static List<DiskInfo> Candidates(DiskCatalogSnapshot catalog, IReadOnlyCollection<string> jobVolumes, out List<(DiskInfo Disk, string Reason)> refused, Func<string, bool>? hasStore = null)
+    {
+        var ok = new List<DiskInfo>();
+        refused = [];
+        foreach (var d in Candidates(catalog))
+        {
+            if (BackupRefusal(d, jobVolumes, hasStore) is { } why) refused.Add((d, why));
+            else ok.Add(d);
+        }
+        return ok;
+    }
 
     /// <summary>Ist das noch dieselbe Platte wie beim Auswählen (Nummer, Größe, Modell, Seriennummer)?</summary>
     public static bool Matches(DiskInfo disk, DiskIdentity expected) =>
@@ -46,15 +91,18 @@ public static class RescueStick
     public static bool Same(DiskIdentity a, DiskIdentity b) =>
         a.Size == b.Size && string.Equals(a.Model.Trim(), b.Model.Trim(), StringComparison.Ordinal) && string.Equals(a.Serial.Trim(), b.Serial.Trim(), StringComparison.Ordinal);
 
-    public static async Task<string> CreateAsync(DiskIdentity expected, string wim, RescueBuildStamp stamp, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct, bool allowVirtual = false)
+    /// <param name="jobVolumes">Volume-Kennungen der Ziele aller Aufgaben: Platten damit werden nie gelöscht.</param>
+    public static async Task<string> CreateAsync(DiskIdentity expected, string wim, RescueBuildStamp stamp, IReadOnlyCollection<string> jobVolumes, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct, bool allowVirtual = false)
     {
-        // Unmittelbar vor dem Löschen: ist es noch derselbe Stick, den der Benutzer bestätigt hat?
+        if (RescuePlatform.Unsupported() is { } arch) throw new IOException(arch);
+        // Unmittelbar vor dem Löschen: ist es noch derselbe Stick, den der Benutzer bestätigt hat, und liegen keine Sicherungen darauf?
         var catalog = DiskCatalog.Read();
         var disk = catalog.Disk(expected.Number);
         if (disk == null || !Matches(disk, expected))
             throw new IOException(L.T("Der Stick wurde abgezogen oder gewechselt. Bitte ihn in der Liste neu wählen.", "The stick was removed or changed. Please choose it again in the list."));
         long wimSize = new FileInfo(wim).Length;
         if (Refusal(disk, wimSize, allowVirtual) is { } why) throw new IOException(why);
+        if (BackupRefusal(disk, jobVolumes) is { } backup) throw new IOException(backup);
         string sdi = RescueBootEntry.BootSdi() ?? throw new IOException(L.T("boot.sdi fehlt in Windows\\Boot.", "boot.sdi is missing in Windows\\Boot."));
         var efiSource = EfiBootSource(catalog) ?? throw new IOException(L.T("Der UEFI-Startmanager von Windows wurde nicht gefunden.", "The Windows UEFI boot manager was not found."));
         if (stamp.WinloadEfi.Length == 0) throw new IOException(L.T("Der UEFI-Lader fehlt in der Wiederherstellungsumgebung.", "The UEFI loader is missing in the recovery environment."));
@@ -248,11 +296,33 @@ public static class RescueStick
         return Convert.ToHexString(sha.GetHashAndReset());
     }
 
-    private static string? FreeLetter()
+    private static string? FreeLetter() => ChooseLetter(Native.GetLogicalDrives(), SavedNetworkDrives());
+
+    /// <summary>
+    /// Freier Buchstabe für den Stick. Die erhöhte App sieht die Netzlaufwerke der normalen Sitzung nicht: gespeicherte
+    /// (<paramref name="network"/>) fallen darum aus, und gesucht wird ab der Mitte (K bis W, dann J bis D, X bis Z zuletzt),
+    /// weil Netzlaufwerke meist hinten im Alphabet liegen und Windows neue Geräte vorne einordnet.
+    /// </summary>
+    internal static string? ChooseLetter(uint used, IEnumerable<char> network)
     {
-        uint used = Native.GetLogicalDrives();
-        for (int i = 25; i >= 3; i--)
-            if ((used & (1u << i)) == 0) return (char)('A' + i) + ":";
+        var taken = new HashSet<char>(network.Select(char.ToUpperInvariant));
+        var order = Enumerable.Range('K', 'W' - 'K' + 1).Concat(Enumerable.Range('D', 'J' - 'D' + 1).Reverse()).Concat(Enumerable.Range('X', 3));
+        foreach (int c in order)
+            if ((used & (1u << (c - 'A'))) == 0 && !taken.Contains((char)c)) return (char)c + ":";
         return null;
+    }
+
+    /// <summary>Dauerhaft verbundene Netzlaufwerke dieses Benutzers (HKCU\Network\&lt;Buchstabe&gt;; die App läuft erhöht als derselbe Benutzer).</summary>
+    private static List<char> SavedNetworkDrives()
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Network");
+            return k?.GetSubKeyNames().Where(n => n.Length == 1 && char.IsAsciiLetter(n[0])).Select(n => n[0]).ToList() ?? [];
+        }
+        catch
+        {
+            return [];
+        }
     }
 }

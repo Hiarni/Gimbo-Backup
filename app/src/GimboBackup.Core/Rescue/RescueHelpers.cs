@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using GimboBackup.Core.Runs;
@@ -23,24 +24,135 @@ public static class SecureFolder
 {
     private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
     private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
+    private static readonly SecurityIdentifier TrustedInstaller = new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
 
-    /// <summary>Legt den Ordner an (falls nötig) und setzt Besitzer und Zugriffsliste: nur Administratoren und SYSTEM, nichts geerbt.</summary>
+    /// <summary>
+    /// Sichert jeden Ordner unterhalb von <paramref name="trustedBase"/> bis einschließlich <paramref name="dir"/> mit
+    /// <see cref="AdminOnly"/> ab, von oben nach unten. Sonst könnte ein normales Konto einen Elternordner (etwa
+    /// ProgramData\GimboBackup) vorher anlegen und darin den abgesicherten Ordner umbenennen oder austauschen.
+    /// Liegt <paramref name="dir"/> nicht unter <paramref name="trustedBase"/>, wird nur er selbst abgesichert.
+    /// </summary>
+    public static void AdminOnlyBelow(string trustedBase, string dir)
+    {
+        foreach (var d in Chain(trustedBase, dir)) AdminOnly(d);
+    }
+
+    /// <summary>Die Ordner von unterhalb <paramref name="trustedBase"/> bis <paramref name="dir"/>, oberster zuerst.</summary>
+    internal static List<string> Chain(string trustedBase, string dir)
+    {
+        string b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(trustedBase));
+        string d = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+        if (!d.StartsWith(b + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return [d];
+        var list = new List<string>();
+        for (string? p = d; p != null && p.Length > b.Length; p = Path.GetDirectoryName(p)) list.Add(p);
+        list.Reverse();
+        return list;
+    }
+
+    /// <summary>
+    /// Legt den Ordner an (falls nötig) und setzt Besitzer und Zugriffsliste: nur Administratoren und SYSTEM, nichts geerbt.
+    /// Einträge darin, die einem anderen Konto gehören oder Verknüpfungen sind, werden gelöscht. Ist der Ordner selbst eine
+    /// Verknüpfung (Junction, symbolischer Link), wird abgelehnt: Rechte setzen und Löschen würden sonst dem Ziel folgen.
+    /// </summary>
     public static void AdminOnly(string dir)
     {
-        var di = new DirectoryInfo(dir);
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+        var di = new DirectoryInfo(full);
+        RejectLink(full);
         // Hat ein fremdes Konto den Ordner angelegt, kann darin schon etwas untergeschoben sein: verwerfen und neu anlegen
-        if (di.Exists && !TrustedOwner(di))
+        if (di.Exists && !IsTrustedOwner(OwnerOf(di)))
         {
-            RescueImageBuilder.TryDeleteDir(dir);
+            RescueImageBuilder.TryDeleteDir(full);
+            di.Refresh();
+            if (di.Exists) throw NotSecure(full);
+        }
+        if (!di.Exists)
+        {
+            // Gleich mit den richtigen Rechten anlegen: so gibt es keinen Augenblick, in dem ein anderes Konto hineinschreiben kann
+            var created = Build();
+            created.SetOwner(Admins);
+            di.Create(created);
             di.Refresh();
         }
-        if (!di.Exists) di.Create();
+        // Wettlauf: zwischen Prüfen und Anlegen kann ein anderes Konto den Ordner (oder eine Verknüpfung) angelegt haben
+        RejectLink(full);
+        var sec = di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
+        if (!IsTrustedOwner(sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier)) throw NotSecure(full);
         // Schon abgesichert: nicht neu setzen (das würde die Rechte jedes Mal über den ganzen Inhalt neu verteilen)
-        if (IsAdminOnly(di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner))) return;
-        var sec = Build();
-        sec.SetOwner(Admins);
-        di.SetAccessControl(sec);
+        if (!IsAdminOnly(sec))
+        {
+            var set = Build();
+            set.SetOwner(Admins);
+            di.SetAccessControl(set);
+            RejectLink(full);
+        }
+        PurgeForeign(full);
     }
+
+    /// <summary>Leert einen abgesicherten Ordner ganz. Bleibt etwas zurück (in Benutzung), wird abgelehnt.</summary>
+    public static void Clear(string dir)
+    {
+        foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos()) Remove(e);
+        if (Directory.EnumerateFileSystemEntries(dir).Any()) throw NotSecure(dir);
+    }
+
+    /// <summary>Löscht Einträge, die einem fremden Konto gehören oder Verknüpfungen sind (darin abgelegt, bevor der Ordner abgesichert war).</summary>
+    private static void PurgeForeign(string dir)
+    {
+        foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+        {
+            if ((e.Attributes & FileAttributes.ReparsePoint) == 0 && IsTrustedOwner(OwnerOf(e))) continue;
+            Remove(e);
+            e.Refresh();
+            if (e.Exists) throw NotSecure(e.FullName);
+        }
+    }
+
+    /// <summary>Löscht eine Datei oder einen Ordner; bei einer Verknüpfung nur die Verknüpfung, nie ihr Ziel.</summary>
+    private static void Remove(FileSystemInfo e)
+    {
+        try
+        {
+            if (e is DirectoryInfo d)
+            {
+                if ((d.Attributes & FileAttributes.ReparsePoint) != 0) d.Delete(false);
+                else RescueImageBuilder.TryDeleteDir(d.FullName);
+            }
+            else
+            {
+                // Bei einer Verknüpfung würde das Ändern der Attribute dem Ziel folgen
+                if ((e.Attributes & FileAttributes.ReparsePoint) == 0) e.Attributes = FileAttributes.Normal;
+                e.Delete();
+            }
+        }
+        catch
+        {
+            // Der Aufrufer prüft, ob der Eintrag noch da ist
+        }
+    }
+
+    private static void RejectLink(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path) && !File.Exists(path)) return;
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0) return;
+        }
+        catch (FileNotFoundException)
+        {
+            return;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return;
+        }
+        throw new IOException(L.T($"{path} ist eine Verknüpfung auf einen anderen Ort und wird aus Sicherheitsgründen nicht verwendet. Bitte die Verknüpfung löschen und es noch einmal versuchen.",
+                                  $"{path} is a link to another location and is not used for security reasons. Please delete the link and try again."));
+    }
+
+    private static IOException NotSecure(string path) =>
+        new(L.T($"{path} konnte nicht abgesichert werden: dort liegt etwas, das einem anderen Konto gehört oder gerade benutzt wird. Bitte den PC neu starten und es noch einmal versuchen.",
+                $"{path} could not be secured: something there belongs to another account or is in use. Please restart the PC and try again."));
 
     /// <summary>Gehört Administratoren, erbt nichts und lässt nur Administratoren und SYSTEM zu.</summary>
     internal static bool IsAdminOnly(DirectorySecurity sec)
@@ -62,21 +174,88 @@ public static class SecureFolder
         return sec;
     }
 
-    private static bool TrustedOwner(DirectoryInfo di)
+    /// <summary>
+    /// Besitzer, den ein normales Konto nicht setzen kann: Administratoren, SYSTEM, TrustedInstaller (Dateien von DISM) oder dieses
+    /// (erhöht laufende) Konto selbst. null = unbekannt, gilt als fremd.
+    /// </summary>
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? me = null)
     {
+        if (owner == null) return false;
+        if (owner == Admins || owner == SystemSid || owner == TrustedInstaller) return true;
+        if (me != null) return owner == me;
         try
         {
-            var owner = di.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            if (owner == null) return false;
-            if (owner == Admins || owner == SystemSid) return true;
-            using var me = WindowsIdentity.GetCurrent();
-            return owner == me.User;
+            using var id = WindowsIdentity.GetCurrent();
+            return owner == id.User;
         }
         catch
         {
             return false;
         }
     }
+
+    private static SecurityIdentifier? OwnerOf(FileSystemInfo e)
+    {
+        try
+        {
+            return e switch
+            {
+                DirectoryInfo d => d.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier,
+                FileInfo f => f.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier,
+                _ => null,
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>Kann dieser PC eine Rettung bauen? Startmanager und Rettungswerkzeug gibt es nur für x64.</summary>
+public static partial class RescuePlatform
+{
+    private const ushort MachineArm64 = 0xAA64, MachineX64 = 0x8664, MachineX86 = 0x014C;
+
+    /// <summary>null = ja, sonst der Grund (für die Rettungsseite und als Fehlermeldung).</summary>
+    public static string? Unsupported() => Refusal(OsArchitecture());
+
+    internal static string? Refusal(Architecture os) => os == Architecture.Arm64
+        ? L.T("Auf PCs mit ARM-Prozessor kann Gimbo Backup noch keine Rettung erstellen: Startmanager und Rettungswerkzeug gibt es bisher nur für x64-PCs. Sichern und Zurückspielen aus Windows gehen trotzdem.",
+              "Gimbo Backup cannot create a rescue on PCs with an ARM processor yet: boot manager and rescue tool only exist for x64 PCs so far. Backing up and restoring from Windows still work.")
+        : null;
+
+    /// <summary>
+    /// Architektur von Windows selbst. Die App läuft auf ARM64-PCs als x64 in Emulation; IsWow64Process2 nennt dann trotzdem
+    /// die echte Maschine.
+    /// </summary>
+    private static Architecture OsArchitecture()
+    {
+        try
+        {
+            if (IsWow64Process2(GetCurrentProcess(), out _, out ushort native))
+            {
+                switch (native)
+                {
+                    case MachineArm64: return Architecture.Arm64;
+                    case MachineX64: return Architecture.X64;
+                    case MachineX86: return Architecture.X86;
+                }
+            }
+        }
+        catch
+        {
+            // ältere Windows-Version ohne IsWow64Process2
+        }
+        return RuntimeInformation.OSArchitecture;
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWow64Process2(nint process, out ushort processMachine, out ushort nativeMachine);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetCurrentProcess();
 }
 
 /// <summary>Protokoll der Rettung dauerhaft ablegen: das Temp-Verzeichnis der Rettungsumgebung ist nach dem Neustart weg.</summary>

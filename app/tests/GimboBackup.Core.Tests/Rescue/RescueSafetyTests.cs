@@ -1,0 +1,197 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using GimboBackup.Core.Disks;
+using GimboBackup.Core.Repo;
+using GimboBackup.Core.Rescue;
+
+namespace GimboBackup.Core.Tests.Rescue;
+
+/// <summary>Schutz beim Bauen der Rettung: Sicherungsplatten, fremde Ordner, Verknüpfungen, Laufwerksbuchstaben, ARM64.</summary>
+public class RescueSafetyTests
+{
+    private static DiskInfo UsbDisk(int number, long size, params VolumeInfo[] volumes)
+    {
+        var d = new DiskInfo { Number = number, Size = size, Bus = "USB", Model = "USB " + number, Serial = number.ToString() };
+        long offset = 1 << 20;
+        foreach (var v in volumes) d.Partitions.Add(new PartitionInfo { Offset = offset += 1L << 30, Volume = v });
+        return d;
+    }
+
+    [Fact]
+    public void StickLimitIsDecimal()
+    {
+        long wim = 700L << 20;
+        Assert.NotNull(RescueStick.Refusal(new DiskInfo { Number = 1, Size = 320_000_000_000L, Bus = "USB" }, wim)); // kleinste USB-Platte
+        Assert.Null(RescueStick.Refusal(new DiskInfo { Number = 2, Size = 256_000_000_000L, Bus = "USB" }, wim)); // 256-GB-Stick
+    }
+
+    [Fact]
+    public void DiskWithJobTargetIsNeverAStick()
+    {
+        var vol = new VolumeInfo { GuidPath = @"\\?\Volume{aaaa}\", MountPoints = { @"E:\" }, Label = "Sicherung", FileSystem = "NTFS" };
+        var disk = UsbDisk(3, 250_000_000_000L, vol);
+        // Kennung mit oder ohne abschließenden Backslash, Groß-/Kleinschreibung egal
+        Assert.NotNull(RescueStick.BackupRefusal(disk, [@"\\?\VOLUME{AAAA}"], _ => false));
+        Assert.NotNull(RescueStick.BackupRefusal(disk, [@"\\?\Volume{aaaa}\"], _ => false));
+        Assert.Null(RescueStick.BackupRefusal(disk, [@"\\?\Volume{bbbb}\"], _ => false));
+    }
+
+    [Fact]
+    public void DiskWithStoreIsNeverAStick()
+    {
+        var plain = new VolumeInfo { GuidPath = @"\\?\Volume{1111}\", MountPoints = { @"F:\" }, FileSystem = "exFAT" };
+        var backups = new VolumeInfo { GuidPath = @"\\?\Volume{2222}\", MountPoints = { @"G:\" }, FileSystem = "NTFS" };
+        var unformatted = new VolumeInfo { GuidPath = @"\\?\Volume{3333}\" };
+        var checkedRoots = new List<string>();
+        bool HasStore(string root)
+        {
+            checkedRoots.Add(root);
+            return root == backups.GuidPath;
+        }
+        string? why = RescueStick.BackupRefusal(UsbDisk(4, 64L << 30, plain, unformatted, backups), [], HasStore);
+        Assert.NotNull(why);
+        Assert.Contains("G:", why);
+        Assert.DoesNotContain(unformatted.GuidPath, checkedRoots); // ohne Dateisystem nichts zu durchsuchen
+        Assert.Null(RescueStick.BackupRefusal(UsbDisk(5, 64L << 30, plain), [], HasStore));
+    }
+
+    [Fact]
+    public void RefusedDisksAreListedWithReason()
+    {
+        var catalog = new DiskCatalogSnapshot();
+        var stick = new VolumeInfo { GuidPath = @"\\?\Volume{5555}\", MountPoints = { @"H:\" }, FileSystem = "FAT32" };
+        var target = new VolumeInfo { GuidPath = @"\\?\Volume{6666}\", MountPoints = { @"I:\" }, FileSystem = "NTFS" };
+        catalog.Disks.Add(UsbDisk(6, 32L << 30, stick));
+        catalog.Disks.Add(UsbDisk(7, 250_000_000_000L, target));
+        var ok = RescueStick.Candidates(catalog, [target.GuidPath], out var refused, _ => false);
+        Assert.Equal([6], ok.Select(d => d.Number));
+        Assert.Equal(7, Assert.Single(refused).Disk.Number);
+        Assert.Contains("I:", refused[0].Reason);
+    }
+
+    [Fact]
+    public void HasStoreFindsStoresUpToTheSearchDepth()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-hasstore-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Fotos", "2024"));
+            Assert.False(StoreFinder.HasStore(root));
+            Repository.Create(Path.Combine(root, "Ziel", "Gimbo Backup", "Windows-System")).Dispose();
+            Assert.True(StoreFinder.HasStore(root));
+            Assert.False(StoreFinder.HasStore(Path.Combine(root, "fehlt")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void StickLetterAvoidsUsedAndNetworkLetters()
+    {
+        static uint Mask(params char[] letters) => letters.Aggregate(0u, (m, c) => m | (1u << (c - 'A')));
+        Assert.Equal("K:", RescueStick.ChooseLetter(Mask('C', 'D'), []));
+        Assert.Equal("L:", RescueStick.ChooseLetter(Mask('C', 'K'), []));
+        Assert.Equal("M:", RescueStick.ChooseLetter(Mask('C', 'K'), ['l'])); // gespeichertes Netzlaufwerk der normalen Sitzung
+        // K bis W belegt: dann ab J abwärts, X bis Z zuletzt
+        uint middle = Mask([.. Enumerable.Range('C', 'W' - 'C' + 1).Select(i => (char)i)]);
+        Assert.Equal("X:", RescueStick.ChooseLetter(middle, []));
+        Assert.Equal("J:", RescueStick.ChooseLetter(Mask([.. Enumerable.Range('K', 'W' - 'K' + 1).Select(i => (char)i)]), []));
+        Assert.Null(RescueStick.ChooseLetter(Mask([.. Enumerable.Range('C', 24).Select(i => (char)i)]), []));
+        Assert.Null(RescueStick.ChooseLetter(0, [.. Enumerable.Range('D', 23).Select(i => (char)i)])); // nie A bis C
+    }
+
+    [Fact]
+    public void RescueIsRefusedOnArm64()
+    {
+        Assert.NotNull(RescuePlatform.Refusal(Architecture.Arm64));
+        Assert.Null(RescuePlatform.Refusal(Architecture.X64));
+        if (RuntimeInformation.OSArchitecture == Architecture.X64) Assert.Null(RescuePlatform.Unsupported());
+    }
+
+    [Fact]
+    public void SecureFolderSecuresEveryFolderBelowTheBase()
+    {
+        string pd = @"C:\ProgramData";
+        Assert.Equal([@"C:\ProgramData\GimboBackup", @"C:\ProgramData\GimboBackup\Rettung"], SecureFolder.Chain(pd, @"C:\ProgramData\GimboBackup\Rettung"));
+        Assert.Equal([@"c:\programdata\GimboBackup"], SecureFolder.Chain(pd + "\\", @"c:\programdata\GimboBackup\"));
+        Assert.Equal([@"C:\GimboRescue"], SecureFolder.Chain(pd, @"C:\GimboRescue")); // außerhalb: nur der Ordner selbst
+        Assert.Equal([@"C:\ProgramDataX\A"], SecureFolder.Chain(pd, @"C:\ProgramDataX\A"));
+    }
+
+    [Fact]
+    public void OnlyOwnersANormalAccountCannotSetAreTrusted()
+    {
+        var me = new SecurityIdentifier("S-1-5-21-1-2-3-1001");
+        Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), me));
+        Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), me));
+        Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"), me)); // TrustedInstaller
+        Assert.True(SecureFolder.IsTrustedOwner(me, me));
+        Assert.False(SecureFolder.IsTrustedOwner(new SecurityIdentifier("S-1-5-21-1-2-3-1002"), me));
+        Assert.False(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), me));
+        Assert.False(SecureFolder.IsTrustedOwner(null, me));
+    }
+
+    [Fact]
+    public void LinksAreRefusedAndOnlyTheLinkIsDeleted()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-link-" + Guid.NewGuid().ToString("N"));
+        string target = Path.Combine(root, "ziel"), link = Path.Combine(root, "Rettung");
+        try
+        {
+            Directory.CreateDirectory(target);
+            string file = Path.Combine(target, "wichtig.txt");
+            File.WriteAllText(file, "bleibt");
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            if (!MakeJunction(link, target)) return; // ohne mklink (sehr ungewöhnlich) nicht prüfbar
+
+            // Rechte setzen würde dem Ziel folgen: ablehnen, bevor irgendetwas geändert wird
+            Assert.Throws<IOException>(() => SecureFolder.AdminOnly(link));
+            Assert.Throws<IOException>(() => SecureFolder.AdminOnlyBelow(root, Path.Combine(link, "unter")));
+
+            // Löschen entfernt nur die Verknüpfung; im Ziel bleibt alles, auch der Schreibschutz
+            RescueImageBuilder.TryDeleteDir(link);
+            Assert.False(Directory.Exists(link));
+            Assert.True(File.Exists(file));
+            Assert.True(File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly));
+        }
+        finally
+        {
+            try { File.SetAttributes(Path.Combine(target, "wichtig.txt"), FileAttributes.Normal); } catch { }
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    private static bool MakeJunction(string link, string target)
+    {
+        var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        p.WaitForExit(10000);
+        return p.ExitCode == 0 && Directory.Exists(link);
+    }
+
+    [Fact]
+    public void BootEntryHostIsReadFromBcdOutput()
+    {
+        string output = "Windows Boot Loader\r\n-------------------\r\nidentifier              " + RescueNames.BootEntryId + "\r\n"
+                        + @"device                  ramdisk=[d:]\GimboRescue\boot.wim," + RescueNames.RamdiskOptionsId + "\r\n";
+        Assert.Equal("D:", RescueBootEntry.HostLetter(output));
+        Assert.Null(RescueBootEntry.HostLetter("identifier " + RescueNames.BootEntryId));
+    }
+
+    [Fact]
+    public void BootEntryWarnsWhenItsDriveGotBitLocker()
+    {
+        var catalog = new DiskCatalogSnapshot();
+        var c = new VolumeInfo { GuidPath = @"\\?\Volume{c}\", MountPoints = { @"C:\" }, FileSystem = "NTFS", Extents = { new(0, 1 << 20, 100L << 30) } };
+        catalog.Volumes.Add(c);
+        catalog.Disks.Add(new DiskInfo { Number = 0, Bus = "NVMe", Partitions = { new PartitionInfo { Offset = 1 << 20, Length = 100L << 30, Volume = c } } });
+        Assert.NotNull(RescueBootEntry.HostWarning(catalog, "C:", (disk, offset) => disk == 0 && offset == 1 << 20));
+        Assert.Null(RescueBootEntry.HostWarning(catalog, "C:", (_, _) => false));
+        Assert.Null(RescueBootEntry.HostWarning(catalog, null, (_, _) => true));
+        Assert.Null(RescueBootEntry.HostWarning(catalog, "Q:", (_, _) => true)); // Laufwerk nicht da: nichts behaupten
+    }
+}

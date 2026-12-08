@@ -34,6 +34,31 @@ public static partial class RescueBootEntry
 
     private static bool Listed(ToolResult r) => r.Ok && r.Output.Contains(RescueNames.BootEntryId, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Laufwerk („C:“), auf dem das Abbild des vorhandenen Eintrags liegt; null = kein Eintrag oder nicht erkennbar.</summary>
+    public static async Task<string?> HostLetterAsync(CancellationToken ct = default)
+    {
+        var en = await EnumEntryAsync(ct).ConfigureAwait(false);
+        return Listed(en) ? HostLetter(en.Output) : null;
+    }
+
+    /// <summary>Laufwerksbuchstabe aus der Ausgabe von bcdedit („ramdisk=[C:]\GimboRescue\boot.wim,…“).</summary>
+    internal static string? HostLetter(string enumOutput) =>
+        RamdiskPath().Match(enumOutput) is { Success: true } m ? m.Groups[1].Value.ToUpperInvariant() : null;
+
+    /// <summary>
+    /// Warnung zu einem vorhandenen Eintrag: Ist das Laufwerk mit dem Abbild inzwischen mit BitLocker verschlüsselt, kann der
+    /// Startmanager es vor Windows nicht lesen und der Eintrag startet nicht mehr. null = nichts zu melden.
+    /// </summary>
+    public static string? HostWarning(DiskCatalogSnapshot catalog, string? hostLetter, Func<int, long, bool>? isBitLocker = null)
+    {
+        if (hostLetter == null) return null;
+        isBitLocker ??= IsBitLocker;
+        var vol = catalog.Volumes.FirstOrDefault(v => string.Equals(v.Letter, hostLetter, StringComparison.OrdinalIgnoreCase));
+        if (vol == null || catalog.Locate(vol) is not { } loc || !isBitLocker(loc.Disk.Number, loc.Partition.Offset)) return null;
+        return L.T($"Laufwerk {hostLetter} ist inzwischen mit BitLocker verschlüsselt, davon kann die Rettung beim Einschalten nicht starten. Bitte den Starteintrag ausschalten und den Rettungsstick nehmen.",
+                   $"Drive {hostLetter} is now encrypted with BitLocker, so the rescue cannot start from it at startup. Please switch off the boot entry and use the rescue stick.");
+    }
+
     /// <summary>
     /// Laufwerk für das Abbild: unverschlüsseltes NTFS auf einer internen Platte mit genug Platz, das Windows-Laufwerk zuerst.
     /// BitLocker-Laufwerke kann der Startmanager vor Windows nicht lesen. null mit Begründung, wenn keines passt.
@@ -91,6 +116,7 @@ public static partial class RescueBootEntry
     /// <summary>Legt den Eintrag an (ein vorhandener wird ersetzt). Kopiert das Abbild auf <paramref name="host"/>.</summary>
     public static async Task CreateAsync(string wim, RescueBuildStamp stamp, VolumeInfo host, IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct)
     {
+        if (RescuePlatform.Unsupported() is { } arch) throw new IOException(arch);
         string letter = host.Letter ?? throw new ArgumentException("Laufwerksbuchstabe fehlt", nameof(host));
         bool uefi = SystemTools.IsUefi();
         string winload = uefi ? stamp.WinloadEfi : stamp.WinloadExe;
@@ -108,12 +134,14 @@ public static partial class RescueBootEntry
         {
             // Nur Administratoren und SYSTEM dürfen das Abbild ändern (es startet später mit vollen Rechten)
             SecureFolder.AdminOnly(folder);
+            // Ganz leer beginnen und nur neu anlegen (CreateNew): eine Datei, die schon vorher da war, wird nie weiterverwendet
+            SecureFolder.Clear(folder);
             var di = new DirectoryInfo(folder);
             di.Attributes |= FileAttributes.Hidden | FileAttributes.System;
             log.Info(L.T($"Rettungs-Abbild nach {folder} kopieren", $"Copying rescue image to {folder}"));
             // Kopieren 0–90 %, Startmenü eintragen 90–100 % dieses Abschnitts
-            await RescueImageBuilder.CopyWithProgressAsync(wim, Path.Combine(folder, "boot.wim"), (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Copy, d, t, 0, 0.9)), ct).ConfigureAwait(false);
-            File.Copy(sdi, Path.Combine(folder, "boot.sdi"), true);
+            await RescueImageBuilder.CopyWithProgressAsync(wim, Path.Combine(folder, "boot.wim"), (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Copy, d, t, 0, 0.9)), ct, FileMode.CreateNew).ConfigureAwait(false);
+            File.Copy(sdi, Path.Combine(folder, "boot.sdi"), overwrite: false);
 
             progress?.Report(RescueProgress.Part(RunPhase.Commit, 1, 1, 0, 0.9));
             await Bcd(log, ct, "/create", opts, "/d", RescueNames.EntryName, "/device");
@@ -133,14 +161,17 @@ public static partial class RescueBootEntry
             if (ShouldSetMenuTimeout(old))
             {
                 // Erst den alten Wert merken, dann ändern: so geht er auch bei einem Abbruch dazwischen nicht verloren
-                File.WriteAllText(Path.Combine(folder, MenuFile), old?.ToString(CultureInfo.InvariantCulture) ?? "unset");
+                using (var w = new StreamWriter(new FileStream(Path.Combine(folder, MenuFile), FileMode.CreateNew, FileAccess.Write, FileShare.None)))
+                    w.Write(old?.ToString(CultureInfo.InvariantCulture) ?? "unset");
                 await Bcd(log, ct, "/timeout", MenuSeconds.ToString(CultureInfo.InvariantCulture));
             }
             log.Info(L.T($"Starteintrag „{RescueNames.EntryName}“ angelegt (Abbild auf {letter}).", $"Boot entry “{RescueNames.EntryName}” created (image on {letter})."));
         }
         catch
         {
-            await RemoveAsync(log, CancellationToken.None).ConfigureAwait(false);
+            // Aufräumen darf den eigentlichen Fehler nicht verdecken
+            try { await RemoveAsync(log, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception ex) { log.Warn(ex.Message); }
             throw;
         }
     }
@@ -151,8 +182,15 @@ public static partial class RescueBootEntry
         string? folder = null;
         var en = await EnumEntryAsync(ct).ConfigureAwait(false);
         bool listed = Listed(en);
-        if (listed && RamdiskPath().Match(en.Output) is { Success: true } m) folder = m.Groups[1].Value + "\\" + RescueNames.BootFolder;
-        if (listed) await SystemTools.RunAsync("bcdedit.exe", Args("/delete", RescueNames.BootEntryId, "/cleanup"), Timeout, ct).ConfigureAwait(false);
+        if (listed && HostLetter(en.Output) is { } host) folder = host + "\\" + RescueNames.BootFolder;
+        if (listed)
+        {
+            var del = await SystemTools.RunAsync("bcdedit.exe", Args("/delete", RescueNames.BootEntryId, "/cleanup"), Timeout, ct).ConfigureAwait(false);
+            // Scheitert das Löschen, bleibt alles, wie es ist: ohne Abbild und mit zurückgestellter Wartezeit wäre der Eintrag
+            // sonst kaputt, und gemeldet würde „entfernt“. Gilt nur, wenn er danach wirklich noch gelistet ist.
+            if (!del.Ok && Listed(await EnumEntryAsync(ct).ConfigureAwait(false)))
+                throw new IOException(L.T($"Der Starteintrag ließ sich nicht entfernen: {del.Tail(2)}", $"The boot entry could not be removed: {del.Tail(2)}"));
+        }
         await SystemTools.RunAsync("bcdedit.exe", Args("/delete", RescueNames.RamdiskOptionsId), Timeout, ct).ConfigureAwait(false);
 
         // Ordner auch ohne Eintrag aufräumen (etwa nach einem abgebrochenen Anlegen)
@@ -171,7 +209,11 @@ public static partial class RescueBootEntry
         foreach (var f in folders)
         {
             string menu = Path.Combine(f, MenuFile);
-            if (File.Exists(menu))
+            // Eine Verknüpfung statt des eigenen Ordners: nichts daraus lesen, nur die Verknüpfung entfernen
+            bool link;
+            try { link = (File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0; }
+            catch { link = true; }
+            if (!link && File.Exists(menu))
             {
                 string old = File.ReadAllText(menu).Trim();
                 int? now = await MenuTimeoutAsync(ct).ConfigureAwait(false);
