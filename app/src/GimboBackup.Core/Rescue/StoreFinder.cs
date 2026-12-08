@@ -82,6 +82,19 @@ public static partial class StoreFinder
         return list;
     }
 
+    /// <summary>Liegt in diesem Ordner (etwa der Wurzel eines Volumes) bis in die übliche Suchtiefe ein Sicherungsspeicher? Hört beim ersten auf.</summary>
+    public static bool HasStore(string folder, CancellationToken ct = default)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bool found = false;
+        Scan(folder, 0, _ =>
+        {
+            found = true;
+            stop.Cancel();
+        }, stop.Token);
+        return found;
+    }
+
     private static void Scan(string dir, int depth, Action<string> hit, CancellationToken ct)
     {
         if (ct.IsCancellationRequested) return;

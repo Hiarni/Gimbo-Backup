@@ -14,7 +14,16 @@ public sealed record RescueState(bool BootEntry, bool WinReAvailable, string Win
 
     /// <summary>Kennung des eingebetteten Rettungswerkzeugs (SHA-256), null = unbekannt. Ändert sich mit jedem Update des Werkzeugs.</summary>
     public string? Tool { get; init; }
+
+    /// <summary>Warum dieser PC keine Rettung bauen kann (etwa ARM-Prozessor); null = er kann.</summary>
+    public string? Unsupported { get; init; }
+
+    /// <summary>Warnung zum vorhandenen Starteintrag (etwa: sein Laufwerk ist inzwischen mit BitLocker verschlüsselt); null = keine.</summary>
+    public string? BootWarning { get; init; }
 }
+
+/// <summary>Sticks zur Auswahl und, mit Grund, die USB-Platten, die wegen Sicherungen darauf nicht angeboten werden.</summary>
+public sealed record RescueStickList(IReadOnlyList<RescueStickChoice> Sticks, IReadOnlyList<string> Refused);
 
 /// <summary>
 /// Ein USB-Stick zur Auswahl. Merkt sich die Platte (Nummer, Größe, Modell, Seriennummer), damit genau dieser Stick gelöscht
@@ -51,8 +60,11 @@ public interface IRescueBuilder
 {
     Task<RescueState> StateAsync();
 
-    /// <summary>USB-Sticks, die als Rettungsstick in Frage kommen (aus der Plattenliste, mit Kennung der Platte).</summary>
-    Task<IReadOnlyList<RescueStickChoice>> SticksAsync();
+    /// <summary>
+    /// USB-Sticks, die als Rettungsstick in Frage kommen (aus der Plattenliste, mit Kennung der Platte). Platten mit dem Ziel einer
+    /// Aufgabe oder einem Sicherungsspeicher sind nie dabei, sondern mit Grund in <see cref="RescueStickList.Refused"/>.
+    /// </summary>
+    Task<RescueStickList> SticksAsync();
 
     Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct);
 
@@ -66,8 +78,8 @@ public sealed class DemoRescue : IRescueBuilder
 
     public Task<RescueState> StateAsync() => Task.FromResult(new RescueState(_boot, true, L.T("Windows-Wiederherstellungsumgebung gefunden (Windows 11 25H2)", "Windows recovery environment found (Windows 11 25H2)")) { Source = "demo" });
 
-    public Task<IReadOnlyList<RescueStickChoice>> SticksAsync() => Task.FromResult<IReadOnlyList<RescueStickChoice>>(
-        [new RescueStickChoice(new DiskIdentity(4, 64L << 30, "SanDisk Ultra 64GB", "0401123456789", DiskStyle.Mbr, Guid.Empty, 0x1234ABCD), "G:", "USB-STICK")]);
+    public Task<RescueStickList> SticksAsync() => Task.FromResult(new RescueStickList(
+        [new RescueStickChoice(new DiskIdentity(4, 64L << 30, "SanDisk Ultra 64GB", "0401123456789", DiskStyle.Mbr, Guid.Empty, 0x1234ABCD), "G:", "USB-STICK")], []));
 
     public async Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct)
     {
@@ -107,10 +119,18 @@ public sealed class RealRescue : IRescueBuilder
     {
         var winre = await Task.Run(() => WinRe.Locate());
         bool entry = Environment.IsPrivilegedProcess && await RescueBootEntry.ExistsAsync();
+        string? host = entry ? await RescueBootEntry.HostLetterAsync() : null;
         string? source = null;
         try { if (winre.WimPath != null) source = winre.Size + "@" + File.GetLastWriteTimeUtc(winre.WimPath).Ticks; } catch { }
         string? tool = await Task.Run(() => ToolStamp.Value);
-        return new RescueState(entry, winre.Found, winre.Note) { Source = source, Tool = tool };
+        // BitLocker kann nach dem Anlegen eingeschaltet worden sein: dann startet der Eintrag nicht mehr
+        string? warning = null;
+        if (host != null)
+        {
+            try { warning = await Task.Run(() => RescueBootEntry.HostWarning(DiskCatalog.Read(), host)); }
+            catch { }
+        }
+        return new RescueState(entry, winre.Found, winre.Note) { Source = source, Tool = tool, Unsupported = RescuePlatform.Unsupported(), BootWarning = warning };
     }
 
     /// <summary>SHA-256 des eingebetteten Rettungswerkzeugs: einmal je Programmstart berechnet.</summary>
@@ -127,15 +147,54 @@ public sealed class RealRescue : IRescueBuilder
         }
     });
 
-    public async Task<IReadOnlyList<RescueStickChoice>> SticksAsync()
+    public async Task<RescueStickList> SticksAsync()
     {
-        var catalog = await Task.Run(DiskCatalog.Read);
-        return RescueStick.Candidates(catalog).Select(RescueStickChoice.From).ToList();
+        return await Task.Run(() =>
+        {
+            var catalog = DiskCatalog.Read();
+            var sticks = RescueStick.Candidates(catalog, JobVolumes(), out var refused);
+            return new RescueStickList(sticks.Select(RescueStickChoice.From).ToList(),
+                refused.Select(r => $"{RescueStickChoice.From(r.Disk).ConfirmText}: {r.Reason}").ToList());
+        });
+    }
+
+    /// <summary>
+    /// Volume-Kennungen („\\?\Volume{…}\“) der Ziele aller Aufgaben: Abbild-Ziele und Ziele des Ordner-Abgleichs, gemerkt oder
+    /// über den Laufwerksbuchstaben ermittelt. Platten damit werden nie als Rettungsstick gelöscht.
+    /// </summary>
+    private static List<string> JobVolumes()
+    {
+        var ids = new List<string>();
+        void Add(string target, string? volumeId)
+        {
+            if (!string.IsNullOrEmpty(volumeId)) ids.Add(volumeId);
+            try
+            {
+                string path = JobPaths.Resolve(target, volumeId);
+                if (path.Length == 0 || path.StartsWith(@"\\", StringComparison.Ordinal)) return;
+                string? root = Path.GetPathRoot(Path.GetFullPath(path));
+                if (!string.IsNullOrEmpty(root) && RealMachine.VolumeId(root) is { } id) ids.Add(id);
+            }
+            catch
+            {
+                // Ziel gerade nicht erreichbar: dann zählt nur die gemerkte Kennung (und die Suche nach Sicherungsspeichern)
+            }
+        }
+        IEnumerable<BackupJob> jobs;
+        try { jobs = JobStore.Load(); }
+        catch { jobs = []; }
+        foreach (var job in jobs)
+        {
+            if (job.Kind == JobKind.Image) Add(job.Image.Target, job.Image.TargetVolumeId);
+            else foreach (var p in job.Sync.Pairs) Add(p.Target, p.TargetVolumeId);
+        }
+        return ids;
     }
 
     public async Task<RunResult> SetBootEntryAsync(bool enabled, IProgress<RunProgress> progress, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) return RunResult.Failed(L.T("Dafür braucht Gimbo Backup Administratorrechte.", "This needs administrator rights."));
+        if (enabled && RescuePlatform.Unsupported() is { } arch) return RunResult.Failed(arch);
         await _gate.WaitAsync(ct);
         using var log = new RescueBuildLog(_builder.WorkDir);
         try
@@ -168,6 +227,7 @@ public sealed class RealRescue : IRescueBuilder
     public async Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) return RunResult.Failed(L.T("Dafür braucht Gimbo Backup Administratorrechte.", "This needs administrator rights."));
+        if (RescuePlatform.Unsupported() is { } arch) return RunResult.Failed(arch);
         await _gate.WaitAsync(ct);
         using var log = new RescueBuildLog(_builder.WorkDir);
         try
@@ -179,8 +239,10 @@ public sealed class RealRescue : IRescueBuilder
                 return RunResult.Failed(L.T("Der Stick wurde nicht gefunden oder gewechselt. Ist er noch eingesteckt? Bitte ihn in der Liste neu wählen.",
                                             "The stick was not found or has changed. Is it still plugged in? Please choose it again in the list."));
             if (RescueStick.Refusal(disk, WinRe.Locate(catalog).Size) is { } why) return RunResult.Failed(why);
+            var jobVolumes = await Task.Run(JobVolumes, ct);
+            if (await Task.Run(() => RescueStick.BackupRefusal(disk, jobVolumes), ct) is { } backup) return RunResult.Failed(backup);
             var stamp = await BuildAsync(Range(progress, 0, 0.5), log, ct);
-            string letter = await RescueStick.CreateAsync(stick.Disk, _builder.WimPath, stamp, Range(progress, 0.5, 1), log, ct);
+            string letter = await RescueStick.CreateAsync(stick.Disk, _builder.WimPath, stamp, jobVolumes, Range(progress, 0.5, 1), log, ct);
             return new RunResult(RunOutcome.Success, L.T($"Rettungsstick {letter} erstellt und geprüft.", $"Rescue stick {letter} created and verified."));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -205,7 +267,7 @@ public sealed class RealRescue : IRescueBuilder
     {
         using var s = typeof(RealRescue).Assembly.GetManifestResourceStream(RescueNames.ToolExe)
                       ?? throw new InvalidOperationException(L.T("Das Rettungswerkzeug fehlt in diesem Build von Gimbo Backup.", "The rescue tool is missing in this build of Gimbo Backup."));
-        SecureFolder.AdminOnly(_builder.WorkDir);
+        RescueImageBuilder.SecureWorkDir(_builder.WorkDir);
         string path = Path.Combine(_builder.WorkDir, RescueNames.ToolExe);
         using var ms = new MemoryStream();
         s.CopyTo(ms);
@@ -282,7 +344,7 @@ internal sealed class RescueBuildLog : IRunLog, IDisposable
     {
         try
         {
-            SecureFolder.AdminOnly(dir);
+            RescueImageBuilder.SecureWorkDir(dir);
             _w = new StreamWriter(Path.Combine(dir, "rettung.log"), append: false) { AutoFlush = true };
         }
         catch
