@@ -18,7 +18,7 @@
     -->
     <UserControl.Resources>
         <!--  Eine mittige Spalte: schmal füllt sie das Fenster, auf Breitbild bleibt sie lesbar breit und mittig  -->
-        <sys:Double x:Key="ColumnWidth">1000</sys:Double>
+        <StaticResource x:Key="ColumnWidth" ResourceKey="PageNarrow" />
         <Style x:Key="Column" TargetType="StackPanel">
             <Setter Property="MaxWidth" Value="{StaticResource ColumnWidth}" />
             <Setter Property="Margin" Value="0,4,12,24" />

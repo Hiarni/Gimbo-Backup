@@ -10,7 +10,7 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <DockPanel Margin="0,0,24,20">
+    <DockPanel MaxWidth="{StaticResource PageMedium}" Margin="0,0,24,20">
         <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Was gesichert wird, wohin und wann. Abbilder für Systeme und Laufwerke, Abgleich für Ordner.', 'What is backed up, where and when. Images for systems and drives, sync for folders.'}" Symbol="TaskListLtr24" Title="{l:T 'Aufgaben', 'Tasks'}" Tone="Accent">
             <ui:Button Appearance="Primary" Command="{Binding NewJobCommand}" Content="{l:T 'Neue Aufgabe', 'New task'}" Icon="{ui:SymbolIcon Add24}" />
         </c:UiPageHeader>

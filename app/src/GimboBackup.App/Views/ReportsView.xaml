@@ -10,7 +10,7 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <DockPanel MaxWidth="1480" Margin="0,0,24,20">
+    <DockPanel MaxWidth="{StaticResource PageMedium}" Margin="0,0,24,20">
         <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde. Doppelklick öffnet den Bericht.', 'After every run: what was new, replaced, moved and deleted. Double-click opens the report.'}" Symbol="DocumentBulletList24" Title="{l:T 'Berichte', 'Reports'}" Tone="Accent">
             <StackPanel Orientation="Horizontal">
                 <Border Margin="0,0,10,0" Padding="2" VerticalAlignment="Center" Style="{StaticResource Inset}">

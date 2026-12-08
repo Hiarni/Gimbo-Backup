@@ -11,7 +11,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
     <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,24,20" MaxWidth="1480" HorizontalAlignment="Stretch">
+        <StackPanel Margin="0,0,24,20" MaxWidth="{StaticResource PageWide}" HorizontalAlignment="Stretch">
             <c:UiPageHeader Subtitle="{l:T 'Ist alles gesichert? Hier siehst du es auf einen Blick.', 'Is everything backed up? See it at a glance.'}" Symbol="Home24" Title="{l:T 'Übersicht', 'Overview'}" Tone="Accent">
                 <StackPanel Orientation="Horizontal">
                     <ui:Button Margin="0,0,8,0" Command="{Binding RunAllCommand}" CommandParameter="manual" Content="{l:T 'Alle jetzt sichern', 'Back up all now'}" Icon="{ui:SymbolIcon Play24}" Visibility="{Binding HasJobs, Converter={StaticResource Vis}}" />

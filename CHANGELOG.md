@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.4
+
+- Aufgeräumt auf großen Bildschirmen: Im maximierten Fenster ziehen sich Aufgaben, Berichte, Verlauf, Zurückholen und Rettung nicht mehr über die ganze Breite, sondern stehen wie Übersicht und Einstellungen in einer mittigen Spalte (wie in den anderen Gimbo-Programmen)
+
 ## 1.1.3
 
 - Rettung für mehrere PCs: Liegen Sicherungen mehrerer PCs auf einer Platte, zeigt die Rettung bei jeder den Namen des PCs und das Datum des neuesten Stands, auch in der Standliste und der Zusammenfassung vor dem Zurückschreiben. Bei verschlüsselten Sicherungen erscheint der PC erst nach dem Kennwort

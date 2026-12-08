@@ -12,7 +12,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,24,20">
+        <StackPanel MaxWidth="{StaticResource PageNarrow}" Margin="0,0,24,20">
             <c:UiPageHeader Subtitle="{l:T 'Damit du Windows auch dann zurückholen kannst, wenn es nicht mehr startet oder die Platte getauscht ist.', 'So you can restore Windows even if it no longer starts or the disk has been replaced.'}" Symbol="UsbStick24" Title="{l:T 'Rettung', 'Rescue'}" Tone="Accent" />
 
             <!-- So funktioniert es -->

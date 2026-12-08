@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.4
+
+- Tidier on large screens: in a maximized window, Tasks, Reports, History, Restore and Rescue no longer stretch across the full width but sit in a centered column like Overview and Settings (as in the other Gimbo apps)
+
 ## 1.1.3
 
 - Rescue for several PCs: when backups of several PCs are on one disk, the rescue shows each one's PC name and the date of its latest restore point, also in the restore point list and in the summary before writing back. For encrypted backups the PC appears only after the password

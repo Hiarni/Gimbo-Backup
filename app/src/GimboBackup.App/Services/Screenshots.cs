@@ -125,6 +125,14 @@ internal static class Screenshots
             win.Height = 1000;
             await Task.Delay(700);
             App.Save(win, F("einstellungen-breit.png"));
+            // alle anderen Seiten im Breitbild: Inhalt bleibt in seiner Spalte und mittig
+            foreach (var (page, name) in new[] { ("overview", "uebersicht"), ("jobs", "aufgaben"), ("history", "verlauf"), ("reports", "berichte"), ("restore", "zurueckholen"), ("rescue", "rettung") })
+            {
+                win.ShowPage(page);
+                await Task.Delay(700);
+                App.Save(win, F(name + "-breit.png"));
+            }
+            win.ShowPage("settings");
             win.Width = 1000;
             win.Height = 800;
             await Task.Delay(700);

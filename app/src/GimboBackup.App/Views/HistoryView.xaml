@@ -10,7 +10,7 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <DockPanel Margin="0,0,24,20">
+    <DockPanel MaxWidth="{StaticResource PageWide}" Margin="0,0,24,20">
         <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Alle Läufe, neueste oben. Doppelklick öffnet den Bericht, sonst das Protokoll.', 'All runs, latest first. Double-click opens the report, otherwise the log.'}" Symbol="History24" Title="{l:T 'Verlauf', 'History'}" Tone="Accent">
             <StackPanel Orientation="Horizontal">
                 <Border Margin="0,0,10,0" Padding="2" VerticalAlignment="Center" Style="{StaticResource Inset}">

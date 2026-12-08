@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="clr-namespace:GimboBackup.App.Controls"
     xmlns:local="clr-namespace:GimboBackup.App"
+    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
@@ -14,6 +15,15 @@
                 <c:UiStyles />
                 <ResourceDictionary Source="Controls/Visuals.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!--
+                Höchstbreiten der Seiten wie in allen Gimbo-Apps: im schmalen Fenster füllt der Inhalt die Breite, auf Breitbild
+                wächst er nur bis hierhin und bleibt mittig. Narrow: Einstellungen und Rettung, Medium: Liste mit Details daneben
+                (Aufgaben, Berichte), Wide: Übersicht, Verlauf, Zurückholen.
+            -->
+            <sys:Double x:Key="PageNarrow">1000</sys:Double>
+            <sys:Double x:Key="PageMedium">1280</sys:Double>
+            <sys:Double x:Key="PageWide">1480</sys:Double>
 
             <local:BoolVisConverter x:Key="Vis" />
             <local:BoolVisConverter x:Key="NotVis" Invert="True" />

@@ -10,7 +10,7 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <DockPanel Margin="0,0,24,20">
+    <DockPanel MaxWidth="{StaticResource PageWide}" Margin="0,0,24,20">
         <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Einzelne Dateien herausholen, ein Laufwerk zurücksetzen oder ältere Fassungen deiner Ordner öffnen.', 'Get single files back, reset a drive or open older versions of your folders.'}" Symbol="ArrowCounterclockwise24" Title="{l:T 'Zurückholen', 'Restore'}" Tone="Accent">
             <ui:Button Command="{Binding UnmountAllCommand}" Content="{l:T 'Eingebundene trennen', 'Detach mounted'}" Icon="{ui:SymbolIcon PlugDisconnected24}" ToolTip="{l:T 'Alle zum Durchsuchen eingebundenen Sicherungen wieder trennen', 'Detach all backups mounted for browsing'}" />
         </c:UiPageHeader>
