@@ -15,6 +15,9 @@ public enum ScanFlags : byte
     InScope = 16,
     /// <summary>Zwei Einträge unterscheiden sich nur in der Groß-/Kleinschreibung (Ordner mit Unterscheidung): nicht anfassen.</summary>
     CaseDuplicate = 32,
+    /// <summary>Nur im Zwei-Wege-Stand: die gemerkte Schreibweise ist nicht bestätigt (beide Seiten schrieben den Namen anders,
+    /// z. B. beim ersten Lauf) – daran lässt sich nicht erkennen, welche Seite umbenannt hat.</summary>
+    NameUnconfirmed = 64,
 }
 
 /// <summary>Ein erfasster Eintrag. Kompakt (Struktur, nur der Name als Text), damit auch Millionen Dateien wenig Speicher brauchen.</summary>

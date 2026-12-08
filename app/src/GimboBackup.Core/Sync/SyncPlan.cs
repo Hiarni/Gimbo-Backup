@@ -273,6 +273,12 @@ internal struct StateRecord
     public bool IsDirectory;
     public int Action;
 
+    /// <summary>Schreibweise nicht bestätigt (siehe <see cref="ScanFlags.NameUnconfirmed"/>).</summary>
+    public bool NameUnconfirmed;
+    /// <summary>Umbenennung (Schreibweise), an der <see cref="Name"/> hängt (-1 = keine); scheitert sie, gilt <see cref="OldName"/>.</summary>
+    public int NameAction;
+    public string? OldName;
+
     public bool NewExists;
     public long NewSize;
     public long NewLeft;

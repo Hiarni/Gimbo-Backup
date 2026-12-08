@@ -351,6 +351,158 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Equal(2, VersionFiles(Dst).Count);
     }
 
+    [Fact]
+    public void ShellRecycler_NameEndingInDotOrSpace_NotRecyclable()
+    {
+        var rec = new ShellRecycler();
+        Assert.False(rec.CanRecycle(P(Base, "probe\\name.")));
+        Assert.False(rec.CanRecycle(P(Base, "probe\\name ")));
+        Assert.False(rec.CanRecycle(P(Base, "ordner \\a.txt")));
+        Assert.False(rec.CanRecycle(P(Base, "ordner.\\a.txt")));
+    }
+
+    [Fact]
+    public async Task TargetChangedDuringCopy_IsNotOverwritten()
+    {
+        Write(Src, "a.txt", "neu aus der quelle", T0.AddHours(2));
+        Write(Dst, "a.txt", "alt", T0);
+        string target = P(Dst, "a.txt");
+        int calls = 0;
+        var job = Job(SyncMode.Mirror);
+        // zweite eigene Meldung für die Zieldatei kommt direkt vor dem Einsetzen: jetzt speichert der Benutzer dort
+        var r = await Engine().RunAsync(job, null, new SyncRunOptions
+        {
+            Log = Log,
+            OwnWrite = p =>
+            {
+                if (!string.Equals(p, target, StringComparison.OrdinalIgnoreCase) || ++calls != 2) return;
+                Write(Dst, "a.txt", "gerade gespeichert", T0.AddHours(3));
+            },
+        });
+        Assert.Equal(2, calls);
+        Assert.Equal("gerade gespeichert", Read(Dst, "a.txt"));
+        Assert.Equal(1, r.Skipped);
+        Assert.Empty(VersionFiles(Dst));
+        Assert.DoesNotContain(Directory.GetFiles(Dst), f => f.EndsWith(SyncPaths.TempSuffix));
+    }
+
+    [Fact]
+    public async Task RecycleBin_PlacingFails_OldVersionComesBack()
+    {
+        Write(Src, "a.txt", "neu", T0.AddHours(2));
+        Write(Dst, "a.txt", "alt", T0);
+        var job = Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.RecycleBin);
+        var locking = new LockingRecycler(P(Base, "papierkorb"));
+        try
+        {
+            var r = await RunAsync(job, Engine(locking));
+            Assert.Equal(1, r.Failed);
+        }
+        finally
+        {
+            locking.Dispose();
+        }
+        Assert.Equal("alt", Read(Dst, "a.txt")); // das Ziel fehlt nie
+        var r2 = await RunAsync(job, Engine(new FakeRecycler(P(Base, "papierkorb"))));
+        Assert.Equal(RunOutcome.Success, r2.Outcome);
+        Assert.Equal("neu", Read(Dst, "a.txt"));
+        Assert.Equal(["a.txt"], Files(Dst));
+    }
+
+    [Fact]
+    public void VersionCleanup_SharedFolder_OnlyOwningJobCleans()
+    {
+        string root = P(Base, "gemeinsam");
+        var now = new DateTime(2025, 6, 1, 12, 0, 0);
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+        Write(root, $"x {now.AddDays(-20):yyyy-MM-dd HHmmss}.txt", "alt");
+        SyncVersions.WriteMarker(root, a);
+        // eine andere Aufgabe mit kürzerer Aufbewahrung räumt dort nicht auf
+        Assert.Equal(0, SyncVersions.Cleanup(root, keepDays: 7, keepCount: 0, nowLocal: now, jobId: b).FilesRemoved);
+        Assert.Single(Files(root), f => f.StartsWith("x "));
+        // Unterordner mit eigener Merkdatei (z. B. „left“ einer Zwei-Wege-Aufgabe) gehört nicht dazu
+        string sub = P(root, "left");
+        Write(sub, $"y {now.AddDays(-20):yyyy-MM-dd HHmmss}.txt", "alt");
+        SyncVersions.WriteMarker(sub, b);
+        Assert.Equal(1, SyncVersions.Cleanup(root, keepDays: 7, keepCount: 0, nowLocal: now, jobId: a).FilesRemoved);
+        Assert.True(Exists(sub, $"y {now.AddDays(-20):yyyy-MM-dd HHmmss}.txt"));
+
+        // ältere Merkdatei ohne Aufgabe: die erste Aufgabe übernimmt den Ordner
+        string legacy = P(Base, "alt-merkdatei");
+        Write(legacy, $"z {now.AddDays(-20):yyyy-MM-dd HHmmss}.txt", "alt");
+        SyncVersions.WriteMarker(legacy);
+        Assert.Equal(0, SyncVersions.Cleanup(legacy, keepDays: 30, keepCount: 0, nowLocal: now, jobId: a).FilesRemoved);
+        Assert.Equal(a, SyncVersions.MarkerJob(legacy));
+        Assert.Equal(0, SyncVersions.Cleanup(legacy, keepDays: 7, keepCount: 0, nowLocal: now, jobId: b).FilesRemoved);
+    }
+
+    [Fact]
+    public async Task SourceInsideTargetViaJunction_IsExcluded()
+    {
+        // Quelle ist eine Verknüpfung auf einen Unterordner des Ziels: nach dem Pfadtext nicht verschachtelt
+        Write(Dst, "sub\\wichtig.txt", "nicht löschen");
+        string link = P(Base, "verknuepfung");
+        var psi = new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{P(Dst, "sub")}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using (var proc = Process.Start(psi)!)
+        {
+            proc.WaitForExit(10000);
+            Assert.Equal(0, proc.ExitCode);
+        }
+        try
+        {
+            var job = Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0);
+            job.Sync!.Pairs[0].Source = link;
+            var r = await RunAsync(job, confirm: true);
+            Assert.NotEqual(RunOutcome.Failed, r.Outcome);
+            Assert.True(Exists(Dst, "sub\\wichtig.txt"));
+            Assert.Equal("nicht löschen", Read(Dst, "wichtig.txt")); // Inhalt der Quelle kam ins Ziel
+
+            // Zwei-Wege: abgelehnt
+            var two = Job(SyncMode.TwoWay);
+            two.Sync!.Pairs[0].Source = link;
+            var plan = await Engine().PlanAsync(two, Log);
+            Assert.True(plan.Pairs[0].InvalidPair);
+        }
+        finally
+        {
+            Directory.Delete(link); // nur die Verknüpfung
+        }
+    }
+
+    /// <summary>Legt in den Papierkorb und sperrt danach die fertige Zwischendatei, damit das Einsetzen scheitert.</summary>
+    private sealed class LockingRecycler(string bin) : IRecycler, IDisposable
+    {
+        private readonly List<FileStream> _locks = new();
+
+        public bool CanRecycle(string fullPath) => true;
+
+        public bool[] Recycle(IReadOnlyList<string> fullPaths)
+        {
+            Directory.CreateDirectory(bin);
+            var r = new bool[fullPaths.Count];
+            for (int i = 0; i < fullPaths.Count; i++)
+            {
+                string p = fullPaths[i];
+                File.Move(SyncPaths.Long(p), Path.Combine(bin, Guid.NewGuid().ToString("N") + "_" + Path.GetFileName(p)));
+                string tmp = Path.Combine(Path.GetDirectoryName(p)!, SyncPaths.TempNameFor(Path.GetFileName(p)));
+                _locks.Add(new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None));
+                r[i] = true;
+            }
+            return r;
+        }
+
+        public void Dispose()
+        {
+            foreach (var l in _locks) l.Dispose();
+        }
+    }
+
     private sealed class SyncProgressProbe : IProgress<RunProgress>
     {
         private long _max;

@@ -177,6 +177,66 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public async Task CaseDiffersFromTheStart_IsNeverRenamedLater()
+    {
+        // niemand hat umbenannt: die Seiten schreiben den Namen nur von Anfang an verschieden
+        Write(Src, "Foto.JPG", "x");
+        Write(Dst, "foto.jpg", "x");
+        var job = TwoWay();
+        await RunAsync(job);
+        var r = await RunAsync(job);
+        Assert.Equal(0, r.Renamed);
+        Assert.Equal("Foto.JPG", Path.GetFileName(Directory.GetFiles(Src).Single()));
+        Assert.Equal("foto.jpg", Path.GetFileName(Directory.GetFiles(Dst).Single()));
+    }
+
+    [Fact]
+    public async Task FailedCaseRename_UserRenameIsKept()
+    {
+        Write(Src, "Foto.JPG", "x");
+        var job = TwoWay();
+        await RunAsync(job);
+        File.Move(P(Dst, "Foto.JPG"), P(Dst, "foto.jpg"));
+        // links ist die Datei offen: Angleichen scheitert
+        using (new FileStream(P(Src, "Foto.JPG"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var r = await RunAsync(job);
+            Assert.Equal(1, r.Failed);
+        }
+        // nächster Lauf: die Umbenennung des Benutzers wird übernommen, nicht rückgängig gemacht
+        var r2 = await RunAsync(job);
+        Assert.Equal(1, r2.Renamed);
+        Assert.Equal("foto.jpg", Path.GetFileName(Directory.GetFiles(Src).Single()));
+        Assert.Equal("foto.jpg", Path.GetFileName(Directory.GetFiles(Dst).Single()));
+    }
+
+    [Fact]
+    public async Task StateWithBrokenLengthPrefix_IsTreatedAsDamaged()
+    {
+        Write(Src, "a.txt", "a");
+        var job = TwoWay();
+        await RunAsync(job);
+        File.Delete(P(Src, "a.txt"));
+        string state = SyncState.PathFor(StateDir, job.Id, 0);
+        using (var fs = new FileStream(state, FileMode.Create))
+        {
+            using (var w = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                w.Write(0x53534247u); // Kennung
+                w.Write(1);           // Fassung
+            }
+            using var z = new System.IO.Compression.BrotliStream(fs, System.IO.Compression.CompressionLevel.Fastest);
+            z.Write([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]); // Längenpräfix ohne Ende
+        }
+        File.Delete(state + ".bak");
+        Assert.Null(SyncState.Load(state, "x", "y", Log, out bool damaged));
+        Assert.True(damaged);
+        var r = await RunAsync(job);
+        Assert.NotEqual(RunOutcome.Failed, r.Outcome);
+        Assert.True(Exists(Src, "a.txt")); // nur vereinigt: zurückkopiert statt rechts gelöscht
+    }
+
+    [Fact]
     public async Task FailedActions_AreRetriedNextRun_StateKeepsOld()
     {
         Write(Src, "a.txt", "a");

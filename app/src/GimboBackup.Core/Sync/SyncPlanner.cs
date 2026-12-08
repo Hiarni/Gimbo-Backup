@@ -127,7 +127,10 @@ public static class SyncPlanner
                 ref readonly var a = ref source[i];
                 ref readonly var b = ref target[j];
                 const ScanFlags skip = ScanFlags.Link | ScanFlags.Unreadable | ScanFlags.Pruned | ScanFlags.CaseDuplicate;
-                if (!a.Has(skip) && !b.Has(skip) && (filter == null || (!filter.ExcludedByAttributes(a) && !filter.ExcludedByAttributes(b))))
+                // Größe/Alter erst ausschließen, wenn beide Seiten außerhalb liegen (eher ein Kandidat zu viel als ein Paar, das
+                // der Planer vergleicht, ohne dass sein Inhalt geprüft wurde)
+                if (!a.Has(skip) && !b.Has(skip) && (filter == null || (!filter.ExcludedByFlags(a) && !filter.ExcludedByFlags(b)
+                    && !(filter.ExcludedBySizeOrAge(a) && filter.ExcludedBySizeOrAge(b)))))
                 {
                     if (a.IsDirectory && b.IsDirectory) stack.Push((i, j));
                     else if (!a.IsDirectory && !b.IsDirectory && a.Size == b.Size && a.Size > 0) result.Add((i, j));
@@ -153,6 +156,9 @@ public static class SyncPlanner
         private readonly List<StateRecord>? _records;
         private readonly bool _content;
         private readonly bool _hourL, _hourR, _hourLR;
+
+        // Dateien je Seite, die der Abgleich wirklich behandelt (Bezug der Sicherheitsbremse)
+        private long _srcFiles, _dstFiles;
 
         public Run(SyncPlan plan, SyncSettings settings, SyncPlanInput input)
         {
@@ -216,6 +222,8 @@ public static class SyncPlanner
                 }
                 else if (!s.IsDirectory && !d.IsDirectory)
                 {
+                    _srcFiles++;
+                    _dstFiles++;
                     CompareOneWay(si, di, depth);
                 }
                 else if (!mirror)
@@ -225,6 +233,7 @@ public static class SyncPlanner
                 else if (!s.IsDirectory)
                 {
                     // Datei ersetzt Ordner: Ordnerinhalt löschen, Ordner entfernen, dann Datei kopieren
+                    _srcFiles++;
                     stack.Push((-1, di, depth));
                     Add(new SyncAction { Kind = SyncActionKind.DeleteDir, To = di, From = -1, IsDirectory = true, Depth = depth });
                     Add(new SyncAction { Kind = SyncActionKind.Copy, From = si, To = -1, Bytes = s.Size, Depth = depth, Flags = SyncActionFlags.ReplacesFolder });
@@ -232,6 +241,7 @@ public static class SyncPlanner
                 else
                 {
                     // Ordner ersetzt Datei: die Datei muss weg, bevor der Ordner angelegt wird – nie als Verschiebung verwenden
+                    _dstFiles++;
                     AddDelete(di, depth, SyncDirection.LeftToRight, flags: SyncActionFlags.ReplacedByFolder);
                     Add(new SyncAction { Kind = SyncActionKind.CreateDir, From = si, To = -1, IsDirectory = true, Depth = depth });
                     stack.Push((si, -1, depth));
@@ -249,13 +259,15 @@ public static class SyncPlanner
                 }
                 else
                 {
+                    _srcFiles++;
                     AddCopy(si, depth, SyncDirection.LeftToRight);
                 }
                 return;
             }
 
-            if (!mirror) return; // Aktualisieren löscht nie
             ref readonly var t = ref _dst[di];
+            if (!t.IsDirectory) _dstFiles++;
+            if (!mirror) return; // Aktualisieren löscht nie
             if (t.IsDirectory)
             {
                 stack.Push((-1, di, depth));
@@ -308,7 +320,7 @@ public static class SyncPlanner
         public void WalkTwoWay()
         {
             var records = _records!;
-            records.Add(new StateRecord { Parent = -1, Name = "", IsDirectory = true, Action = -1, NewExists = true, OldExists = true, OldIsDirectory = true });
+            records.Add(new StateRecord { Parent = -1, Name = "", IsDirectory = true, Action = -1, NameAction = -1, NewExists = true, OldExists = true, OldIsDirectory = true });
             var stack = new Stack<(int L, int R, int S, int Rec, short Depth)>();
             stack.Push((0, 0, _state != null ? 0 : -1, 0, 0));
             while (stack.Count > 0)
@@ -350,10 +362,15 @@ public static class SyncPlanner
                 return;
             }
             bool isDir = hasL ? _src[li].IsDirectory : _dst[ri].IsDirectory;
+            if (!isDir)
+            {
+                if (hasL) _srcFiles++;
+                if (hasR) _dstFiles++;
+            }
             // Stand mit anderer Art (früher Datei, jetzt Ordner): wie „kein Stand“ behandeln
             if (hasS && _state![si].IsDirectory != isDir) hasS = false;
 
-            var rec = new StateRecord { Parent = parentRec, IsDirectory = isDir, Action = -1, Name = hasL ? _src[li].Name : _dst[ri].Name };
+            var rec = new StateRecord { Parent = parentRec, IsDirectory = isDir, Action = -1, NameAction = -1, Name = hasL ? _src[li].Name : _dst[ri].Name };
             if (hasS)
             {
                 ref readonly var st = ref _state![si];
@@ -432,14 +449,22 @@ public static class SyncPlanner
                 }
                 if (hasS && !cl && !cr)
                 {
-                    // Seit dem letzten Abgleich auf keiner Seite geändert: galt da als abgeglichen (z. B. Zeiten auf einem
-                    // Laufwerk gerundet). Kein Konflikt bei jedem Lauf – Stand mit den aktuellen Werten fortschreiben.
-                    SetNew(recIndex, -1, true, l.Size, l.WriteTicks, r.WriteTicks);
+                    if (!_content)
+                    {
+                        // Seit dem letzten Abgleich auf keiner Seite geändert: galt da als abgeglichen (z. B. Zeiten auf einem
+                        // Laufwerk gerundet). Kein Konflikt bei jedem Lauf – Stand mit den aktuellen Werten fortschreiben.
+                        SetNew(recIndex, -1, true, l.Size, l.WriteTicks, r.WriteTicks);
+                        return;
+                    }
+                    // Vergleich nach Inhalt: Größe und Zeit wie im Stand, der Inhalt unterscheidet sich aber wirklich (z. B. mit
+                    // erhaltener Zeit geändert). Welche Seite geändert hat, ist unbekannt: Konflikt nach der Regel der Aufgabe,
+                    // die überschriebene Fassung kommt immer in die Versionen.
+                    Conflict(li, ri, depth, recIndex, renamed, noState: false, keepVersion: true);
                     return;
                 }
                 if (cl && !cr) AddUpdate(li, ri, depth, SyncDirection.LeftToRight, NameFlag(renamed, SyncDirection.LeftToRight), recIndex);
                 else if (!cl && cr) AddUpdate(ri, li, depth, SyncDirection.RightToLeft, NameFlag(renamed, SyncDirection.RightToLeft), recIndex);
-                else Conflict(li, ri, depth, recIndex, renamed);
+                else Conflict(li, ri, depth, recIndex, renamed, noState: !hasS, keepVersion: false);
                 return;
             }
 
@@ -462,21 +487,28 @@ public static class SyncPlanner
         {
             string ln = _src[li].Name, rn = _dst[ri].Name;
             if (string.Equals(ln, rn, StringComparison.Ordinal)) return null;
-            if (si < 0) return null; // ohne Stand unklar, welche Seite umbenannt hat: so lassen
+            // Ohne (bestätigte) Schreibweise im Stand ist unklar, welche Seite umbenannt hat: so lassen und den Namen im Stand
+            // als unbestätigt merken – sonst hielte der nächste Lauf die andere Seite für umbenannt.
+            if (si < 0 || _state![si].Has(ScanFlags.NameUnconfirmed))
+            {
+                SetUnconfirmed(recIndex);
+                return null;
+            }
             string sn = _state![si].Name;
             if (string.Equals(ln, sn, StringComparison.Ordinal))
             {
                 // rechts umbenannt → links angleichen
-                Add(new SyncAction { Kind = SyncActionKind.RenameCase, Direction = SyncDirection.RightToLeft, From = ri, To = li, IsDirectory = isDir, Depth = depth });
-                SetName(recIndex, rn);
+                int a = Add(new SyncAction { Kind = SyncActionKind.RenameCase, Direction = SyncDirection.RightToLeft, From = ri, To = li, IsDirectory = isDir, Depth = depth });
+                SetName(recIndex, rn, a, sn);
                 return SyncDirection.RightToLeft;
             }
             if (string.Equals(rn, sn, StringComparison.Ordinal))
             {
-                Add(new SyncAction { Kind = SyncActionKind.RenameCase, Direction = SyncDirection.LeftToRight, From = li, To = ri, IsDirectory = isDir, Depth = depth });
-                SetName(recIndex, ln);
+                int a = Add(new SyncAction { Kind = SyncActionKind.RenameCase, Direction = SyncDirection.LeftToRight, From = li, To = ri, IsDirectory = isDir, Depth = depth });
+                SetName(recIndex, ln, a, sn);
                 return SyncDirection.LeftToRight;
             }
+            SetUnconfirmed(recIndex); // beide Seiten anders als im Stand
             return null;
         }
 
@@ -484,22 +516,26 @@ public static class SyncPlanner
         private static SyncActionFlags NameFlag(SyncDirection? renamed, SyncDirection dir) =>
             renamed == dir ? SyncActionFlags.UseSourceName : SyncActionFlags.None;
 
-        private void Conflict(int li, int ri, short depth, int recIndex, SyncDirection? renamed)
+        /// <summary>Beide Seiten verschieden. noState: kein Stand-Eintrag für die Datei; keepVersion: überschriebene Fassung
+        /// immer in die Versionen.</summary>
+        private void Conflict(int li, int ri, short depth, int recIndex, SyncDirection? renamed, bool noState, bool keepVersion)
         {
             _plan.Totals.Conflicts++;
             ref readonly var l = ref _src[li];
             ref readonly var r = ref _dst[ri];
             var policy = _settings.Conflicts;
-            var extra = SyncActionFlags.None;
-            if (_state == null && policy != ConflictPolicy.KeepBoth)
+            var extra = keepVersion ? SyncActionFlags.KeepVersion : SyncActionFlags.None;
+            if (noState && policy != ConflictPolicy.KeepBoth)
             {
-                // Ohne Stand (erster Lauf, Stand beschädigt oder zu anderen Ordnern) ist unbekannt, welche Seite sich geändert hat.
-                // Eine feste Seite könnte die neuere Fassung überschreiben: die neuere gewinnt, die ältere bleibt als Version.
+                // Ohne Stand-Eintrag (erster Lauf, Stand beschädigt oder zu anderen Ordnern, erster Lauf abgebrochen, Datei bisher
+                // ausgefiltert …) ist unbekannt, welche Seite sich geändert hat. Eine feste Seite könnte die neuere Fassung
+                // überschreiben: die neuere gewinnt, die ältere bleibt als Version.
                 policy = ConflictPolicy.NewerWins;
-                extra = SyncActionFlags.KeepVersion;
             }
             if (policy == ConflictPolicy.NewerWins)
             {
+                // „Die neuere gewinnt, die ältere kommt in die Versionen“ – auch bei Löschregel Papierkorb oder endgültig
+                extra |= SyncActionFlags.KeepVersion;
                 if (!SyncPlanner.TimesEqual(l.WriteTicks, r.WriteTicks, _hourLR)) policy = l.WriteTicks > r.WriteTicks ? ConflictPolicy.LeftWins : ConflictPolicy.RightWins;
                 else policy = ConflictPolicy.KeepBoth; // gleich alt, aber verschieden: nichts verlieren
             }
@@ -546,6 +582,8 @@ public static class SyncPlanner
                 {
                     Parent = p,
                     Name = e.Name,
+                    NameUnconfirmed = e.Has(ScanFlags.NameUnconfirmed),
+                    NameAction = -1,
                     IsDirectory = e.IsDirectory,
                     Action = -1,
                     NewExists = true,
@@ -573,16 +611,35 @@ public static class SyncPlanner
             r.NewRight = right;
         }
 
-        private void SetName(int rec, string name) => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records)[rec].Name = name;
+        /// <summary>Neue Schreibweise im Stand – nur, wenn die Umbenennung (Aktion) gelingt; sonst bleibt der alte Name.</summary>
+        private void SetName(int rec, string name, int action, string oldName)
+        {
+            ref var r = ref System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records)[rec];
+            r.Name = name;
+            r.NameAction = action;
+            r.OldName = oldName;
+        }
+
+        private void SetUnconfirmed(int rec) => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records)[rec].NameUnconfirmed = true;
 
         // ------------------------------------------------------------ gemeinsam
 
-        /// <summary>Schlüssel überspringen? (Link, Schreibweisen-Doppel, unlesbar, per Attribut ausgeschlossen – auf einer Seite reicht.)</summary>
+        /// <summary>Schlüssel überspringen? (Link, Schreibweisen-Doppel, unlesbar, versteckt/System – auf einer Seite reicht;
+        /// Größe/Alter: beim Einweg-Abgleich entscheidet die Quelle (fehlt sie, das Ziel), bei Zwei-Wege erst beide Seiten.)
+        /// a ist die Quelle bzw. linke Seite.</summary>
         private bool Skipped(ScanTree a, int ai, ScanTree? b, int bi)
         {
             bool excluded = false, unreadable = false, dup = false;
-            if (ai >= 0) Check(a[ai], ref excluded, ref unreadable, ref dup);
-            if (bi >= 0 && b != null) Check(b[bi], ref excluded, ref unreadable, ref dup);
+            bool hasA = ai >= 0, hasB = bi >= 0 && b != null;
+            if (hasA) Check(a[ai], ref excluded, ref unreadable, ref dup);
+            if (hasB) Check(b![bi], ref excluded, ref unreadable, ref dup);
+            if (!excluded && _input.Filter is { } f)
+            {
+                bool outA = hasA && f.ExcludedBySizeOrAge(a[ai]);
+                bool outB = hasB && f.ExcludedBySizeOrAge(b![bi]);
+                if (hasA && hasB) excluded = _settings.Mode == SyncMode.TwoWay ? outA && outB : outA;
+                else excluded = outA || outB;
+            }
             if (dup)
             {
                 _plan.Totals.Skipped++;
@@ -604,7 +661,7 @@ public static class SyncPlanner
             if (e.Has(ScanFlags.CaseDuplicate)) dup = true;
             if (e.Has(ScanFlags.Link | ScanFlags.Pruned)) excluded = true;
             if (e.Has(ScanFlags.Unreadable)) unreadable = true;
-            if (_input.Filter != null && _input.Filter.ExcludedByAttributes(e)) excluded = true;
+            if (_input.Filter != null && _input.Filter.ExcludedByFlags(e)) excluded = true;
         }
 
         /// <summary>Inhalt nicht vergleichbar (Lesefehler beim Vergleich nach Inhalt)? Dann mit Hinweis überspringen.</summary>
@@ -757,7 +814,10 @@ public static class SyncPlanner
             {
                 var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records);
                 for (int i = 0; i < span.Length; i++)
+                {
                     if (span[i].Action >= 0) span[i].Action = map[span[i].Action];
+                    if (span[i].NameAction >= 0) span[i].NameAction = map[span[i].NameAction];
+                }
                 _plan.StateRecords = _records.ToArray();
             }
 
@@ -783,23 +843,25 @@ public static class SyncPlanner
                 }
             }
 
-            // Bezug sind nur die Dateien, die der Abgleich überhaupt behandelt (ohne per Attribut ausgeschlossene, Links usw.) –
-            // sonst verwässern z. B. viele alte, ausgeschlossene Dateien den Anteil und die Bremse greift nicht
-            long srcFiles = InScopeFiles(_src), dstFiles = InScopeFiles(_dst);
+            // Bezug sind nur die Dateien, die der Abgleich beim Durchlauf wirklich behandelt hat (ohne ausgeschlossene, Links,
+            // Schlüssel mit unlesbarer Gegenseite, Datei gegen Ordner …) – sonst verwässern z. B. viele alte, ausgeschlossene
+            // Dateien oder ein nicht lesbarer Quellordner mit vielen Zieldateien den Anteil und die Bremse greift nicht
+            long srcFiles = _srcFiles, dstFiles = _dstFiles;
             double pr = dstFiles > 0 ? delRight * 100.0 / dstFiles : 0;
             double pl = srcFiles > 0 ? delLeft * 100.0 / srcFiles : 0;
             _plan.DeletePercent = Math.Max(pr, pl);
-            _plan.SuspiciousEmptySource = (srcFiles == 0 && delRight > 0) || (dstFiles == 0 && delLeft > 0);
+            // „Leer“ heißt: auf der Seite gibt es gar keine Datei, die nicht selbst ausgeschlossen ist – Dateien, die nur wegen der
+            // Gegenseite (unlesbar, Datei gegen Ordner) übersprungen wurden, zeigen, dass die Seite nicht leer ist
+            _plan.SuspiciousEmptySource = (delRight > 0 && srcFiles == 0 && !HasFilesInScope(_src)) || (delLeft > 0 && dstFiles == 0 && !HasFilesInScope(_dst));
             int max = _settings.MaxDeletePercent;
             _plan.TooManyDeletions = max > 0 && t.Deletes >= SyncPlan.MinDeletionsForBrake && _plan.DeletePercent > max;
         }
 
-        /// <summary>Dateien einer Seite, die der Abgleich behandelt: gleiche Regeln wie <see cref="Skipped"/> (je Seite).</summary>
-        private long InScopeFiles(ScanTree t)
+        /// <summary>Gibt es auf der Seite eine Datei, die nicht selbst ausgeschlossen ist (Link, unlesbar, Attribute …)?</summary>
+        private bool HasFilesInScope(ScanTree t)
         {
             const ScanFlags skip = ScanFlags.Link | ScanFlags.Pruned | ScanFlags.CaseDuplicate | ScanFlags.Unreadable;
             var filter = _input.Filter;
-            long files = 0;
             var stack = new Stack<int>();
             stack.Push(0);
             while (stack.Count > 0)
@@ -809,11 +871,11 @@ public static class SyncPlanner
                 {
                     ref readonly var e = ref t[c];
                     if (e.Has(skip) || (filter != null && filter.ExcludedByAttributes(e))) continue;
-                    if (e.IsDirectory) stack.Push(c);
-                    else files++;
+                    if (!e.IsDirectory) return true;
+                    stack.Push(c);
                 }
             }
-            return files;
+            return false;
         }
     }
 }

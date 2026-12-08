@@ -77,21 +77,47 @@ public static partial class SyncVersions
         return originalName.Length > 0;
     }
 
-    /// <summary>Versionsordner als eigenen markieren (beim Anlegen durch den Abgleich).</summary>
-    internal static void WriteMarker(string versionRoot)
+    private const string MarkerJobPrefix = "job=";
+
+    /// <summary>Versionsordner als eigenen markieren (beim Anlegen durch den Abgleich). jobId: Aufgabe, die dort aufräumt;
+    /// replace: vorhandene Merkdatei (ohne Aufgabe) neu schreiben.</summary>
+    internal static void WriteMarker(string versionRoot, Guid? jobId = null, bool replace = false)
     {
         try
         {
             string p = SyncPaths.Long(SyncPaths.Combine(versionRoot, MarkerName));
-            if (File.Exists(p)) return;
-            File.WriteAllText(p, L.T("Versionsordner von Gimbo Backup. Alte Versionen hierin werden nach den Aufbewahrungsregeln entfernt.\r\n",
-                                     "Version folder of Gimbo Backup. Old versions in here are removed according to the retention rules.\r\n"));
+            if (File.Exists(p))
+            {
+                if (!replace) return;
+                File.SetAttributes(p, FileAttributes.Normal); // versteckte Dateien lassen sich sonst nicht überschreiben
+            }
+            string text = L.T("Versionsordner von Gimbo Backup. Alte Versionen hierin werden nach den Aufbewahrungsregeln entfernt.\r\n",
+                              "Version folder of Gimbo Backup. Old versions in here are removed according to the retention rules.\r\n");
+            if (jobId is { } id) text += MarkerJobPrefix + id.ToString("N") + "\r\n";
+            File.WriteAllText(p, text);
             File.SetAttributes(p, FileAttributes.Hidden);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // ohne Merkdatei entscheidet beim Aufräumen der Inhalt (nur Versionen darin = eigener Ordner)
         }
+    }
+
+    /// <summary>Aufgabe aus der Merkdatei (null: keine Merkdatei, ältere Merkdatei ohne Aufgabe oder nicht lesbar).</summary>
+    internal static Guid? MarkerJob(string versionRoot)
+    {
+        try
+        {
+            string p = SyncPaths.Long(SyncPaths.Combine(versionRoot, MarkerName));
+            if (!File.Exists(p)) return null;
+            foreach (var line in File.ReadLines(p))
+                if (line.StartsWith(MarkerJobPrefix, StringComparison.Ordinal) && Guid.TryParse(line.AsSpan(MarkerJobPrefix.Length).Trim(), out var id))
+                    return id;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return null;
     }
 
     /// <summary>Gehört der Versionsordner sicher dem Abgleich? Standardname oder Merkdatei.</summary>
@@ -105,10 +131,22 @@ public static partial class SyncVersions
     /// Aufgeräumt wird nur ein eigener Versionsordner (Standardname oder Merkdatei <see cref="MarkerName"/>). Ein frei gewählter
     /// Ordner ohne Merkdatei (z. B. von einer älteren Fassung angelegt) gilt als eigen, wenn darin nur Versionen liegen – dann
     /// wird die Merkdatei nachgetragen. Liegen dort auch fremde Dateien, wird nichts entfernt (mit Hinweis im Protokoll).
+    /// jobId: Nennt die Merkdatei eine andere Aufgabe (frei gewählter Ordner, den sich Aufgaben teilen), räumt diese Aufgabe dort
+    /// nicht auf; eine ältere Merkdatei ohne Aufgabe übernimmt die erste Aufgabe, die dort aufräumt. Unterordner mit eigener
+    /// Merkdatei (Versionsordner eines anderen Paares bzw. einer anderen Aufgabe) bleiben unangetastet.
     /// </summary>
-    public static VersionCleanupResult Cleanup(string versionRoot, int keepDays, int keepCount, DateTime nowLocal, IRunLog? log = null, CancellationToken ct = default)
+    public static VersionCleanupResult Cleanup(string versionRoot, int keepDays, int keepCount, DateTime nowLocal, IRunLog? log = null, CancellationToken ct = default,
+        Guid? jobId = null)
     {
         if ((keepDays <= 0 && keepCount <= 0) || !Directory.Exists(SyncPaths.Long(versionRoot))) return default;
+        bool hasMarker = File.Exists(SyncPaths.Long(SyncPaths.Combine(versionRoot, MarkerName)));
+        Guid? markerJob = hasMarker ? MarkerJob(versionRoot) : null;
+        if (jobId != null && markerJob != null && markerJob != jobId)
+        {
+            log.Info(L.T($"Der Versionsordner gehört einer anderen Aufgabe – diese Aufgabe räumt dort nicht auf: {SyncPaths.Plain(versionRoot)}",
+                         $"The version folder belongs to another job – this job does not clean it up: {SyncPaths.Plain(versionRoot)}"));
+            return default;
+        }
         bool owned = Owned(versionRoot);
         bool foreign = false;
         var groups = new Dictionary<string, List<(string Path, DateTime Stamp, int Counter, long Size)>>(StringComparer.OrdinalIgnoreCase);
@@ -117,14 +155,15 @@ public static partial class SyncVersions
         var files = new FileSystemEnumerable<(string Path, string Name, bool Dir, long Size, bool Link)>(SyncPaths.Long(versionRoot),
             (ref FileSystemEntry e) => (e.ToFullPath(), e.FileName.ToString(), e.IsDirectory, e.Length, (e.Attributes & FileAttributes.ReparsePoint) != 0), opts)
         {
-            ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0,
+            // nicht in Verknüpfungen und nicht in Versionsordner mit eigener Merkdatei (gehören einem anderen Paar/einer anderen Aufgabe)
+            ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0 && !HasOwnMarker(e.ToFullPath()),
         };
         foreach (var f in files)
         {
             ct.ThrowIfCancellationRequested();
             if (f.Dir)
             {
-                if (!f.Link) dirs.Add(f.Path);
+                if (!f.Link && !HasOwnMarker(f.Path)) dirs.Add(f.Path);
                 continue;
             }
             if (f.Link || !TryParse(f.Name, out string original, out var stamp, out int counter))
@@ -145,7 +184,11 @@ public static partial class SyncVersions
                              $"The version folder also contains other files – old versions are not removed automatically there: {SyncPaths.Plain(versionRoot)}"));
                 return default;
             }
-            WriteMarker(versionRoot); // nur Versionen darin: von einer älteren Fassung angelegt
+            WriteMarker(versionRoot, jobId); // nur Versionen darin: von einer älteren Fassung angelegt
+        }
+        else if (hasMarker && markerJob == null && jobId != null)
+        {
+            WriteMarker(versionRoot, jobId, replace: true); // ältere Merkdatei ohne Aufgabe: diese Aufgabe übernimmt den Ordner
         }
 
         int removed = 0, errors = 0, foldersRemoved = 0;
@@ -180,6 +223,8 @@ public static partial class SyncVersions
             log.Info(L.T($"{removed} alte Versionen entfernt ({Fmt.Bytes(bytes)}).", $"Removed {removed} old versions ({Fmt.Bytes(bytes)})."));
         return new VersionCleanupResult(removed, bytes, foldersRemoved, errors);
     }
+
+    private static bool HasOwnMarker(string dir) => File.Exists(Path.Combine(dir, MarkerName));
 
     internal static bool DeleteFile(string path)
     {

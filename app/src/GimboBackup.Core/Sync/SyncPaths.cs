@@ -139,6 +139,81 @@ public static class SyncPaths
         }
     }
 
+    /// <summary>
+    /// Liegt <paramref name="inner"/> in <paramref name="outer"/> (oder ist gleich) – auch über Aliase? Zuerst nach dem Pfadtext,
+    /// dann nach den echten Pfaden (subst-Laufwerk, Verbindungspunkt, symbolischer Link aufgelöst) und – wenn eine Seite im
+    /// Netzwerk liegt (z. B. Freigabe des eigenen PCs) – nach der Ordnerkennung von outer gegen inner und dessen Elternordner.
+    /// relative gilt unterhalb von outer.
+    /// </summary>
+    internal static bool TryGetRelativeResolved(string outer, string inner, out string relative)
+    {
+        if (TryGetRelative(outer, inner, out relative)) return true;
+        string? fo = FinalPath(outer), fi = FinalPath(inner);
+        if (fo != null && fi != null && TryGetRelative(fo, fi, out relative)) return true;
+        relative = "";
+        string o = fo ?? Plain(outer), p = fi ?? Plain(inner);
+        if (!IsNetwork(o) && !IsNetwork(p)) return false;
+        // Kennungen nur im Netzwerk: lokal reichen die echten Pfade, und geklonte Laufwerke können gleiche Kennungen haben
+        var id = FolderIdentity(outer);
+        if (id == null) return false;
+        string rest = "";
+        while (true)
+        {
+            if (FolderIdentity(p) == id)
+            {
+                relative = rest;
+                return true;
+            }
+            string trimmed = Path.TrimEndingDirectorySeparator(p);
+            string? parent = Path.GetDirectoryName(trimmed);
+            if (string.IsNullOrEmpty(parent) || parent.Length >= trimmed.Length) return false;
+            string name = Path.GetFileName(trimmed);
+            rest = rest.Length == 0 ? name : name + "\\" + rest;
+            p = parent;
+        }
+    }
+
+    /// <summary>
+    /// Echter Pfad eines Ordners (ohne \\?\; Verbindungspunkte, symbolische Links, subst- und Netzlaufwerke aufgelöst). Fehlt er
+    /// (z. B. Ziel noch nicht angelegt), wird der nächste vorhandene Elternordner aufgelöst und der Rest angehängt. null, wenn
+    /// nichts ermittelbar.
+    /// </summary>
+    internal static string? FinalPath(string fullPath)
+    {
+        string p = Plain(fullPath);
+        string rest = "";
+        for (int guard = 0; guard < 512; guard++)
+        {
+            string? f = FinalPathOf(p);
+            if (f != null) return rest.Length == 0 ? f : Combine(f, rest);
+            string trimmed = Path.TrimEndingDirectorySeparator(p);
+            string? parent = Path.GetDirectoryName(trimmed);
+            if (string.IsNullOrEmpty(parent) || parent.Length >= trimmed.Length) return null;
+            string name = Path.GetFileName(trimmed);
+            rest = rest.Length == 0 ? name : name + "\\" + rest;
+            p = parent;
+        }
+        return null;
+    }
+
+    private static unsafe string? FinalPathOf(string path)
+    {
+        try
+        {
+            using var h = SyncNative.CreateFile(Long(path), 0, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0);
+            if (h.IsInvalid) return null;
+            char* buf = stackalloc char[1024];
+            uint n = SyncNative.GetFinalPathNameByHandle(h, buf, 1024, 0); // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+            if (n == 0 || n >= 1024) return null;
+            string s = Plain(new string(buf, 0, (int)n));
+            return Path.GetPathRoot(s) == s ? s : Path.TrimEndingDirectorySeparator(s);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>Name der Zwischendatei für eine Zieldatei (bei zu langen Namen ein kurzer Zufallsname).</summary>
     internal static string TempNameFor(string name)
     {

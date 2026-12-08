@@ -51,6 +51,10 @@ public sealed unsafe partial class ShellRecycler : IRecycler
     {
         string p = SyncPaths.Plain(fullPath);
         if (p.Length >= 260 || p.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+        // Die Shell bekommt den Pfad ohne \\?\ und kürzt Punkt/Leerzeichen am Ende eines Namens – sie träfe eine andere Datei.
+        // Solche Pfade gehen in den Versionsordner (der arbeitet mit \\?\).
+        foreach (var part in p.Split('\\'))
+            if (part.Length > 0 && part[^1] is '.' or ' ') return false;
         return SyncPaths.DriveType(p) == SyncNative.DRIVE_FIXED;
     }
 

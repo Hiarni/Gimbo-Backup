@@ -119,9 +119,10 @@ public sealed class SyncEngine
             return new SyncPlan(pairIndex, s.Mode, new ScanTree(src), new ScanTree(dst)) { SourceMissing = srcWrong, TargetMissing = dstWrong, Error = error };
         }
 
-        // gleiche oder (bei Zwei-Wege) ineinander liegende Ordner: nie abgleichen
-        bool srcInDst = SyncPaths.TryGetRelative(dst, src, out string srcRelInDst);
-        bool dstInSrc = SyncPaths.TryGetRelative(src, dst, out string dstRelInSrc);
+        // gleiche oder (bei Zwei-Wege) ineinander liegende Ordner: nie abgleichen. Auch über subst-Laufwerk, Verbindungspunkt
+        // oder Freigabe des eigenen PCs – sonst löschte z. B. Spiegeln die Quelle, die im Ziel steckt.
+        bool srcInDst = SyncPaths.TryGetRelativeResolved(dst, src, out string srcRelInDst);
+        bool dstInSrc = SyncPaths.TryGetRelativeResolved(src, dst, out string dstRelInSrc);
         var idA = SyncPaths.FolderIdentity(src);
         if ((srcInDst && dstInSrc) || (idA != null && idA == SyncPaths.FolderIdentity(dst)))
             return Invalid(pairIndex, s.Mode, src, dst, L.T("Quelle und Ziel sind derselbe Ordner.", "Source and target are the same folder."));
@@ -130,8 +131,8 @@ public sealed class SyncEngine
 
         // Ausnahmen für beide Seiten: verschachteltes Ziel/Quelle und Versionsordner
         var excluded = new List<string>();
-        if (dstInSrc) excluded.Add(dstRelInSrc);
-        if (srcInDst) excluded.Add(srcRelInDst);
+        if (dstInSrc && dstRelInSrc.Length > 0) excluded.Add(dstRelInSrc);
+        if (srcInDst && srcRelInDst.Length > 0) excluded.Add(srcRelInDst);
         int pairCount = s.Pairs.Count;
         foreach (var vr in new[] { SyncVersions.RootFor(src, s.VersionFolder, pairIndex, pairCount, twoWay, true), SyncVersions.RootFor(dst, s.VersionFolder, pairIndex, pairCount, twoWay, false) })
         {
@@ -282,6 +283,7 @@ public sealed class SyncEngine
                     MachineName = _o.MachineName,
                     PairCount = s.Pairs.Count,
                     OwnWrite = options.OwnWrite,
+                    JobId = job.Id,
                 }, ct).ConfigureAwait(false);
             }
             if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
@@ -336,7 +338,7 @@ public sealed class SyncEngine
             foreach (var root in roots)
             {
                 if (!done.Add(root)) continue;
-                var r = SyncVersions.Cleanup(root, s.VersionKeepDays, s.VersionKeepCount, DateTime.Now, log, ct);
+                var r = SyncVersions.Cleanup(root, s.VersionKeepDays, s.VersionKeepCount, DateTime.Now, log, ct, job.Id);
                 files += r.FilesRemoved;
                 bytes += r.BytesRemoved;
                 folders += r.FoldersRemoved;

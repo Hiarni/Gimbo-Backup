@@ -6,9 +6,10 @@ namespace GimboBackup.Core.Sync;
 /// Umgesetzter <see cref="FilterSet"/>. Zwei Stufen:
 /// <list type="bullet">
 /// <item>Name/Pfad (im Scanner): Ausgeschlossenes taucht auf keiner Seite auf und wird daher weder kopiert noch gelöscht.</item>
-/// <item>Attribute (im Planer): Größe, Alter, versteckt, System. Weil diese Werte je Seite verschieden sein können, gilt ein
-/// Eintrag als ausgeschlossen, sobald er auf einer der beiden Seiten ausgeschlossen ist – sonst würde z. B. eine im Ziel
-/// alte Datei beim Spiegeln gelöscht.</item>
+/// <item>Attribute (im Planer): Größe, Alter, versteckt, System. Weil diese Werte je Seite verschieden sein können:
+/// versteckt/System schließen aus, sobald eine Seite es ist. Bei Größe und Alter entscheidet beim Einweg-Abgleich die
+/// Quellseite (fehlt sie, die Zielseite), bei Zwei-Wege erst, wenn beide Seiten außerhalb liegen – sonst würde eine frisch
+/// geänderte Datei mit alter Gegenseite nie mehr übertragen.</item>
 /// </list>
 /// Muster: <c>*</c> = beliebig viele Zeichen (auch über Ordnergrenzen), <c>?</c> = genau ein Zeichen (kein „\“).
 /// „\“ am Ende = nur Ordner. Muster ohne „\“ gelten für den Namen in jeder Tiefe, Muster mit „\“ (auch nur am Anfang, z. B.
@@ -108,16 +109,24 @@ public sealed class SyncFilter
     public bool PrunesDirectory(FileAttributes attributes) => _set.SkipHidden && (attributes & FileAttributes.Hidden) != 0;
 
     /// <summary>Stufe 2: nach Attributen ausgeschlossen (Größe, Alter, versteckt, System).</summary>
-    public bool ExcludedByAttributes(in ScanEntry e)
+    public bool ExcludedByAttributes(in ScanEntry e) => ExcludedByFlags(e) || ExcludedBySizeOrAge(e);
+
+    /// <summary>Versteckt/System (Ordner: versteckt bei SkipHidden). Schließt ein Paar aus, sobald eine Seite es ist.</summary>
+    public bool ExcludedByFlags(in ScanEntry e)
     {
         if (e.IsDirectory) return PrunesDirectory(e.Attributes);
         if (_set.SkipHidden && (e.Attributes & FileAttributes.Hidden) != 0) return true;
         // System gilt nur für Dateien (Windows markiert angepasste Ordner als System) und nicht für desktop.ini.
-        if (_set.SkipSystem && (e.Attributes & FileAttributes.System) != 0 && !e.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) return true;
+        return _set.SkipSystem && (e.Attributes & FileAttributes.System) != 0 && !e.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Größe und Alter (nur Dateien). Welche Seite entscheidet, legt der Planer fest (siehe Klassenbeschreibung).</summary>
+    public bool ExcludedBySizeOrAge(in ScanEntry e)
+    {
+        if (e.IsDirectory) return false;
         if (_set.MinSize > 0 && e.Size < _set.MinSize) return true;
         if (_set.MaxSize > 0 && e.Size > _set.MaxSize) return true;
-        if (_minWriteTicks > 0 && e.WriteTicks < _minWriteTicks) return true;
-        return false;
+        return _minWriteTicks > 0 && e.WriteTicks < _minWriteTicks;
     }
 
     private static Pattern[] Compile(IEnumerable<string>? patterns)
