@@ -594,6 +594,18 @@ public partial class App
                 ShowMainWindow();
                 _win?.ShowPage("history");
                 break;
+            case Notifier.ActionReport:
+                if (path.Length > 0 && File.Exists(path))
+                {
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+                    catch { ShowMainWindow(); _win?.ShowPage("reports"); }
+                }
+                else
+                {
+                    ShowMainWindow();
+                    _win?.ShowPage("reports");
+                }
+                break;
             case Notifier.ActionUpdate:
                 ShowMainWindow();
                 _win?.ShowPage("settings");

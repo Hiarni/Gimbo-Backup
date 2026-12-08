@@ -88,11 +88,7 @@
                                                     <Run FontWeight="Normal" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding PhaseText, Mode=OneWay}" />
                                                 </TextBlock>
                                             </DockPanel>
-                                            <ProgressBar Height="6" Margin="0,8,0,6" IsIndeterminate="{Binding Indeterminate}" Maximum="1" Value="{Binding Progress}" />
-                                            <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Faint}" Text="{Binding AmountText}" />
-                                                <TextBlock Margin="0,0,12,0" Style="{StaticResource Faint}" Text="{Binding CurrentItem}" TextTrimming="CharacterEllipsis" />
-                                            </DockPanel>
+                                            <c:RunDetails Margin="0,10,0,0" Compact="True" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Margin="14,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
                                             <ui:Button Margin="0,0,6,0" Padding="8" Command="{Binding TogglePauseCommand}" Icon="{ui:SymbolIcon Pause24}" ToolTip="{Binding PauseText}" />

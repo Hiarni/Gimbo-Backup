@@ -20,6 +20,9 @@ public sealed class ScanOptions
 
     /// <summary>Fortschritt (Items = bisher erfasste Einträge).</summary>
     public IProgress<RunProgress>? Progress { get; set; }
+
+    /// <summary>Nicht lesbare Ordner nur als Hinweis protokollieren (vom Nutzer als Ausnahme eingestellt).</summary>
+    public bool QuietUnreadable { get; set; }
 }
 
 /// <summary>
@@ -307,9 +310,9 @@ public static class SyncScanner
             {
                 if (w.Index == 0) RootError = error;
                 _tree.NoteUnreadable(w.Relative);
-                _options.Log.Warn(L.T(
-                    $"Ordner nicht lesbar (Fehler {error}), dort wird nichts gelöscht: {w.FullPath}",
-                    $"Folder not readable (error {error}), nothing will be deleted there: {w.FullPath}"));
+                _options.Log?.Write(_options.QuietUnreadable ? LogLevel.Info : LogLevel.Warning, L.T(
+                    $"{(_options.QuietUnreadable ? "Ausnahme (nicht als Fehler gewertet): " : "")}Ordner nicht lesbar (Fehler {error}), dort wird nichts gelöscht: {w.FullPath}",
+                    $"{(_options.QuietUnreadable ? "Exception (not counted as an error): " : "")}Folder not readable (error {error}), nothing will be deleted there: {w.FullPath}"));
             }
 
             foreach (var (offset, name) in subdirs)

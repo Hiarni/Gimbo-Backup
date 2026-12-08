@@ -40,6 +40,9 @@ public sealed record RunRecord
     /// <summary>Abbild: Id des entstandenen Sicherungsstands.</summary>
     public string? SnapshotId { get; init; }
 
+    /// <summary>Gespeicherter Bericht zu diesem Lauf (HTML), falls einer erstellt wurde.</summary>
+    public string? ReportFile { get; init; }
+
     [JsonIgnore]
     public bool Automatic => Trigger is not ("manual" or "tray" or "cli");
 }

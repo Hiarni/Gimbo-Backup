@@ -1,7 +1,7 @@
 ﻿; Gimbo Backup – Installer (Inno Setup 6)
 ;
 ; Baut die CI nach dem Veröffentlichen der EXE:
-;   iscc /DAppVersion=1.0.5 /DSourceDir=<Ordner mit Gimbo Backup.exe, LICENSE.txt, THIRD-PARTY-NOTICES.txt> /DOutputDir=<Ziel> GimboBackup.iss
+;   iscc /DAppVersion=1.1.0 /DSourceDir=<Ordner mit Gimbo Backup.exe, LICENSE.txt, THIRD-PARTY-NOTICES.txt> /DOutputDir=<Ziel> GimboBackup.iss
 ;
 ; Installiert für alle Benutzer nach „Programme\Gimbo Backup“ (Gimbo braucht ohnehin Administratorrechte; dort kann kein
 ; normales Konto die EXE austauschen, die die Aufgabenplanung mit höchsten Rechten startet). Aufbau wie bei Gimbo Defragger:

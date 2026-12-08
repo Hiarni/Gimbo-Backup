@@ -296,6 +296,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             ResolvePath = JobPaths.Resolve,
             Snapshots = s.UseShadowCopy ? new VssSnapshots() : null,
             MachineName = Environment.MachineName,
+            IgnoredProblems = c.IgnoredProblems,
         });
 
         var plan = await engine.PlanAsync(job, c.Log, c.Progress, c.Pause, c.Token);
@@ -316,7 +317,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             }
         }
 
-        var r = await engine.RunAsync(job, plan, new SyncRunOptions { ConfirmedDeletions = confirmed, Progress = c.Progress, Pause = c.Pause, Log = c.Log, OwnWrite = c.OwnWrite }, c.Token);
+        var r = await engine.RunAsync(job, plan, new SyncRunOptions { ConfirmedDeletions = confirmed, Progress = c.Progress, Pause = c.Pause, Log = c.Log, OwnWrite = c.OwnWrite, Journal = c.Journal }, c.Token);
         string summary = r.Outcome == RunOutcome.Skipped && r.Message == null
             ? L.T("Alles aktuell, nichts zu tun", "Everything up to date, nothing to do")
             : r.Message is { } m && r.Outcome is RunOutcome.Failed or RunOutcome.Cancelled ? m : r.Summary();
@@ -412,6 +413,21 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         c.Log.Info(L.T($"Sicherungsstand {id} gespeichert: {backup.Summary}", $"Backup {id} saved: {backup.Summary}"));
         var outcome = backup.Outcome;
         var notes = new List<string>();
+        var journal = c.Journal == null ? null : c.Journal.Image = new ImageJournal
+        {
+            BytesRead = backup.BytesRead,
+            StoredBytes = stored,
+            UnreadableBytes = backup.UnreadableBytes,
+            UnreadableRanges = backup.UnreadableRanges,
+            SnapshotId = id,
+            Target = folder,
+            Encrypted = img.Encrypt,
+        };
+        if (journal != null)
+            foreach (var d in backup.Manifest.Disks)
+                foreach (var p in d.Partitions)
+                    journal.Parts.Add(new ImageJournal.Part(L.T($"Datenträger {d.Number}", $"Disk {d.Number}") + (d.Model.Length > 0 ? " · " + d.Model : ""),
+                        p.Label is { Length: > 0 } lbl ? lbl : p.Name, p.Letter, p.FileSystem, p.Length, p.Role));
 
         // Aufbewahrung: überzählige Stände löschen und den Platz freigeben (nach einem gescheiterten Lauf auch ohne gelöschte
         // Stände: dessen Reste sind inzwischen alt genug)
@@ -423,11 +439,13 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 c.Log.Info(L.T("Aufbewahrung verschoben: Ein anderer Vorgang liest gerade aus der Sicherung.", "Retention postponed: another operation is currently reading from the backup."));
             if (ret.Deleted.Count > 0)
                 c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
+            if (journal != null) journal.RetentionRemoved = ret.Deleted.Count;
             // auch ein wegen Lesern verschobenes Aufräumen nachholen und einen beschädigten Index reparieren
             if (ret.Deleted.Count > 0 || job.LastOutcome == RunOutcome.Failed || repo.PrunePending || repo.IndexProblems.Count > 0)
             {
                 var pr = await PruneWithRepairAsync(repo, c);
                 if (pr.BytesFreed > 0) notes.Add(L.T($"{Fmt.Bytes(pr.BytesFreed)} freigegeben", $"{Fmt.Bytes(pr.BytesFreed)} freed"));
+                if (journal != null) journal.BytesFreed = pr.BytesFreed;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -446,6 +464,12 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 var v = deep
                     ? await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token)
                     : await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token, onlySnapshotId: id, onlyNewSinceLastFullVerify: true);
+                if (journal != null)
+                {
+                    journal.Verified = v.Ok;
+                    journal.DeepVerify = deep;
+                    journal.VerifyProblems = v.Problems.Count;
+                }
                 if (v.Ok) notes.Add(deep ? L.T("alles geprüft", "everything verified") : L.T("geprüft", "verified"));
                 else
                 {

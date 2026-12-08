@@ -20,6 +20,9 @@ public sealed record Notice(NoticeKind Kind, string Title, string Text)
 {
     public RunCounts? Counts { get; init; }
     public string Folder { get; init; } = "";
+
+    /// <summary>Bericht zum Lauf (HTML) für den Knopf „Bericht“; leer = keiner.</summary>
+    public string Report { get; init; } = "";
     public bool CanInstallUpdate { get; init; }
     public DateTime Time { get; init; } = DateTime.Now;
 
@@ -51,7 +54,7 @@ public sealed record Notice(NoticeKind Kind, string Title, string Text)
 /// </summary>
 public sealed class Notifier : IDisposable
 {
-    public const string ActionOpen = "open", ActionFolder = "folder", ActionUpdate = "update", ActionInstall = "install";
+    public const string ActionOpen = "open", ActionFolder = "folder", ActionUpdate = "update", ActionInstall = "install", ActionReport = "report";
 
     private readonly Action<string, string> _activated;
     private readonly Dispatcher _dispatcher;
@@ -150,7 +153,8 @@ public sealed class Notifier : IDisposable
                 break;
             case NoticeKind.Done or NoticeKind.Warning or NoticeKind.Error:
                 list.Add((L.T("Öffnen", "Open"), ActionOpen));
-                if (n.Folder.Length > 0) list.Add((L.T("Verlauf", "History"), ActionFolder));
+                if (n.Report.Length > 0) list.Add((L.T("Bericht", "Report"), ActionReport));
+                else if (n.Folder.Length > 0) list.Add((L.T("Verlauf", "History"), ActionFolder));
                 break;
         }
         return list;
@@ -233,6 +237,7 @@ public sealed class Notifier : IDisposable
         {
             var button = new ToastButton().SetContent(label).AddArgument("action", action);
             if (action == ActionFolder) button.AddArgument("path", n.Folder);
+            if (action == ActionReport) button.AddArgument("path", n.Report);
             b.AddButton(button);
         }
         return b.GetXml();
@@ -296,7 +301,7 @@ public sealed class Notifier : IDisposable
         try
         {
             _window?.Close();
-            var w = new NoticeWindow(n, action => { _window?.Close(); _activated(action, n.Folder); });
+            var w = new NoticeWindow(n, action => { _window?.Close(); _activated(action, action == ActionReport ? n.Report : n.Folder); });
             w.Closed += (_, _) => { if (_window == w) _window = null; };
             _window = w;
             w.ShowNear(Anchor?.Invoke());

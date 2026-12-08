@@ -3,10 +3,36 @@ namespace GimboBackup.Core.Runs;
 /// <summary>
 /// Fortschritt eines Laufs. Done/Total in Bytes (Total 0 = noch unbekannt), Items/ItemsTotal in Dateien oder Blöcken,
 /// Current: was gerade bearbeitet wird (Dateipfad, „C: · Block 1234“), Speed in Bytes je Sekunde (0 = unbekannt).
+/// Activity: was mit <see cref="Current"/> geschieht, Target: wohin (Zielordner, „Papierkorb“ …), CurrentBytes: Größe der
+/// Datei, Tally: erledigte und geplante Änderungen je Art (nur beim Ordner-Abgleich).
 /// </summary>
-public sealed record RunProgress(string Phase, long Done, long Total, long Items = 0, long ItemsTotal = 0, string? Current = null, double Speed = 0)
+public sealed record RunProgress(string Phase, long Done, long Total, long Items = 0, long ItemsTotal = 0, string? Current = null, double Speed = 0,
+    RunActivity Activity = RunActivity.None, string? Target = null, long CurrentBytes = 0, RunTally? Tally = null)
 {
     public double Fraction => Total > 0 ? Math.Clamp((double)Done / Total, 0, 1) : 0;
+}
+
+/// <summary>Was gerade mit der aktuellen Datei geschieht (bestimmt Wort und Farbe in der Anzeige).</summary>
+public enum RunActivity : byte
+{
+    None,
+    Copy,
+    Update,
+    Move,
+    Rename,
+    Delete,
+    Folder,
+    Conflict,
+    Read,
+    Verify,
+}
+
+/// <summary>Erledigte und geplante Änderungen eines Abgleichs je Art (Umbenennen zählt zu Verschieben, Konflikte zu Ersetzen).</summary>
+public sealed record RunTally(long CopyDone, long CopyTotal, long UpdateDone, long UpdateTotal, long MoveDone, long MoveTotal, long DeleteDone, long DeleteTotal)
+{
+    public long Done => CopyDone + UpdateDone + MoveDone + DeleteDone;
+
+    public long Total => CopyTotal + UpdateTotal + MoveTotal + DeleteTotal;
 }
 
 /// <summary>Phasen eines Laufs (für Anzeige und Tests einheitlich).</summary>

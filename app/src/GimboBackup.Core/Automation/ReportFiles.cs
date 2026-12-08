@@ -1,0 +1,126 @@
+using System.Text.RegularExpressions;
+
+namespace GimboBackup.Core.Automation;
+
+/// <summary>Art eines gespeicherten Berichts (steht als &lt;meta name="gimbo-report"&gt; in der HTML-Datei).</summary>
+public enum ReportKind
+{
+    Sync,
+    Image,
+    Unknown,
+}
+
+/// <summary>Ein gespeicherter Bericht im Berichtsordner. Outcome: success, warning, failed, cancelled, skipped (leer = unbekannt).</summary>
+public sealed record ReportFile(string Path, ReportKind Kind, string Subject, DateTime Created, long Size, string Outcome = "", string Summary = "")
+{
+    public string FileName => System.IO.Path.GetFileName(Path);
+}
+
+/// <summary>Liest den Berichtsordner: Art, Aufgabe, Ergebnis und Kurzfassung aus den Meta-Angaben am Anfang der Datei, neueste zuerst.</summary>
+public static partial class ReportFiles
+{
+    public const string MetaKind = "gimbo-report";
+    public const string MetaSubject = "gimbo-subject";
+    public const string MetaOutcome = "gimbo-outcome";
+    public const string MetaSummary = "gimbo-summary";
+
+    public static string KindValue(ReportKind k) => k switch
+    {
+        ReportKind.Sync => "sync",
+        ReportKind.Image => "image",
+        _ => "unknown",
+    };
+
+    /// <summary>Meta-Zeilen für den Kopf eines Berichts.</summary>
+    public static string MetaTags(ReportKind kind, string subject, string outcome, string summary) =>
+        $"<meta name=\"{MetaKind}\" content=\"{KindValue(kind)}\"><meta name=\"{MetaSubject}\" content=\"{Enc(subject)}\">" +
+        $"<meta name=\"{MetaOutcome}\" content=\"{Enc(outcome)}\"><meta name=\"{MetaSummary}\" content=\"{Enc(summary)}\">";
+
+    private static string Enc(string s) => System.Net.WebUtility.HtmlEncode(s);
+
+    /// <summary>Angaben aus dem Anfang einer HTML-Datei; fremde Dateien ergeben <see cref="ReportKind.Unknown"/>.</summary>
+    public static (ReportKind Kind, string Subject, string Outcome, string Summary) ParseHead(string head)
+    {
+        var kind = ReportKind.Unknown;
+        string subject = "", outcome = "", summary = "";
+        foreach (Match m in MetaRx().Matches(head))
+        {
+            string name = m.Groups["n"].Value.ToLowerInvariant(), value = System.Net.WebUtility.HtmlDecode(m.Groups["v"].Value);
+            switch (name)
+            {
+                case MetaKind:
+                    kind = value switch { "sync" => ReportKind.Sync, "image" => ReportKind.Image, _ => ReportKind.Unknown };
+                    break;
+                case MetaSubject: subject = value; break;
+                case MetaOutcome: outcome = value; break;
+                case MetaSummary: summary = value; break;
+            }
+        }
+        return (kind, subject, outcome, summary);
+    }
+
+    /// <summary>Alle Berichte im Ordner (nur *.html), neueste zuerst; der Ordner darf fehlen.</summary>
+    public static List<ReportFile> List(string folder)
+    {
+        var list = new List<ReportFile>();
+        IEnumerable<string> files;
+        try
+        {
+            if (!Directory.Exists(folder)) return list;
+            files = Directory.GetFiles(folder, "*.html");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return list; // Ordner gerade nicht erreichbar (Netzlaufwerk, Rechte)
+        }
+        foreach (var file in files)
+        {
+            try
+            {
+                var fi = new FileInfo(file);
+                string head;
+                using (var r = new StreamReader(file))
+                {
+                    var buf = new char[4096];
+                    int n = r.ReadBlock(buf, 0, buf.Length);
+                    head = new string(buf, 0, n);
+                }
+                var (kind, subject, outcome, summary) = ParseHead(head);
+                if (subject.Length == 0) subject = System.IO.Path.GetFileNameWithoutExtension(file);
+                list.Add(new ReportFile(file, kind, subject, fi.LastWriteTime, fi.Length, outcome, summary));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return list.OrderByDescending(r => r.Created).ToList();
+    }
+
+    /// <summary>Eigene Berichte (mit Meta-Angabe) älter als <paramref name="days"/> Tage löschen; fremde Dateien bleiben.</summary>
+    public static int Prune(string folder, int days, DateTime now)
+    {
+        if (days <= 0) return 0;
+        int n = 0;
+        foreach (var r in List(folder))
+        {
+            if (r.Kind == ReportKind.Unknown || r.Created >= now.AddDays(-days)) continue;
+            try
+            {
+                File.Delete(r.Path);
+                n++;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return n;
+    }
+
+    /// <summary>Dateiname ohne verbotene Zeichen.</summary>
+    public static string SafeName(string name)
+    {
+        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+        return Regex.Replace(name, @"\s+", " ").Trim();
+    }
+
+    [GeneratedRegex("<meta\\s+name=\"(?<n>gimbo-[a-z]+)\"\\s+content=\"(?<v>[^\"]*)\"", RegexOptions.IgnoreCase)]
+    private static partial Regex MetaRx();
+}

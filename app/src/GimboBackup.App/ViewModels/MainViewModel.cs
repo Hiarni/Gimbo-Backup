@@ -341,12 +341,20 @@ public sealed partial class MainViewModel : ObservableObject
         j.RemainingText = "";
         j.RemainingSeconds = 0;
         j.AmountText = "";
+        j.ResetLive();
         RunsChanged();
 
         using var log = Demo ? null : new RunLogFile(job, start);
         IRunLog runLog = log != null ? log : new MemoryRunLog();
         var rate = new RateMeter();
-        var progress = new Progress<RunProgress>(p => ApplyProgress(j, p, rate));
+        bool showFile = Settings.ShowCurrentFile;
+        var progress = new Progress<RunProgress>(p =>
+        {
+            ApplyProgress(j, p, rate);
+            j.ApplyLive(p, showFile);
+        });
+        // Bericht danach: das Journal schreibt jede Änderung mit (nur wenn Berichte eingeschaltet sind)
+        var journal = Settings.ReportAfterRun ? new RunJournal() : null;
         var context = new RunContext
         {
             Progress = progress,
@@ -357,6 +365,8 @@ public sealed partial class MainViewModel : ObservableObject
             Background = automatic ? Settings.BackgroundPriority : Settings.BackgroundPriorityManual,
             ChangedPaths = changed,
             OwnWrite = ownWrite,
+            Journal = journal,
+            IgnoredProblems = Settings.IgnoredProblems,
         };
 
         RunResult result;
@@ -411,16 +421,29 @@ public sealed partial class MainViewModel : ObservableObject
             log.Dispose();
             try { File.Delete(quietLog); } catch { }
         }
+        string? reportFile = null;
         if (!quiet)
         {
+            var record = new RunRecord
+            {
+                JobId = job.Id, JobName = job.Name, Kind = job.Kind, Start = start, Duration = DateTime.Now - start, Outcome = result.Outcome,
+                Trigger = trigger, BytesTotal = result.BytesTotal, BytesWritten = result.BytesWritten, Files = result.Files,
+                Summary = result.Summary, Problems = problems, LogFile = log?.Path, SnapshotId = result.SnapshotId,
+            };
+            if (journal != null && WantsReport(trigger, result.Outcome, journal, problems))
+            {
+
+                string? file = SaveRunReport(current, record, journal);
+                if (file != null)
+                {
+                    reportFile = file;
+                    record = record with { ReportFile = file };
+                    if (Settings.ReportOpenManual && trigger is "manual" or "tray" && !Demo) OpenPath(file);
+                }
+            }
             try
             {
-                AddHistory(new RunRecord
-                {
-                    JobId = job.Id, JobName = job.Name, Kind = job.Kind, Start = start, Duration = DateTime.Now - start, Outcome = result.Outcome,
-                    Trigger = trigger, BytesTotal = result.BytesTotal, BytesWritten = result.BytesWritten, Files = result.Files,
-                    Summary = result.Summary, Problems = problems, LogFile = log?.Path, SnapshotId = result.SnapshotId,
-                });
+                AddHistory(record);
             }
             catch
             {
@@ -430,7 +453,7 @@ public sealed partial class MainViewModel : ObservableObject
         j.State = JobState.Idle;
         j.Progress = 0;
         j.Refresh();
-        Report(j, result, start, problems);
+        Report(j, result, start, problems, reportFile);
         RunCompleted?.Invoke(new RunFinished(j, result, trigger, start, !Jobs.Any(o => o != j && o.IsBusy)));
         if (j.IsImage) _ = LoadStatsAsync(j);
         return result;
@@ -499,7 +522,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private void Report(JobViewModel j, RunResult r, DateTime start, List<string> problems)
+    private void Report(JobViewModel j, RunResult r, DateTime start, List<string> problems, string? reportFile = null)
     {
         if (r.Outcome == RunOutcome.Cancelled && j.Trigger is "manual" or "tray") return;
         var kind = r.Outcome switch
@@ -520,7 +543,7 @@ public sealed partial class MainViewModel : ObservableObject
             _ => L.T($"{j.Name}: abgebrochen", $"{j.Name}: cancelled"),
         };
         string text = $"{r.Summary} · {Fmt.Duration(DateTime.Now - start)}" + (problems.Count > 0 ? "\n" + problems[0] : "");
-        if (!quiet) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target });
+        if (!quiet) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target, Report = reportFile ?? "" });
         if (!Demo && Settings.PushUrl.Length > 0 && (problem || !Settings.NotifyOnlyProblems) && j.Trigger != "realtime")
             _ = Push.SendAsync(Settings.PushUrl, title, text, problem);
     }

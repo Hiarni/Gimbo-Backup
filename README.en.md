@@ -42,6 +42,9 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Restore** | Mount a snapshot as a drive and copy single files, write back a partition or a whole disk (safety check before, verification after) or export it as VHDX. Open older versions of folders |
 | **Automation** | Daily, weekly, monthly, every few hours, at sign-in, when idle, in real time or as soon as the target is connected. Through Windows Task Scheduler without an administrator prompt, missed runs are caught up |
 | **Gentle** | Automatic runs at low priority, pause on battery, in full screen or while someone is using the PC, several tasks at once or one after another, then sleep or shut down if you like |
+| **Run panel** | Shows step by step what a run is doing: which file is being copied, replaced, moved or deleted and where to, colour-coded by kind, plus what is left (changes per kind, amount of data, time). In Overview, Tasks and the notification area |
+| **Reports** | After every run a clear page: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder, permanently). For images: drives, sizes, newly stored data, verification and snapshot. Available under *Reports* and in the history, can be turned off |
+| **Exceptions** | Files in use, access denied, changes during the run, unreadable folders and a missing shadow copy can be set not to count as errors and not to lower “healthy”. The report lists them separately |
 | **Notifications** | Windows notifications, reminders for overdue backups, optionally to your phone. History of all runs with log |
 | **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), command line |
 
@@ -52,6 +55,10 @@ the Windows recovery environment and so brings this PC's drivers along. If Windo
 ## Screenshots
 
 <table>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/uebersicht-laeuft.png" alt="Run panel"><br><sub><b>Run panel · what is happening and what is left</b></sub></td>
+<td width="50%"><img src="docs/screenshots/en/berichte.png" alt="Reports"><br><sub><b>Reports after every run</b></sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/en/zurueckholen.png" alt="Restore"><br><sub><b>Restore · snapshots, drives, files</b></sub></td>
 <td width="50%"><img src="docs/screenshots/en/aufgaben.png" alt="Tasks"><br><sub><b>Tasks</b></sub></td>

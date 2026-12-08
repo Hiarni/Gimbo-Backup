@@ -58,6 +58,8 @@ public sealed class HistoryRow(RunRecord r)
     public string Detail => string.Join("\n", new[] { Record.Summary }.Concat(Record.Problems.Take(8)));
 
     public bool HasLog => Record.LogFile is { } f && File.Exists(f);
+
+    public bool HasReport => Record.ReportFile is { } f && File.Exists(f);
 }
 
 /// <summary>Verlauf aller Läufe mit Filtern.</summary>
@@ -109,6 +111,20 @@ public sealed partial class MainViewModel
 
     /// <summary>Demo: Verlauf nur im Speicher (die echte Verlaufsdatei bleibt unberührt).</summary>
     private List<RunRecord>? _demoHistory;
+
+    /// <summary>Screenshots: zu einigen Beispiel-Läufen einen Bericht schreiben und im Verlauf verknüpfen.</summary>
+    internal void AttachDemoReports(int count, Func<RunRecord, string?> write)
+    {
+        _demoHistory ??= Services.Demo.History();
+        for (int i = 0, done = 0; i < _demoHistory.Count && done < count; i++)
+        {
+            var r = _demoHistory[i];
+            if (r.Trigger == "realtime" || write(r) is not { } file) continue;
+            _demoHistory[i] = r with { ReportFile = file };
+            done++;
+        }
+        LoadHistory();
+    }
 
     private void AddHistory(RunRecord r)
     {

@@ -19,6 +19,10 @@ internal static class Screenshots
             var exec = (Demo.Executor)vm.Executor;
             string F(string name) => Path.Combine(folder, name);
 
+            // Berichte nur im Screenshot-Ordner (nicht unter Dokumente), dazu Beispielberichte älterer Läufe
+            ReportWriter.FolderOverride = Path.Combine(folder, "_berichte");
+            WriteSampleReports(vm, settings);
+
             await Task.Delay(1500);
             App.Save(win, F("uebersicht.png"));
 
@@ -93,6 +97,12 @@ internal static class Screenshots
             win.ShowPage("history");
             await Task.Delay(800);
             App.Save(win, F("verlauf.png"));
+            win.ShowPage("reports");
+            await Task.Delay(800);
+            App.Save(win, F("berichte.png"));
+            // ein Bericht zum Ansehen (für die README als Bild aus dem Browser)
+            if (vm.Reports.FirstOrDefault(r => r.File.Kind == Core.Automation.ReportKind.Sync) is { } sample)
+                File.Copy(sample.File.Path, F("bericht-beispiel.html"), overwrite: true);
             win.ShowPage("settings");
             string[] tabs = ["einstellungen", "einstellungen-laeufe", "einstellungen-hinweise", "einstellungen-info"];
             for (int t = 0; t < tabs.Length; t++)
@@ -100,6 +110,14 @@ internal static class Screenshots
                 vm.SettingsTab = t;
                 await Task.Delay(t == 0 ? 800 : 500);
                 App.Save(win, F(tabs[t] + ".png"));
+                if (t == 1)
+                {
+                    // weiter unten: Berichte und Ausnahmen
+                    win.SettingsPage.WorkScroll.ScrollToEnd();
+                    await Task.Delay(400);
+                    App.Save(win, F("einstellungen-berichte.png"));
+                    win.SettingsPage.WorkScroll.ScrollToTop();
+                }
             }
             vm.SettingsTab = 1;
             // Breitbild (21:9) und schmales Fenster: die Spalte bleibt mittig und lesbar breit
@@ -132,6 +150,15 @@ internal static class Screenshots
             win.ShowPage("jobs");
             await Task.Delay(800);
             App.Save(win, F("aufgaben-hell.png"));
+            // weitere Seiten im Hellen (zum Prüfen der Lesbarkeit)
+            foreach (var (page, name) in new[] { ("history", "verlauf-hell"), ("reports", "berichte-hell"), ("settings", "einstellungen-hell") })
+            {
+                if (page == "settings") vm.SettingsTab = 1;
+                win.ShowPage(page);
+                await Task.Delay(700);
+                App.Save(win, F(name + ".png"));
+            }
+            vm.SettingsTab = 0;
             App.SaveElement(NoticeCard.Build(new Notice(NoticeKind.Done, L.T("Sicherung fertig", "Backup done"),
                 L.T($"Windows-System: 3,2 GB neu gespeichert in {Fmt.Duration(TimeSpan.FromSeconds(412))}", $"Windows system: 3.2 GB newly stored in {Fmt.Duration(TimeSpan.FromSeconds(412))}")), _ => { }, () => { }),
                 F("hinweis-fertig.png"));
@@ -142,10 +169,32 @@ internal static class Screenshots
         }
         finally
         {
+            try { Directory.Delete(Path.Combine(folder, "_berichte"), recursive: true); } catch { }
+            ReportWriter.FolderOverride = null;
             try { File.Delete(AppSettings.OverridePath!); } catch { }
             try { File.Delete(RunHistory.OverridePath!); } catch { }
             app.Shutdown();
         }
+    }
+
+    /// <summary>Berichte zu einigen älteren Läufen des Beispiel-Verlaufs (Datum wie der Lauf), damit die Seite „Berichte“ gefüllt ist.</summary>
+    private static void WriteSampleReports(MainViewModel vm, AppSettings settings)
+    {
+        int seed = 1;
+        vm.AttachDemoReports(9, r =>
+        {
+            var job = vm.Jobs.FirstOrDefault(j => j.Id == r.JobId)?.Job;
+            if (job == null) return null;
+            var journal = new RunJournal();
+            if (job.Kind == JobKind.Image)
+                journal.Image = Demo.Executor.ImageSample(r.BytesTotal, r.BytesWritten, Path.Combine(job.Image.Target, "Gimbo Backup"), r.Start.ToString("yyyyMMdd-HHmmss"));
+            else if (r.Outcome != RunOutcome.Failed)
+                Demo.Executor.FillSync(journal, job, (int)Math.Max(r.Files, 16), seed++, withException: seed % 3 == 0, bytes: r.BytesWritten);
+            string file = ReportWriter.Write(job, r, journal, settings);
+            File.SetLastWriteTime(file, r.Start + r.Duration);
+            return file;
+        });
+        vm.LoadReports();
     }
 
     private static T Offscreen<T>(T w) where T : Window

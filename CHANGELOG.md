@@ -12,6 +12,14 @@
 
 </div>
 
+## 1.1.0
+
+- Lauf-Feld zeigt, was gerade geschieht: welche Datei kopiert, ersetzt, verschoben oder gelöscht wird und wohin, farbig je Art, mit den Schritten des Laufs und dem, was noch übrig ist (Änderungen je Art, Datenmenge, Zeit). In Übersicht, Aufgaben und Infobereich, abschaltbar
+- Bericht nach jedem Lauf: was neu, ersetzt, verschoben oder umbenannt (von → nach) und gelöscht wurde und wohin die alte Fassung ging (Papierkorb, Versionsordner oder endgültig); bei Abbildern Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Stand. Ein- und abschaltbar, auf Wunsch nur bei Änderungen, im Bericht Hell/Dunkel umschaltbar
+- Neue Seite *Berichte* in der Seitenleiste: alle Berichte jederzeit abrufbar und filterbar, mit Speicherort und Aufbewahrung. Im Verlauf und im Hinweis nach dem Lauf öffnet ein Knopf den Bericht
+- Ausnahmen: Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie lassen sich einzeln so einstellen, dass sie nicht als Fehler zählen und „in Ordnung“ nicht senken
+- Helles Design besser lesbar: kräftigere Schrift, sichtbare Kartenränder und schärfere Darstellung
+
 ## 1.0.5
 
 - Neues App-Icon: eigene Farbe und großes Motiv, in Taskleiste und Infobereich klar zu unterscheiden

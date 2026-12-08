@@ -16,6 +16,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     ExtendsContentIntoTitleBar="True"
     Icon="pack://application:,,,/Assets/GimboBackup.ico"
+    TextOptions.TextFormattingMode="Display"
     WindowBackdropType="Mica"
     WindowCornerPreference="Round"
     WindowStartupLocation="CenterScreen"
@@ -86,6 +87,7 @@
                     <RadioButton x:Name="NavRestore" Content="{l:T 'Zurückholen', 'Restore'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.ArrowCounterclockwise24}" ToolTip="{l:T 'Dateien und Laufwerke wiederherstellen', 'Restore files and drives'}" Checked="OnNav" />
                     <RadioButton x:Name="NavRescue" Content="{l:T 'Rettung', 'Rescue'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.UsbStick24}" ToolTip="{l:T 'Rettungsstick und Starteintrag für den Notfall', 'Rescue stick and boot entry for emergencies'}" Checked="OnNav" />
                     <RadioButton x:Name="NavHistory" Content="{l:T 'Verlauf', 'History'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.History24}" ToolTip="{l:T 'Verlauf aller Läufe', 'History of all runs'}" Checked="OnNav" />
+                    <RadioButton x:Name="NavReports" Content="{l:T 'Berichte', 'Reports'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.DocumentBulletList24}" ToolTip="{l:T 'Berichte nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde', 'Reports after every run: what was new, replaced, moved and deleted'}" Checked="OnNav" />
                 </StackPanel>
             </DockPanel>
 
@@ -96,6 +98,7 @@
                 <views:RestoreView x:Name="RestorePage" Visibility="Collapsed" />
                 <views:RescueView x:Name="RescuePage" Visibility="Collapsed" />
                 <views:HistoryView x:Name="HistoryPage" Visibility="Collapsed" />
+                <views:ReportsView x:Name="ReportsPage" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
             </Grid>
         </Grid>

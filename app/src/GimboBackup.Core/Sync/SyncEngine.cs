@@ -26,6 +26,9 @@ public sealed class SyncEngineOptions
     public Func<string, bool>? IsRotational { get; init; }
 
     public string? MachineName { get; init; }
+
+    /// <summary>Probleme, die nicht als Fehler zählen (Ausnahmen des Nutzers).</summary>
+    public ProblemKinds IgnoredProblems { get; init; }
 }
 
 /// <summary>Optionen eines Laufs.</summary>
@@ -42,6 +45,9 @@ public sealed class SyncRunOptions
 
     /// <summary>Eigene Änderungen des Laufs (vollständige Pfade), z. B. <see cref="SyncWatcher.NoteOwnWrite"/>.</summary>
     public Action<string>? OwnWrite { get; init; }
+
+    /// <summary>Schreibt jede Änderung für den Bericht mit (optional).</summary>
+    public RunJournal? Journal { get; init; }
 }
 
 /// <summary>
@@ -141,7 +147,7 @@ public sealed class SyncEngine
         }
         var filter = SyncFilter.Create(s.Filter, excluded);
 
-        var scanOpts = new ScanOptions { Log = log, Pause = pause, Progress = progress };
+        var scanOpts = new ScanOptions { Log = log, Pause = pause, Progress = progress, QuietUnreadable = (_o.IgnoredProblems & ProblemKinds.Unreadable) != 0 };
         var tSrc = SyncScanner.ScanAsync(src, filter, scanOpts, ct);
         var tDst = SyncScanner.ScanAsync(dst, filter, scanOpts, ct);
         await Task.WhenAll(tSrc, tDst).ConfigureAwait(false);
@@ -284,6 +290,8 @@ public sealed class SyncEngine
                     PairCount = s.Pairs.Count,
                     OwnWrite = options.OwnWrite,
                     JobId = job.Id,
+                    Journal = options.Journal,
+                    IgnoredProblems = _o.IgnoredProblems,
                 }, ct).ConfigureAwait(false);
             }
             if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;

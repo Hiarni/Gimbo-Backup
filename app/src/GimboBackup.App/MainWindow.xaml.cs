@@ -45,12 +45,14 @@ public partial class MainWindow
         RestorePage.Visibility = page == "restore" ? Visibility.Visible : Visibility.Collapsed;
         RescuePage.Visibility = page == "rescue" ? Visibility.Visible : Visibility.Collapsed;
         HistoryPage.Visibility = page == "history" ? Visibility.Visible : Visibility.Collapsed;
+        ReportsPage.Visibility = page == "reports" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
-        var nav = page switch { "jobs" => NavJobs, "restore" => NavRestore, "rescue" => NavRescue, "history" => NavHistory, "settings" => NavSettings, _ => NavOverview };
+        var nav = page switch { "jobs" => NavJobs, "restore" => NavRestore, "rescue" => NavRescue, "history" => NavHistory, "reports" => NavReports, "settings" => NavSettings, _ => NavOverview };
         if (nav.IsChecked != true) nav.IsChecked = true;
         if (page == "restore") Vm.OpenRestorePage();
         if (page == "rescue") _ = Vm.OpenRescuePageAsync();
         if (page == "history") Vm.LoadHistory();
+        if (page == "reports") Vm.LoadReports();
         if (page == "overview") Vm.RefreshOverview();
     }
 
@@ -62,6 +64,7 @@ public partial class MainWindow
         else if (sender == NavRestore) ShowPage("restore");
         else if (sender == NavRescue) ShowPage("rescue");
         else if (sender == NavHistory) ShowPage("history");
+        else if (sender == NavReports) ShowPage("reports");
         else if (sender == NavSettings) ShowPage("settings");
     }
 

@@ -15,6 +15,12 @@ public enum TrayPhase
 /// <summary>Eine laufende Datei für Karte und Menü.</summary>
 public sealed record TraySlot(string File, double Percent, bool Indeterminate, double Speed, string Fps, double EtaSeconds)
 {
+    /// <summary>Was gerade geschieht („Kopiert“), in welcher Farbe, mit welcher Datei, und die Zähler je Art.</summary>
+    public string Activity { get; init; } = "";
+    public Controls.UiTone ActivityTone { get; init; } = Controls.UiTone.Accent;
+    public string Current { get; init; } = "";
+    public string Tally { get; init; } = "";
+
     public string PercentText => Indeterminate ? "" : Math.Floor(Math.Clamp(Percent, 0, 100)).ToString("0", L.Culture) + "\u00A0%";
 
     /// <summary>„3,9× · 141 fps · noch 00:07:37“</summary>

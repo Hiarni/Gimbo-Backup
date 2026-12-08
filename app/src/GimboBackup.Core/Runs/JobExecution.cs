@@ -47,6 +47,12 @@ public sealed class RunContext
 
     /// <summary>Ordner-Abgleich meldet jede eigene Änderung (vollständiger Pfad), damit die Echtzeit-Beobachtung sie übergeht.</summary>
     public Action<string>? OwnWrite { get; init; }
+
+    /// <summary>Schreibt mit, was der Lauf geändert hat (für den Bericht danach); null = nicht mitschreiben.</summary>
+    public RunJournal? Journal { get; init; }
+
+    /// <summary>Probleme, die nicht als Fehler zählen (Ausnahmen aus den Einstellungen).</summary>
+    public ProblemKinds IgnoredProblems { get; init; }
 }
 
 /// <summary>Führt eine Aufgabe aus. Die App hat eine echte und eine Demo-Ausführung (für Vorschauen und Screenshots).</summary>

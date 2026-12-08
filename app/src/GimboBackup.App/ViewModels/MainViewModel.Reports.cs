@@ -1,0 +1,340 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using GimboBackup.App.Controls;
+using GimboBackup.App.Services;
+using GimboBackup.Core.Automation;
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Util;
+using Wpf.Ui.Controls;
+
+namespace GimboBackup.App.ViewModels;
+
+/// <summary>Ein gespeicherter Bericht in der Liste der Berichte-Seite.</summary>
+public sealed record ReportRow(ReportFile File)
+{
+    public string Title => File.Subject;
+
+    public string KindText => File.Kind switch
+    {
+        ReportKind.Sync => L.T("Abgleich", "Sync"),
+        ReportKind.Image => L.T("Abbild", "Image"),
+        _ => "HTML",
+    };
+
+    public UiTone KindTone => File.Kind switch
+    {
+        ReportKind.Sync => UiTone.Info,
+        ReportKind.Image => UiTone.Accent,
+        _ => UiTone.Neutral,
+    };
+
+    public SymbolRegular Symbol => File.Kind switch
+    {
+        ReportKind.Sync => SymbolRegular.FolderSync24,
+        ReportKind.Image => SymbolRegular.Storage24,
+        _ => SymbolRegular.Document24,
+    };
+
+    public string OutcomeText => File.Outcome switch
+    {
+        "success" => JobViewModel.OutcomeText(RunOutcome.Success),
+        "warning" => JobViewModel.OutcomeText(RunOutcome.Warning),
+        "failed" => JobViewModel.OutcomeText(RunOutcome.Failed),
+        "cancelled" => JobViewModel.OutcomeText(RunOutcome.Cancelled),
+        "skipped" => JobViewModel.OutcomeText(RunOutcome.Skipped),
+        _ => "",
+    };
+
+    public UiTone OutcomeTone => File.Outcome switch
+    {
+        "success" => UiTone.Ok,
+        "warning" => UiTone.Warn,
+        "failed" => UiTone.Error,
+        _ => UiTone.Neutral,
+    };
+
+    public string Time => File.Created.Date == DateTime.Today
+        ? L.T("heute ", "today ") + File.Created.ToString("HH:mm", L.Culture)
+        : File.Created.Date == DateTime.Today.AddDays(-1)
+            ? L.T("gestern ", "yesterday ") + File.Created.ToString("HH:mm", L.Culture)
+            : File.Created.ToString(L.German ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd HH:mm", L.Culture);
+
+    public string Detail => File.Summary.Length > 0 ? File.Summary : File.FileName;
+
+    public string Meta => $"{Time} · {Fmt.Bytes(File.Size)}";
+}
+
+/// <summary>Berichte nach jedem Lauf: speichern, auflisten, öffnen, löschen; Optionen dazu.</summary>
+public sealed partial class MainViewModel
+{
+    public ObservableCollection<ReportRow> Reports { get; } = new();
+
+    /// <summary>Filter der Berichte-Seite: 0 alle, 1 Abgleich, 2 Abbild, 3 mit Problemen.</summary>
+    [ObservableProperty] private int _reportFilterIndex;
+
+    partial void OnReportFilterIndexChanged(int value) => LoadReports();
+
+    public string ReportFolder => ReportWriter.FolderFor(Settings);
+
+    public string ReportFolderDisplay => ReportWriter.Friendly(ReportWriter.ConfiguredFolder(Settings));
+
+    public bool ReportFolderIsDefault => string.IsNullOrWhiteSpace(Settings.ReportFolder);
+
+    public bool ReportAfterRun
+    {
+        get => Settings.ReportAfterRun;
+        set { Settings.ReportAfterRun = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public bool ReportOnlyChanges
+    {
+        get => Settings.ReportOnlyChanges;
+        set { Settings.ReportOnlyChanges = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public bool ReportOpenManual
+    {
+        get => Settings.ReportOpenManual;
+        set { Settings.ReportOpenManual = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    // ---------------- Ausnahmen ----------------
+
+    public bool IgnoreInUse
+    {
+        get => Settings.IgnoreInUse;
+        set { Settings.IgnoreInUse = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public bool IgnoreAccessDenied
+    {
+        get => Settings.IgnoreAccessDenied;
+        set { Settings.IgnoreAccessDenied = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public bool IgnoreChangedDuringRun
+    {
+        get => Settings.IgnoreChangedDuringRun;
+        set { Settings.IgnoreChangedDuringRun = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public bool IgnoreUnreadable
+    {
+        get => Settings.IgnoreUnreadable;
+        set { Settings.IgnoreUnreadable = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public bool IgnoreShadowCopy
+    {
+        get => Settings.IgnoreShadowCopy;
+        set { Settings.IgnoreShadowCopy = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public bool ShowCurrentFile
+    {
+        get => Settings.ShowCurrentFile;
+        set { Settings.ShowCurrentFile = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    public int ReportKeepIndex
+    {
+        get => Math.Max(0, Array.IndexOf(KeepDays, Settings.ReportKeepDays) is var i && i >= 0 ? i : 2);
+        set
+        {
+            Settings.ReportKeepDays = KeepDays[Math.Clamp(value, 0, KeepDays.Length - 1)];
+            Settings.Save();
+            OnPropertyChanged();
+            PruneReports(force: true);
+        }
+    }
+
+    public string ReportSummary
+    {
+        get
+        {
+            if (_allReports.Count == 0) return "";
+            long size = _allReports.Sum(r => r.File.Size);
+            return L.T($"{Fmt.Number(_allReports.Count)} Berichte · {Fmt.Bytes(size)}", $"{Fmt.Number(_allReports.Count)} reports · {Fmt.Bytes(size)}");
+        }
+    }
+
+    public string ReportEmptyText => _allReports.Count == 0
+        ? L.T("Noch keine Berichte", "No reports yet")
+        : L.T("Keine Berichte für diese Auswahl", "No reports for this selection");
+
+    private List<ReportRow> _allReports = new();
+
+    public void LoadReports()
+    {
+        List<ReportFile> files;
+        try { files = ReportFiles.List(ReportFolder); }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            files = new();
+        }
+        _allReports = files.Select(f => new ReportRow(f)).ToList();
+        Reports.Clear();
+        foreach (var r in _allReports.Where(r => ReportFilterIndex switch
+                 {
+                     1 => r.File.Kind == ReportKind.Sync,
+                     2 => r.File.Kind == ReportKind.Image,
+                     3 => r.File.Outcome is "warning" or "failed" or "cancelled",
+                     _ => true,
+                 }))
+            Reports.Add(r);
+        OnPropertyChanged(nameof(ReportSummary));
+        OnPropertyChanged(nameof(ReportEmptyText));
+    }
+
+    /// <summary>
+    /// Bericht für diesen Lauf? Echtzeit-Läufe nur bei Problemen (sie laufen oft und ändern meist eine Handvoll Dateien),
+    /// sonst je nach Einstellung immer oder nur, wenn sich etwas geändert hat oder etwas schiefging.
+    /// </summary>
+    private bool WantsReport(string trigger, RunOutcome outcome, RunJournal journal, List<string> problems)
+    {
+        bool trouble = outcome is RunOutcome.Failed or RunOutcome.Warning;
+        if (trigger == "realtime") return trouble;
+        if (!Settings.ReportOnlyChanges) return true;
+        return trouble || journal.HasChanges || journal.Image != null;
+    }
+
+    /// <summary>Bericht schreiben; bei Fehler (z. B. Ordner auf abgezogenem Laufwerk) protokollieren und null.</summary>
+    private string? SaveRunReport(BackupJob job, RunRecord record, RunJournal journal)
+    {
+        try
+        {
+            string file = ReportWriter.Write(job, record, journal, Settings);
+            PruneReports(force: false);
+            LoadReports();
+            return file;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            Raise(new Notice(NoticeKind.Warning, L.T("Bericht nicht gespeichert", "Report not saved"),
+                L.T($"Der Bericht konnte nicht in {ReportFolderDisplay} gespeichert werden: {ex.Message}", $"The report could not be saved to {ReportFolderDisplay}: {ex.Message}")));
+            return null;
+        }
+    }
+
+    private DateTime _reportsPruned;
+
+    /// <summary>Alte Berichte löschen (höchstens einmal am Tag, außer beim Ändern der Einstellung).</summary>
+    private void PruneReports(bool force)
+    {
+        if (Demo || (!force && DateTime.Now - _reportsPruned < TimeSpan.FromDays(1))) return;
+        _reportsPruned = DateTime.Now;
+        int days = Settings.ReportKeepDays;
+        string folder = ReportFolder;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (ReportFiles.Prune(folder, days, DateTime.Now) > 0)
+                    App.Current?.Dispatcher.BeginInvoke(LoadReports);
+            }
+            catch (Exception ex) { Debug.WriteLine(ex); }
+        });
+    }
+
+    [RelayCommand]
+    private void OpenReport(ReportRow? row)
+    {
+        if (row != null) OpenPath(row.File.Path);
+    }
+
+    [RelayCommand]
+    private void ShowReportInFolder(ReportRow? row)
+    {
+        if (row == null || !File.Exists(row.File.Path)) return;
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{row.File.Path}\"") { UseShellExecute = true }); }
+        catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
+    }
+
+    [RelayCommand]
+    private void DeleteReport(ReportRow? row)
+    {
+        if (row == null) return;
+        try
+        {
+            if (File.Exists(row.File.Path))
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(row.File.Path,
+                    Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Dialog.Info(L.T("Bericht konnte nicht gelöscht werden: ", "Could not delete the report: ") + ex.Message, DialogKind.Warning);
+        }
+        LoadReports();
+    }
+
+    [RelayCommand]
+    private void OpenReportFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(ReportFolder);
+            OpenPath(ReportFolder);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Info(ex.Message, DialogKind.Warning);
+        }
+    }
+
+    [RelayCommand]
+    private void ChooseReportFolder()
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = L.T("Ordner für Berichte wählen", "Choose a folder for reports"),
+            InitialDirectory = Directory.Exists(ReportWriter.ConfiguredFolder(Settings)) ? ReportWriter.ConfiguredFolder(Settings) : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dlg.ShowDialog() != true) return;
+        Settings.ReportFolder = dlg.FolderName;
+        Settings.Save();
+        ReportFolderChanged();
+    }
+
+    [RelayCommand]
+    private void ResetReportFolder()
+    {
+        Settings.ReportFolder = null;
+        Settings.Save();
+        ReportFolderChanged();
+    }
+
+    private void ReportFolderChanged()
+    {
+        OnPropertyChanged(nameof(ReportFolder));
+        OnPropertyChanged(nameof(ReportFolderDisplay));
+        OnPropertyChanged(nameof(ReportFolderIsDefault));
+        LoadReports();
+    }
+
+    /// <summary>Bericht eines Laufs aus dem Verlauf öffnen.</summary>
+    [RelayCommand]
+    private void OpenRunReport(HistoryRow? row)
+    {
+        row ??= SelectedRun;
+        if (row?.Record.ReportFile is not { } f || !File.Exists(f))
+        {
+            Dialog.Info(row?.Record.ReportFile == null
+                ? L.T("Zu diesem Lauf wurde kein Bericht gespeichert.", "No report was saved for this run.")
+                : L.T("Der Bericht zu diesem Lauf ist nicht mehr da (gelöscht oder verschoben).", "The report for this run is gone (deleted or moved)."));
+            return;
+        }
+        OpenPath(f);
+    }
+
+    private static void OpenPath(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
+    }
+}

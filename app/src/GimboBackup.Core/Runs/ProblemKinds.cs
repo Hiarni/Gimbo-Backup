@@ -1,0 +1,68 @@
+using System.ComponentModel;
+using GimboBackup.Core.Util;
+
+namespace GimboBackup.Core.Runs;
+
+/// <summary>
+/// Erwartbare Probleme, die der Nutzer als Ausnahme einstellen kann: sie stehen weiter in Bericht und Protokoll, gelten aber
+/// nicht als Fehler (der Lauf zählt als erfolgreich).
+/// </summary>
+[Flags]
+public enum ProblemKinds
+{
+    None = 0,
+    /// <summary>Datei in Benutzung oder gesperrt (ein anderes Programm hält sie offen).</summary>
+    InUse = 1,
+    /// <summary>Zugriff verweigert (fehlende Rechte).</summary>
+    AccessDenied = 2,
+    /// <summary>Datei während des Laufs verschwunden (gelöscht oder umbenannt).</summary>
+    Vanished = 4,
+    /// <summary>Datei während des Laufs geändert (übersprungen, folgt beim nächsten Lauf).</summary>
+    ChangedDuringRun = 8,
+    /// <summary>Ordner beim Einlesen nicht lesbar.</summary>
+    Unreadable = 16,
+    /// <summary>Schattenkopie (für gesperrte Dateien) nicht möglich.</summary>
+    ShadowCopy = 32,
+}
+
+/// <summary>Einordnung von Fehlern in <see cref="ProblemKinds"/> und Texte dazu.</summary>
+public static class Problems
+{
+    /// <summary>Win32-Fehlercode in einer Ausnahme (0 = keiner bekannt).</summary>
+    public static int CodeOf(Exception ex) => ex switch
+    {
+        CodedIOException c => c.Code,
+        Win32Exception w => w.NativeErrorCode,
+        UnauthorizedAccessException => 5,
+        FileNotFoundException => 2,
+        DirectoryNotFoundException => 3,
+        _ => 0,
+    };
+
+    /// <summary>Art eines Fehlers; None = gewöhnlicher Fehler (zählt immer).</summary>
+    public static ProblemKinds Classify(Exception ex) => CodeOf(ex) switch
+    {
+        32 or 33 => ProblemKinds.InUse,          // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+        5 => ProblemKinds.AccessDenied,          // ERROR_ACCESS_DENIED
+        2 or 3 => ProblemKinds.Vanished,         // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
+        _ => ProblemKinds.None,
+    };
+
+    /// <summary>Kurzer Name einer Art für Bericht und Protokoll.</summary>
+    public static string Name(ProblemKinds k) => k switch
+    {
+        ProblemKinds.InUse => L.T("Datei in Benutzung", "File in use"),
+        ProblemKinds.AccessDenied => L.T("Zugriff verweigert", "Access denied"),
+        ProblemKinds.Vanished => L.T("Während des Laufs verschwunden", "Disappeared during the run"),
+        ProblemKinds.ChangedDuringRun => L.T("Während des Laufs geändert", "Changed during the run"),
+        ProblemKinds.Unreadable => L.T("Ordner nicht lesbar", "Folder not readable"),
+        ProblemKinds.ShadowCopy => L.T("Schattenkopie nicht möglich", "Shadow copy not possible"),
+        _ => L.T("Fehler", "Error"),
+    };
+}
+
+/// <summary>Ein-/Ausgabefehler mit Win32-Code (damit er sich als Ausnahme einordnen lässt).</summary>
+public sealed class CodedIOException(int code, string message) : IOException(message)
+{
+    public int Code { get; } = code;
+}

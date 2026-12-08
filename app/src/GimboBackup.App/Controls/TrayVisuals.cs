@@ -338,8 +338,30 @@ internal static class TrayCard
         var bar = TrayUi.Bar(slot.Percent, slot.Indeterminate);
         bar.Margin = new Thickness(0, 6, 0, 5);
         box.Children.Add(bar);
+        if (slot.Activity.Length > 0 && slot.Current.Length > 0)
+        {
+            // was gerade mit welcher Datei geschieht, in der Farbe der Aktivität
+            var now = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var chip = TrayUi.Chip(slot.Activity, UiConverters.ToneBrush.Convert(slot.ActivityTone, typeof(SolidColorBrush), null, L.Culture) as SolidColorBrush);
+            chip.Margin = new Thickness(0, 0, 6, 0);
+            DockPanel.SetDock(chip, Dock.Left);
+            now.Children.Add(chip);
+            var file = TrayUi.Text(slot.Current, 12, "TextFillColorSecondaryBrush");
+            file.TextTrimming = TextTrimming.CharacterEllipsis;
+            file.VerticalAlignment = VerticalAlignment.Center;
+            file.ToolTip = slot.Current;
+            now.Children.Add(file);
+            box.Children.Add(now);
+        }
         var detail = slot.Detail;
         if (detail.Length > 0) box.Children.Add(TrayUi.Text(detail, 12, "TextFillColorTertiaryBrush"));
+        if (slot.Tally.Length > 0)
+        {
+            var tally = TrayUi.Text(slot.Tally, 12, "TextFillColorTertiaryBrush");
+            tally.TextTrimming = TextTrimming.CharacterEllipsis;
+            tally.Margin = new Thickness(0, 2, 0, 0);
+            box.Children.Add(tally);
+        }
         return box;
     }
 }

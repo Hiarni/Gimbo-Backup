@@ -11,7 +11,7 @@
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
     <DockPanel Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Alle Läufe, neueste oben. Doppelklick öffnet das Protokoll.', 'All runs, latest first. Double-click opens the log.'}" Symbol="History24" Title="{l:T 'Verlauf', 'History'}" Tone="Purple">
+        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Alle Läufe, neueste oben. Doppelklick öffnet den Bericht, sonst das Protokoll.', 'All runs, latest first. Double-click opens the report, otherwise the log.'}" Symbol="History24" Title="{l:T 'Verlauf', 'History'}" Tone="Purple">
             <StackPanel Orientation="Horizontal">
                 <Border Margin="0,0,10,0" Padding="2" VerticalAlignment="Center" Style="{StaticResource Inset}">
                     <StackPanel Orientation="Horizontal">
@@ -87,7 +87,10 @@
                                     <TextBlock Grid.Column="3" VerticalAlignment="Center" Style="{StaticResource Body}" Text="{Binding TriggerText}" />
                                     <TextBlock Grid.Column="4" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource Body}" Text="{Binding Amount}" />
                                     <TextBlock Grid.Column="5" VerticalAlignment="Center" Style="{StaticResource Body}" Text="{Binding DurationText}" />
-                                    <TextBlock Grid.Column="6" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{Binding Note}" />
+                                    <DockPanel Grid.Column="6">
+                                        <ui:Button Width="32" Height="30" Margin="8,0,0,0" Padding="0" Appearance="Transparent" Command="{Binding DataContext.OpenRunReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon DocumentBulletList24}" ToolTip="{l:T 'Bericht öffnen', 'Open report'}" Visibility="{Binding HasReport, Converter={StaticResource Vis}}" />
+                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{Binding Note}" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

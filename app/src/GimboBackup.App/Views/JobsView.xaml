@@ -97,22 +97,15 @@
                     <Border Style="{StaticResource Panel}" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}">
                         <StackPanel>
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Progress, StringFormat={}{0:P0}}" />
-                                <TextBlock Style="{StaticResource H2}" Text="{Binding PhaseText}" />
+                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="20" FontWeight="SemiBold" Foreground="{Binding ActivityTone, Converter={x:Static c:UiConverters.ToneBrush}}" Text="{Binding PercentText}" />
+                                <c:UiIconBadge Margin="0,0,12,0" DockPanel.Dock="Left" Size="34" Symbol="ArrowSync24" Tone="Accent" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource H2}" Text="{l:T 'Läuft gerade', 'Running now'}" />
+                                    <TextBlock Style="{StaticResource Muted}" Text="{Binding PhaseText}" />
+                                </StackPanel>
                             </DockPanel>
-                            <ProgressBar Height="8" Margin="0,10" IsIndeterminate="{Binding Indeterminate}" Maximum="1" Value="{Binding Progress}" />
-                            <WrapPanel>
-                                <Border Style="{StaticResource MetricPill}" Visibility="{Binding AmountText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
-                                    <TextBlock Style="{StaticResource MetricValue}" Text="{Binding AmountText}" />
-                                </Border>
-                                <Border Style="{StaticResource MetricPill}" Visibility="{Binding SpeedText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
-                                    <TextBlock Style="{StaticResource MetricValue}" Text="{Binding SpeedText}" />
-                                </Border>
-                                <Border Style="{StaticResource MetricPill}" Visibility="{Binding RemainingText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
-                                    <TextBlock Style="{StaticResource MetricValue}" Text="{Binding RemainingText}" />
-                                </Border>
-                            </WrapPanel>
-                            <TextBlock Style="{StaticResource Faint}" Text="{Binding CurrentItem}" TextTrimming="CharacterEllipsis" />
+                            <Border Height="1" Margin="0,12" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                            <c:RunDetails />
                         </StackPanel>
                     </Border>
 

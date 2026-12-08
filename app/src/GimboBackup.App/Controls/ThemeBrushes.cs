@@ -194,7 +194,26 @@ public static class ThemeBrushes
     /// Schriftfarbe „tertiär“ von WPF-UI ist im hellen Design zu blass (#72000000 ≈ 3,3:1). Ersatz: mindestens 4,5:1 auf
     /// Seitengrund, Karten und grauen Pillen; im Dunklen etwas kräftiger als WPF-UI (#87FFFFFF).
     /// </summary>
-    private static Color TertiaryText(bool light) => light ? Color.FromArgb(0x8F, 0, 0, 0) : Color.FromArgb(0x96, 0xFF, 0xFF, 0xFF);
+    private static Color TertiaryText(bool light) => light ? Color.FromArgb(0xAC, 0, 0, 0) : Color.FromArgb(0x96, 0xFF, 0xFF, 0xFF);
+
+    /// <summary>
+    /// Helles Design: WPF-UI setzt Schrift und Ränder sehr zart (Sekundärschrift #9E000000, Kartenrand #0F000000). Auf dem hellen
+    /// Mica-Grund wirkt die Schrift dadurch blass und die Karten verschwimmen. Kräftiger: Hauptschrift fast schwarz, Beschreibungen
+    /// dunkelgrau (≈ 10:1), Hinweise mittelgrau (≈ 6,5:1), Ränder und Trennlinien sichtbar. Im Dunklen bleibt WPF-UI unverändert.
+    /// </summary>
+    private static readonly (string Key, Color Color)[] LightText =
+    [
+        ("TextFillColorPrimaryBrush", Color.FromArgb(0xF5, 0, 0, 0)),
+        ("TextFillColorSecondaryBrush", Color.FromArgb(0xCC, 0, 0, 0)),
+        ("CardStrokeColorDefaultBrush", Color.FromArgb(0x1E, 0, 0, 0)),
+        ("CardStrokeColorDefaultSolidBrush", Color.FromRgb(0xDC, 0xDC, 0xDC)),
+        ("DividerStrokeColorDefaultBrush", Color.FromArgb(0x1E, 0, 0, 0)),
+        ("ControlStrokeColorDefaultBrush", Color.FromArgb(0x1C, 0, 0, 0)),
+        ("ControlStrokeColorSecondaryBrush", Color.FromArgb(0x3A, 0, 0, 0)),
+        ("SurfaceStrokeColorDefaultBrush", Color.FromArgb(0x30, 0, 0, 0)),
+    ];
+
+    private static readonly List<(string Key, Brush Brush)> LightOverrides = [];
 
     /// <summary>
     /// Ressourcen von WPF-UI nachbessern: tertiäre Schrift lesbarer, und im hellen Design die Akzentfläche so weit abdunkeln,
@@ -206,6 +225,21 @@ public static class ThemeBrushes
         var tertiary = new SolidColorBrush(TertiaryText(light));
         tertiary.Freeze();
         app.Resources["TextFillColorTertiaryBrush"] = tertiary;
+
+        // Kräftigere Schrift und Ränder im Hellen; beim Wechsel ins Dunkle wieder die Werte von WPF-UI.
+        foreach (var (key, brush) in LightOverrides)
+            if (ReferenceEquals(app.Resources[key], brush)) app.Resources.Remove(key);
+        LightOverrides.Clear();
+        if (light)
+        {
+            foreach (var (key, color) in LightText)
+            {
+                var b = new SolidColorBrush(color);
+                b.Freeze();
+                app.Resources[key] = b;
+                LightOverrides.Add((key, b));
+            }
+        }
 
         // Eigene Akzentflächen vom letzten Mal entfernen, falls WPF-UI sie nicht selbst ersetzt hat (sonst blieben sie im Dunklen stehen).
         foreach (var (key, brush) in AccentOverrides)

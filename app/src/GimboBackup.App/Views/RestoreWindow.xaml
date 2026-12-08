@@ -18,6 +18,7 @@
     ExtendsContentIntoTitleBar="True"
     ResizeMode="CanResize"
     ShowInTaskbar="False"
+    TextOptions.TextFormattingMode="Display"
     WindowBackdropType="Mica"
     WindowCornerPreference="Round"
     WindowStartupLocation="CenterOwner"

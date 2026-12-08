@@ -40,6 +40,12 @@ public sealed class SyncRunContext
 
     /// <summary>Aufgabe des Laufs: steht in der Merkdatei eines frei gewählten Versionsordners, damit nur sie dort aufräumt.</summary>
     public Guid? JobId { get; init; }
+
+    /// <summary>Schreibt jede Änderung für den Bericht mit (optional).</summary>
+    public RunJournal? Journal { get; init; }
+
+    /// <summary>Probleme, die nicht als Fehler zählen (Ausnahmen des Nutzers).</summary>
+    public ProblemKinds IgnoredProblems { get; init; }
 }
 
 /// <summary>
@@ -94,6 +100,13 @@ public static class SyncExecutor
         private volatile string? _fatal;
         private bool _versioningUsed;
 
+        // Anzeige: was gerade geschieht (zuletzt begonnene Aktion) und Zählung je Art
+        private volatile string? _current;
+        private volatile string? _currentTarget;
+        private long _currentBytes;
+        private volatile int _activity;
+        private long _copyDone, _copyTotal, _updateDone, _updateTotal, _moveDone, _moveTotal, _deleteDone, _deleteTotal;
+
         public Exec(SyncPlan plan, SyncSettings settings, SyncRunContext context, CancellationToken ct)
         {
             _plan = plan;
@@ -110,7 +123,50 @@ public static class SyncExecutor
             bool twoWay = plan.Mode == SyncMode.TwoWay;
             _versionRoots[0] = SyncVersions.RootFor(plan.Source.Root, settings.VersionFolder, plan.PairIndex, context.PairCount, twoWay, leftSide: true);
             _versionRoots[1] = SyncVersions.RootFor(plan.Target.Root, settings.VersionFolder, plan.PairIndex, context.PairCount, twoWay, leftSide: false);
+            context.Journal?.BeginPair(plan.PairIndex, SyncPaths.Plain(plan.Source.Root), SyncPaths.Plain(plan.Target.Root), twoWay);
         }
+
+        private RunJournal? J => _c.Journal;
+
+        /// <summary>Eintrag ins Journal mit Paar und Richtung der Aktion.</summary>
+        private void Note(int i, JournalKind kind, string path, string? other = null, long bytes = 0, OldVersion old = OldVersion.None, string? note = null)
+        {
+            if (J is not { } j) return;
+            bool toLeft = _plan.Mode == SyncMode.TwoWay && ToSide(_plan.Actions[i]) == 0;
+            j.Add(new JournalEntry(kind, path, other, bytes, old, note, _plan.PairIndex, toLeft));
+        }
+
+        /// <summary>Beginn einer Aktion für die Anzeige („kopiert gerade … nach …“).</summary>
+        private void Begin(RunActivity activity, string rel, string? target, long bytes)
+        {
+            _activity = (int)activity;
+            _current = rel;
+            _currentTarget = target;
+            Interlocked.Exchange(ref _currentBytes, bytes);
+            Report(RunPhase.Copy, null);
+        }
+
+        private string TargetDir(int side, string rel)
+        {
+            string parent = SyncPaths.ParentOf(rel).TrimStart('\\');
+            string root = SyncPaths.Plain(Tree(side).Root);
+            return parent.Length == 0 ? root : SyncPaths.Combine(root, parent);
+        }
+
+        private static string OldText(OldVersion o) => o switch
+        {
+            OldVersion.RecycleBin => L.T("in den Papierkorb", "to the recycle bin"),
+            OldVersion.Versions => L.T("in den Versionsordner", "to the version folder"),
+            OldVersion.Permanent => L.T("endgültig", "permanently"),
+            _ => "",
+        };
+
+        private static OldVersion OldOf(DeletionHandling h) => h switch
+        {
+            DeletionHandling.RecycleBin => OldVersion.RecycleBin,
+            DeletionHandling.Permanent => OldVersion.Permanent,
+            _ => OldVersion.Versions,
+        };
 
         public SyncResult Run()
         {
@@ -126,6 +182,13 @@ public static class SyncExecutor
                 {
                     _itemsTotal++;
                     if (a.Kind is SyncActionKind.Copy or SyncActionKind.Update or SyncActionKind.KeepBoth) _bytesTotal += a.Bytes;
+                    switch (a.Kind)
+                    {
+                        case SyncActionKind.Copy: _copyTotal++; break;
+                        case SyncActionKind.Update or SyncActionKind.KeepBoth: _updateTotal++; break;
+                        case SyncActionKind.Move or SyncActionKind.RenameCase: _moveTotal++; break;
+                        case SyncActionKind.Delete: _deleteTotal++; break;
+                    }
                 }
                 Report(RunPhase.Prepare, null, force: true);
                 CheckFreeSpace();
@@ -170,6 +233,7 @@ public static class SyncExecutor
         private void Finish()
         {
             _r.Duration = _clock.Elapsed;
+            NoteUnreadable();
             if (_r.Outcome == RunOutcome.Failed) return;
             if (_fatal != null)
             {
@@ -181,7 +245,8 @@ public static class SyncExecutor
                 _r.Outcome = RunOutcome.Cancelled;
                 _r.Message = L.T("Abgebrochen.", "Cancelled.");
             }
-            else if (_r.FailedN > 0 || _r.SkippedN > 0 || _r.ErrorCount > 0 || _plan.Totals.Skipped > 0 || _plan.Source.UnreadableCount > 0 || _plan.Target.UnreadableCount > 0)
+            else if (_r.FailedN > 0 || _r.SkippedN > 0 || _r.ErrorCount > 0 || _plan.Totals.Skipped > 0
+                     || (!Ignored(ProblemKinds.Unreadable) && (_plan.Source.UnreadableCount > 0 || _plan.Target.UnreadableCount > 0)))
             {
                 _r.Outcome = RunOutcome.Warning;
             }
@@ -189,7 +254,26 @@ public static class SyncExecutor
             {
                 _r.Outcome = _plan.Actions.Count == 0 ? RunOutcome.Skipped : RunOutcome.Success;
             }
+            _activity = (int)RunActivity.None;
+            _current = null;
+            _currentTarget = null;
             Report(RunPhase.Done, null, force: true);
+        }
+
+        /// <summary>Beim Einlesen nicht lesbare Ordner ins Journal (als Ausnahme oder als übersprungen).</summary>
+        private void NoteUnreadable()
+        {
+            bool ignored = Ignored(ProblemKinds.Unreadable);
+            bool twoWay = _plan.Mode == SyncMode.TwoWay;
+            foreach (var (tree, toLeft) in new[] { (_plan.Source, true), (_plan.Target, false) })
+            {
+                if (tree.UnreadableCount == 0) continue;
+                if (ignored) Interlocked.Add(ref _r.IgnoredN, tree.UnreadableCount);
+                string note = ignored ? Problems.Name(ProblemKinds.Unreadable) : L.T("Ordner nicht lesbar, dort wurde nichts gelöscht", "Folder not readable, nothing was deleted there");
+                foreach (var rel in tree.UnreadablePaths)
+                    J?.Add(new JournalEntry(ignored ? JournalKind.Excepted : JournalKind.Skipped, SyncPaths.Combine(SyncPaths.Plain(tree.Root), rel), null, 0, OldVersion.None,
+                        note, _plan.PairIndex, twoWay && toLeft));
+            }
         }
 
         // ------------------------------------------------------------ Hilfen
@@ -231,7 +315,7 @@ public static class SyncExecutor
             }
             finally
             {
-                Interlocked.Increment(ref _itemsDone);
+                Processed(i);
                 Report(RunPhase.Copy, null);
             }
         }
@@ -241,9 +325,16 @@ public static class SyncExecutor
             if (_status[i] == Status.Pending) _status[i] = Status.Failed;
             string path = SafePath(i);
             if (ex is FatalException) throw ex;
-            Interlocked.Increment(ref _r.FailedN);
             string msg = ex.Message;
+            var kind = Problems.Classify(ex);
+            if (kind != ProblemKinds.None && Ignored(kind))
+            {
+                Excepted(i, path, kind, msg);
+                return;
+            }
+            Interlocked.Increment(ref _r.FailedN);
             _r.AddError(path, msg);
+            Note(i, JournalKind.Failed, path, note: msg);
             _log.Error(L.T($"Fehler bei {path}: {msg}", $"Error with {path}: {msg}"));
         }
 
@@ -253,16 +344,49 @@ public static class SyncExecutor
             catch { return "?"; }
         }
 
+        /// <summary>Vom Nutzer als Ausnahme eingestellt: kein Fehler, steht aber in Bericht und Protokoll.</summary>
+        private bool Ignored(ProblemKinds kind) => (_c.IgnoredProblems & kind) != 0;
+
+        private void Excepted(int i, string path, ProblemKinds kind, string msg)
+        {
+            Interlocked.Increment(ref _r.IgnoredN);
+            Note(i, JournalKind.Excepted, path, note: $"{Problems.Name(kind)}: {msg}");
+            _log.Info(L.T($"Ausnahme (nicht als Fehler gewertet), {Problems.Name(kind)}: {path} – {msg}",
+                          $"Exception (not counted as an error), {Problems.Name(kind)}: {path} – {msg}"));
+        }
+
         private void Skip(int i, string path, string reason)
         {
             _status[i] = Status.Skipped;
+            if (Ignored(ProblemKinds.ChangedDuringRun))
+            {
+                Excepted(i, path, ProblemKinds.ChangedDuringRun, reason);
+                return;
+            }
             Interlocked.Increment(ref _r.SkippedN);
+            Note(i, JournalKind.Skipped, path, note: reason);
             _log.Warn(L.T($"Übersprungen ({reason}): {path}", $"Skipped ({reason}): {path}"));
         }
 
         private static string ChangedReason() => L.T("seit dem Vergleich geändert", "changed since comparison");
 
         private void Ok(int i) => _status[i] = Status.Done;
+
+        /// <summary>Aktion abgearbeitet (gelungen, übersprungen oder fehlgeschlagen): für Fortschritt und Zählung je Art.</summary>
+        private void Processed(int i)
+        {
+            Interlocked.Increment(ref _itemsDone);
+            switch (_plan.Actions[i].Kind)
+            {
+                case SyncActionKind.Copy: Interlocked.Increment(ref _copyDone); break;
+                case SyncActionKind.Update or SyncActionKind.KeepBoth: Interlocked.Increment(ref _updateDone); break;
+                case SyncActionKind.Move or SyncActionKind.RenameCase: Interlocked.Increment(ref _moveDone); break;
+                case SyncActionKind.Delete: Interlocked.Increment(ref _deleteDone); break;
+            }
+        }
+
+        private RunTally Tally() => new(Interlocked.Read(ref _copyDone), _copyTotal, Interlocked.Read(ref _updateDone), _updateTotal,
+            Interlocked.Read(ref _moveDone), _moveTotal, Interlocked.Read(ref _deleteDone), _deleteTotal);
 
         /// <summary>Win32-Fehler als Ausnahme; „Laufwerk voll“ stoppt den ganzen Lauf.</summary>
         private Exception Win32(int code, string what)
@@ -276,10 +400,17 @@ public static class SyncExecutor
                 _cts.Cancel();
                 return new FatalException(_fatal);
             }
-            return new IOException($"{what}: {new Win32Exception(code).Message} ({code})");
+            return new CodedIOException(code, $"{what}: {new Win32Exception(code).Message} ({code})");
         }
 
         private sealed class FatalException(string message) : Exception(message);
+
+        /// <summary>Wo die ersetzte Fassung geblieben ist (für das Journal).</summary>
+        private sealed class ReplaceInfo
+        {
+            public OldVersion Old;
+            public string? VersionPath;
+        }
 
         private static TargetState CheckTarget(string fullPath, in ScanEntry expected, out SyncNative.FileAttributeData data)
         {
@@ -336,7 +467,8 @@ public static class SyncExecutor
                     _speedTime = now;
                 }
             }
-            p.Report(new RunProgress(phase, done, _bytesTotal, Interlocked.Read(ref _itemsDone), _itemsTotal, current, _speed));
+            p.Report(new RunProgress(phase, done, _bytesTotal, Interlocked.Read(ref _itemsDone), _itemsTotal, current ?? _current, _speed,
+                (RunActivity)_activity, _currentTarget, Interlocked.Read(ref _currentBytes), Tally()));
         }
 
         private void AddBytes(long delta)
@@ -384,11 +516,15 @@ public static class SyncExecutor
             var to = Tree(ToSide(a));
             string oldFull = to.FullPath(a.To);
             string newFull = SyncPaths.Combine(ParentOf(oldFull), Tree(FromSide(a))[a.From].Name);
+            string oldRel = to.RelativePath(a.To);
+            string newRel = SyncPaths.Combine(SyncPaths.ParentOf(oldRel), SyncPaths.NameOf(newFull)).TrimStart('\\');
+            Begin(RunActivity.Rename, newRel, TargetDir(ToSide(a), oldRel), 0);
             Own(oldFull);
             Own(newFull);
             if (!SyncNative.MoveFileEx(SyncPaths.Long(oldFull), SyncPaths.Long(newFull), 0))
                 throw Win32(SyncPaths.LastError(), L.T("Umbenennen", "Rename"));
             Interlocked.Increment(ref _r.RenamedN);
+            Note(i, JournalKind.Renamed, newRel, oldRel);
             Ok(i);
             _log.Info(L.T($"Schreibweise angeglichen: {SyncPaths.NameOf(oldFull)} → {SyncPaths.NameOf(newFull)}", $"Letter case adjusted: {SyncPaths.NameOf(oldFull)} → {SyncPaths.NameOf(newFull)}"));
         }
@@ -429,13 +565,13 @@ public static class SyncExecutor
                 if (st == TargetState.Missing)
                 {
                     Ok(i); // schon weg: Ziel erreicht
-                    Interlocked.Increment(ref _itemsDone);
+                    Processed(i);
                     continue;
                 }
                 if (st == TargetState.Changed)
                 {
                     Skip(i, tree.RelativePath(a.To), ChangedReason());
-                    Interlocked.Increment(ref _itemsDone);
+                    Processed(i);
                     continue;
                 }
                 Own(full);
@@ -451,6 +587,9 @@ public static class SyncExecutor
             {
                 Checkpoint();
                 var chunk = recycle.GetRange(start, Math.Min(200, recycle.Count - start));
+                var (firstRel, _) = Victim(chunk[0].Index);
+                Begin(RunActivity.Delete, chunk.Count > 1 ? L.T($"{firstRel} und {chunk.Count - 1} weitere", $"{firstRel} and {chunk.Count - 1} more") : firstRel,
+                    L.T("Papierkorb", "Recycle bin"), 0);
                 bool[] done;
                 try { done = _recycler.Recycle(chunk.Select(c => c.Full).ToList()); }
                 catch (Exception ex)
@@ -465,7 +604,9 @@ public static class SyncExecutor
                     {
                         Ok(i);
                         Interlocked.Increment(ref _r.DeletedN);
-                        Interlocked.Increment(ref _itemsDone);
+                        Processed(i);
+                        var (vr, vb) = Victim(i);
+                        Note(i, JournalKind.Deleted, vr, bytes: vb, old: OldVersion.RecycleBin);
                         _log.Info(L.T($"In den Papierkorb: {SyncPaths.Plain(full)}", $"Moved to recycle bin: {SyncPaths.Plain(full)}"));
                         continue;
                     }
@@ -474,7 +615,9 @@ public static class SyncExecutor
                         // weg, aber nicht als „im Papierkorb“ bestätigt: melden statt still als Erfolg werten
                         _status[i] = Status.Done;
                         Interlocked.Increment(ref _r.DeletedN);
-                        Interlocked.Increment(ref _itemsDone);
+                        Processed(i);
+                        var (wr, wb) = Victim(i);
+                        Note(i, JournalKind.Deleted, wr, bytes: wb, old: OldVersion.RecycleBin, note: L.T("vom Papierkorb nicht bestätigt", "not confirmed by the recycle bin"));
                         _log.Warn(L.T($"Datei ist weg, der Papierkorb hat sie aber nicht bestätigt: {SyncPaths.Plain(full)}", $"File is gone but the recycle bin did not confirm it: {SyncPaths.Plain(full)}"));
                         continue;
                     }
@@ -498,30 +641,40 @@ public static class SyncExecutor
             var a = _plan.Actions[i];
             int side = ToSide(a);
             string rel = Tree(side).RelativePath(a.To);
-            RemoveFile(side, full, rel, handling);
+            Begin(RunActivity.Delete, rel, handling == DeletionHandling.Permanent ? L.T("endgültig", "permanently") : L.T("Versionsordner", "Version folder"), 0);
+            var (old, vp) = RemoveFile(side, full, rel, handling);
             Ok(i);
             Interlocked.Increment(ref _r.DeletedN);
+            Note(i, JournalKind.Deleted, rel, vp == null ? null : SyncPaths.Plain(vp), Tree(side)[a.To].Size, old);
             _log.Info(handling == DeletionHandling.Permanent
                 ? L.T($"Gelöscht: {full}", $"Deleted: {full}")
                 : L.T($"Gelöscht (in den Versionen): {full}", $"Deleted (kept in versions): {full}"));
         }
 
         /// <summary>Datei nach Löschregel entfernen (Papierkorb hier nicht – das macht <see cref="Deletes"/> gebündelt).</summary>
-        private void RemoveFile(int side, string full, string rel, DeletionHandling handling)
+        private (OldVersion Old, string? VersionPath) RemoveFile(int side, string full, string rel, DeletionHandling handling)
         {
             if (handling == DeletionHandling.Permanent)
             {
                 if (!SyncVersions.DeleteFile(full)) throw Win32(SyncPaths.LastError(), L.T("Löschen", "Delete"));
-                return;
+                return (OldVersion.Permanent, null);
             }
             if (handling == DeletionHandling.RecycleBin && _recycler.CanRecycle(full))
             {
                 bool[] r;
                 try { r = _recycler.Recycle([full]); } catch { r = [false]; }
-                if (r[0]) return;
-                if (!SyncNative.TryStat(SyncPaths.Long(full), out _, out _)) return;
+                if (r[0]) return (OldVersion.RecycleBin, null);
+                if (!SyncNative.TryStat(SyncPaths.Long(full), out _, out _)) return (OldVersion.RecycleBin, null);
             }
-            MoveToVersions(side, full, rel);
+            return (OldVersion.Versions, MoveToVersions(side, full, rel));
+        }
+
+        /// <summary>Relativer Pfad und Größe der zu löschenden Datei einer Lösch-Aktion.</summary>
+        private (string Rel, long Size) Victim(int i)
+        {
+            var a = _plan.Actions[i];
+            var tree = Tree(ToSide(a));
+            return (tree.RelativePath(a.To), tree[a.To].Size);
         }
 
         private string VersionRoot(int side)
@@ -604,6 +757,7 @@ public static class SyncExecutor
             if (SyncNative.RemoveDirectory(lp))
             {
                 Interlocked.Increment(ref _r.DirsDeletedN);
+                Note(i, JournalKind.FolderRemoved, tree.RelativePath(a.To));
                 Ok(i);
                 _log.Info(L.T($"Ordner entfernt: {full}", $"Folder removed: {full}"));
                 return;
@@ -632,6 +786,9 @@ public static class SyncExecutor
             string newRel = from.RelativePath(a.From);
             string newFull = SyncPaths.Combine(to.Root, newRel);
             string fromFull = from.FullPath(a.From);
+            string oldRel = to.RelativePath(a.To);
+            long size = from[a.From].Size;
+            Begin(RunActivity.Move, newRel, TargetDir(side, newRel), size);
 
             bool ok = CheckTarget(orphan, to[a.To], out _) == TargetState.Same;
             if (ok)
@@ -648,6 +805,7 @@ public static class SyncExecutor
                 if (SyncNative.MoveFileEx(SyncPaths.Long(orphan), SyncPaths.Long(newFull), 0))
                 {
                     Interlocked.Increment(ref _r.MovedN);
+                    Note(i, JournalKind.Moved, newRel, oldRel, size);
                     Ok(i);
                     long fw = from[a.From].WriteTicks, tw = to[a.To].WriteTicks;
                     UpdateRecord(a, from[a.From].Size, side == 1 ? fw : tw, side == 1 ? tw : fw);
@@ -665,13 +823,15 @@ public static class SyncExecutor
                 return;
             }
             Interlocked.Increment(ref _r.CopiedN);
+            var gone = OldVersion.None;
             if (CheckTarget(orphan, to[a.To], out _) == TargetState.Same)
             {
-                RemoveFile(side, orphan, to.RelativePath(a.To), Handling(side, orphan));
+                gone = RemoveFile(side, orphan, oldRel, Handling(side, orphan)).Old;
                 Interlocked.Increment(ref _r.DeletedN);
             }
-            var (srcW, dstW, size) = res.Value;
-            UpdateRecord(a, size, side == 1 ? srcW : dstW, side == 1 ? dstW : srcW);
+            var (srcW, dstW, copied) = res.Value;
+            UpdateRecord(a, copied, side == 1 ? srcW : dstW, side == 1 ? dstW : srcW);
+            Note(i, JournalKind.Moved, newRel, oldRel, copied, gone, L.T("neu kopiert, alte Stelle entfernt", "copied anew, old location removed"));
             Ok(i);
         }
 
@@ -758,8 +918,9 @@ public static class SyncExecutor
                 rel = from.RelativePath(a.From);
                 toFull = SyncPaths.Combine(to.Root, rel);
             }
-            Report(RunPhase.Copy, rel, force: false);
-            var res = Transfer(fromFull, from.Root, toFull, expected, side, rel, (a.Flags & SyncActionFlags.KeepVersion) != 0);
+            Begin(a.Kind == SyncActionKind.Update ? RunActivity.Update : RunActivity.Copy, rel, TargetDir(side, rel), a.Bytes);
+            var info = new ReplaceInfo();
+            var res = Transfer(fromFull, from.Root, toFull, expected, side, rel, (a.Flags & SyncActionFlags.KeepVersion) != 0, info);
             if (res == null)
             {
                 Skip(i, rel, a.Kind == SyncActionKind.Update ? ChangedReason() : L.T("Ziel inzwischen vorhanden", "target appeared meanwhile"));
@@ -770,12 +931,16 @@ public static class SyncExecutor
             if (a.Kind == SyncActionKind.Update)
             {
                 Interlocked.Increment(ref _r.UpdatedN);
-                if ((a.Flags & SyncActionFlags.Conflict) != 0) Interlocked.Increment(ref _r.ConflictsN);
+                bool conflict = (a.Flags & SyncActionFlags.Conflict) != 0;
+                if (conflict) Interlocked.Increment(ref _r.ConflictsN);
+                Note(i, JournalKind.Updated, rel, info.VersionPath == null ? null : SyncPaths.Plain(info.VersionPath), size, info.Old,
+                    conflict ? L.T("auf beiden Seiten geändert, neuere Fassung übernommen", "changed on both sides, newer version taken") : null);
                 _log.Info(L.T($"Aktualisiert: {toFull}", $"Updated: {toFull}"));
             }
             else
             {
                 Interlocked.Increment(ref _r.CopiedN);
+                Note(i, JournalKind.Copied, rel, bytes: size);
             }
             Ok(i);
         }
@@ -788,6 +953,7 @@ public static class SyncExecutor
             string lFull = left.FullPath(a.From);
             string rFull = right.FullPath(a.To);
             string rel = right.RelativePath(a.To);
+            Begin(RunActivity.Conflict, rel, TargetDir(1, rel), a.Bytes);
             if (CheckTarget(rFull, right[a.To], out _) != TargetState.Same)
             {
                 Skip(i, rel, ChangedReason());
@@ -812,6 +978,7 @@ public static class SyncExecutor
                       ?? throw new IOException(L.T("Ziel inzwischen vorhanden", "Target appeared meanwhile"));
             Interlocked.Increment(ref _r.CopiedN);
             UpdateRecord(a, res.Size, res.SourceWrite, res.TargetWrite);
+            Note(i, JournalKind.Conflict, rel, confRel, res.Size, note: L.T("auf beiden Seiten geändert, beide Fassungen behalten", "changed on both sides, both versions kept"));
             Ok(i);
         }
 
@@ -839,13 +1006,13 @@ public static class SyncExecutor
         /// keepVersion: die ersetzte Fassung kommt in jedem Fall in den Versionsordner.
         /// </summary>
         private (long SourceWrite, long TargetWrite, long Size)? Transfer(string fromFull, string fromRoot, string toFull, ScanEntry? expected, int toSide, string toRel,
-            bool keepVersion = false)
+            bool keepVersion = false, ReplaceInfo? info = null)
         {
             string srcLong = SyncPaths.Long(fromFull);
             if (!SyncNative.TryStat(srcLong, out var sd, out int err))
             {
                 throw err is SyncNative.ERROR_FILE_NOT_FOUND or SyncNative.ERROR_PATH_NOT_FOUND
-                    ? new IOException(L.T("Quelle nicht mehr vorhanden", "Source no longer exists"))
+                    ? new CodedIOException(err, L.T("Quelle nicht mehr vorhanden", "Source no longer exists"))
                     : Win32(err, L.T("Quelle lesen", "Read source"));
             }
             if ((sd.Attributes & (uint)FileAttributes.Directory) != 0) throw new IOException(L.T("Quelle ist jetzt ein Ordner", "Source is now a folder"));
@@ -938,7 +1105,7 @@ public static class SyncExecutor
                 }
                 else
                 {
-                    Replace(tmpLong, toFull, toRel, toSide, td, keepVersion);
+                    Replace(tmpLong, toFull, toRel, toSide, td, keepVersion, info);
                 }
             }
             catch
@@ -977,7 +1144,7 @@ public static class SyncExecutor
         }
 
         /// <summary>Vorhandene Zieldatei durch die fertige Zwischendatei ersetzen; die alte Fassung nach Löschregel.</summary>
-        private void Replace(string tmpLong, string toFull, string toRel, int side, in SyncNative.FileAttributeData old, bool keepVersion = false)
+        private void Replace(string tmpLong, string toFull, string toRel, int side, in SyncNative.FileAttributeData old, bool keepVersion = false, ReplaceInfo? info = null)
         {
             string toLong = SyncPaths.Long(toFull);
             bool ro = (old.Attributes & (uint)FileAttributes.ReadOnly) != 0;
@@ -1005,6 +1172,7 @@ public static class SyncExecutor
                                 throw Win32(e, L.T("Ersetzen", "Replace"));
                             }
                             SyncNative.DeleteFile(asideLong);
+                            if (info != null) info.Old = OldVersion.RecycleBin;
                             ro = false;
                             return;
                         }
@@ -1016,6 +1184,7 @@ public static class SyncExecutor
                 {
                     if (!SyncNative.MoveFileEx(tmpLong, toLong, SyncNative.MOVEFILE_REPLACE_EXISTING))
                         throw Win32(SyncPaths.LastError(), L.T("Ersetzen", "Replace"));
+                    if (info != null) info.Old = OldVersion.Permanent;
                     ro = false;
                     return;
                 }
@@ -1047,6 +1216,11 @@ public static class SyncExecutor
                         throw Win32(e, L.T("Ersetzen", "Replace"));
                     }
                 }
+                if (info != null)
+                {
+                    info.Old = OldVersion.Versions;
+                    info.VersionPath = vp;
+                }
                 ro = false;
             }
             finally
@@ -1066,7 +1240,10 @@ public static class SyncExecutor
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _log.Warn(L.T($"Schattenkopie nicht möglich: {ex.Message}", $"Shadow copy not possible: {ex.Message}"));
+                    if (Ignored(ProblemKinds.ShadowCopy))
+                        _log.Info(L.T($"Ausnahme (nicht als Fehler gewertet), Schattenkopie nicht möglich: {ex.Message}", $"Exception (not counted as an error), shadow copy not possible: {ex.Message}"));
+                    else
+                        _log.Warn(L.T($"Schattenkopie nicht möglich: {ex.Message}", $"Shadow copy not possible: {ex.Message}"));
                     s = null;
                 }
                 _snapshots[root] = s;
@@ -1079,6 +1256,10 @@ public static class SyncExecutor
         private void CleanupVersions()
         {
             if (_s.VersionKeepDays <= 0 && _s.VersionKeepCount <= 0) return;
+            _activity = (int)RunActivity.None;
+            _current = null;
+            _currentTarget = null;
+            Report(RunPhase.Cleanup, null, force: true);
             var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _versionRoots[1] };
             if (_plan.Mode == SyncMode.TwoWay) roots.Add(_versionRoots[0]);
             foreach (var root in roots)

@@ -12,7 +12,7 @@ public sealed class SyncResult
     public const int MaxErrors = 200;
 
     private readonly List<SyncError> _errors = new();
-    internal int CopiedN, UpdatedN, DeletedN, DirsCreatedN, DirsDeletedN, MovedN, RenamedN, ConflictsN, SkippedN, FailedN, KeptDirsN;
+    internal int CopiedN, UpdatedN, DeletedN, DirsCreatedN, DirsDeletedN, MovedN, RenamedN, ConflictsN, SkippedN, FailedN, KeptDirsN, IgnoredN;
     internal long BytesN;
 
     public RunOutcome Outcome { get; internal set; } = RunOutcome.Success;
@@ -42,6 +42,9 @@ public sealed class SyncResult
     public int Skipped => SkippedN;
 
     public int Failed => FailedN;
+
+    /// <summary>Probleme, die als Ausnahme eingestellt sind (zählen nicht als Fehler).</summary>
+    public int Ignored => IgnoredN;
 
     /// <summary>Ordner, die nicht entfernt wurden, weil noch (ausgeschlossene oder neue) Dateien darin liegen.</summary>
     public int KeptDirs => KeptDirsN;
@@ -77,7 +80,7 @@ public sealed class SyncResult
     internal void Merge(SyncResult o)
     {
         CopiedN += o.CopiedN; UpdatedN += o.UpdatedN; DeletedN += o.DeletedN; DirsCreatedN += o.DirsCreatedN; DirsDeletedN += o.DirsDeletedN;
-        MovedN += o.MovedN; RenamedN += o.RenamedN; ConflictsN += o.ConflictsN; SkippedN += o.SkippedN; FailedN += o.FailedN; KeptDirsN += o.KeptDirsN;
+        MovedN += o.MovedN; RenamedN += o.RenamedN; ConflictsN += o.ConflictsN; SkippedN += o.SkippedN; FailedN += o.FailedN; KeptDirsN += o.KeptDirsN; IgnoredN += o.IgnoredN;
         BytesN += o.BytesN;
         VersionsRemoved += o.VersionsRemoved;
         DiskFull |= o.DiskFull;
@@ -107,6 +110,7 @@ public sealed class SyncResult
             $"{CopiedN} new, {UpdatedN} updated, {DeletedN} deleted, {MovedN} moved, {Fmt.Bytes(BytesN)} copied in {Fmt.Duration(Duration)}");
         if (ConflictsN > 0) s += L.T($", {ConflictsN} Konflikte", $", {ConflictsN} conflicts");
         if (ErrorCount > 0) s += L.T($", {ErrorCount} Fehler", $", {ErrorCount} errors");
+        if (IgnoredN > 0) s += L.T($", {IgnoredN} Ausnahmen", $", {IgnoredN} exceptions");
         return s;
     }
 }

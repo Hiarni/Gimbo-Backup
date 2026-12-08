@@ -31,7 +31,13 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
             // Wartende Aufgaben haben noch nicht begonnen: keine Werte aus ihrem vorigen Lauf zeigen
             Slots = busy.Select(j => j.State == JobState.Queued
                 ? new TraySlot($"{j.Name} · {L.T("wartet", "queued")}", 0, true, 0, "", 0)
-                : new TraySlot($"{j.Name} · {j.PhaseText.TrimEnd(' ', '…')}", j.Progress * 100, j.Indeterminate, 0, j.SpeedText, j.RemainingSeconds)).ToList(),
+                : new TraySlot($"{j.Name} · {j.PhaseText.TrimEnd(' ', '…')}", j.Progress * 100, j.Indeterminate, 0, j.SpeedText, j.RemainingSeconds)
+                {
+                    Activity = j.ActivityText,
+                    ActivityTone = j.ActivityTone,
+                    Current = j.CurrentItem,
+                    Tally = string.Join(" · ", j.Tally.Select(t => t.Text)),
+                }).ToList(),
             RemainingSeconds = running.Count == 0 ? null : running.Max(j => j.RemainingSeconds),
             Status = vm.StatusLine,
             LastRun = last == null ? "" : $"{last.Time} · {last.Job} · {last.Outcome}",

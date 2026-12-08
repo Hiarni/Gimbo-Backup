@@ -1,0 +1,97 @@
+<UserControl
+    x:Class="GimboBackup.App.Controls.RunDetails"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="clr-namespace:GimboBackup.App.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:l="clr-namespace:GimboBackup.App"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
+    x:Name="Root"
+    d:DataContext="{d:DesignInstance Type=vm:JobViewModel}"
+    mc:Ignorable="d">
+    <!--  Was ein laufender Lauf gerade tut: Schritte, Aktivität mit Datei und Ziel, Balken, farbige Zähler und was noch bleibt.  -->
+    <StackPanel>
+        <!--  Schritte  -->
+        <ItemsControl Margin="0,0,0,10" Focusable="False" ItemsSource="{Binding Steps}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:RunStepItem}">
+                    <StackPanel Margin="0,2" Orientation="Horizontal">
+                        <c:UiIconBadge x:Name="Badge" Filled="{Binding IsCurrent}" Size="22" Symbol="{Binding Symbol}" Tone="{Binding Tone}" />
+                        <TextBlock x:Name="Name" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{Binding Name}" />
+                        <Border x:Name="Line" Width="22" Height="2" Margin="10,0" VerticalAlignment="Center" Background="{DynamicResource DividerStrokeColorDefaultBrush}" CornerRadius="1" />
+                    </StackPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding State}" Value="1">
+                            <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                            <Setter TargetName="Name" Property="Foreground" Value="{Binding Tone, Converter={x:Static c:UiConverters.ToneBrush}}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="2">
+                            <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <Setter TargetName="Line" Property="Background" Value="{Binding Tone, Converter={x:Static c:UiConverters.ToneBrush}}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Last}" Value="True">
+                            <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!--  Aktivität: was mit welcher Datei wohin  -->
+        <Grid Margin="0,0,0,10" Visibility="{Binding HasActivity, Converter={StaticResource Vis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <c:UiIconBadge x:Name="ActivityBadge" Margin="0,0,12,0" VerticalAlignment="Center" Size="36" Square="True" Symbol="{Binding ActivitySymbol}" Tone="{Binding ActivityTone}" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <DockPanel>
+                    <c:UiChip Margin="0,0,8,0" DockPanel.Dock="Left" ShowDot="False" Text="{Binding ActivityText}" Tone="{Binding ActivityTone}" />
+                    <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Faint}" Text="{Binding CurrentSize}" />
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding CurrentItem}" TextTrimming="CharacterEllipsis" ToolTip="{Binding CurrentItem}" />
+                </DockPanel>
+                <TextBlock Margin="0,3,0,0" Style="{StaticResource Faint}" Text="{Binding CurrentTarget}" TextTrimming="CharacterEllipsis" ToolTip="{Binding CurrentTarget}" Visibility="{Binding HasTarget, Converter={StaticResource Vis}}" />
+            </StackPanel>
+        </Grid>
+
+        <!--  Balken in der Farbe der Aktivität  -->
+        <ProgressBar x:Name="Bar" Height="8" Margin="0,0,0,10" IsIndeterminate="{Binding Indeterminate}" Maximum="1" Value="{Binding Progress}" />
+
+        <!--  Zähler je Art und was noch bleibt  -->
+        <WrapPanel>
+            <ItemsControl Focusable="False" ItemsSource="{Binding Tally}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:TallyChip}">
+                        <c:UiChip Margin="0,0,8,8" Symbol="{Binding Symbol}" Text="{Binding Text}" Tone="{Binding Tone}" ToolTip="{Binding ToolTip}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Style="{StaticResource MetricPill}" Visibility="{Binding RemainingItemsText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
+                <TextBlock Style="{StaticResource MetricValue}" Text="{Binding RemainingItemsText}" />
+            </Border>
+            <Border x:Name="AmountPill" Style="{StaticResource MetricPill}" Visibility="{Binding AmountText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
+                <TextBlock Style="{StaticResource MetricValue}" Text="{Binding AmountText}" />
+            </Border>
+            <StackPanel x:Name="FullOnly" Orientation="Horizontal">
+                <Border Style="{StaticResource MetricPill}" Visibility="{Binding SpeedText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
+                    <TextBlock Style="{StaticResource MetricValue}" Text="{Binding SpeedText}" />
+                </Border>
+                <Border Style="{StaticResource MetricPill}" Visibility="{Binding RemainingText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
+                    <TextBlock Style="{StaticResource MetricValue}" Text="{Binding RemainingText}" />
+                </Border>
+            </StackPanel>
+        </WrapPanel>
+    </StackPanel>
+</UserControl>

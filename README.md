@@ -42,6 +42,9 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Zurückholen** | Einen Stand als Laufwerk einbinden und Dateien einzeln herauskopieren, eine Partition oder ganze Platte zurückschreiben (mit Sicherheitsprüfung vorher und Prüfung danach) oder als VHDX ausgeben. Ältere Fassungen von Ordnern öffnen |
 | **Automatik** | Täglich, wöchentlich, monatlich, alle paar Stunden, beim Anmelden, im Leerlauf, in Echtzeit oder sobald das Ziel angeschlossen wird. Über die Windows-Aufgabenplanung ohne Rückfrage nach Administratorrechten, verpasste Termine werden nachgeholt |
 | **Schonend** | Automatische Läufe mit niedriger Priorität, Pause im Akkubetrieb, bei Vollbild oder solange jemand am PC arbeitet, mehrere Aufgaben gleichzeitig oder nacheinander, danach auf Wunsch Energiesparen oder Herunterfahren |
+| **Lauf-Feld** | Zeigt während eines Laufs Schritt für Schritt, was gerade geschieht: welche Datei kopiert, ersetzt, verschoben oder gelöscht wird und wohin, farbig je Art, dazu was noch übrig ist (Änderungen je Art, Datenmenge, Zeit). In Übersicht, Aufgaben und Infobereich |
+| **Berichte** | Nach jedem Lauf eine übersichtliche Seite: was neu, ersetzt, verschoben oder umbenannt (von → nach) und gelöscht wurde und wohin die alte Fassung ging (Papierkorb, Versionsordner, endgültig). Bei Abbildern Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Stand. Abrufbar unter *Berichte* und im Verlauf, abschaltbar |
+| **Ausnahmen** | Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie zählen auf Wunsch nicht als Fehler und senken „in Ordnung“ nicht. Im Bericht stehen sie gesondert |
 | **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
 | **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Befehlszeile |
 
@@ -53,6 +56,10 @@ bitte den Stick nehmen.
 ## Screenshots
 
 <table>
+<tr>
+<td width="50%"><img src="docs/screenshots/uebersicht-laeuft.png" alt="Lauf-Feld"><br><sub><b>Lauf-Feld · was gerade geschieht und was noch übrig ist</b></sub></td>
+<td width="50%"><img src="docs/screenshots/berichte.png" alt="Berichte"><br><sub><b>Berichte nach jedem Lauf</b></sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/zurueckholen.png" alt="Zurückholen"><br><sub><b>Zurückholen · Stände, Laufwerke, Dateien</b></sub></td>
 <td width="50%"><img src="docs/screenshots/aufgaben.png" alt="Aufgaben"><br><sub><b>Aufgaben</b></sub></td>

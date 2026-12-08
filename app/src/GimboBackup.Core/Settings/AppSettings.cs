@@ -81,6 +81,52 @@ public sealed class AppSettings
     /// <summary>Verlauf nach so vielen Tagen von selbst löschen (0 = nie).</summary>
     public int HistoryKeepDays { get; set; } = 365;
 
+    // ---------------- Berichte ----------------
+
+    /// <summary>Nach jedem Lauf einen Bericht (HTML) speichern: was neu, ersetzt, verschoben, gelöscht wurde.</summary>
+    public bool ReportAfterRun { get; set; } = true;
+
+    /// <summary>Nur wenn der Lauf etwas geändert hat oder Probleme hatte (keine Berichte für „alles aktuell“).</summary>
+    public bool ReportOnlyChanges { get; set; } = true;
+
+    /// <summary>Bericht nach einem von Hand gestarteten Lauf gleich im Browser öffnen.</summary>
+    public bool ReportOpenManual { get; set; }
+
+    /// <summary>Ordner für Berichte; leer = Dokumente\Gimbo Backup\Berichte.</summary>
+    public string? ReportFolder { get; set; }
+
+    /// <summary>Berichte nach so vielen Tagen von selbst löschen (0 = nie).</summary>
+    public int ReportKeepDays { get; set; } = 365;
+
+    /// <summary>Im Lauf-Feld die aktuelle Datei mit Ziel zeigen.</summary>
+    public bool ShowCurrentFile { get; set; } = true;
+
+    // ---------------- Ausnahmen (zählen nicht als Fehler) ----------------
+
+    /// <summary>Dateien in Benutzung oder gesperrt.</summary>
+    public bool IgnoreInUse { get; set; }
+
+    /// <summary>Zugriff verweigert.</summary>
+    public bool IgnoreAccessDenied { get; set; }
+
+    /// <summary>Dateien, die während des Laufs verschwinden oder sich ändern.</summary>
+    public bool IgnoreChangedDuringRun { get; set; }
+
+    /// <summary>Ordner, die sich beim Einlesen nicht lesen lassen.</summary>
+    public bool IgnoreUnreadable { get; set; }
+
+    /// <summary>Schattenkopie nicht möglich.</summary>
+    public bool IgnoreShadowCopy { get; set; }
+
+    /// <summary>Die eingestellten Ausnahmen zusammengefasst.</summary>
+    [JsonIgnore]
+    public Runs.ProblemKinds IgnoredProblems =>
+        (IgnoreInUse ? Runs.ProblemKinds.InUse : 0)
+        | (IgnoreAccessDenied ? Runs.ProblemKinds.AccessDenied : 0)
+        | (IgnoreChangedDuringRun ? Runs.ProblemKinds.Vanished | Runs.ProblemKinds.ChangedDuringRun : 0)
+        | (IgnoreUnreadable ? Runs.ProblemKinds.Unreadable : 0)
+        | (IgnoreShadowCopy ? Runs.ProblemKinds.ShadowCopy : 0);
+
     // ---------------- Update ----------------
 
     public bool UpdateCheck { get; set; } = true;
@@ -122,6 +168,7 @@ public sealed class AppSettings
     public void Normalize()
     {
         HistoryKeepDays = Math.Clamp(HistoryKeepDays, 0, 3650);
+        ReportKeepDays = Math.Clamp(ReportKeepDays, 0, 3650);
         if (!Enum.IsDefined(Language)) Language = UiLanguage.Auto;
         if (!Enum.IsDefined(Theme)) Theme = ThemeChoice.System;
         if (!Enum.IsDefined(After)) After = AfterRunAction.Nothing;

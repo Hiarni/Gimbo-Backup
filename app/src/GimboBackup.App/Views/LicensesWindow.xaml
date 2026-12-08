@@ -10,6 +10,7 @@
     MinHeight="400"
     ExtendsContentIntoTitleBar="True"
     ShowInTaskbar="False"
+    TextOptions.TextFormattingMode="Display"
     WindowBackdropType="Mica"
     WindowCornerPreference="Round"
     WindowStartupLocation="CenterOwner">

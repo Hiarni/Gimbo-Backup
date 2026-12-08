@@ -10,6 +10,8 @@ public partial class HistoryView : UserControl
 
     private void OnDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (DataContext is MainViewModel vm && List.SelectedItem is HistoryRow row) vm.OpenRunLogCommand.Execute(row);
+        if (DataContext is not MainViewModel vm || List.SelectedItem is not HistoryRow row) return;
+        if (row.HasReport) vm.OpenRunReportCommand.Execute(row);
+        else vm.OpenRunLogCommand.Execute(row);
     }
 }

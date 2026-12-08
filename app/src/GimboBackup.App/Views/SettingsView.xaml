@@ -65,7 +65,7 @@
 
             <!--  ==================== Arbeitsweise ====================  -->
             <TabItem Header="{l:T 'Arbeitsweise', 'Operation'}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer x:Name="WorkScroll" VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Rücksicht', 'Consideration'}" />
                         <c:SettingGroup>
@@ -100,6 +100,55 @@
                                     <ComboBoxItem Content="{l:T 'Ruhezustand', 'Hibernate'}" />
                                     <ComboBoxItem Content="{l:T 'Herunterfahren', 'Shut down'}" />
                                 </ComboBox>
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Im Lauf-Feld: was gerade kopiert, ersetzt, verschoben oder gelöscht wird und wohin.', 'In the run panel: what is being copied, replaced, moved or deleted right now, and where to.'}" Header="{l:T 'Aktuelle Datei zeigen', 'Show the current file'}" Icon="DocumentArrowRight24">
+                                <ui:ToggleSwitch IsChecked="{Binding ShowCurrentFile}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
+
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Berichte', 'Reports'}" />
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Was neu, ersetzt, verschoben und gelöscht wurde, und wohin. Abrufbar unter „Berichte“.', 'What was new, replaced, moved and deleted, and where to. Available under “Reports”.'}" Header="{l:T 'Nach jedem Lauf einen Bericht speichern', 'Save a report after every run'}" Help="{l:T 'Der Bericht ist eine HTML-Seite zum Ansehen, Drucken oder Weitergeben. Echtzeit-Läufe bekommen nur bei Problemen einen Bericht, weil sie sehr oft laufen.', 'The report is an HTML page to view, print or share. Real-time runs only get a report when there are problems because they run very often.'}" Icon="DocumentBulletList24">
+                                <ui:ToggleSwitch IsChecked="{Binding ReportAfterRun}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Kein Bericht, wenn schon alles aktuell war.', 'No report when everything was already up to date.'}" Header="{l:T 'Nur wenn sich etwas geändert hat', 'Only when something changed'}" IsEnabled="{Binding ReportAfterRun}" Sub="True">
+                                <ui:ToggleSwitch IsChecked="{Binding ReportOnlyChanges}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Nach einem von Hand gestarteten Lauf im Browser.', 'In the browser after a run you started by hand.'}" Header="{l:T 'Bericht gleich öffnen', 'Open the report right away'}" IsEnabled="{Binding ReportAfterRun}" Sub="True">
+                                <ui:ToggleSwitch IsChecked="{Binding ReportOpenManual}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{Binding ReportFolderDisplay}" Header="{l:T 'Speicherort', 'Location'}" Icon="Folder24">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:Button Margin="0,0,8,0" Command="{Binding ResetReportFolderCommand}" Content="{l:T 'Standard', 'Default'}" Visibility="{Binding ReportFolderIsDefault, Converter={StaticResource NotVis}}" />
+                                    <ui:Button Command="{Binding ChooseReportFolderCommand}" Content="{l:T 'Ändern …', 'Change …'}" Icon="{ui:SymbolIcon FolderSwap24}" />
+                                </StackPanel>
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Ältere Berichte werden von selbst gelöscht.', 'Older reports are deleted automatically.'}" Header="{l:T 'Berichte aufheben', 'Keep reports'}" Icon="CalendarClock24">
+                                <ComboBox Width="260" SelectedIndex="{Binding ReportKeepIndex}">
+                                    <ComboBoxItem Content="{l:T '30 Tage', '30 days'}" />
+                                    <ComboBoxItem Content="{l:T '90 Tage', '90 days'}" />
+                                    <ComboBoxItem Content="{l:T '1 Jahr', '1 year'}" />
+                                    <ComboBoxItem Content="{l:T 'Unbegrenzt', 'Unlimited'}" />
+                                </ComboBox>
+                            </c:SettingCard>
+                        </c:SettingGroup>
+
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Ausnahmen', 'Exceptions'}" />
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Etwa eine geöffnete Outlook-Datei oder Datenbank.', 'For example an open Outlook file or database.'}" Header="{l:T 'Dateien in Benutzung nicht als Fehler werten', 'Do not count files in use as errors'}" Help="{l:T 'Was hier eingeschaltet ist, steht weiter im Bericht und im Protokoll (unter „Ausnahmen“), der Lauf gilt aber als erfolgreich und zählt so auch im Verlauf. Die Datei folgt beim nächsten Lauf, sobald sie frei ist.', 'Whatever is switched on here still appears in the report and the log (under “Exceptions”), but the run counts as successful, also in the history. The file follows with the next run once it is free.'}" Icon="LockClosed24">
+                                <ui:ToggleSwitch IsChecked="{Binding IgnoreInUse}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Dateien und Ordner, für die Windows den Zugriff verweigert.', 'Files and folders Windows denies access to.'}" Header="{l:T 'Zugriff verweigert nicht als Fehler werten', 'Do not count access denied as errors'}" Icon="ShieldProhibited24">
+                                <ui:ToggleSwitch IsChecked="{Binding IgnoreAccessDenied}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Dateien, die während des Laufs gelöscht oder geändert werden.', 'Files that are deleted or changed during the run.'}" Header="{l:T 'Änderungen während des Laufs nicht als Fehler werten', 'Do not count changes during the run as errors'}" Icon="DocumentEdit24">
+                                <ui:ToggleSwitch IsChecked="{Binding IgnoreChangedDuringRun}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Ordner, die sich beim Einlesen nicht öffnen lassen. Dort wird nie etwas gelöscht.', 'Folders that cannot be opened while scanning. Nothing is ever deleted there.'}" Header="{l:T 'Nicht lesbare Ordner nicht als Fehler werten', 'Do not count unreadable folders as errors'}" Icon="FolderProhibited24">
+                                <ui:ToggleSwitch IsChecked="{Binding IgnoreUnreadable}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Wenn Windows für gesperrte Dateien keine Schattenkopie anlegen kann.', 'When Windows cannot create a shadow copy for locked files.'}" Header="{l:T 'Fehlende Schattenkopie nicht als Fehler werten', 'Do not count a missing shadow copy as an error'}" Icon="Copy24">
+                                <ui:ToggleSwitch IsChecked="{Binding IgnoreShadowCopy}" />
                             </c:SettingCard>
                         </c:SettingGroup>
                     </StackPanel>

@@ -343,6 +343,109 @@ public static class Demo
         /// <summary>Screenshots: Läufe bleiben bei diesem Anteil stehen (statt fertig zu werden).</summary>
         public double? HoldAt { get; set; }
 
+        private static readonly string[] ProjectFiles =
+        [
+            @"Website\index.html", @"Website\img\hero.webp", @"Kunden\Bauer\Angebot 2026-118.pdf", @"Kunden\Bauer\Pläne\Erdgeschoss v4.dwg",
+            @"Fotos\Shooting Dezember\DSC_1042.NEF", @"Fotos\Shooting Dezember\DSC_1043.NEF", @"Buchhaltung\2026\Rechnungen Q4.xlsx",
+            @"Vorlagen\Briefkopf.dotx", @"Kunden\Weber\Entwurf Logo v3.psd", @"Notizen\Besprechung 2026-12-04.md",
+        ];
+
+        /// <summary>Beispieldateien einer Aufgabe (relativ zum ersten Ordnerpaar).</summary>
+        public static string[] FilesFor(BackupJob job) => job.Id == ProjectsJob ? ProjectFiles : Files;
+
+        // Aufteilung eines Beispiel-Abgleichs mit n Änderungen: erst löschen, dann verschieben, ersetzen, zuletzt neu kopieren
+        private const int DemoDeletes = 2, DemoMoves = 3, DemoUpdates = 9;
+
+        private static RunActivity ActivityAt(int i) =>
+            i < DemoDeletes ? RunActivity.Delete : i < DemoDeletes + DemoMoves ? RunActivity.Move : i < DemoDeletes + DemoMoves + DemoUpdates ? RunActivity.Update : RunActivity.Copy;
+
+        private static RunTally TallyAt(int i, int n)
+        {
+            int copy = n - DemoDeletes - DemoMoves - DemoUpdates;
+            return new RunTally(Math.Clamp(i - DemoDeletes - DemoMoves - DemoUpdates, 0, copy), copy,
+                Math.Clamp(i - DemoDeletes - DemoMoves, 0, DemoUpdates), DemoUpdates,
+                Math.Clamp(i - DemoDeletes, 0, DemoMoves), DemoMoves, Math.Min(i, DemoDeletes), DemoDeletes);
+        }
+
+        /// <summary>Beispiel-Journal eines Abgleichs (für den Bericht nach dem Demo-Lauf und die Berichte der Screenshots).</summary>
+        public static void FillSync(RunJournal j, BackupJob job, int n, int seed, bool withException = false, long bytes = 0)
+        {
+            var rnd = new Random(seed);
+            var pairs = job.Sync.Pairs;
+            for (int p = 0; p < pairs.Count; p++) j.BeginPair(p, pairs[p].Source, pairs[p].Target, job.Sync.Mode == SyncMode.TwoWay);
+            var files = FilesFor(job);
+            bool projects = job.Id == ProjectsJob;
+            // über die Beispielliste hinaus: weitere glaubhafte Namen statt „(1)“-Kopien
+            string F(int i) => i < files.Length ? files[i] : projects
+                ? (i % 4) switch
+                {
+                    0 => $@"Fotos\Shooting Dezember\DSC_{1044 + i}.NEF",
+                    1 => $@"Kunden\Bauer\Pläne\Detail {i:00}.dwg",
+                    2 => $@"Website\img\galerie-{i:00}.webp",
+                    _ => $@"Buchhaltung\2026\Belege\Beleg {1180 + i}.pdf",
+                }
+                : (i % 3) switch
+                {
+                    0 => $@"Pictures\Urlaub 2026\IMG_{4814 + i}.jpg",
+                    1 => $@"Documents\Steuer\2026\Beleg {i:00}.pdf",
+                    _ => $@"Pictures\Screenshots\2026-12-05 14{i % 60:00}02.png",
+                };
+            // Größen so, dass neu + ersetzt zusammen die übertragene Menge des Laufs ergeben
+            var sizes = new long[n];
+            for (int i = 0; i < n; i++) sizes[i] = (long)(rnd.NextDouble() * rnd.NextDouble() * 48 * (1 << 20)) + 12_000;
+            long moved = 0;
+            for (int i = 0; i < n; i++) if (ActivityAt(i) is RunActivity.Copy or RunActivity.Update) moved += sizes[i];
+            if (bytes > 0 && moved > 0)
+                for (int i = 0; i < n; i++)
+                    if (ActivityAt(i) is RunActivity.Copy or RunActivity.Update) sizes[i] = Math.Max(4_096, (long)(sizes[i] * (double)bytes / moved));
+            for (int i = 0; i < n; i++)
+            {
+                string f = F(i);
+                long size = sizes[i];
+                int pair = pairs.Count > 1 ? i % pairs.Count : 0;
+                switch (ActivityAt(i))
+                {
+                    case RunActivity.Delete:
+                        j.Add(new JournalEntry(JournalKind.Deleted, f, null, size, i == 0 ? OldVersion.RecycleBin : OldVersion.Versions, Pair: pair));
+                        break;
+                    case RunActivity.Move:
+                        j.Add(new JournalEntry(JournalKind.Moved, Path.Combine(L.T("Archiv", "Archive"), f), f, size, Pair: pair));
+                        break;
+                    case RunActivity.Update:
+                        bool versions = i % 2 == 0;
+                        j.Add(new JournalEntry(JournalKind.Updated, f,
+                            versions ? Path.Combine(pairs[pair].Target, ".gimbo-versionen", f + " " + DateTime.Now.ToString("yyyy-MM-dd HHmmss")) : null,
+                            size, versions ? OldVersion.Versions : OldVersion.RecycleBin, Pair: pair));
+                        break;
+                    default:
+                        j.Add(new JournalEntry(JournalKind.Copied, f, null, size, Pair: pair));
+                        break;
+                }
+            }
+            if (withException)
+                j.Add(new JournalEntry(JournalKind.Excepted, @"AppData\Outlook\Postfach.pst", null, 0, OldVersion.None,
+                    L.T("Datei in Benutzung: Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird. (32)",
+                        "File in use: The process cannot access the file because it is being used by another process. (32)")));
+        }
+
+        /// <summary>Beispiel-Angaben eines Abbilds (für den Bericht).</summary>
+        public static ImageJournal ImageSample(long read, long stored, string target, string id) => new()
+        {
+            BytesRead = read,
+            StoredBytes = stored,
+            SnapshotId = id,
+            Target = target,
+            Verified = true,
+            RetentionRemoved = 1,
+            BytesFreed = (long)(2.4 * (1L << 30)),
+            Parts =
+            {
+                new ImageJournal.Part(L.T("Datenträger 0 · Samsung SSD 990 PRO 1TB", "Disk 0 · Samsung SSD 990 PRO 1TB"), "EFI", null, "FAT32", 100L << 20, "Efi"),
+                new ImageJournal.Part(L.T("Datenträger 0 · Samsung SSD 990 PRO 1TB", "Disk 0 · Samsung SSD 990 PRO 1TB"), "Windows", "C:", "NTFS", 930L << 30, "Windows"),
+                new ImageJournal.Part(L.T("Datenträger 0 · Samsung SSD 990 PRO 1TB", "Disk 0 · Samsung SSD 990 PRO 1TB"), L.T("Wiederherstellung", "Recovery"), null, "NTFS", 750L << 20, "Recovery"),
+            },
+        };
+
         private static readonly string[] Files =
         [
             @"Documents\Steuer\2026\Belege.pdf", @"Pictures\Urlaub 2026\IMG_4812.jpg", @"Pictures\Urlaub 2026\IMG_4813.jpg",
@@ -378,6 +481,7 @@ public static class Demo
                     await Step(c, RunPhase.Commit, 500);
                     if (job.Image.VerifyAfterBackup) await Step(c, RunPhase.Verify, 1200);
                     long neu = (long)(1.3 * (1L << 30));
+                    if (c.Journal != null) c.Journal.Image = ImageSample(total, neu, Path.Combine(job.Image.Target, "Gimbo Backup"), DateTime.Now.ToString("yyyyMMdd-HHmmss"));
                     return new RunResult(RunOutcome.Success, L.T($"{Fmt.Bytes(total)} gesichert, {Fmt.Bytes(neu)} neu", $"{Fmt.Bytes(total)} backed up, {Fmt.Bytes(neu)} new"))
                     {
                         BytesTotal = total, BytesWritten = neu, SnapshotId = DateTime.Now.ToString("yyyyMMdd-HHmmss"),
@@ -386,24 +490,32 @@ public static class Demo
                 else
                 {
                     const long total = 340L * (1L << 20);
+                    await Step(c, RunPhase.Prepare, 300);
                     await Step(c, RunPhase.Scan, 900);
                     await Step(c, RunPhase.Compare, 600);
                     int n = 46;
+                    var files = FilesFor(job);
+                    string root = job.Sync.Pairs.FirstOrDefault()?.Target ?? "";
                     for (int i = 0; i <= n; i++)
                     {
                         await c.Pause.WaitAsync(ct);
                         double f = i / (double)n;
-                        string file = Files[i % Files.Length];
+                        string file = files[i % files.Length];
+                        var act = ActivityAt(Math.Min(i, n - 1));
+                        string target = act == RunActivity.Delete ? L.T("Papierkorb", "Recycle bin") : Path.Combine(root, Path.GetDirectoryName(file) ?? "");
+                        long size = (long)((0.4 + (i * 37 % 100) / 25.0) * (1 << 20));
+                        RunProgress P() => new(RunPhase.Copy, (long)(total * f), total, i, n, file, 182e6, act, target, size, TallyAt(i, n));
                         while (HoldAt is { } h && f >= h)
                         {
-                            c.Progress.Report(new RunProgress(RunPhase.Copy, (long)(total * f), total, i, n, file, 182e6));
+                            c.Progress.Report(P());
                             await Task.Delay(100, ct);
                         }
-                        c.Progress.Report(new RunProgress(RunPhase.Copy, (long)(total * f), total, i, n, file, 182e6));
+                        c.Progress.Report(P());
                         await Task.Delay(90, ct);
                     }
                     await Step(c, RunPhase.Cleanup, 300);
-                    return new RunResult(RunOutcome.Success, L.T($"{n} Dateien kopiert, 2 gelöscht", $"{n} files copied, 2 deleted"))
+                    if (c.Journal != null) FillSync(c.Journal, job, n, 11, bytes: total);
+                    return new RunResult(RunOutcome.Success, L.T($"{n - 14} neu, 9 ersetzt, 2 gelöscht, 3 verschoben", $"{n - 14} new, 9 replaced, 2 deleted, 3 moved"))
                     {
                         BytesTotal = 41L * (1L << 30), BytesWritten = total, Files = n,
                     };

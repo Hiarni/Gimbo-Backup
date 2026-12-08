@@ -12,6 +12,14 @@
 
 </div>
 
+## 1.1.0
+
+- The run panel shows what is happening: which file is being copied, replaced, moved or deleted and where to, colour-coded by kind, with the steps of the run and what is left (changes per kind, amount of data, time). In Overview, Tasks and the notification area, can be turned off
+- Report after every run: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder or permanently); for images drives, sizes, newly stored data, verification and snapshot. Can be turned on and off, optionally only when something changed, light/dark switchable in the report
+- New *Reports* page in the sidebar: all reports available at any time and filterable, with location and retention. In the history and in the notification after a run, a button opens the report
+- Exceptions: files in use, access denied, changes during the run, unreadable folders and a missing shadow copy can each be set not to count as errors and not to lower “healthy”
+- Light theme easier to read: stronger text, visible card borders and sharper rendering
+
 ## 1.0.5
 
 - New app icon: its own colour and a large symbol, easy to tell apart in the taskbar and notification area
