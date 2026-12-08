@@ -241,13 +241,14 @@ public sealed partial class MainViewModel : ObservableObject
     public bool AnyRunning => Jobs.Any(j => j.IsBusy);
 
     /// <summary>
-    /// Eine Wiederherstellung oder der Bau des Rettungssticks/Starteintrags läuft. Die dürfen weder Update noch Beenden oder
-    /// Neustart abbrechen (eine halb beschriebene Platte bzw. ein halb eingerichteter Stick wäre unbrauchbar).
+    /// Eine Platte wird zurückgeschrieben oder der Rettungsstick/Starteintrag eingerichtet. Das dürfen weder Update noch Beenden
+    /// oder Neustart abbrechen (eine halb beschriebene Platte bzw. ein halb eingerichteter Stick wäre unbrauchbar). Prüfen,
+    /// Einbinden und VHDX-Ausgabe zählen nicht dazu: die lassen sich gefahrlos abbrechen.
     /// </summary>
-    public bool ExclusiveWork => RestoreBusy || RescueBusy;
+    public bool ExclusiveWork => RestoreWriting || RescueBusy;
 
     /// <summary>Text für den Hinweis, warum gerade nicht beendet oder aktualisiert wird.</summary>
-    public string ExclusiveWorkText => RestoreBusy
+    public string ExclusiveWorkText => RestoreWriting
         ? L.T("Eine Wiederherstellung läuft gerade. Bitte warten, bis sie fertig ist, oder sie auf der Seite „Wiederherstellen“ abbrechen.",
               "A restore is running. Please wait until it has finished or cancel it on the “Restore” page.")
         : L.T("Der Rettungsstick bzw. Starteintrag wird gerade eingerichtet. Bitte warten, bis das fertig ist.",
@@ -281,7 +282,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (automatic && !j.Enabled) return null;
         // Während einer Wiederherstellung startet nichts automatisch (die Zielplatte ist offline und halb beschrieben); der
         // Termin bleibt fällig und wird danach nachgeholt
-        if (automatic && RestoreBusy) return null;
+        if (automatic && RestoreWriting) return null;
         j.Trigger = trigger;
         j.Cts = new CancellationTokenSource();
         var ct = j.Cts.Token;

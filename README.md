@@ -20,7 +20,9 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 ## Schnellstart
 
-1. ZIP aus [Releases](../../releases) entpacken und `Gimbo Backup.exe` starten. Es fragt nach Administratorrechten, die braucht es für Abbilder und Schattenkopien.
+1. Installer `Gimbo-Backup-Setup-….exe` aus [Releases](../../releases) laden und ausführen. Er legt Gimbo Backup unter *Programme* ab, mit Eintrag im Startmenü und unter *Apps*; Updates kommen danach von selbst. Mit winget geht es auch: `winget install Hiarni.GimboBackup` (sobald Microsoft das Paket freigegeben hat).
+   Ohne Installation: die ZIP entpacken und `Gimbo Backup.exe` starten.
+   Gimbo fragt nach Administratorrechten, die braucht es für Abbilder und Schattenkopien.
 2. **Neue Aufgabe**: *Windows-System* oder *Laufwerk oder Platte* für ein Abbild, *Ordner spiegeln* oder *Ordner mit Versionen* für Dokumente, Bilder, Projekte.
 3. Ziel wählen (zweite oder externe Platte, Netzwerkordner), dann wann: von Hand, nach Zeitplan, in Echtzeit oder sobald die USB-Platte angesteckt wird.
 4. Fertig. Die Übersicht zeigt auf einen Blick, ob alles gesichert ist, und erinnert, wenn eine Sicherung überfällig ist.
@@ -77,7 +79,7 @@ bitte den Stick nehmen.
 | `"Gimbo Backup.exe" --run-all` | Startet alle aktiven Aufgaben |
 | `"Gimbo Backup.exe" --list` | Listet die Aufgaben mit dem letzten Ergebnis |
 
-Läuft Gimbo schon, übernimmt das offene Fenster den Auftrag.
+Läuft Gimbo schon, übernimmt das offene Programm den Auftrag. `--run` wartet dann auf das Ergebnis und gibt es als Exitcode weiter (0 = gelungen, 1 = nicht gelungen).
 
 <p align="center"><img src="docs/banner.png" width="760" alt="Gimbo Backup"></p>
 

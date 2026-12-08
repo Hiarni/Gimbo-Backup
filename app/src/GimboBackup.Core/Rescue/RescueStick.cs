@@ -121,7 +121,8 @@ public static class RescueStick
             "active",
             "assign letter=" + letter[0],
             "exit") + "\r\n";
-        string scriptFile = Path.Combine(Path.GetTempPath(), "gimbo-stick-" + Guid.NewGuid().ToString("N") + ".txt");
+        // nicht in %TEMP%: ein ausgetauschtes Skript könnte diskpart eine andere Platte löschen lassen
+        string scriptFile = AdminTemp.NewFile("gimbo-stick", ".txt");
         File.WriteAllText(scriptFile, script);
         try
         {

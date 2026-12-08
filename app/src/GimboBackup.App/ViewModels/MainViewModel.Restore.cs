@@ -231,11 +231,18 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>Lässt eine Aktion mit Fortschritt auf der Seite laufen (eine zur Zeit).</summary>
-    private async Task<RunResult?> RestoreActionAsync(string text, Func<IProgress<RunProgress>, CancellationToken, Task<RunResult>> action)
+    /// <summary>
+    /// Gerade wird eine Platte oder Partition beschrieben (nicht Prüfen, Einbinden oder VHDX-Ausgabe). Nur das sperrt Beenden,
+    /// Abmelden, Updates und automatische Läufe: eine halb beschriebene Platte wäre unbrauchbar.
+    /// </summary>
+    public bool RestoreWriting { get; private set; }
+
+    /// <summary>Lässt eine Aktion mit Fortschritt auf der Seite laufen (eine zur Zeit). writesDisk: siehe <see cref="RestoreWriting"/>.</summary>
+    private async Task<RunResult?> RestoreActionAsync(string text, Func<IProgress<RunProgress>, CancellationToken, Task<RunResult>> action, bool writesDisk = false)
     {
         if (RefuseWhileRestoreBusy()) return null;
         RestoreBusy = true;
+        RestoreWriting = writesDisk;
         RestoreBusyText = text;
         RestoreProgress = 0;
         RestoreProgressText = "";
@@ -266,6 +273,7 @@ public sealed partial class MainViewModel
         finally
         {
             RestoreBusy = false;
+            RestoreWriting = false;
             _restoreCts.Dispose();
             _restoreCts = null;
         }
@@ -335,7 +343,7 @@ public sealed partial class MainViewModel
                            DialogKind.Warning, defaultNo: true))
             return;
         var r = await RestoreActionAsync(request.Kind == RestoreKind.Vhdx ? L.T("Wird als VHDX ausgegeben …", "Exporting as VHDX …") : L.T("Wird wiederhergestellt …", "Restoring …"),
-            (p, ct) => Catalog.RestoreAsync(job.Job, snap.Id, request, p, _restorePause, ct));
+            (p, ct) => Catalog.RestoreAsync(job.Job, snap.Id, request, p, _restorePause, ct), writesDisk: request.Kind != RestoreKind.Vhdx);
         if (r != null) Raise(new Notice(r.Outcome == RunOutcome.Success ? NoticeKind.Done : NoticeKind.Warning, L.T("Wiederherstellen", "Restore"), r.Summary));
     }
 

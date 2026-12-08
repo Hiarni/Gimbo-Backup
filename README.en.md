@@ -20,7 +20,9 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 ## Quick start
 
-1. Unzip the ZIP from [Releases](../../releases) and run `Gimbo Backup.exe`. It asks for administrator rights, which images and shadow copies need.
+1. Download the installer `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) and run it. It puts Gimbo Backup into *Program Files*, with an entry in the Start menu and under *Apps*; updates then arrive on their own. winget works too: `winget install Hiarni.GimboBackup` (once Microsoft has approved the package).
+   Without installing: unzip the ZIP and run `Gimbo Backup.exe`.
+   Gimbo asks for administrator rights, which images and shadow copies need.
 2. **New task**: *Windows system* or *Drive or disk* for an image, *Mirror folders* or *Folders with versions* for documents, pictures, projects.
 3. Pick a target (second or external drive, network folder), then when: manually, on a schedule, in real time or as soon as the USB drive is plugged in.
 4. Done. The overview shows at a glance whether everything is backed up and reminds you when a backup is overdue.
@@ -76,7 +78,7 @@ the Windows recovery environment and so brings this PC's drivers along. If Windo
 | `"Gimbo Backup.exe" --run-all` | Starts all enabled tasks |
 | `"Gimbo Backup.exe" --list` | Lists the tasks with their last result |
 
-If Gimbo is already running, the open window takes over the command.
+If Gimbo is already running, the running program takes over the command. `--run` then waits for the result and passes it on as exit code (0 = succeeded, 1 = not succeeded).
 
 <p align="center"><img src="docs/banner.png" width="760" alt="Gimbo Backup"></p>
 

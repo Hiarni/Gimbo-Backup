@@ -65,6 +65,8 @@ public sealed class SingleInstance : IDisposable
     {
         try
         {
+            // wer den Auftrag annimmt: auf genau diesen Prozess wartet WaitForReply (nicht auf irgendein Gimbo, z. B. nach Neustart)
+            _receiver = ReadOwner();
             Directory.CreateDirectory(RequestFolder);
             string id = $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}";
             string file = Path.Combine(RequestFolder, id + ".json");
@@ -79,6 +81,53 @@ public sealed class SingleInstance : IDisposable
     }
 
     private static string ReplyFile(string id) => Path.Combine(RequestFolder, Path.GetFileName(id) + ".result");
+
+    private static string OwnerFile => Path.Combine(RequestFolder, "owner.txt");
+
+    private (int Pid, long StartTicks)? _receiver;
+
+    /// <summary>Im ersten Programm: Prozess-Id und Startzeit ablegen, damit ein wartender zweiter Start merkt, wenn es endet.</summary>
+    public void PublishOwner()
+    {
+        try
+        {
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            Directory.CreateDirectory(RequestFolder);
+            File.WriteAllText(OwnerFile + ".tmp", $"{me.Id} {me.StartTime.ToUniversalTime().Ticks}");
+            File.Move(OwnerFile + ".tmp", OwnerFile, overwrite: true);
+        }
+        catch
+        {
+            // dann wartet der zweite Start auf das Ende irgendeines Gimbo
+        }
+    }
+
+    private static (int, long)? ReadOwner()
+    {
+        try
+        {
+            var parts = File.ReadAllText(OwnerFile).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length == 2 && int.TryParse(parts[0], out int pid) && long.TryParse(parts[1], out long ticks) ? (pid, ticks) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Läuft der Prozess noch, der den Auftrag angenommen hat? Gleiche Id und Startzeit (Ids werden wiederverwendet).</summary>
+    private static bool Alive((int Pid, long StartTicks) owner)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById(owner.Pid);
+            return !p.HasExited && Math.Abs(p.StartTime.ToUniversalTime().Ticks - owner.StartTicks) < TimeSpan.TicksPerSecond;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>Im laufenden Programm: Exitcode eines Auftrags für den wartenden zweiten Start hinterlegen.</summary>
     public static void Reply(string id, int code)
@@ -118,18 +167,28 @@ public sealed class SingleInstance : IDisposable
                 // gerade beim Schreiben: gleich noch einmal
             }
             bool gone;
-            try
+            if (_receiver is { } receiver)
             {
-                gone = _mutex.WaitOne(500);
+                Thread.Sleep(500);
+                gone = !Alive(receiver);
             }
-            catch (AbandonedMutexException)
+            else
             {
-                gone = true;
+                // ohne Angabe zum Besitzer: auf das Ende irgendeines Gimbo warten
+                try
+                {
+                    gone = _mutex.WaitOne(500);
+                    if (gone) _mutex.ReleaseMutex();
+                }
+                catch (AbandonedMutexException)
+                {
+                    gone = true;
+                    try { _mutex.ReleaseMutex(); } catch { }
+                }
             }
             if (gone)
             {
-                // das laufende Programm ist beendet: eine Antwort kann noch knapp davor gekommen sein
-                try { _mutex.ReleaseMutex(); } catch { }
+                // das Programm, das den Auftrag hatte, ist beendet: eine Antwort kann noch knapp davor gekommen sein
                 if (File.Exists(file)) continue;
                 return 1;
             }

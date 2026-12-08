@@ -78,6 +78,7 @@ jobs:
           -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -p:DebugType=none -o publish
 
       - name: EXE mit Leerzeichen benennen und ZIP packen
+        id: exe
         shell: pwsh
         run: |
           Rename-Item 'publish\GimboBackup.exe' 'Gimbo Backup.exe'
@@ -91,6 +92,28 @@ jobs:
           Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
           Compress-Archive -Path 'publish\Gimbo Backup.exe', 'publish\LICENSE.txt', 'publish\THIRD-PARTY-NOTICES.txt' -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal
           Get-Item 'publish\Gimbo Backup.exe', 'Gimbo-Backup.zip' | Format-Table Name, Length
+          "version=$want" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # Installer (Hauptdownload, auch für winget): dieselbe EXE, installiert nach „Programme\Gimbo Backup“
+      - name: Installer bauen (Inno Setup)
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.exe.outputs.version }}
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup liess sich nicht installieren (Exit-Code $LASTEXITCODE)" }
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe fehlt: $iscc" }
+          & $iscc /Qp "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$PWD\publish" "/DOutputDir=$PWD" 'app\installer\GimboBackup.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC scheiterte (Exit-Code $LASTEXITCODE)" }
+          # Die Setup-EXE muss die Version des Projekts melden (winget und „Apps“ zeigen sie an)
+          $num = $env:APP_VERSION.Split('-')[0]
+          $got = (Get-Item 'Gimbo-Backup-Setup.exe').VersionInfo.ProductVersion
+          if (-not $got.StartsWith($num)) { throw "Der Installer meldet Version $got, erwartet $num" }
+          Get-Item 'Gimbo-Backup-Setup.exe' | Format-Table Name, Length
 
       - name: Oberflaeche mit Demodaten abfotografieren (Deutsch und Englisch)
         timeout-minutes: 10
@@ -110,7 +133,9 @@ jobs:
         continue-on-error: ${{ steps.version.outputs.version == '' }}
         with:
           name: Gimbo-Backup
-          path: Gimbo-Backup.zip
+          path: |
+            Gimbo-Backup.zip
+            Gimbo-Backup-Setup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -138,7 +163,7 @@ jobs:
         with:
           name: Gimbo-Backup
 
-      - name: Release mit der EXE anlegen (Versions-Tag oder Eingabe beim manuellen Start)
+      - name: Release mit Installer und ZIP anlegen (Versions-Tag oder Eingabe beim manuellen Start)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -177,32 +202,37 @@ jobs:
             exit 1
           }
           $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/main"
+          $zip = "Gimbo-Backup-$env:VERSION.zip"
+          $setup = "Gimbo-Backup-Setup-$env:VERSION.exe"
           $notes = @(
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> Deutsch', ''
             $de
             ''
             Get-Fixes $defix
-            'ZIP entpacken, `Gimbo Backup.exe` starten (fragt nach Administratorrechten).', ''
+            "**Installieren:** ``$setup`` herunterladen und ausführen, oder mit winget: ``winget install Hiarni.GimboBackup``. Die App aktualisiert sich danach selbst.", ''
+            "**Ohne Installation:** ``$zip`` entpacken und ``Gimbo Backup.exe`` starten (fragt nach Administratorrechten).", ''
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> English', ''
             $en
             ''
             Get-Fixes $enfix
-            'Unzip and run `Gimbo Backup.exe` (asks for administrator rights).', ''
+            "**Install:** download and run ``$setup``, or with winget: ``winget install Hiarni.GimboBackup``. The app updates itself afterwards.", ''
+            "**Without installing:** unzip ``$zip`` and run ``Gimbo Backup.exe`` (asks for administrator rights).", ''
             '---', ''
             "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Anleitung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Guide]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"
           ) -join "`n"
           [IO.File]::WriteAllText((Join-Path $PWD 'notes.md'), $notes, [Text.UTF8Encoding]::new($false))
-          $zip = "Gimbo-Backup-$env:VERSION.zip"
           Copy-Item 'Gimbo-Backup.zip' $zip
-          # Gibt es das Release schon (z. B. erneuter Lauf), nur die Datei ersetzen; Text und Tag bleiben unverändert.
+          Copy-Item 'Gimbo-Backup-Setup.exe' $setup
+          # Gibt es das Release schon (z. B. erneuter Lauf), nur die Dateien ersetzen; Text und Tag bleiben unverändert.
+          # Der Installer steht zuerst: er ist der Hauptdownload.
           $PSNativeCommandUseErrorActionPreference = $false
           gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            "Release $env:VERSION gibt es schon: ersetze $zip"
-            gh release upload "$env:VERSION" $zip --clobber
+            "Release $env:VERSION gibt es schon: ersetze $setup und $zip"
+            gh release upload "$env:VERSION" $setup $zip --clobber
           } else {
             $extra = @()
             if ($env:PRERELEASE -eq 'true') { $extra += '--prerelease' }
-            gh release create "$env:VERSION" $zip --target "${{ github.sha }}" --title "Gimbo Backup $env:VERSION" --notes-file notes.md @extra
+            gh release create "$env:VERSION" $setup $zip --target "${{ github.sha }}" --title "Gimbo Backup $env:VERSION" --notes-file notes.md @extra
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release scheiterte (Exit-Code $LASTEXITCODE)" }

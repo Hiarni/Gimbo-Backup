@@ -27,11 +27,8 @@ public partial class App
 
     public static string? ScreenshotFolder { get; private set; }
 
-    /// <summary>Echter Pfad der laufenden EXE (auch beim Start über die winget-Verknüpfung).</summary>
-    public static string ExePath { get; } = Environment.ProcessPath is { } p ? WingetPackage.RealPath(p) : "";
-
-    /// <summary>Über winget installiert: Updates laufen dann über winget statt über den eigenen Austausch der EXE.</summary>
-    public static bool InstalledByWinget { get; } = WingetPackage.IsWingetInstall(ExePath);
+    /// <summary>Echter Pfad der laufenden EXE (auch beim Start über eine symbolische Verknüpfung).</summary>
+    public static string ExePath { get; } = Environment.ProcessPath is { } p ? AppInstall.RealPath(p) : "";
 
     static App() => FocusFrames.Install();
 
@@ -59,6 +56,19 @@ public partial class App
     {
         base.OnStartup(e);
         var args = e.Args;
+        if (Has(args, AppInstall.UninstallArg))
+        {
+            // vom Installer beim Entfernen gestartet: ohne Fenster aufräumen
+            UninstallCleanup();
+            Shutdown(0);
+            return;
+        }
+        if (Has(args, AppInstall.UpdateQuitArg))
+        {
+            // vom Installer vor einem Update gestartet: nur das laufende Gimbo beenden, die Aufgabenplanung bleibt
+            Shutdown(AskRunningToQuit() ? 0 : 1);
+            return;
+        }
         bool demo = Has(args, "--demo");
         // von einer Windows-Benachrichtigung gestartet: still im Infobereich, die Aktion des Knopfs kommt über den Notifier
         bool tray = Has(args, "--tray") || Notifier.StartedByToast(args);
@@ -111,6 +121,7 @@ public partial class App
                 return;
             }
             SingleInstance.DropStaleCommands();
+            _single.PublishOwner();
             // Neustart: das alte Programm kann beim Beenden noch gespeichert haben, also frisch lesen
             LoadSettings(lang);
         }
@@ -222,7 +233,17 @@ public partial class App
         _pauseTimer.Start();
 
         _single?.OnRequests(() => Dispatcher.BeginInvoke(ShowMainWindow), () => Dispatcher.BeginInvoke(ShowMainWindow),
-            (a, reply) => Dispatcher.BeginInvoke(() => _ = RunCommandAsync(CommandLine.Parse(a), startedByIt: false, reply)));
+            (a, reply) => Dispatcher.BeginInvoke(() =>
+            {
+                // das Deinstallieren bittet ums Beenden: Läufe abbrechen und ohne Rückfrage beenden
+                if (a.Contains(AppInstall.QuitArg, StringComparer.OrdinalIgnoreCase))
+                {
+                    _stopConfirmed = true;
+                    ExitApp();
+                    return;
+                }
+                _ = RunCommandAsync(CommandLine.Parse(a), startedByIt: false, reply);
+            }));
 
         bool cli = cmd.Action != CliAction.None;
         _startedForRun = cli && (cmd.Exit || cmd.Trigger is "schedule" or "logon");
@@ -232,44 +253,53 @@ public partial class App
 
         if (!demo)
         {
-            if (!InstalledByWinget) AppUpdate.CleanupOld(ExePath);
+            AppUpdate.CleanupOld(ExePath);
+            // installiert: nach einem Update aus dem Programm (tauscht nur die EXE) die Version unter „Apps“ nachziehen
+            _ = Task.Run(() => AppInstall.RefreshVersion(ExePath, MainViewModel.AppVersion));
             ApplyStartOptions();
             // Einträge der Aufgabenplanung mit den Aufgaben abgleichen (z. B. EXE verschoben, Aufgabe auf anderem PC angelegt)
             _vm.SyncWindowsTasks();
         }
-        AfterWingetStart(args);
         _ = UpdateLoopAsync();
+    }
+
+    /// <summary>
+    /// Vom Installer beim Deinstallieren gestartet: ein laufendes Gimbo bitten, Läufe abzubrechen und sich zu beenden, darauf
+    /// warten und die Einträge der Aufgabenplanung entfernen, die diese EXE starten. Einstellungen, Verlauf und Sicherungen bleiben.
+    /// </summary>
+    private static void UninstallCleanup()
+    {
+        AskRunningToQuit();
+        try { WindowsTasks.RemoveAllFor(ExePath); } catch { }
+    }
+
+    /// <summary>
+    /// Ein laufendes Gimbo bitten, Läufe abzubrechen und sich zu beenden, und darauf warten (höchstens zwei Minuten).
+    /// Bei einer laufenden Wiederherstellung oder einem Rettungsstick bleibt es offen. True, wenn danach keins mehr läuft.
+    /// </summary>
+    private static bool AskRunningToQuit()
+    {
+        try
+        {
+            using (var first = new SingleInstance(TimeSpan.Zero))
+            {
+                if (first.IsFirst) return true;
+                if (first.SendCommand([AppInstall.QuitArg]) == null) return false;
+            }
+            // gibt das laufende Gimbo die Sperre frei, ist es beendet (Läufe brechen sauber ab, das kann etwas dauern)
+            using var again = new SingleInstance(TimeSpan.FromMinutes(2));
+            return again.IsFirst;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool OnBattery()
     {
         try { return System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Offline; }
         catch { return false; }
-    }
-
-    /// <summary>winget: einmal einen Startmenü-Eintrag anlegen und nach einem Update über winget das Ergebnis melden.</summary>
-    private void AfterWingetStart(string[] args)
-    {
-        if (_vm == null || _vm.Demo) return;
-        if (InstalledByWinget && !_settings.WingetShortcutCreated && ExePath.Length > 0)
-        {
-            StartMenuShortcut.Create(Title, ExePath, L.T("Sichert Windows und deine Daten", "Backs up Windows and your data"));
-            _settings.WingetShortcutCreated = true;
-            _settings.Save();
-        }
-        int wi = Array.FindIndex(args, a => a.Equals("--nach-winget-update", StringComparison.OrdinalIgnoreCase));
-        if (wi >= 0 && wi + 1 < args.Length && int.TryParse(args[wi + 1], out int code))
-        {
-            string text = WingetPackage.ResultText(code, MainViewModel.AppVersion);
-            _vm.UpdateStatus = text;
-            var kind = WingetPackage.Interpret(code) switch
-            {
-                WingetUpgradeResult.Updated => NoticeKind.Done,
-                WingetUpgradeResult.NotYetAvailable => NoticeKind.Info,
-                _ => NoticeKind.Warning,
-            };
-            ShowNotice(new Notice(kind, L.T("Update über winget", "Update via winget"), text));
-        }
     }
 
     private static bool Has(string[] args, string a) => args.Any(x => x.Equals(a, StringComparison.OrdinalIgnoreCase));
@@ -753,37 +783,18 @@ public partial class App
             _settings.Save();
             var current = AppUpdate.Norm(typeof(App).Assembly.GetName().Version ?? new Version(0, 0, 0));
             _release = AppUpdate.NewerThan(current, stage, found);
-            if (InstalledByWinget && _release != null)
-            {
-                Version? inWinget = null;
-                bool wingetOk = false;
-                try { inWinget = await WingetPackage.CheckAsync(http); wingetOk = true; } catch { }
-                if (wingetOk && (inWinget == null || inWinget <= current))
-                {
-                    _vm.UpdateAvailable = false;
-                    _vm.UpdateStatus = L.T($"Version {_release.VersionText} ist erschienen und kommt in den nächsten Tagen über winget (Microsoft prüft neue Versionen vor der Freigabe).",
-                                           $"Version {_release.VersionText} has been released and arrives via winget in the next days (Microsoft reviews new versions first).");
-                    _release = null;
-                    return;
-                }
-                if (inWinget != null) _release = new AppRelease(inWinget, "winget");
-            }
             if (_release == null)
             {
                 _vm.UpdateAvailable = false;
-                _vm.UpdateStatus = InstalledByWinget
-                    ? L.T("Du hast die neueste Version (installiert über winget).", "You have the latest version (installed via winget).")
-                    : L.T("Du hast die neueste Version.", "You have the latest version.");
+                _vm.UpdateStatus = L.T("Du hast die neueste Version.", "You have the latest version.");
                 return;
             }
             _vm.UpdateAvailable = true;
-            _vm.UpdateStatus = InstalledByWinget
-                ? L.T($"Neue Version {_release.VersionText} verfügbar (winget).", $"New version {_release.VersionText} available (winget).")
-                : L.T($"Neue Version {_release.VersionText} verfügbar.", $"New version {_release.VersionText} available.");
-            bool canWrite = InstalledByWinget || AppUpdate.CanWrite(ExePath);
+            _vm.UpdateStatus = L.T($"Neue Version {_release.VersionText} verfügbar.", $"New version {_release.VersionText} available.");
+            bool canWrite = AppUpdate.CanWrite(ExePath);
             // Auto-Update nur, wenn gerade nichts gesichert oder wiederhergestellt wird und kein Dialog offen ist (sonst bliebe ein
             // halber Lauf zurück bzw. gingen Eingaben im Aufgaben-Editor verloren); sonst nur anbieten, die nächste Prüfung versucht es wieder
-            if (_settings.AutoUpdate && canWrite && !InstalledByWinget && !manual && !BusyForAutoUpdate(_vm))
+            if (_settings.AutoUpdate && canWrite && !manual && !BusyForAutoUpdate(_vm))
             {
                 await InstallUpdateAsync(auto: true);
                 return;
@@ -826,11 +837,6 @@ public partial class App
         var release = _release;
         if (release == null) return;
         if (!ConfirmStopForUpdate(release)) return;
-        if (InstalledByWinget)
-        {
-            UpdateWithWinget(release);
-            return;
-        }
         var exe = ExePath;
         try
         {
@@ -887,33 +893,6 @@ public partial class App
         _stopConfirmed = false;
         vm.UpdateAvailable = true;
         vm.UpdateStatus = L.T($"Neue Version {release.VersionText} verfügbar.", $"New version {release.VersionText} available.");
-    }
-
-    /// <summary>winget tauscht die EXE nur, wenn Gimbo beendet ist: Ein Hilfsskript wartet darauf, ruft „winget upgrade“ auf und startet neu.</summary>
-    private void UpdateWithWinget(AppRelease offer)
-    {
-        if (!Dialog.OkCancel(L.T($"Gimbo Backup wird jetzt beendet und mit winget auf Version {offer.VersionText} aktualisiert. Ein Konsolenfenster zeigt den Fortschritt, danach startet Gimbo neu.",
-                                 $"Gimbo Backup now closes and is updated to version {offer.VersionText} with winget. A console window shows the progress, then Gimbo restarts.")))
-        {
-            _stopConfirmed = false;
-            return;
-        }
-        try
-        {
-            string script = Path.Combine(Path.GetTempPath(), $"gimbo-backup-winget-{Guid.NewGuid().ToString("N")[..6]}.cmd");
-            File.WriteAllText(script, WingetPackage.UpgradeScript(), new System.Text.UTF8Encoding(false));
-            var psi = new ProcessStartInfo("cmd.exe", $"/c \"{script}\"") { UseShellExecute = false };
-            psi.Environment["GIMBO_EXE"] = ExePath;
-            psi.Environment["GIMBO_PID"] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
-            Process.Start(psi);
-            _stopConfirmed = true;
-            ExitApp();
-        }
-        catch (Exception ex)
-        {
-            _stopConfirmed = false;
-            _vm!.UpdateStatus = L.T("Update fehlgeschlagen: ", "Update failed: ") + AppUpdate.Describe(ex);
-        }
     }
 
     // ================= Screenshots =================

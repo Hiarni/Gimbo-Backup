@@ -12,6 +12,81 @@
 
 </div>
 
+## 1.0.4
+
+- Installer as the main download: sets up Gimbo Backup in *Program Files*, with a Start menu entry, an entry under *Apps* and a clean uninstall (closes Gimbo and removes schedules and autostart). Soon also via winget: `winget install Hiarni.GimboBackup`. The ZIP without installation is still available
+- Sturdier backup store: one damaged restore point no longer makes the others unusable, a failed long backup continues from there on the next attempt, and a damaged index is rebuilt automatically during cleanup
+- Restore: for restore points with several disks you can choose the disk; display, browsing, restoring and VHDX export use it
+- Rescue stick: a USB drive holding backups or a task's target is never offered or erased as a stick; the page says why it is missing
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-58.svg" alt="58 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Schedule-F59E0B?style=flat-square" alt="Schedule"></picture> | A task created shortly before its time only ran the next day |
+| <picture><img src="https://img.shields.io/badge/Schedule-F59E0B?style=flat-square" alt="Schedule"></picture> | When switching to winter time a scheduled run could run twice |
+| <picture><img src="https://img.shields.io/badge/Schedule-F59E0B?style=flat-square" alt="Schedule"></picture> | Started by Task Scheduler, Gimbo stayed open invisibly if another run was going on at the same time |
+| <picture><img src="https://img.shields.io/badge/Schedule-F59E0B?style=flat-square" alt="Schedule"></picture> | Several Windows users: one user's autostart and schedules were overwritten or deleted by another user |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | Real-time: after a watcher error or a reconnected drive, changes were no longer noticed |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | Real-time: excluded files triggered runs, and constant changes postponed the run forever |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | Real-time: runs without changes filled the history and the log folder |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | “Nothing to do” counted as a failure: exit code 1, no action afterwards, “last backed up” went stale |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | The command after the run was skipped after a cancel or failure, and commands kept running when cancelling |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | Exiting, restarting, signing out and updates wait while a restore or a rescue build is running |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | Command line: “--list” showed nothing while Gimbo was running, and “--run” then always reported success |
+| <picture><img src="https://img.shields.io/badge/Runs-8B5CF6?style=flat-square" alt="Runs"></picture> | History and logs were only trimmed when the setting was changed |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Encryption could be switched for an existing backup, and a wrong password only showed up during the run |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Drives that were not connected were missing from the task editor's selection and were removed on save |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | System backup: if the boot partition (EFI or System Reserved) was on another disk, it was missing from the image |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | NTFS on USB sticks and memory cards made the task fail because no shadow copy is possible there |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | BitLocker: directly read drives and the area behind the file system partly ended up encrypted in the image |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | An error while querying the shadow copy storage made the backup fail |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | A shadow copy could be left behind after an error |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Unreadable sectors in free space reported the image as incomplete |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | FAT/exFAT without a known data area: data could be missing, now every sector is saved |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | A target on a drive mounted as a folder was not recognized |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Rebuilding the index brought back damaged blocks that later backups would have deduplicated against |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Cleanup kept going when the lock was lost (e.g. a dropped network connection) |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If two tasks created the same backup at the same time, one overwrote the other's keys |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Cleanup postponed because of a running read was never done later |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Restoring and mounting (also on the rescue stick) protect the chosen restore point right from the start; verification no longer raises a false alarm during a cleanup |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: if the sync state had no entry (e.g. first run interrupted), “left/right wins” could overwrite the newer version |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way “newer wins”: the older version was lost with “delete permanently”; now it always goes to the versions |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way with content comparison: a difference with the same size and time was silently ignored; now it is a conflict |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Age/size filter: a freshly changed file whose target copy was old was never transferred again |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | An unreadable source folder with many target files weakened the safety brake |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: names differing only in letter case were later renamed unasked |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: certain damage to the state file made the job fail on every run |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Source and target nested via a subst drive, junction or share were not detected; mirroring could delete the source |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A target file saved during a long copy was overwritten; now it is skipped |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Jobs sharing a version folder each cleaned it with their own rules |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Recycle bin: names ending in a dot or space could hit another file; if replacing failed, the target file was missing |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | “Open versions” did not find existing older versions (relative folder, several pairs, two-way, changed drive letter) |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If setting up Windows boot failed after a restore, it still said “Done” (also in rescue and for VHDX export) |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | While a restore, verification or mount was running, a second request could be started and was then silently dropped |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | “Browse” opened another drive in Explorer than the one of the chosen partition |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Browsing the same disk again failed with an error |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A partition could not be restored with “keep old IDs” while the original was still connected |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If the backup was on a subst drive, the disk behind it was not protected during restore |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | After a crash, a large part of a run's log was missing; now at most the last few seconds |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Small USB disks (320 GB) counted as a stick |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | A stick was preselected automatically |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | PCs with an ARM processor got an unusable stick; now the page explains that this is not possible there yet |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue's working folders were not protected against folders and links created beforehand by other accounts |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | If the boot entry could not be removed, it still said “removed” |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | No notice when the boot entry's drive was encrypted with BitLocker afterwards |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue stick could get the drive letter of a saved network drive |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | After a failed build a partial copy (up to 1 GB) was left behind |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Unknown values in tasks (e.g. from a newer version) corrupted the task; now it is turned off, and an unreadable task file is reported |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Helper files for Task Scheduler and the rescue stick no longer live in the user's temp folder where other programs could swap them |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Clicking a notification while Gimbo was closed reported “Command not understood” |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | “Pause while the PC is in use” showed different states in the tray and in the settings |
+
+</details>
+
 ## 1.0.3
 
 - Update fixed: since 1.0.1 the program file still reported version 1.0.0, so the update stopped after downloading and the settings showed the wrong version

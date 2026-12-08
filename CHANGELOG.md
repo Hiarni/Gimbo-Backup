@@ -12,6 +12,81 @@
 
 </div>
 
+## 1.0.4
+
+- Installer als Hauptdownload: richtet Gimbo Backup unter *Programme* ein, mit Startmenü-Eintrag, Eintrag unter *Apps* und sauberer Deinstallation (beendet Gimbo und entfernt Zeitpläne und Autostart). Künftig auch über winget: `winget install Hiarni.GimboBackup`. Die ZIP ohne Installation gibt es weiter
+- Sicherungsspeicher robuster: Ein beschädigter Stand macht die anderen nicht mehr unbrauchbar, eine gescheiterte lange Sicherung macht beim nächsten Versuch dort weiter, und ein beschädigter Index wird beim Aufräumen selbst neu aufgebaut
+- Wiederherstellen: Bei Sicherungsständen mit mehreren Platten lässt sich die Platte wählen; Anzeige, Durchsuchen, Zurückschreiben und VHDX-Ausgabe beziehen sich auf sie
+- Rettungsstick: Ein USB-Laufwerk mit Sicherungen oder dem Ziel einer Aufgabe wird nie als Stick angeboten oder gelöscht; die Seite sagt, warum es fehlt
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-58.svg" alt="58 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Zeitplan-F59E0B?style=flat-square" alt="Zeitplan"></picture> | Eine kurz vor dem Termin angelegte Aufgabe lief erst am nächsten Tag |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-F59E0B?style=flat-square" alt="Zeitplan"></picture> | Bei der Umstellung auf Winterzeit konnte ein Termin zweimal laufen |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-F59E0B?style=flat-square" alt="Zeitplan"></picture> | Von der Aufgabenplanung gestartet, blieb Gimbo unsichtbar offen, wenn nebenher ein anderer Lauf lief |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-F59E0B?style=flat-square" alt="Zeitplan"></picture> | Mehrere Windows-Benutzer: Autostart und Zeitpläne des einen wurden vom anderen überschrieben oder gelöscht |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | Echtzeit: Nach einem Fehler der Überwachung oder einem wieder angesteckten Laufwerk wurden Änderungen nicht mehr bemerkt |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | Echtzeit: Ausgeschlossene Dateien lösten Läufe aus, und ständige Änderungen verschoben den Lauf ohne Ende |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | Echtzeit: Läufe ohne Änderungen füllten Verlauf und Protokollordner |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | „Nichts zu tun“ galt als Fehlschlag: Exitcode 1, keine Aktion danach, „zuletzt gesichert“ veraltete |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | Der Befehl nach dem Lauf fehlte nach einem Abbruch oder Fehler, und Befehle liefen beim Abbrechen weiter |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | Beenden, Neustart, Abmelden und Updates warten, solange eine Wiederherstellung oder der Bau der Rettung läuft |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | Befehlszeile: „--list“ zeigte nichts, wenn Gimbo schon lief, und „--run“ meldete dann immer Erfolg |
+| <picture><img src="https://img.shields.io/badge/L%C3%A4ufe-8B5CF6?style=flat-square" alt="Läufe"></picture> | Verlauf und Protokolle wurden erst gekürzt, wenn man die Einstellung änderte |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Die Verschlüsselung ließ sich für eine bestehende Sicherung umschalten, und ein falsches Kennwort fiel erst beim Lauf auf |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Nicht angeschlossene Laufwerke fehlten in der Auswahl des Aufgaben-Editors und wurden beim Speichern entfernt |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Systemsicherung: Lag die Startpartition (EFI bzw. System-reserviert) auf einer anderen Platte, fehlte sie im Abbild |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | NTFS auf USB-Sticks und Speicherkarten ließ die Aufgabe scheitern, weil dort keine Schattenkopie geht |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | BitLocker: Direkt gelesene Laufwerke und der Rest hinter dem Dateisystem kamen teils verschlüsselt ins Abbild |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Ein Fehler beim Abfragen des Schattenkopie-Speichers ließ die Sicherung scheitern |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Nach einem Fehler konnte eine Schattenkopie liegen bleiben |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Unlesbare Sektoren im freien Platz meldeten das Abbild als unvollständig |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | FAT/exFAT ohne bekannte Lage des Datenbereichs: Daten konnten fehlen, jetzt wird jeder Sektor gesichert |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Ein Ziel in einem als Ordner eingebundenen Laufwerk wurde nicht erkannt |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Der Neuaufbau des Index holte beschädigte Blöcke zurück, gegen die spätere Sicherungen entdoppelt hätten |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Das Aufräumen lief weiter, wenn die Sperre verloren ging (z. B. getrennte Netzverbindung) |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Legten zwei Aufgaben gleichzeitig dieselbe Sicherung an, überschrieb die eine die Schlüssel der anderen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein wegen eines Lesevorgangs verschobenes Aufräumen wurde nie nachgeholt |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Wiederherstellen und Einbinden (auch auf dem Rettungsstick) schützen den gewählten Stand von Anfang an; Prüfen meldet keinen falschen Alarm mehr bei gleichzeitigem Aufräumen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Fehlte der Eintrag im Abgleich-Stand (z. B. erster Lauf abgebrochen), konnte „Links/Rechts gewinnt“ die neuere Fassung überschreiben |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege „Neuere gewinnt“: Die ältere Fassung ging bei „Endgültig löschen“ verloren; jetzt kommt sie immer in die Versionen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege mit Inhaltsvergleich: Ein Unterschied bei gleicher Größe und Zeit wurde still übergangen; jetzt ist er ein Konflikt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Filter Alter/Größe: Eine frisch geänderte Datei mit alter Zielfassung wurde nie mehr übertragen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein unlesbarer Quellordner mit vielen Zieldateien schwächte die Sicherheitsbremse ab |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Namen, die sich nur in Groß-/Kleinschreibung unterschieden, wurden später ungefragt umbenannt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Bestimmte Schäden an der Stand-Datei ließen die Aufgabe bei jedem Lauf scheitern |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Quelle und Ziel ineinander über subst-Laufwerk, Verknüpfung oder Freigabe wurden nicht erkannt; Spiegeln konnte die Quelle löschen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Eine während einer langen Kopie gespeicherte Zieldatei wurde überschrieben; jetzt wird sie übersprungen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Teilten sich Aufgaben einen Versionsordner, räumte jede ihn mit ihren eigenen Regeln auf |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Papierkorb: Bei Namen mit Punkt oder Leerzeichen am Ende konnte eine andere Datei getroffen werden; scheiterte das Ersetzen, fehlte die Zieldatei |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | „Versionen öffnen“ fand vorhandene ältere Fassungen nicht (relativer Ordner, mehrere Paare, Zwei-Wege, anderer Laufwerksbuchstabe) |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Scheiterte nach dem Zurückschreiben die Einrichtung des Windows-Starts, hieß es trotzdem „Fertig“ (auch in der Rettung und bei der VHDX-Ausgabe) |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Während einer Wiederherstellung, Prüfung oder Einbindung ließ sich ein zweiter Auftrag starten, der dann still verworfen wurde |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | „Durchsuchen“ öffnete im Explorer ein anderes Laufwerk als das der gewählten Partition |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Erneutes Durchsuchen derselben Platte brach mit einer Fehlermeldung ab |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Eine Partition ließ sich mit „alte IDs behalten“ nicht zurückschreiben, solange das Original angeschlossen war |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Lag die Sicherung auf einem subst-Laufwerk, war die Platte darunter beim Wiederherstellen nicht geschützt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Nach einem Absturz fehlte im Protokoll eines Laufs ein großer Teil; jetzt höchstens die letzten Sekunden |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Kleine USB-Platten (320 GB) galten als Stick |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Ein Stick war von selbst vorgewählt |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Auf PCs mit ARM-Prozessor entstand ein unbrauchbarer Stick; jetzt erklärt die Seite, dass das dort noch nicht geht |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Die Arbeitsordner der Rettung waren nicht gegen vorher angelegte Ordner und Verknüpfungen anderer Konten geschützt |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Ließ sich der Starteintrag nicht entfernen, hieß es trotzdem „entfernt“ |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Kein Hinweis, wenn das Laufwerk des Starteintrags nachträglich mit BitLocker verschlüsselt wurde |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Der Rettungsstick konnte den Buchstaben eines gespeicherten Netzlaufwerks bekommen |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Nach einem gescheiterten Erstellen blieb eine halbe Kopie (bis 1 GB) liegen |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Unbekannte Werte in den Aufgaben (z. B. von einer neueren Version) verfälschten die Aufgabe; jetzt wird sie ausgeschaltet, eine unlesbare Aufgabendatei wird gemeldet |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Hilfsdateien für Aufgabenplanung und Rettungsstick liegen nicht mehr im Temp-Ordner des Benutzers, wo andere Programme sie austauschen konnten |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Ein Klick auf eine Benachrichtigung bei geschlossenem Gimbo meldete „Befehl nicht verstanden“ |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | „Pausieren, solange der PC benutzt wird“ zeigte im Infobereich und in den Einstellungen verschiedene Stände |
+
+</details>
+
 ## 1.0.3
 
 - Update repariert: Die Programmdatei meldete seit 1.0.1 weiter Version 1.0.0, deshalb brach das Update nach dem Herunterladen ab und die Einstellungen zeigten die falsche Version

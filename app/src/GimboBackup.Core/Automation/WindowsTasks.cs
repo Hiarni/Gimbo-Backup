@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security;
 using System.Text;
 using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Automation;
 
@@ -60,15 +61,49 @@ public static class WindowsTasks
     public static void RemoveOrphans(IEnumerable<Guid> existing)
     {
         var keep = existing.Select(JobTaskName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var tn in TasksInFolder())
+            if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn) && OwnedByMe(tn)) Delete(tn);
+    }
+
+    /// <summary>
+    /// Beim Deinstallieren: alle Einträge entfernen, die diese EXE starten (Autostart und Zeitpläne aller Benutzer), danach den
+    /// leeren Ordner. Einträge einer tragbaren Kopie an anderem Ort bleiben.
+    /// </summary>
+    public static void RemoveAllFor(string exePath)
+    {
+        foreach (var tn in TasksInFolder())
+        {
+            var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{tn}\" /XML", 15000);
+            if (code == 0 && ActionCommand(xml) is { } cmd && string.Equals(cmd, exePath, StringComparison.OrdinalIgnoreCase)) Delete(tn);
+        }
+        if (TasksInFolder().Count > 0) return;
+        // leeren Ordner in der Aufgabenplanung wegräumen (schtasks kann keine Ordner löschen); scheitert das, bleibt er leer stehen
+        ConsoleTool.Run(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            $"-NoProfile -NonInteractive -Command \"$s = New-Object -ComObject Schedule.Service; $s.Connect(); $s.GetFolder('\\').DeleteFolder('{Folder.Trim('\\')}', 0)\"", 20000);
+    }
+
+    /// <summary>Namen aller Einträge in „\Gimbo Backup\“ (aller Benutzer).</summary>
+    private static List<string> TasksInFolder()
+    {
+        var list = new List<string>();
         var (code, output) = ConsoleTool.Run("schtasks.exe", "/Query /FO CSV /NH", 20000);
-        if (code != 0) return;
+        if (code != 0) return list;
         foreach (var line in output.Split('\n'))
         {
-            var cols = line.Split("\",\"");
-            if (cols.Length == 0) continue;
-            string tn = cols[0].Trim().Trim('"');
-            if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn) && OwnedByMe(tn)) Delete(tn);
+            string tn = line.Split("\",\"")[0].Trim().Trim('"');
+            if (tn.StartsWith(Folder, StringComparison.OrdinalIgnoreCase) && !list.Contains(tn, StringComparer.OrdinalIgnoreCase)) list.Add(tn);
         }
+        return list;
+    }
+
+    /// <summary>Programm, das der Eintrag startet (aus &lt;Command&gt;, ohne Anführungszeichen), sonst null.</summary>
+    internal static string? ActionCommand(string xml)
+    {
+        int a = xml.IndexOf("<Command>", StringComparison.Ordinal);
+        if (a < 0) return null;
+        a += "<Command>".Length;
+        int b = xml.IndexOf("</Command>", a, StringComparison.Ordinal);
+        return b < 0 ? null : System.Net.WebUtility.HtmlDecode(xml[a..b]).Trim().Trim('"');
     }
 
     /// <summary>Läuft der Eintrag unter dem angemeldeten Benutzer? Im Zweifel (nicht lesbar) nein, dann bleibt er stehen.</summary>
@@ -146,7 +181,8 @@ public static class WindowsTasks
 
     private static string? Create(string name, string xml)
     {
-        string file = Path.Combine(Path.GetTempPath(), $"gimbo-backup-task-{Guid.NewGuid():N}.xml");
+        // nicht in %TEMP%: dort könnte ein anderes Programm die XML vor dem Einlesen austauschen (der Eintrag läuft mit höchsten Rechten)
+        string file = AdminTemp.NewFile("gimbo-backup-task", ".xml");
         try
         {
             File.WriteAllText(file, xml, new UnicodeEncoding(false, true));

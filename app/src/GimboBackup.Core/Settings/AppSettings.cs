@@ -91,9 +91,6 @@ public sealed class AppSettings
 
     public string? SkippedVersion { get; set; }
 
-    /// <summary>Bei Installation über winget einmal den Startmenü-Eintrag angelegt.</summary>
-    public bool WingetShortcutCreated { get; set; }
-
     // ---------------- Rettung ----------------
 
     /// <summary>Eintrag „Gimbo Backup Rettung“ im Startmenü von Windows (Bootmenü) eingerichtet.</summary>
