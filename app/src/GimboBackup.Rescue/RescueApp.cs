@@ -73,6 +73,7 @@ internal sealed class RescueApp(RescueConfig? config)
         public FoundStore? Store;
         public Repository? Repo;
         public SnapshotManifest? Snapshot;
+        public ChunkReader? Reader; // Lesemarke ab dem Laden des Stands bis zum Ende (endet mit Repo.Dispose)
         public DiskImage? Disk;
         public PartitionImage? Partition; // null = ganze Platte
         public DiskInfo? Target;
@@ -219,6 +220,7 @@ internal sealed class RescueApp(RescueConfig? config)
             Tui.Pause();
             c.Repo.Dispose();
             c.Repo = null;
+            c.Reader = null;
             return false;
         }
         var items = list.Select((s, n) => new Tui.Item(
@@ -235,10 +237,13 @@ internal sealed class RescueApp(RescueConfig? config)
         {
             c.Repo.Dispose();
             c.Repo = null;
+            c.Reader = null;
             return false;
         }
         Tui.Header(Step(2, L.T("Stand wählen", "Choose restore point")));
         Tui.Line(L.T("Stand wird geladen …", "Loading restore point …"));
+        // Lesemarke vor dem Laden: während Zielwahl und Bestätigung löscht ein Aufräumen anderswo die Packs des Stands nicht
+        c.Reader ??= c.Repo.OpenReader();
         c.Snapshot = c.Repo.LoadSnapshot(list[i].Id);
         if (c.Snapshot.Disks.Count == 0)
         {
@@ -447,11 +452,12 @@ internal sealed class RescueApp(RescueConfig? config)
         string? error = null;
         try
         {
-            using var reader = c.Repo!.OpenReader();
+            var repo = c.Repo!;
+            var reader = c.Reader ??= repo.OpenReader(); // Lesemarke steht meist schon seit der Standwahl
             var options = new RestoreOptions { NewIds = !keepIds };
             result = offset is long o
-                ? WindowsRestore.RestorePartitionAsync(src, reader, target.Identity, o, options, [c.Repo.Folder], progress, null, log).GetAwaiter().GetResult()
-                : WindowsRestore.RestoreDiskAsync(src, reader, target.Identity, options, [c.Repo.Folder], progress, null, log).GetAwaiter().GetResult();
+                ? WindowsRestore.RestorePartitionAsync(src, reader, target.Identity, o, options, [repo.Folder], progress, null, log).GetAwaiter().GetResult()
+                : WindowsRestore.RestoreDiskAsync(src, reader, target.Identity, options, [repo.Folder], progress, null, log).GetAwaiter().GetResult();
         }
         catch (RestoreRefusedException ex)
         {

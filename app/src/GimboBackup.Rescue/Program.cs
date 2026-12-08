@@ -154,6 +154,7 @@ internal static class Program
         var snaps = repo.ListSnapshots();
         if (snaps.Count == 0) throw new RepoException("Keine Sicherungsstände.");
         string id = a.Value("--snapshot") is { } s && s != "latest" ? s : snaps[^1].Id;
+        using var reader = repo.OpenReader(); // Lesemarke vor dem Laden: Aufräumen anderswo lässt die Packs dann stehen
         var m = repo.LoadSnapshot(id);
         if (m.Disks.Count == 0) throw new RepoException("Dieser Stand enthält keine Platte.");
         var disk = sourceDisk is int sd
@@ -163,7 +164,6 @@ internal static class Program
         var t = catalog.Disk(target) ?? throw new UsageException($"Platte {target} nicht gefunden.");
         bool keep = a.Has("--keep-ids") || (!a.Has("--new-ids") && RestoreSafety.SuggestKeepIds(disk, catalog, target));
         var options = new RestoreOptions { NewIds = !keep };
-        using var reader = repo.OpenReader();
         var progress = new LineProgress();
         log.Info($"Stand {id}, Platte {disk.Number} -> Platte {target}, IDs {(keep ? "behalten" : "neu")}");
         try

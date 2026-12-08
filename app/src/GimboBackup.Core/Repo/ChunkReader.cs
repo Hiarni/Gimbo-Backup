@@ -39,7 +39,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
             {
                 if (attempt == 0 && _fixedIndex == null && _repo.RefreshIndexIfChanged()) continue;
                 throw new RepoCorruptException(L.T("Block fehlt in der Sicherung: ", "Block is missing from the backup: ") + chunk.Id
-                    + L.T(" (Index neu aufbauen oder Sicherung prüfen)", " (rebuild the index or verify the backup)"));
+                    + L.T(" (Sicherung prüfen)", " (verify the backup)"));
             }
             var pack = idx.GetPack(loc.Pack);
             if (loc.RawLength != chunk.Length)

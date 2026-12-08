@@ -169,11 +169,23 @@ public sealed partial class Repository
     {
         ThrowIfDisposed();
         if (onlySnapshotId != null) CheckId(onlySnapshotId);
-        var sw = Stopwatch.StartNew();
-        var result = new VerifyResult { Level = level };
         // Lesemarke: ein Aufräumen in einem anderen Vorgang soll nicht mitten in der Prüfung Blöcke wegnehmen
         using var marker = ReaderMarker.TryCreate(Folder, L.T("Prüfen", "verify"));
         RefreshIndexIfChanged();
+        for (int attempt = 0; ; attempt++)
+        {
+            var result = await VerifyOnceAsync(level, progress, ct, onlySnapshotId, onlyNewSinceLastFullVerify).ConfigureAwait(false);
+            // Fehler, und inzwischen steht ein anderer Index auf dem Ziel (ein Aufräumen, das vor unserer Lesemarke begann, hat
+            // umgepackt oder Packs gelöscht)? Dann einmal mit dem neuen Index prüfen statt falschen Alarm zu melden.
+            if (result.Ok || attempt > 0 || !RefreshIndexIfChanged()) return result;
+        }
+    }
+
+    private async Task<VerifyResult> VerifyOnceAsync(VerifyLevel level, IProgress<RunProgress>? progress, CancellationToken ct,
+        string? onlySnapshotId, bool onlyNewSinceLastFullVerify)
+    {
+        var sw = Stopwatch.StartNew();
+        var result = new VerifyResult { Level = level };
         var idx = Index;
         foreach (var p in IndexProblems)
             result.Problems.Add(new VerifyProblem(L.T("Indexdatei unlesbar: ", "Index file unreadable: ") + p));
@@ -431,13 +443,127 @@ public sealed partial class Repository
 
     // ---------------- Aufräumen ----------------
 
+    /// <summary>Für Tests: die Sperre des laufenden Aufräumens bzw. Neuaufbaus (sonst null).</summary>
+    internal RepoLock? MaintenanceLock { get; private set; }
+
+    /// <summary>Ein Aufräumen wurde wegen Lesern verschoben und ist noch nicht nachgeholt.</summary>
+    public bool PrunePending => File.Exists(Path.Combine(Folder, RepoFormat.PrunePendingFile));
+
+    private void MarkPrunePending()
+    {
+        try
+        {
+            Durable.WriteAtomic(Path.Combine(Folder, RepoFormat.PrunePendingFile), "1"u8, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // nur ein Merkzettel
+        }
+    }
+
+    /// <summary>Zeitpunkt des letzten automatischen Index-Neuaufbaus (null = nie).</summary>
+    internal DateTime? LastAutoRebuild
+    {
+        get
+        {
+            try
+            {
+                string path = Path.Combine(Folder, RepoFormat.RebuildStateFile);
+                if (!File.Exists(path)) return null;
+                return DateTime.TryParse(File.ReadAllText(path).Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t.ToUniversalTime() : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
+
+    private void SaveAutoRebuild()
+    {
+        try
+        {
+            var data = System.Text.Encoding.ASCII.GetBytes(DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            Durable.WriteAtomic(Path.Combine(Folder, RepoFormat.RebuildStateFile), data, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // dann wird beim nächsten Mal erneut aufgebaut
+        }
+    }
+
+    /// <summary>Löscht alle Merkdateien abgebrochener Läufe (nach einem erfolgreichen Stand). Fehler zählen nicht.</summary>
+    internal static void ClearUnfinishedMarkers(string folder)
+    {
+        string dir = Path.Combine(folder, RepoFormat.UnfinishedDir);
+        try
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.EnumerateFiles(dir, "*" + RepoFormat.UnfinishedExt).ToList())
+                Durable.TryDelete(f);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // dann verfallen sie mit der Zeit
+        }
+    }
+
+    /// <summary>
+    /// Packs abgebrochener Läufe, die stehen bleiben sollen: alle aus den Merkdateien, solange die jüngste jünger ist als
+    /// <paramref name="keepFor"/> (wiederholt scheiternde Versuche halten so auch die Packs der früheren). Sonst leer; die
+    /// abgelaufenen Merkdateien werden dann gelöscht (nicht bei <paramref name="dryRun"/>).
+    /// </summary>
+    private HashSet<string> UnfinishedPacks(TimeSpan keepFor, bool dryRun)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string dir = Path.Combine(Folder, RepoFormat.UnfinishedDir);
+        List<string> files;
+        try
+        {
+            if (!Directory.Exists(dir)) return set;
+            files = Directory.EnumerateFiles(dir, "*" + RepoFormat.UnfinishedExt)
+                .Where(f => f.EndsWith(RepoFormat.UnfinishedExt, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return set;
+        }
+        DateTime newest = DateTime.MinValue;
+        foreach (var f in files)
+        {
+            try
+            {
+                var t = File.GetLastWriteTimeUtc(f);
+                if (t > newest) newest = t;
+                foreach (var line in File.ReadAllLines(f))
+                {
+                    var name = line.Trim();
+                    if (RepoFormat.IsName(name)) set.Add(name);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // gerade gelöscht oder unlesbar: schützt dann nichts
+            }
+        }
+        if (set.Count > 0 && DateTime.UtcNow - newest < keepFor) return set;
+        if (!dryRun)
+            foreach (var f in files) Durable.TryDelete(f);
+        set.Clear();
+        return set;
+    }
+
     /// <summary>
     /// Gibt Platz frei: lebende Blöcke aus allen verbleibenden Ständen (inkl. Blocklisten) bestimmen; Packs ohne Lebendes
     /// löschen; Packs mit wenig Lebendem umpacken (neue Packs + Index dauerhaft schreiben, erst dann alte löschen);
     /// unvollständige Packs ohne Index und Temp-Dateien ab <see cref="PruneOptions.OrphanMinAge"/> löschen (als Erstes: das
-    /// braucht keinen neuen Index und hilft auch bei vollem Ziel). Bricht ohne jede Löschung ab, wenn ein Index oder Stand
-    /// unlesbar ist oder ein benötigter Block fehlt. Liest gerade ein anderer Vorgang (Lesemarke), bleiben alle Packs, wie sie
-    /// sind (<see cref="PruneResult.SkippedForReaders"/>).
+    /// braucht keinen neuen Index und hilft auch bei vollem Ziel). Packs abgebrochener Läufe bleiben für den nächsten Versuch
+    /// (<see cref="PruneOptions.KeepUnfinishedFor"/>). Bricht ohne jede Löschung ab, wenn ein Index oder Stand unlesbar ist oder
+    /// ein benötigter Block fehlt (mit <see cref="PruneOptions.RebuildDamagedIndex"/>: erst Index neu aufbauen). Liest gerade
+    /// ein anderer Vorgang (Lesemarke, auch kurz vor dem Löschen erneut geprüft), bleiben die Packs, wie sie sind
+    /// (<see cref="PruneResult.SkippedForReaders"/>, nachgeholt über <see cref="PrunePending"/>). Vor jedem Schritt, der Index
+    /// oder Packs verändert, wird geprüft, ob die Sperre noch gilt.
     /// </summary>
     public async Task<PruneResult> PruneAsync(PruneOptions? options = null, IProgress<RunProgress>? progress = null, CancellationToken ct = default)
     {
@@ -449,62 +575,71 @@ public sealed partial class Repository
                 throw new RepoLockedException(L.T("Während einer Sicherung kann nicht aufgeräumt werden.", "Cannot clean up while a backup is running."));
         }
         using var lk = RepoLock.Acquire(Folder, L.T("Aufräumen", "cleanup"), options.TakeOverForeignLock);
-        return await Task.Run(() => PruneCoreAsync(options, progress, ct), ct).ConfigureAwait(false);
+        MaintenanceLock = lk;
+        try
+        {
+            return await Task.Run(() => PruneCoreAsync(lk, options, progress, ct), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            MaintenanceLock = null;
+        }
     }
 
-    private async Task<PruneResult> PruneCoreAsync(PruneOptions options, IProgress<RunProgress>? progress, CancellationToken ct)
+    private async Task<PruneResult> PruneCoreAsync(RepoLock lk, PruneOptions options, IProgress<RunProgress>? progress, CancellationToken ct)
     {
         var result = new PruneResult { DryRun = options.DryRun };
         void Report(string what, long done = 0, long total = 0) => progress?.Report(new RunProgress(RunPhase.Cleanup, done, total, Current: what));
 
-        // 1. Frischer Stand von der Platte; jeder Zweifel → nichts löschen.
-        Report(L.T("Index lesen", "Reading index"));
-        var (idx, idxProblems, idxFiles, _) = LoadIndexFromDisk();
-        if (idxProblems.Count > 0)
-            throw new RepoException(L.T("Aufräumen abgebrochen: Indexdateien sind unlesbar. Bitte zuerst den Index neu aufbauen. ",
-                "Cleanup aborted: index files are unreadable. Please rebuild the index first. ") + string.Join("; ", idxProblems));
-        var manifests = ReadAllManifests();
-        var damaged = manifests.Where(m => m.Manifest == null).Select(m => m.Id).ToList();
-        if (damaged.Count > 0)
-            throw new RepoException(L.T("Aufräumen abgebrochen: Stände sind unlesbar (", "Cleanup aborted: snapshots are unreadable (")
-                + string.Join(", ", damaged) + L.T("). Bitte prüfen oder diese Stände löschen.", "). Please verify or delete these snapshots."));
-
-        Report(L.T("Benötigte Blöcke bestimmen", "Determining needed blocks"));
-        var live = new HashSet<ChunkId>();
-        long missing = 0;
-        using (var reader = new ChunkReader(this, idx))
+        // 1. Frischer Stand von der Platte; jeder Zweifel → nichts löschen (beschädigter Index: auf Wunsch erst neu aufbauen).
+        ChunkIndex idx;
+        HashSet<string> idxFiles;
+        HashSet<ChunkId> live;
+        while (true)
         {
-            foreach (var (id, m, _) in manifests)
+            Report(L.T("Index lesen", "Reading index"));
+            var loaded = LoadIndexFromDisk();
+            idx = loaded.Index;
+            idxFiles = loaded.Files;
+            var manifests = ReadAllManifests();
+            var damaged = manifests.Where(m => m.Manifest == null).Select(m => m.Id).ToList();
+            if (damaged.Count > 0)
+                throw new RepoException(L.T("Aufräumen abgebrochen: Stände sind unlesbar (", "Cleanup aborted: snapshots are unreadable (")
+                    + string.Join(", ", damaged) + L.T("). Bitte prüfen oder diese Stände löschen.", "). Please verify or delete these snapshots."));
+
+            string? indexDamage = null;
+            live = new HashSet<ChunkId>();
+            if (loaded.Problems.Count > 0)
+                indexDamage = L.T("Indexdateien sind unlesbar (", "index files are unreadable (") + string.Join("; ", loaded.Problems) + ").";
+            else
             {
-                ct.ThrowIfCancellationRequested();
-                foreach (var part in Partitions(m!))
-                {
-                    foreach (var r in part.BlockList)
-                    {
-                        live.Add(r.Id);
-                        if (!idx.Contains(r.Id)) missing++;
-                    }
-                    IReadOnlyList<BlockRef> blocks;
-                    try
-                    {
-                        blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
-                    }
-                    catch (RepoCorruptException ex)
-                    {
-                        throw new RepoException(L.T("Aufräumen abgebrochen: Blockliste von ", "Cleanup aborted: block list of ") + id
-                            + L.T(" ist unlesbar. ", " is unreadable. ") + ex.Message, ex);
-                    }
-                    foreach (var b in blocks)
-                    {
-                        live.Add(b.Id);
-                        if (!idx.Contains(b.Id)) missing++;
-                    }
-                }
+                Report(L.T("Benötigte Blöcke bestimmen", "Determining needed blocks"));
+                long missing = await CollectLiveAsync(idx, manifests, live, ct).ConfigureAwait(false);
+                if (missing > 0)
+                    indexDamage = L.T($"{missing} benötigte Blöcke fehlen im Index.", $"{missing} needed blocks are missing from the index.");
             }
+            if (indexDamage == null) break;
+
+            string why = L.T("Aufräumen abgebrochen, damit nichts Benötigtes gelöscht wird: ", "Cleanup aborted so that nothing needed is deleted: ") + indexDamage;
+            var last = LastAutoRebuild;
+            bool recentlyTried = result.IndexRebuild != null || (last != null && DateTime.UtcNow - last.Value < options.AutoRebuildEvery);
+            if (!options.RebuildDamagedIndex || options.DryRun || recentlyTried)
+            {
+                if (recentlyTried)
+                    why += L.T(" Der automatische Neuaufbau des Index hat das nicht behoben. Bitte die Sicherung prüfen.",
+                        " Rebuilding the index automatically did not fix this. Please verify the backup.");
+                else
+                    why += L.T(" Der Index wird beim nächsten automatischen Aufräumen neu aufgebaut.",
+                        " The index will be rebuilt during the next automatic cleanup.");
+                throw new RepoIndexDamagedException(why);
+            }
+            // Unter derselben Sperre neu aufbauen, dann alles noch einmal von vorn
+            result.Problems.Add(why + L.T(" Der Index wird neu aufgebaut.", " Rebuilding the index."));
+            Report(L.T("Index neu aufbauen", "Rebuilding index"));
+            SaveAutoRebuild();
+            result.IndexRebuild = RebuildIndexCore(lk, progress, ct);
+            result.Problems.AddRange(result.IndexRebuild.Problems);
         }
-        if (missing > 0)
-            throw new RepoException(L.T("Aufräumen abgebrochen: ", "Cleanup aborted: ") + missing
-                + L.T(" benötigte Blöcke fehlen im Index (Sicherung prüfen, Index neu aufbauen).", " needed blocks are missing from the index (verify the backup, rebuild the index)."));
 
         // 2. Packs bewerten (nur kanonische Einträge zählen; Doppel sind tot).
         var packs = idx.GetPacks();
@@ -528,10 +663,17 @@ public sealed partial class Repository
             }
         });
 
+        // Packs abgebrochener Läufe: weder löschen noch umpacken (der nächste Versuch entdoppelt dagegen)
+        var unfinished = UnfinishedPacks(options.KeepUnfinishedFor, options.DryRun);
         var delete = new List<int>();
         var repack = new List<int>();
         for (int p = 0; p < packs.Count; p++)
         {
+            if (unfinished.Contains(packs[p].Name))
+            {
+                if (liveCount[p] == 0) result.PacksKeptForRetry++;
+                continue;
+            }
             if (liveCount[p] == 0) delete.Add(p);
             else if (options.RepackBelow > 0 && liveBytes[p] < packs[p].Length * options.RepackBelow) repack.Add(p);
         }
@@ -552,7 +694,7 @@ public sealed partial class Repository
             }
         }
         var temps = new List<string>();
-        foreach (var dir in new[] { Folder, Path.Combine(Folder, RepoFormat.IndexDir), SnapshotsFolder })
+        foreach (var dir in new[] { Folder, Path.Combine(Folder, RepoFormat.IndexDir), SnapshotsFolder, Path.Combine(Folder, RepoFormat.UnfinishedDir) })
         {
             if (!Directory.Exists(dir)) continue;
             foreach (var f in Directory.EnumerateFiles(dir, "*" + RepoFormat.TmpExt))
@@ -572,9 +714,25 @@ public sealed partial class Repository
         }
         ct.ThrowIfCancellationRequested();
 
+        // Liest gerade ein anderer Vorgang? Dann keine Packs anrühren (sein Stand könnte gerade überzählig geworden sein) und
+        // das Aufräumen beim nächsten Lauf nachholen.
+        bool DeferForReaders()
+        {
+            if (LiveReaders() == 0) return false;
+            if (!result.SkippedForReaders)
+            {
+                result.SkippedForReaders = true;
+                result.Problems.Add(L.T("Aufräumen verschoben: Ein anderer Vorgang liest gerade aus der Sicherung. Der Platz wird beim nächsten Lauf freigegeben.",
+                    "Cleanup postponed: another operation is currently reading from the backup. The space will be freed during the next run."));
+            }
+            MarkPrunePending();
+            return true;
+        }
+
         // 2b. Reste zuerst: braucht keinen neuen Index und schafft Platz (bei vollem Ziel scheitert sonst schon das Schreiben
         //    der Indexdatei, und es würde nie etwas frei).
         Report(L.T("Reste entfernen", "Removing leftovers"));
+        lk.EnsureHeld();
         foreach (var f in orphans)
         {
             long len = SafeLength(f);
@@ -587,12 +745,8 @@ public sealed partial class Repository
         foreach (var f in temps)
             if (Durable.TryDelete(f)) result.TempFilesDeleted++;
 
-        // Liest gerade ein anderer Vorgang? Dann keine Packs anrühren (sein Stand könnte gerade überzählig geworden sein).
-        if (LiveReaders() > 0)
+        if (DeferForReaders())
         {
-            result.SkippedForReaders = true;
-            result.Problems.Add(L.T("Aufräumen verschoben: Ein anderer Vorgang liest gerade aus der Sicherung. Der Platz wird beim nächsten Mal freigegeben.",
-                "Cleanup postponed: another operation is currently reading from the backup. The space will be freed next time."));
             Report(L.T("Fertig", "Done"));
             return result;
         }
@@ -606,30 +760,50 @@ public sealed partial class Repository
             if (delete.Count > 0)
             {
                 Report(L.T("Leere Packs löschen", "Deleting empty packs"));
-                var keep = Enumerable.Range(0, packs.Count).Where(p => !deleteSet.Contains(p))
-                    .Select(p => new IndexPack(packs[p].Name, packs[p].Length, perPack[p]));
-                if (RewriteIndex(keep, currentIdxFiles, ref filesWritten))
+                // Leser direkt vor dem Löschen erneut prüfen: einer kann seit der ersten Prüfung begonnen haben
+                lk.EnsureHeld();
+                if (DeferForReaders()) deleteSet.Clear();
+                else
                 {
-                    foreach (int p in delete)
+                    var keep = Enumerable.Range(0, packs.Count).Where(p => !deleteSet.Contains(p))
+                        .Select(p => new IndexPack(packs[p].Name, packs[p].Length, perPack[p]));
+                    if (RewriteIndex(keep, currentIdxFiles, ref filesWritten))
                     {
-                        string path = RepoFormat.PackPath(Folder, packs[p].Name);
-                        long len = SafeLength(path);
-                        if (!File.Exists(path) || Durable.TryDelete(path))
+                        lk.EnsureHeld();
+                        foreach (int p in delete)
                         {
-                            result.PacksDeleted++;
-                            result.ChunksRemoved += perPack[p].Count;
-                            result.BytesFreed += len;
+                            string path = RepoFormat.PackPath(Folder, packs[p].Name);
+                            long len = SafeLength(path);
+                            if (!File.Exists(path) || Durable.TryDelete(path))
+                            {
+                                result.PacksDeleted++;
+                                result.ChunksRemoved += perPack[p].Count;
+                                result.BytesFreed += len;
+                            }
                         }
                     }
+                    else result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht löschen; Packs bleiben vorerst.", "Old index files could not be deleted; packs are kept for now."));
+                    currentIdxFiles = new HashSet<string>(ListIndexFiles().Select(f => Path.GetFileName(f)), StringComparer.OrdinalIgnoreCase);
                 }
-                else result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht löschen; Packs bleiben vorerst.", "Old index files could not be deleted; packs are kept for now."));
-                currentIdxFiles = new HashSet<string>(ListIndexFiles().Select(f => Path.GetFileName(f)), StringComparer.OrdinalIgnoreCase);
             }
 
             // 4. Umpacken
-            if (repack.Count > 0)
+            if (repack.Count > 0 && !result.SkippedForReaders)
             {
                 var (newPacks, done) = await RepackAsync(idx, packs, perPack, repack, live, result, progress, ct).ConfigureAwait(false);
+                if (done.Count > 0)
+                {
+                    try
+                    {
+                        lk.EnsureHeld();
+                    }
+                    catch
+                    {
+                        foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
+                        throw;
+                    }
+                    if (DeferForReaders()) done.Clear();
+                }
                 if (done.Count > 0)
                 {
                     var doneSet = new HashSet<int>(done);
@@ -649,6 +823,7 @@ public sealed partial class Repository
                     result.PacksWritten = newPacks.Count;
                     if (gone)
                     {
+                        lk.EnsureHeld();
                         foreach (int p in done)
                         {
                             string path = RepoFormat.PackPath(Folder, packs[p].Name);
@@ -674,10 +849,16 @@ public sealed partial class Repository
             if (ListIndexFiles().Count > Math.Max(1, ConsolidateIndexAbove))
             {
                 var cur = LoadIndexFromDisk();
-                if (cur.Problems.Count == 0) RewriteIndex(CanonicalPacks(cur.Index), cur.Files, ref filesWritten);
+                if (cur.Problems.Count == 0)
+                {
+                    lk.EnsureHeld();
+                    RewriteIndex(CanonicalPacks(cur.Index), cur.Files, ref filesWritten);
+                }
             }
 
             result.IndexFilesWritten = filesWritten;
+            // Verschobenes Aufräumen ist nachgeholt
+            if (!result.SkippedForReaders) Durable.TryDelete(Path.Combine(Folder, RepoFormat.PrunePendingFile));
         }
         finally
         {
@@ -694,6 +875,51 @@ public sealed partial class Repository
         }
         Report(L.T("Fertig", "Done"));
         return result;
+    }
+
+    /// <summary>
+    /// Sammelt alle benötigten Blöcke (Blocklisten und deren Inhalt) und zählt, wie viele davon im Index fehlen. Eine Blockliste,
+    /// deren Teile schon im Index fehlen, wird nicht gelesen (zählt als fehlend). Unlesbare Blocklisten → Abbruch.
+    /// </summary>
+    private async Task<long> CollectLiveAsync(ChunkIndex idx, List<(string Id, SnapshotManifest? Manifest, string? Error)> manifests,
+        HashSet<ChunkId> live, CancellationToken ct)
+    {
+        long missing = 0;
+        using var reader = new ChunkReader(this, idx);
+        foreach (var (id, m, _) in manifests)
+        {
+            ct.ThrowIfCancellationRequested();
+            foreach (var part in Partitions(m!))
+            {
+                bool partsMissing = false;
+                foreach (var r in part.BlockList)
+                {
+                    live.Add(r.Id);
+                    if (!idx.Contains(r.Id))
+                    {
+                        missing++;
+                        partsMissing = true;
+                    }
+                }
+                if (partsMissing) continue;
+                IReadOnlyList<BlockRef> blocks;
+                try
+                {
+                    blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
+                }
+                catch (RepoCorruptException ex)
+                {
+                    throw new RepoException(L.T("Aufräumen abgebrochen: Blockliste von ", "Cleanup aborted: block list of ") + id
+                        + L.T(" ist unlesbar. ", " is unreadable. ") + ex.Message, ex);
+                }
+                foreach (var b in blocks)
+                {
+                    live.Add(b.Id);
+                    if (!idx.Contains(b.Id)) missing++;
+                }
+            }
+        }
+        return missing;
     }
 
     /// <summary>Je Pack die maßgeblichen Einträge (ohne Doppel); Packs ohne solche fallen weg.</summary>
@@ -803,9 +1029,11 @@ public sealed partial class Repository
     /// <summary>
     /// Baut alle Indexdateien aus den Packs neu auf (liest und prüft jeden Eintrag). Für fehlende oder beschädigte
     /// Indexdateien. Abgerissene Enden und beschädigte Einträge werden übersprungen und gemeldet; hinter einem beschädigten
-    /// Eintragskopf wird der nächste gültige gesucht. Ließ sich ein Pack nicht vollständig lesen, kommen seine Einträge aus
-    /// lesbaren alten Indexdateien dazu, und unlesbare alte Indexdateien bleiben liegen (das Aufräumen wartet dann, statt das
-    /// Pack für unvollständig zu halten und zu löschen).
+    /// Eintragskopf wird der nächste gültige gesucht. Ließ sich ein Pack nicht vollständig lesen (Lesefehler, unlesbarer
+    /// Pack-Kopf), kommen Einträge aus lesbaren alten Indexdateien dazu – nur für Stellen, die der Scan nicht lesen konnte, und
+    /// nur, wenn der Eintrag sich jetzt prüfen lässt oder gar nicht lesbar ist (nie einer, der als beschädigt erkannt wurde).
+    /// Unlesbare alte Indexdateien bleiben dann liegen (das Aufräumen wartet, statt das Pack für unvollständig zu halten und zu
+    /// löschen). Nicht vollständig gelesene Packs gelten danach als ungeprüft (verified.json).
     /// </summary>
     public async Task<RebuildIndexResult> RebuildIndexAsync(IProgress<RunProgress>? progress = null, CancellationToken ct = default,
         bool takeOverForeignLock = false)
@@ -817,82 +1045,112 @@ public sealed partial class Repository
                 throw new RepoLockedException(L.T("Während einer Sicherung nicht möglich.", "Not possible while a backup is running."));
         }
         using var lk = RepoLock.Acquire(Folder, L.T("Index neu aufbauen", "rebuild index"), takeOverForeignLock);
-        return await Task.Run(() =>
+        MaintenanceLock = lk;
+        try
         {
-            var result = new RebuildIndexResult();
-            var files = AllPackFiles();
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-            long total = files.Sum(SafeLength), done = 0;
-            var sw = Stopwatch.StartNew();
-            var scanned = new Dictionary<string, IndexPack>(StringComparer.OrdinalIgnoreCase);
-            var lengths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            var incompletePacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in files)
-            {
-                ct.ThrowIfCancellationRequested();
-                result.PacksScanned++;
-                progress?.Report(new RunProgress(RunPhase.Cleanup, done, total, result.PacksScanned, files.Length, Path.GetFileName(f),
-                    sw.Elapsed.TotalSeconds > 0 ? done / sw.Elapsed.TotalSeconds : 0));
-                string name = Path.GetFileNameWithoutExtension(f);
-                long len = SafeLength(f);
-                lengths[name] = len;
-                var p = ScanPack(f, result.Problems, ct, out bool incomplete);
-                done += len;
-                if (incomplete) incompletePacks.Add(name);
-                if (p != null) scanned[name] = p;
-            }
-
-            // Alte Indexdateien: lesbare sind gleich ersetzt; für unvollständig gelesene Packs ihre Einträge übernehmen.
-            var oldReadable = new List<string>();
-            var oldUnreadable = new List<string>();
-            int merged = 0;
-            foreach (var f in ListIndexFiles())
-            {
-                ct.ThrowIfCancellationRequested();
-                List<IndexPack> oldPacks;
-                try
-                {
-                    oldPacks = IndexFile.Parse(File.ReadAllBytes(f), Keys);
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-                {
-                    oldUnreadable.Add(Path.GetFileName(f));
-                    continue;
-                }
-                oldReadable.Add(Path.GetFileName(f));
-                foreach (var op in oldPacks)
-                {
-                    if (!incompletePacks.Contains(op.Name) || !lengths.TryGetValue(op.Name, out long fileLength)) continue;
-                    merged += MergeOldEntries(scanned, op, fileLength);
-                }
-            }
-            if (merged > 0)
-                result.Problems.Add(L.T($"{merged} Einträge aus alten Indexdateien übernommen (Packs nicht vollständig lesbar).",
-                    $"{merged} entries taken over from old index files (packs not fully readable)."));
-
-            var packs = scanned.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            result.PacksIndexed = packs.Count;
-            result.ChunksIndexed = packs.Sum(p => (long)p.Entries.Count);
-
-            // Unlesbare alte Indexdateien nur löschen, wenn jedes Pack vollständig gelesen wurde: sonst stünde in ihnen vielleicht
-            // das Einzige, was über ein Pack noch bekannt ist.
-            var delete = new List<string>(oldReadable);
-            if (incompletePacks.Count == 0) delete.AddRange(oldUnreadable);
-            else if (oldUnreadable.Count > 0)
-                result.Problems.Add(L.T("Unlesbare alte Indexdateien bleiben erhalten, weil nicht alle Packs vollständig lesbar waren: ",
-                    "Unreadable old index files are kept because not all packs were fully readable: ") + string.Join(", ", oldUnreadable));
-
-            int written = 0;
-            if (!RewriteIndex(packs, delete, ref written))
-                result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht alle löschen.", "Not all old index files could be deleted."));
-            var fresh = LoadIndexFromDisk();
-            SetIndex(fresh.Index, fresh.Problems, fresh.Files, fresh.Signature);
-            return result;
-        }, ct).ConfigureAwait(false);
+            return await Task.Run(() => RebuildIndexCore(lk, progress, ct), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            MaintenanceLock = null;
+        }
     }
 
-    /// <summary>Einträge eines alten Index zu einem gescannten Pack hinzufügen (nur unbekannte, die ins Pack passen).</summary>
-    private static int MergeOldEntries(Dictionary<string, IndexPack> scanned, IndexPack old, long fileLength)
+    private RebuildIndexResult RebuildIndexCore(RepoLock lk, IProgress<RunProgress>? progress, CancellationToken ct)
+    {
+        var result = new RebuildIndexResult();
+        var files = AllPackFiles();
+        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+        long total = files.Sum(SafeLength), done = 0;
+        var sw = Stopwatch.StartNew();
+        var scanned = new Dictionary<string, IndexPack>(StringComparer.OrdinalIgnoreCase);
+        var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var lengths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        // nicht vollständig gelesene Packs → ab welcher Stelle der Scan nichts mehr lesen konnte
+        var incompletePacks = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            result.PacksScanned++;
+            progress?.Report(new RunProgress(RunPhase.Cleanup, done, total, result.PacksScanned, files.Length, Path.GetFileName(f),
+                sw.Elapsed.TotalSeconds > 0 ? done / sw.Elapsed.TotalSeconds : 0));
+            string name = Path.GetFileNameWithoutExtension(f);
+            long len = SafeLength(f);
+            lengths[name] = len;
+            paths[name] = f;
+            var p = ScanPack(f, result.Problems, ct, out bool incomplete, out long unreadFrom);
+            done += len;
+            if (incomplete) incompletePacks[name] = unreadFrom;
+            if (p != null) scanned[name] = p;
+        }
+
+        // Alte Indexdateien: lesbare sind gleich ersetzt; für unvollständig gelesene Packs Einträge aus nicht gelesenen Stellen übernehmen.
+        var oldReadable = new List<string>();
+        var oldUnreadable = new List<string>();
+        int merged = 0;
+        foreach (var f in ListIndexFiles())
+        {
+            ct.ThrowIfCancellationRequested();
+            List<IndexPack> oldPacks;
+            try
+            {
+                oldPacks = IndexFile.Parse(File.ReadAllBytes(f), Keys);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                oldUnreadable.Add(Path.GetFileName(f));
+                continue;
+            }
+            oldReadable.Add(Path.GetFileName(f));
+            foreach (var op in oldPacks)
+            {
+                if (!incompletePacks.TryGetValue(op.Name, out long unreadFrom) || !lengths.TryGetValue(op.Name, out long fileLength)) continue;
+                merged += MergeOldEntries(scanned, op, paths[op.Name], fileLength, unreadFrom, result.Problems);
+            }
+        }
+        if (merged > 0)
+            result.Problems.Add(L.T($"{merged} Einträge aus alten Indexdateien übernommen (Packs nicht vollständig lesbar).",
+                $"{merged} entries taken over from old index files (packs not fully readable)."));
+
+        var packs = scanned.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        result.PacksIndexed = packs.Count;
+        result.ChunksIndexed = packs.Sum(p => (long)p.Entries.Count);
+
+        // Unlesbare alte Indexdateien nur löschen, wenn jedes Pack vollständig gelesen wurde: sonst stünde in ihnen vielleicht
+        // das Einzige, was über ein Pack noch bekannt ist.
+        var delete = new List<string>(oldReadable);
+        if (incompletePacks.Count == 0) delete.AddRange(oldUnreadable);
+        else if (oldUnreadable.Count > 0)
+            result.Problems.Add(L.T("Unlesbare alte Indexdateien bleiben erhalten, weil nicht alle Packs vollständig lesbar waren: ",
+                "Unreadable old index files are kept because not all packs were fully readable: ") + string.Join(", ", oldUnreadable));
+
+        int written = 0;
+        // Ohne gültige Sperre den Index nicht ersetzen (ein anderer Vorgang könnte gerade schreiben oder aufräumen)
+        lk.EnsureHeld();
+        if (!RewriteIndex(packs, delete, ref written))
+            result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht alle löschen.", "Not all old index files could be deleted."));
+
+        // Nicht vollständig gelesene Packs gelten wieder als ungeprüft: die nächste Prüfung liest sie ganz
+        if (incompletePacks.Count > 0 && LoadVerifyState() is { } state)
+        {
+            int before = state.VerifiedPacks.Count;
+            state.VerifiedPacks = state.VerifiedPacks.Where(p => !incompletePacks.ContainsKey(p)).ToList();
+            if (state.VerifiedPacks.Count != before) SaveVerifyState(state);
+        }
+
+        var fresh = LoadIndexFromDisk();
+        SetIndex(fresh.Index, fresh.Problems, fresh.Files, fresh.Signature);
+        return result;
+    }
+
+    /// <summary>
+    /// Einträge eines alten Index zu einem gescannten Pack hinzufügen: nur unbekannte, die ins Pack passen und an einer Stelle
+    /// liegen, die der Scan nicht lesen konnte (ab <paramref name="unreadFrom"/>). Was der Scan gelesen und verworfen hat, kommt
+    /// nie zurück (spätere Sicherungen würden sonst gegen einen beschädigten Block entdoppeln). Jeder Kandidat wird gelesen und
+    /// geprüft; nur wenn er sich gar nicht lesen lässt (Lesefehler), wird er ungeprüft übernommen.
+    /// </summary>
+    private int MergeOldEntries(Dictionary<string, IndexPack> scanned, IndexPack old, string path, long fileLength, long unreadFrom,
+        List<string> problems)
     {
         scanned.TryGetValue(old.Name, out var cur);
         var known = new HashSet<ChunkId>();
@@ -907,15 +1165,35 @@ public sealed partial class Repository
             }
             entries.AddRange(cur.Entries);
         }
-        int added = 0;
-        foreach (var e in old.Entries)
+        var candidates = old.Entries.Where(e => e.Offset >= unreadFrom && e.Offset >= RepoFormat.PackHeaderSize
+                                                && e.Offset + (long)RepoFormat.EntryHeaderSize + e.StoredLength <= fileLength).ToList();
+        if (candidates.Count == 0) return 0;
+        FileStream? fs = null;
+        try
         {
-            if (known.Contains(e.Id) || offsets.Contains(e.Offset)) continue;
-            if (e.Offset < RepoFormat.PackHeaderSize || e.Offset + (long)RepoFormat.EntryHeaderSize + e.StoredLength > fileLength) continue;
-            entries.Add(e);
-            known.Add(e.Id);
-            offsets.Add(e.Offset);
-            added++;
+            fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // gar nicht lesbar: Kandidaten ungeprüft übernehmen
+        }
+        int added = 0;
+        using (fs)
+        {
+            foreach (var e in candidates)
+            {
+                if (known.Contains(e.Id) || offsets.Contains(e.Offset)) continue;
+                if (fs != null && CheckEntry(fs, e) == false)
+                {
+                    problems.Add(ChunkReader.Where(old.Name, e.Offset) + L.T("Eintrag aus altem Index ist beschädigt und wird nicht übernommen",
+                        "entry from old index is damaged and is not taken over"));
+                    continue;
+                }
+                entries.Add(e);
+                known.Add(e.Id);
+                offsets.Add(e.Offset);
+                added++;
+            }
         }
         if (added > 0)
         {
@@ -925,17 +1203,49 @@ public sealed partial class Repository
         return added;
     }
 
+    /// <summary>Liest einen Eintrag und prüft ihn gegen seinen Schlüssel: true in Ordnung, false beschädigt, null unlesbar.</summary>
+    private bool? CheckEntry(FileStream fs, IndexEntry e)
+    {
+        int len = RepoFormat.EntryHeaderSize + e.StoredLength;
+        var buf = ArrayPool<byte>.Shared.Rent(len);
+        var dest = ArrayPool<byte>.Shared.Rent(Math.Max(1, e.RawLength));
+        try
+        {
+            fs.Position = e.Offset;
+            fs.ReadExactly(buf, 0, len);
+            if (!EntryHeader.TryRead(buf, out var h) || h.StoredLength != e.StoredLength || h.RawLength != e.RawLength) return false;
+            Codec.DecodeVerified(buf.AsSpan(0, len), h, e.Id, dest);
+            return true;
+        }
+        catch (ChunkDataException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(dest);
+        }
+    }
+
     /// <summary>
     /// Liest ein Pack von vorn nach hinten und sammelt alle gültigen Einträge. incomplete: nicht alles ließ sich lesen
     /// (Lesefehler, beschädigter Kopf oder Eintrag); ein nur abgerissenes Ende nach einem Absturz zählt nicht dazu.
-    /// Bei einem Lesefehler bleiben die bis dahin gefundenen Einträge erhalten.
+    /// unreadFrom: ab hier konnte der Scan nichts mehr lesen (Lesefehler, unlesbarer Pack-Kopf); long.MaxValue = alles gelesen,
+    /// auch wenn dabei beschädigte Einträge verworfen wurden. Bei einem Lesefehler bleiben die bis dahin gefundenen Einträge erhalten.
     /// </summary>
-    private IndexPack? ScanPack(string path, List<string> problems, CancellationToken ct, out bool incomplete)
+    private IndexPack? ScanPack(string path, List<string> problems, CancellationToken ct, out bool incomplete, out long unreadFrom)
     {
         string name = Path.GetFileNameWithoutExtension(path);
         incomplete = false;
+        unreadFrom = long.MaxValue;
         var entries = new List<IndexEntry>();
         long length = 0;
+        long pos = 0;
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
@@ -951,9 +1261,10 @@ public sealed partial class Repository
             {
                 problems.Add(name + ": " + why);
                 incomplete = true;
+                unreadFrom = RepoFormat.PackHeaderSize; // die Einträge selbst wurden nicht gelesen
                 return null;
             }
-            long pos = RepoFormat.PackHeaderSize;
+            pos = RepoFormat.PackHeaderSize;
             var eh = new byte[RepoFormat.EntryHeaderSize];
             while (pos + RepoFormat.EntryHeaderSize <= length)
             {
@@ -1005,8 +1316,9 @@ public sealed partial class Repository
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Lesefehler: was bis hierher gefunden wurde, bleibt gültig
+            // Lesefehler: was bis hierher gefunden wurde, bleibt gültig; ab hier ist nichts gelesen
             incomplete = true;
+            unreadFrom = pos;
             problems.Add(name + ": " + ex.Message);
         }
         return entries.Count > 0 ? new IndexPack(name, length, entries) : null;
