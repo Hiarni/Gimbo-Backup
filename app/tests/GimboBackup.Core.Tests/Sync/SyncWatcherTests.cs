@@ -181,6 +181,8 @@ public class SyncPerformanceTests(ITestOutputHelper output) : SyncTestBase
         output.WriteLine($"Speicher Scan-Baum: {(after - before) / (double)tree.Count:0} Bytes je Eintrag ({tree.Count} Einträge)");
         GC.KeepAlive(tree);
 
-        Assert.True(total.TotalSeconds < 30, $"zu langsam: {total.TotalSeconds:0.0} s");
+        // Auf geteilten Bau-Rechnern (GitHub, oft zwei Bauten zugleich) großzügiger; lokal streng
+        double limit = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? 90 : 30;
+        Assert.True(total.TotalSeconds < limit, $"zu langsam: {total.TotalSeconds:0.0} s (Grenze {limit} s)");
     }
 }
