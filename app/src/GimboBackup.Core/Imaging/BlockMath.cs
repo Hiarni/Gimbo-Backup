@@ -299,6 +299,20 @@ public static class SaveMap
     }
 
     /// <summary>
+    /// Berührt der Bytebereich [start, end) der Partition gesicherte Daten: Bytes vor Cluster 0 oder hinter dem letzten Cluster
+    /// oder einen belegten (nicht ausgeschlossenen) Cluster? Sonst liegt er nur in freiem Platz, der ohnehin genullt wird.
+    /// </summary>
+    public static bool TouchesSavedData(long start, long end, IVolumeAllocation alloc, BitmapCursor cursor)
+    {
+        if (end <= start) return false;
+        long d = alloc.DataOffset;
+        if (start < d || end > BlockMath.DataEnd(d, alloc.ClusterSize, alloc.ClusterCount)) return true;
+        var (c, c1) = BlockMath.ClustersTouching(start, end, d, alloc.ClusterSize, alloc.ClusterCount);
+        if (c >= c1) return true; // kann nicht vorkommen; im Zweifel zählen
+        return cursor.IsUsed(c) || cursor.RunEnd(c, c1) < c1;
+    }
+
+    /// <summary>
     /// Bytebereiche (relativ zum Block) freier bzw. ausgeschlossener Cluster im Block [blockStart, blockStart + blockLength):
     /// diese werden vor dem Speichern genullt (spart Platz, keine gelöschten Daten im Abbild).
     /// </summary>

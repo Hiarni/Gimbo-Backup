@@ -95,6 +95,8 @@ public sealed class ImageBackupEngine
     {
         public int Ranges;
         public long Bytes;
+        /// <summary>Unlesbare Sektoren nur in freien/ausgelassenen Clustern (werden ohnehin genullt, zählen nicht).</summary>
+        public int Ignored;
     }
 
     /// <summary>
@@ -324,7 +326,7 @@ public sealed class ImageBackupEngine
                         var buf = pool.Rent(ct);
                         try
                         {
-                            ReadResilient(w, offset, buf.Span[..len], errors, log, ct);
+                            ReadResilient(w, cursor, offset, buf.Span[..len], errors, log, ct);
                             List<(int Offset, int Length)>? zr = null;
                             if (cursor != null)
                             {
@@ -423,9 +425,10 @@ public sealed class ImageBackupEngine
 
     /// <summary>
     /// Liest einen Bereich; bei Medienfehlern in 64-KiB-Stücken, dann sektorweise erneut. Unlesbare Sektoren werden genullt und
-    /// gezählt. Ist das Gerät weg (abgezogen, Schattenkopie gelöscht), bricht die Sicherung ab.
+    /// gezählt – außer sie liegen nur in freien bzw. ausgelassenen Clustern, die ohnehin genullt werden. Ist das Gerät weg
+    /// (abgezogen, Schattenkopie gelöscht), bricht die Sicherung ab. cursor: Belegung des Lese-Threads (null = roh).
     /// </summary>
-    private void ReadResilient(PartWork w, long offset, Span<byte> dest, ReadErrors errors, IRunLog? log, CancellationToken ct)
+    private void ReadResilient(PartWork w, BitmapCursor? cursor, long offset, Span<byte> dest, ReadErrors errors, IRunLog? log, CancellationToken ct)
     {
         try
         {
@@ -442,10 +445,10 @@ public sealed class ImageBackupEngine
             throw new IOException(L.T($"{w.Planned.Display}: Quelle nicht mehr erreichbar (abgezogen oder Schattenkopie von Windows gelöscht). {ex.Message}",
                                       $"{w.Planned.Display}: source no longer reachable (disconnected or shadow copy deleted by Windows). {ex.Message}"), ex);
         }
-        ReadPieces(w, offset, dest, Math.Max(w.Source.SectorSize, 64 * 1024), errors, log, ct);
+        ReadPieces(w, cursor, offset, dest, Math.Max(w.Source.SectorSize, 64 * 1024), errors, log, ct);
     }
 
-    private void ReadPieces(PartWork w, long offset, Span<byte> dest, int piece, ReadErrors errors, IRunLog? log, CancellationToken ct)
+    private void ReadPieces(PartWork w, BitmapCursor? cursor, long offset, Span<byte> dest, int piece, ReadErrors errors, IRunLog? log, CancellationToken ct)
     {
         int sector = w.Source.SectorSize;
         for (int done = 0; done < dest.Length; done += piece)
@@ -461,10 +464,18 @@ public sealed class ImageBackupEngine
             {
                 if (piece > sector)
                 {
-                    ReadPieces(w, offset + done, part, sector, errors, log, ct);
+                    ReadPieces(w, cursor, offset + done, part, sector, errors, log, ct);
                     continue;
                 }
                 part.Clear();
+                if (w.Allocation != null && cursor != null && !SaveMap.TouchesSavedData(offset + done, offset + done + n, w.Allocation, cursor))
+                {
+                    // nur freie/ausgelassene Cluster: werden ohnehin genullt, das Abbild ist vollständig
+                    if (Interlocked.Increment(ref errors.Ignored) <= _o.MaxLoggedReadErrors)
+                        log.Info(L.T($"{w.Planned.Display}: Sektor bei Byte {offset + done:N0} unlesbar, liegt aber in freiem Platz (wird ohnehin genullt).",
+                                     $"{w.Planned.Display}: sector at byte {offset + done:N0} unreadable, but it is in free space (zeroed anyway)."));
+                    continue;
+                }
                 int count = Interlocked.Increment(ref errors.Ranges);
                 Interlocked.Add(ref errors.Bytes, n);
                 if (count <= _o.MaxLoggedReadErrors)

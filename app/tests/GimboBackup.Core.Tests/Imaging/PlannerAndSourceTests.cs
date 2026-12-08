@@ -98,6 +98,79 @@ public class PlannerTests
         Assert.Equal("HDD B|" + (2L << 40), cat.Disks[1].StableId);
         Assert.Null(cat.FindDisk(""));
     }
+
+    /// <summary>Windows auf Platte 0 (ohne EFI), Startpartition (EFI) auf der alten Platte 1.</summary>
+    private static DiskCatalogSnapshot BootElsewhere(string? oldDiskUnsupported = null)
+    {
+        var sys = new DiskInfo { Number = 0, Model = "NVMe neu", Serial = "NEU", Size = 1L << 40, Style = DiskStyle.Gpt, DiskId = Guid.NewGuid(), LayoutKnown = true, IsSystem = true };
+        sys.Partitions.AddRange([Part(1 << 20, PartitionRole.Msr, ""), Part(101 << 20, PartitionRole.Basic, "NTFS", "C:", windows: true)]);
+        var old = new DiskInfo { Number = 1, Model = "HDD alt", Serial = "ALT", Size = 2L << 40, Style = DiskStyle.Gpt, DiskId = Guid.NewGuid(), LayoutKnown = true, HasBootPartition = true, Unsupported = oldDiskUnsupported };
+        old.Partitions.AddRange([Part(1 << 20, PartitionRole.Efi, "FAT32"), Part(201 << 20, PartitionRole.Basic, "NTFS", "D:")]);
+        old.Partitions[0].Volume!.IsBoot = true;
+        var cat = new DiskCatalogSnapshot { Disks = [sys, old] };
+        cat.Volumes = cat.Disks.SelectMany(d => d.Partitions).Select(p => p.Volume).OfType<VolumeInfo>().ToList();
+        return cat;
+    }
+
+    [Fact]
+    public void SystemPlanAddsBootPartitionFromOtherDisk()
+    {
+        var plan = ImagePlanner.Plan([new ImageSource { Kind = ImageSourceKind.System }], BootElsewhere());
+        Assert.Empty(plan.Problems);
+        Assert.Single(plan.Notes);
+        Assert.Equal(2, plan.Disks.Count);
+        Assert.True(plan.Disks.Single(d => d.Disk.Number == 0).Whole);
+        var old = plan.Disks.Single(d => d.Disk.Number == 1);
+        Assert.False(old.Whole); // nur die Startpartition, nicht die ganze alte Platte
+        var efi = Assert.Single(old.Partitions);
+        Assert.Equal(PartitionRole.Efi, efi.Partition.Role);
+        Assert.Equal(ReadMethod.DirectUsed, efi.Method);
+        Assert.Single(plan.ShadowVolumes); // nur C:
+    }
+
+    [Fact]
+    public void BootPartitionOnUnusableDiskIsReported()
+    {
+        var plan = ImagePlanner.Plan([new ImageSource { Kind = ImageSourceKind.System }], BootElsewhere("Dynamischer Datenträger"));
+        Assert.Equal(0, Assert.Single(plan.Disks).Disk.Number);
+        Assert.Contains("Dynamischer Datenträger", Assert.Single(plan.Problems));
+        Assert.Empty(plan.Notes);
+    }
+
+    [Fact]
+    public void BootPartitionOnSystemDiskAddsNothing()
+    {
+        var cat = Catalog();
+        cat.Disks[0].Partitions[0].Volume!.IsBoot = true;
+        var plan = ImagePlanner.Plan([new ImageSource { Kind = ImageSourceKind.System }], cat);
+        Assert.Empty(plan.Problems);
+        Assert.Empty(plan.Notes);
+        Assert.Equal(4, Assert.Single(plan.Disks).Partitions.Count);
+    }
+
+    [Fact]
+    public void RemovableNtfsIsReadDirectlyWithLock()
+    {
+        var stick = new DiskInfo { Number = 3, Model = "USB-Stick", Serial = "STICK", Size = 64L << 30, Style = DiskStyle.Mbr, Signature = 0x55, LayoutKnown = true, IsRemovable = true, Bus = "USB" };
+        stick.Partitions.Add(Part(1 << 20, PartitionRole.Basic, "NTFS", "F:"));
+        var cat = new DiskCatalogSnapshot { Disks = [stick], Volumes = [stick.Partitions[0].Volume!] };
+        var plan = ImagePlanner.Plan([new ImageSource { Kind = ImageSourceKind.Disk, Id = "STICK" }], cat);
+        var p = Assert.Single(plan.Partitions);
+        Assert.Equal(ReadMethod.DirectUsed, p.Method);
+        Assert.True(ImagePlanner.IsLiveDataVolume(p));
+        Assert.Empty(plan.ShadowVolumes); // keine Schattenkopie, die an Wechselmedien scheitern würde
+        Assert.Equal(ReadMethod.DirectUsed, ImagePlanner.ChooseMethod(stick.Partitions[0], removableMedia: true));
+        Assert.Equal(ReadMethod.ShadowCopy, ImagePlanner.ChooseMethod(stick.Partitions[0]));
+    }
+
+    [Theory]
+    [InlineData("NTFS", true)]
+    [InlineData("ReFS", true)]
+    [InlineData("FAT32", false)]
+    [InlineData("exFAT", false)]
+    [InlineData(null, false)]
+    public void ClusterZeroFallbackOnlyForNtfsAndRefs(string? fs, bool expected) =>
+        Assert.Equal(expected, WindowsVolumeAllocation.ClusterZeroAtVolumeStart(fs));
 }
 
 public class PartitionSourceTests

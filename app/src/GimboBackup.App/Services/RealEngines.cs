@@ -43,18 +43,45 @@ internal static class JobPaths
         string? root = Path.GetPathRoot(path);
         if (string.IsNullOrEmpty(root)) return path;
         string want = volumeId.TrimEnd('\\') + "\\";
-        if (string.Equals(RealMachine.VolumeId(root), want, StringComparison.OrdinalIgnoreCase)) return path;
+        if (string.Equals(VolumeOfPath(path, root), want, StringComparison.OrdinalIgnoreCase)) return path;
         string? mp = MountPointOf(want);
         return mp == null ? path : Path.Combine(mp, path[root.Length..]);
     }
 
-    /// <summary>Liegt der Pfad auf dem Laufwerk mit der gemerkten Volume-ID? Ohne ID und im Netzwerk immer ja.</summary>
+    /// <summary>
+    /// Liegt der Pfad auf dem Laufwerk mit der gemerkten Volume-ID? Ohne ID und im Netzwerk immer ja. Das Volume wird über den
+    /// Mount-Punkt des Pfads bestimmt (auch Ordner wie „C:\Mounts\USB\“), nicht nur über den Laufwerksbuchstaben.
+    /// </summary>
     public static bool OnExpectedVolume(string path, string? volumeId)
     {
         if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(volumeId) || path.StartsWith(@"\\", StringComparison.Ordinal)) return true;
         string? root = Path.GetPathRoot(path);
         if (string.IsNullOrEmpty(root)) return true;
-        return string.Equals(RealMachine.VolumeId(root)?.TrimEnd('\\'), volumeId.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+        return string.Equals(VolumeOfPath(path, root)?.TrimEnd('\\'), volumeId.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Volume-ID des Volumes, auf dem der Pfad liegt: Mount-Punkt über GetVolumePathName (der Pfad muss nicht existieren, es zählt
+    /// der nächste vorhandene Elternordner). Geht das nicht, die ID des Laufwerksbuchstabens wie bisher.
+    /// </summary>
+    private static string? VolumeOfPath(string path, string root)
+    {
+        try
+        {
+            string? probe = Path.GetFullPath(path);
+            while (probe != null && !Directory.Exists(probe) && !File.Exists(probe)) probe = Path.GetDirectoryName(probe);
+            var buf = new char[1024];
+            if (probe != null && GetVolumePathName(probe, buf, buf.Length))
+            {
+                int end = Array.IndexOf(buf, '\0');
+                if (end > 0 && RealMachine.VolumeId(new string(buf, 0, end)) is { } id) return id;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // Pfad nicht auswertbar: wie bisher über den Laufwerksbuchstaben
+        }
+        return RealMachine.VolumeId(root);
     }
 
     /// <summary>
@@ -133,10 +160,21 @@ internal static class JobPaths
     {
         var buf = new char[1024];
         if (!GetVolumePathNamesForVolumeName(volumeGuid, buf, buf.Length, out _)) return null;
-        // Liste aus nullterminierten Einträgen; der erste genügt (meist der Laufwerksbuchstabe)
-        int end = Array.IndexOf(buf, '\0');
-        return end > 0 ? new string(buf, 0, end) : null;
+        // Liste aus nullterminierten Einträgen, am Ende ein leerer; Laufwerksbuchstaben vor Ordner-Mount-Punkten
+        var all = new List<string>();
+        for (int i = 0; i < buf.Length && buf[i] != '\0';)
+        {
+            int end = Array.IndexOf(buf, '\0', i);
+            if (end < 0) break;
+            all.Add(new string(buf, i, end - i));
+            i = end + 1;
+        }
+        return all.FirstOrDefault(m => m.Length == 3 && m[1] == ':') ?? all.FirstOrDefault();
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumePathName(string fileName, [Out] char[] volumePathName, int length);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

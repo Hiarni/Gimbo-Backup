@@ -142,6 +142,9 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
     /// <summary>Volume gesperrt (FSCTL_LOCK_VOLUME, bis Dispose): niemand ändert etwas, solange gelesen wird.</summary>
     public bool Locked { get; private set; }
 
+    /// <summary>Handle des Volumes: Bei gesperrtem Volume geht Lesen nur über dieses (andere Handles lässt die Sperre nicht zu).</summary>
+    internal SafeFileHandle Handle => _volume;
+
     /// <summary>Öffnet das Volume (Gerätepfad ohne abschließenden Backslash) und liest die Eckdaten. Braucht Administratorrechte.</summary>
     public static WindowsVolumeAllocation Open(string devicePath)
     {
@@ -200,8 +203,10 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
             if (!Native.DeviceIoControl(h, Native.FSCTL_GET_RETRIEVAL_POINTER_BASE, null, 0, &baseSectors, 8, out _, 0))
             {
                 int err = Marshal.GetLastPInvokeError();
-                // nicht unterstützt (z. B. ReFS): dort beginnt Cluster 0 am Volume-Anfang
-                if (err is not (Native.ERROR_INVALID_FUNCTION or Native.ERROR_NOT_SUPPORTED or Native.ERROR_INVALID_PARAMETER))
+                // nicht unterstützt (z. B. ReFS): bei NTFS/ReFS beginnt Cluster 0 am Volume-Anfang. Bei FAT/exFAT liegt er hinter
+                // den FAT-Tabellen, eine Annahme wäre dort still falsch: dann lieber ohne Belegung (jeder Sektor) sichern.
+                if (err is not (Native.ERROR_INVALID_FUNCTION or Native.ERROR_NOT_SUPPORTED or Native.ERROR_INVALID_PARAMETER)
+                    || !ClusterZeroAtVolumeStart(QueryFileSystemName(h)))
                     throw Native.Error(err, devicePath + ": FSCTL_GET_RETRIEVAL_POINTER_BASE");
                 baseSectors = 0;
             }
@@ -215,6 +220,24 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
             h.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Dateisysteme, deren Cluster 0 am Volume-Anfang liegt (Rückfall, wenn FSCTL_GET_RETRIEVAL_POINTER_BASE fehlt).</summary>
+    internal static bool ClusterZeroAtVolumeStart(string? fileSystem) =>
+        fileSystem != null && (fileSystem.Equals("NTFS", StringComparison.OrdinalIgnoreCase) || fileSystem.Equals("ReFS", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Name des Dateisystems über das Volume-Handle (FileFsAttributeInformation); null, wenn nicht ermittelbar.</summary>
+    private static string? QueryFileSystemName(SafeFileHandle h)
+    {
+        // FILE_FS_ATTRIBUTE_INFORMATION: FileSystemAttributes, MaximumComponentNameLength, FileSystemNameLength (Bytes), Name
+        const int Size = 12 + 64 * 2;
+        byte* info = stackalloc byte[Size];
+        Native.IO_STATUS_BLOCK io;
+        int st = Native.NtQueryVolumeInformationFile(h, &io, info, Size, 5 /* FileFsAttributeInformation */);
+        if (st < 0) return null;
+        int len = *(int*)(info + 8);
+        if (len <= 0 || len > Size - 12) return null;
+        return new string((char*)(info + 12), 0, len / 2);
     }
 
     private static long QueryClusterCount(SafeFileHandle h, string path)

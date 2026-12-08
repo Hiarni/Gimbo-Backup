@@ -32,17 +32,13 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
         var shadow = _set?.For(p.Partition.Volume.GuidPath)
             ?? throw new InvalidOperationException(L.T($"{p.Display}: keine Schattenkopie vorhanden.", $"{p.Display}: no shadow copy available."));
         var dev = WindowsBlockDevice.OpenRead(shadow.DeviceObject, p.Disk.SectorSize);
-        var src = new PartitionSource(dev, 0, p.Partition.Length, null)
-        {
-            // was die Schattenkopie hinter dem Dateisystem nicht hergibt (Sicherungs-Bootsektor), kommt von der Platte
-            TailDevice = DiskDevice(p.Disk),
-            TailDeviceOffset = p.Partition.Offset,
-        };
+        var src = new PartitionSource(dev, 0, p.Partition.Length, null);
         src.Owned.Add(dev);
         try
         {
+            OpenTail(p, src);
             if (dev.Length != p.Partition.Length)
-                src.Notes.Add($"{p.Display}: Schattenkopie {dev.Length:N0} Bytes, Partition {p.Partition.Length:N0} Bytes; der Rest kommt von der Platte.");
+                src.Notes.Add($"{p.Display}: Schattenkopie {dev.Length:N0} Bytes, Partition {p.Partition.Length:N0} Bytes; der Rest kommt vom Volume bzw. von der Platte.");
             WindowsVolumeAllocation alloc;
             try
             {
@@ -65,6 +61,37 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             src.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Was die Schattenkopie hinter dem Dateisystem nicht hergibt (Sicherungs-Bootsektor), kommt vom eingehängten Volume: Es
+    /// liefert wie die Schattenkopie entschlüsselte Daten (bei BitLocker stünde auf der Platte Geheimtext). Nur wenn das Volume
+    /// nicht lesbar oder kürzer als die Partition ist, von der Platte.
+    /// </summary>
+    private void OpenTail(PlannedPartition p, PartitionSource src)
+    {
+        string? why;
+        try
+        {
+            var vol = WindowsBlockDevice.OpenRead(Native.VolumeDevicePath(p.Partition.Volume!.GuidPath), p.Disk.SectorSize);
+            if (vol.Length >= p.Partition.Length)
+            {
+                src.Owned.Add(vol);
+                src.TailDevice = vol;
+                src.TailDeviceOffset = 0;
+                return;
+            }
+            why = L.T($"Volume {vol.Length:N0} Bytes, Partition {p.Partition.Length:N0} Bytes", $"volume {vol.Length:N0} bytes, partition {p.Partition.Length:N0} bytes");
+            vol.Dispose();
+        }
+        catch (Exception ex)
+        {
+            why = ex.Message;
+        }
+        src.TailDevice = DiskDevice(p.Disk);
+        src.TailDeviceOffset = p.Partition.Offset;
+        src.Notes.Add(L.T($"{p.Display}: Rest hinter dem Dateisystem kommt von der Platte ({why}).",
+                          $"{p.Display}: the rest behind the file system comes from the disk ({why})."));
     }
 
     private static void ExcludePageFiles(PlannedPartition p, ShadowCopy shadow, WindowsVolumeAllocation alloc, PartitionSource src)
@@ -97,7 +124,13 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
     {
         IEnumerable<string> files;
         try { files = Directory.EnumerateFiles(shadow.DeviceObject + "\\System Volume Information\\", "*{3808876b-c176-4e48-b7ae-04046e6cc752}").ToList(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        catch (DirectoryNotFoundException) { return; }
+        catch (Exception ex)
+        {
+            // nur Platz sparen: geht es nicht, wird der Bereich mitgesichert, die Sicherung läuft weiter
+            src.Notes.Add($"{p.Display}: Speicher der Schattenkopien nicht abfragbar ({ex.Message}), wird mitgesichert.");
+            return;
+        }
         long clusters = 0;
         foreach (var f in files)
         {
@@ -109,7 +142,11 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
                     clusters += ext.Sum(e => e.Count);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            catch (Exception ex)
+            {
+                // FileExtents wirft auch Win32Exception (keine IOException): weglassen geht dann nicht, mitsichern
+                src.Notes.Add($"{p.Display}: {Path.GetFileName(f)} nicht abfragbar ({ex.Message}), wird mitgesichert.");
+            }
         }
         if (clusters > 0)
             src.Notes.Add(L.T($"{p.Display}: Speicher der Schattenkopien ausgelassen ({Fmt.Bytes(clusters * alloc.ClusterSize)}).",
@@ -140,6 +177,7 @@ public static class LiveImageBackup
         progress?.Report(new RunProgress(RunPhase.Prepare, 0, 0));
         catalog ??= DiskCatalog.Read();
         var plan = ImagePlanner.Plan(settings, catalog);
+        foreach (var note in plan.Notes) log.Info(note);
         foreach (var problem in plan.Problems) log.Warn(problem);
         if (plan.IsEmpty)
             throw new InvalidOperationException(plan.Problems.Count > 0 ? string.Join(Environment.NewLine, plan.Problems) : L.T("Nichts zu sichern.", "Nothing to back up."));

@@ -68,7 +68,8 @@ public sealed unsafe class WindowsBlockDevice : IBlockDevice
     }
 
     /// <summary>Über ein schon geöffnetes Handle (Platte, die für Layout-Änderungen ohnehin offen ist).</summary>
-    internal static WindowsBlockDevice FromHandle(SafeFileHandle handle, string name, bool writable) => new(handle, name, writable, ownsHandle: false);
+    internal static WindowsBlockDevice FromHandle(SafeFileHandle handle, string name, bool writable, int minSectorSize = 0) =>
+        new(handle, name, writable, ownsHandle: false, minSectorSize);
 
     internal static long? QueryLength(SafeFileHandle h)
     {
