@@ -4,8 +4,11 @@ using GimboBackup.Core.Repo;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>Ein gefundener Sicherungsspeicher.</summary>
-public sealed record FoundStore(string Folder, string Name, bool Encrypted, bool Known);
+/// <summary>
+/// Ein gefundener Sicherungsspeicher. <paramref name="Machine"/> und <paramref name="Latest"/> (PC und Zeit des neuesten Stands) sind nur
+/// bei unverschlüsselten Speichern bekannt; sie unterscheiden gleichnamige Aufgaben mehrerer PCs auf einem Laufwerk.
+/// </summary>
+public sealed record FoundStore(string Folder, string Name, bool Encrypted, bool Known, string? Machine = null, DateTime? Latest = null);
 
 /// <summary>
 /// Findet Sicherungsspeicher in der Rettungsumgebung: zuerst die bekannten (über die Seriennummer ihres Volumes, denn die
@@ -30,7 +33,7 @@ public static partial class StoreFinder
         {
             folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
             if (!seen.Add(folder) || !Repository.Exists(folder)) return;
-            found.Add(new FoundStore(folder, name ?? Path.GetFileName(folder), IsEncrypted(folder), known));
+            found.Add(Describe(folder, name ?? Path.GetFileName(folder), known));
         }
 
         var roots = new List<(string Root, uint Serial)>();
@@ -78,7 +81,7 @@ public static partial class StoreFinder
     public static List<FoundStore> FindIn(string folder, CancellationToken ct = default)
     {
         var list = new List<FoundStore>();
-        Scan(folder, 0, f => list.Add(new FoundStore(f, Path.GetFileName(f), IsEncrypted(f), false)), ct);
+        Scan(folder, 0, f => list.Add(Describe(f, Path.GetFileName(f), false)), ct);
         return list;
     }
 
@@ -118,6 +121,52 @@ public static partial class StoreFinder
             catch { continue; }
             Scan(s, depth + 1, hit, ct);
         }
+    }
+
+    /// <summary>Beschreibt einen Speicher: verschlüsselt? Bei offenen Speichern auch PC und Zeit des neuesten Stands.</summary>
+    public static FoundStore Describe(string folder, string name, bool known)
+    {
+        if (IsEncrypted(folder)) return new FoundStore(folder, name, true, known); // verrät seinen PC erst nach dem Kennwort
+        var (machine, latest) = PeekLatest(folder);
+        return new FoundStore(folder, name, false, known, machine, latest);
+    }
+
+    /// <summary>
+    /// Liest PC-Namen und Zeit (UTC) aus dem neuesten Stand eines unverschlüsselten Speichers, ohne ihn zu öffnen.
+    /// Ist der neueste beschädigt, gilt der nächstältere; verschlüsselte Stände geben nichts preis.
+    /// </summary>
+    internal static (string? Machine, DateTime? Created) PeekLatest(string folder)
+    {
+        try
+        {
+            string dir = Path.Combine(folder, RepoFormat.SnapshotsDir);
+            if (!Directory.Exists(dir)) return (null, null);
+            var ids = Directory.EnumerateFiles(dir, "*" + RepoFormat.SnapshotExt)
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(id => id != null && RepoFormat.IsSnapshotId(id))
+                .OrderByDescending(id => id, StringComparer.Ordinal)
+                .Take(3);
+            foreach (var id in ids)
+            {
+                try
+                {
+                    byte[] data = File.ReadAllBytes(RepoFormat.SnapshotPath(folder, id!));
+                    if (RepoCrypto.IsEnvelope(data)) return (null, null);
+                    var m = JsonSerializer.Deserialize(data, GimboJson.Default.SnapshotManifest);
+                    if (m == null) continue;
+                    return (string.IsNullOrWhiteSpace(m.Machine) ? null : m.Machine.Trim(), Retention.ToUtc(m.Created));
+                }
+                catch
+                {
+                    // beschädigt oder gerade geschrieben: den nächstälteren probieren
+                }
+            }
+        }
+        catch
+        {
+            // Ordner nicht lesbar
+        }
+        return (null, null);
     }
 
     public static bool IsEncrypted(string folder)

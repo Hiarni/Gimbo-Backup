@@ -454,7 +454,7 @@ public sealed partial class Repository : IDisposable
         Durable.WriteAtomic(RepoFormat.SnapshotPath(Folder, m.Id), SerializeManifest(m), overwrite);
 
     private static SnapshotInfo InfoOf(SnapshotManifest m) =>
-        new(m.Id, Retention.ToUtc(m.Created), m.JobName, m.TotalBytes, m.StoredBytes, m.Pinned, m.Note);
+        new(m.Id, Retention.ToUtc(m.Created), m.JobName, m.TotalBytes, m.StoredBytes, m.Pinned, m.Note, m.Machine ?? "");
 
     private List<(string Id, string Path)> ListSnapshotFiles()
     {

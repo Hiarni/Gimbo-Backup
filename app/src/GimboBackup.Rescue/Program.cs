@@ -120,7 +120,7 @@ internal static class Program
         Check("Sicherungen", () =>
         {
             var s = StoreFinder.Find(Config);
-            return s.Count == 0 ? "keine gefunden" : string.Join("; ", s.Select(x => $"{x.Name} ({x.Folder}{(x.Encrypted ? ", verschlüsselt" : "")})"));
+            return s.Count == 0 ? "keine gefunden" : string.Join("; ", s.Select(x => $"{x.Name} ({x.Folder}{(x.Machine != null ? ", PC " + x.Machine : "")}{(x.Encrypted ? ", verschlüsselt" : "")})"));
         });
         Console.WriteLine(fails == 0 ? "Alles bereit." : $"{fails} Prüfung(en) fehlgeschlagen.");
         return fails == 0 ? 0 : 1;
@@ -133,7 +133,7 @@ internal static class Program
         foreach (var s in repo.ListSnapshots())
         {
             var m = repo.LoadSnapshot(s.Id);
-            Console.WriteLine($"{s.Id}  {s.Created:yyyy-MM-dd HH:mm}  {s.JobName}  {Fmt.Bytes(s.TotalBytes)}");
+            Console.WriteLine($"{s.Id}  {s.Created:yyyy-MM-dd HH:mm}  {s.JobName}  {Fmt.Bytes(s.TotalBytes)}" + (string.IsNullOrWhiteSpace(s.Machine) ? "" : "  PC " + s.Machine));
             foreach (var d in m.Disks)
                 Console.WriteLine($"    Platte {d.Number}: {d.Model} {Fmt.Bytes(d.Size)} {d.Style}{(d.Partial ? " (Teil)" : "")}: " +
                                   string.Join(", ", d.Partitions.Select(p => $"#{p.Number} {p.Role} {p.Letter} {Fmt.Bytes(p.Length)} @{p.Offset}")));

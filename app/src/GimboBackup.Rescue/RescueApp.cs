@@ -121,7 +121,10 @@ internal sealed class RescueApp(RescueConfig? config)
                 _stores = StoreFinder.Find(config);
             }
             var all = _stores.Concat(_extra.Where(e => !_stores.Any(s => s.Folder.Equals(e.Folder, StringComparison.OrdinalIgnoreCase)))).ToList();
-            var items = all.Select(s => new Tui.Item(s.Name, s.Folder + (s.Encrypted ? L.T(" · verschlüsselt", " · encrypted") : ""))).ToList();
+            var items = all.Select(s => new Tui.Item(
+                s.Name + (s.Machine != null ? "  ·  PC " + s.Machine : ""),
+                s.Folder + (s.Latest is { } t ? L.T(" · neuester Stand ", " · latest ") + Show(t).ToString("g") : "")
+                         + (s.Encrypted ? L.T(" · verschlüsselt", " · encrypted") : ""))).ToList();
             items.Add(new(L.T("Ordner selbst angeben …", "Enter folder …")));
             items.Add(new(L.T("Netzwerkordner verbinden …", "Connect network folder …")));
             items.Add(new(L.T("Erneut suchen", "Search again"), L.T("Nachdem eine Platte angesteckt oder ein Laufwerk entsperrt wurde", "After plugging in a disk or unlocking a drive")));
@@ -159,7 +162,7 @@ internal sealed class RescueApp(RescueConfig? config)
     {
         try
         {
-            var found = Repository.Exists(path) ? [new FoundStore(Path.GetFullPath(path), Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), StoreFinder.IsEncrypted(path), false)] : StoreFinder.FindIn(path);
+            var found = Repository.Exists(path) ? [StoreFinder.Describe(Path.GetFullPath(path), Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), false)] : StoreFinder.FindIn(path);
             if (found.Count == 0)
             {
                 Tui.Warn(L.T("Dort liegt keine Sicherung von Gimbo Backup.", "There is no Gimbo Backup backup there."));
@@ -225,7 +228,8 @@ internal sealed class RescueApp(RescueConfig? config)
         }
         var items = list.Select((s, n) => new Tui.Item(
             $"{Show(s.Created):g}  ·  {s.JobName}" + (n == 0 ? L.T("  (neuester)", "  (latest)") : ""),
-            Fmt.Bytes(s.TotalBytes) + (s.Pinned ? L.T(" · angeheftet", " · pinned") : "") + (string.IsNullOrWhiteSpace(s.Note) ? "" : " · " + s.Note))).ToList();
+            Fmt.Bytes(s.TotalBytes) + (string.IsNullOrWhiteSpace(s.Machine) ? "" : " · PC " + s.Machine)
+                + (s.Pinned ? L.T(" · angeheftet", " · pinned") : "") + (string.IsNullOrWhiteSpace(s.Note) ? "" : " · " + s.Note))).ToList();
         int i = Tui.Menu(() =>
         {
             Tui.Header(Step(2, L.T("Stand wählen", "Choose restore point")));
@@ -401,6 +405,7 @@ internal sealed class RescueApp(RescueConfig? config)
         Tui.Header(Step(5, L.T("Prüfen und bestätigen", "Check and confirm")));
         Tui.Title(L.T("Zusammenfassung", "Summary"));
         Row(L.T("Sicherung", "Backup"), $"{c.Store!.Name}  ({c.Store.Folder})");
+        if (!string.IsNullOrWhiteSpace(c.Snapshot!.Machine)) Row("PC", c.Snapshot.Machine + (string.IsNullOrWhiteSpace(c.Snapshot.OsVersion) ? "" : " · " + c.Snapshot.OsVersion));
         Row(L.T("Stand", "Restore point"), $"{Show(c.Snapshot!.Created):g} · {Fmt.Bytes(c.Snapshot.TotalBytes)}" + (string.IsNullOrWhiteSpace(c.Snapshot.Note) ? "" : " · " + c.Snapshot.Note));
         Row(L.T("Von", "From"), c.Partition == null ? ImageDiskText(c.Disk!) : PartText(c.Partition));
         Row(L.T("Nach", "To"), $"{L.T("Platte", "Disk")} {target.Number}: {target.Display}" + (c.Partition != null && c.TargetPartition != null ? $" · {c.TargetPartition.Display}" : ""));

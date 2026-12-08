@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.3
+
+- Rescue for several PCs: when backups of several PCs are on one disk, the rescue shows each one's PC name and the date of its latest restore point, also in the restore point list and in the summary before writing back. For encrypted backups the PC appears only after the password
+
 ## 1.1.2
 
 - Folder sync: Windows app aliases (such as `python.exe` or `winget.exe` under *AppData\Local\Microsoft\WindowsApps*) are skipped instead of being reported as errors, and “The file cannot be accessed by the system” (1920) now counts towards the “access denied” exception

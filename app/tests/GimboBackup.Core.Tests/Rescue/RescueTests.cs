@@ -52,6 +52,50 @@ public class RescueTests
     }
 
     [Fact]
+    public void FinderShowsMachineOfLatestSnapshot()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-rescue-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // zwei PCs, gleichnamige Aufgabe: der zweite bekommt den Ordner „Name (id8)“
+            string a = Path.Combine(root, "Gimbo Backup", "Windows-System");
+            string b = Path.Combine(root, "Gimbo Backup", "Windows-System (1a2b3c4d)");
+            string e = Path.Combine(root, "Gimbo Backup", "Geheim");
+            string empty = Path.Combine(root, "Gimbo Backup", "Leer");
+            var t = new DateTime(2026, 12, 7, 3, 15, 0, DateTimeKind.Utc);
+            using (var r = Repository.Create(a))
+            {
+                r.WriteManifest(new SnapshotManifest { Id = "20261201-031500-ab12", Created = t.AddDays(-6), JobName = "Windows-System", Machine = "Alt-PC" }, false);
+                r.WriteManifest(new SnapshotManifest { Id = "20261207-031500-cd34", Created = t, JobName = "Windows-System", Machine = "Buero-PC", OsVersion = "Windows 11 Pro" }, false);
+                // der neueste ist beschädigt: dann zählt der davor
+                File.WriteAllText(RepoFormat.SnapshotPath(a, "20261208-031500-ffff"), "{kaputt");
+                var list = r.ListSnapshots();
+                Assert.Contains(list, s => s.Machine == "Buero-PC");
+            }
+            using (var r = Repository.Create(b))
+                r.WriteManifest(new SnapshotManifest { Id = "20261206-200000-0001", Created = t.AddDays(-1), JobName = "Windows-System", Machine = "Laptop" }, false);
+            using (var r = Repository.Create(e, new RepoCreateOptions { Password = "geheim" }))
+                r.WriteManifest(new SnapshotManifest { Id = "20261207-031500-0002", Created = t, JobName = "Geheim", Machine = "Verraten-PC" }, false);
+            Repository.Create(empty).Dispose();
+
+            var found = StoreFinder.FindIn(root).ToDictionary(f => Path.GetFileName(f.Folder));
+            Assert.Equal(4, found.Count);
+            Assert.Equal("Buero-PC", found["Windows-System"].Machine);
+            Assert.Equal(t, found["Windows-System"].Latest);
+            Assert.Equal("Laptop", found["Windows-System (1a2b3c4d)"].Machine);
+            Assert.True(found["Geheim"].Encrypted);
+            Assert.Null(found["Geheim"].Machine); // verschlüsselt: erst nach dem Kennwort
+            Assert.Null(found["Geheim"].Latest);
+            Assert.Null(found["Leer"].Machine);
+            Assert.Null(found["Leer"].Latest);
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void ToolTailSkipsProgressLines()
     {
         var r = new ToolResult(5, "Deployment Image Servicing\r\n[=====   40.0%   ]\r\n\r\nError: 5\r\n\r\nAccess is denied.\r\n");

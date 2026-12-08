@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.3
+
+- Rettung für mehrere PCs: Liegen Sicherungen mehrerer PCs auf einer Platte, zeigt die Rettung bei jeder den Namen des PCs und das Datum des neuesten Stands, auch in der Standliste und der Zusammenfassung vor dem Zurückschreiben. Bei verschlüsselten Sicherungen erscheint der PC erst nach dem Kennwort
+
 ## 1.1.2
 
 - Ordner-Abgleich: App-Verknüpfungen von Windows (etwa `python.exe` oder `winget.exe` unter *AppData\Local\Microsoft\WindowsApps*) werden übersprungen statt als Fehler gemeldet, und „Das System kann auf die Datei nicht zugreifen“ (1920) zählt jetzt zur Ausnahme „Zugriff verweigert“

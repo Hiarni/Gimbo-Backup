@@ -51,6 +51,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 **Prepare the rescue:** Under *Rescue*, set up a USB stick once (from 1 GB) or turn on the boot entry. In an emergency, boot the PC
 from it (boot menu, usually F12, F11 or F8), choose backup and restore point, confirm the target disk, done. The rescue is built on
 the Windows recovery environment and so brings this PC's drivers along. If Windows is encrypted with BitLocker, please use the stick.
+One stick is enough for several PCs: the rescue shows for each backup which PC it comes from.
 
 ## Screenshots
 

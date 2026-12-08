@@ -233,7 +233,7 @@ public sealed class PartitionImage
 }
 
 /// <summary>Kurzinfo eines Sicherungsstands für Listen (ohne Blocklisten zu laden).</summary>
-public sealed record SnapshotInfo(string Id, DateTime Created, string JobName, long TotalBytes, long StoredBytes, bool Pinned, string? Note);
+public sealed record SnapshotInfo(string Id, DateTime Created, string JobName, long TotalBytes, long StoredBytes, bool Pinned, string? Note, string Machine = "");
 
 /// <summary>
 /// Aufbewahrung nach dem Großvater-Vater-Sohn-Prinzip: die letzten <see cref="KeepLast"/>, dazu je Tag/Woche/Monat/Jahr der

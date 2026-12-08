@@ -51,7 +51,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 **Rettung bereitlegen:** Unter *Rettung* einmal einen USB-Stick einrichten (ab 1 GB) oder den Starteintrag einschalten. Im Notfall
 den PC davon starten (Bootmenü, meist F12, F11 oder F8), Sicherung und Stand wählen, Zielplatte bestätigen, fertig. Die Rettung baut
 auf der Wiederherstellungsumgebung von Windows auf und bringt so die Treiber dieses PCs mit. Ist Windows mit BitLocker verschlüsselt,
-bitte den Stick nehmen.
+bitte den Stick nehmen. Ein Stick reicht für mehrere PCs: Die Rettung zeigt bei jeder Sicherung, von welchem PC sie stammt.
 
 ## Screenshots
 
