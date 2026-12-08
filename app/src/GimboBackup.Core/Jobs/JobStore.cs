@@ -21,7 +21,9 @@ public static class JobStore
         WriteIndented = true,
         AllowTrailingCommas = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
-        Converters = { new JsonStringEnumConverter() },
+        // tolerant: ein unbekannter Wert (Handbearbeitung, Rückkehr zu einer älteren Version) macht nicht die ganze Datei
+        // unlesbar, sondern wird in Normalize auf einen sicheren Wert gesetzt
+        Converters = { new TolerantEnumConverter() },
     };
 
     public static string? OverridePath { get; set; }
@@ -66,6 +68,14 @@ public static class JobStore
     public static void Normalize(BackupJob j)
     {
         j.Name ??= "";
+        // unbekannte Werte (aus einer neueren Version) auf sichere Standards; eine Aufgabe, deren Art oder Quelle unbekannt ist,
+        // wird ausgeschaltet statt mit geratenen Einstellungen zu laufen
+        if (!Enum.IsDefined(j.Kind))
+        {
+            j.Kind = JobKind.Sync;
+            j.Enabled = false;
+        }
+        if (j.LastOutcome is { } lo && !Enum.IsDefined(lo)) j.LastOutcome = null;
         j.Schedule ??= new JobSchedule();
         j.BeforeCommand ??= "";
         j.AfterCommand ??= "";
@@ -78,11 +88,20 @@ public static class JobStore
         j.Sync.Filter.Include ??= new();
         j.Sync.Filter.Exclude ??= new();
         j.Sync.VersionFolder ??= "";
+        if (!Enum.IsDefined(j.Sync.Mode))
+        {
+            j.Sync.Mode = SyncMode.Mirror;
+            j.Enabled = false;
+        }
+        if (!Enum.IsDefined(j.Sync.Compare)) j.Sync.Compare = CompareMethod.TimeAndSize;
+        if (!Enum.IsDefined(j.Sync.Deletion)) j.Sync.Deletion = DeletionHandling.Versioning;
+        if (!Enum.IsDefined(j.Sync.Conflicts)) j.Sync.Conflicts = ConflictPolicy.KeepBoth;
         j.Sync.MaxDeletePercent = Math.Clamp(j.Sync.MaxDeletePercent, 0, 100);
         j.Sync.Threads = Math.Clamp(j.Sync.Threads, 0, 64);
         j.Image ??= new ImageSettings();
         j.Image.Sources ??= new();
         j.Image.Sources.RemoveAll(s => s is null);
+        if (j.Image.Sources.RemoveAll(s => !Enum.IsDefined(s.Kind)) > 0) j.Enabled = false;
         j.Image.Target ??= "";
         j.Image.Retention ??= new Repo.RetentionPolicy();
         j.Image.Compression = Math.Clamp(j.Image.Compression, 0, 2);

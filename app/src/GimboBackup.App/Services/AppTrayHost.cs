@@ -58,7 +58,7 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
 
     public void SetPauseOnUse(bool on)
     {
-        vm.Settings.PauseWhenUserActive = on;
+        vm.PauseWhenUserActive = on;
         vm.Settings.Save();
     }
 

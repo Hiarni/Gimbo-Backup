@@ -50,6 +50,8 @@ public partial class App
 
     /// <summary>Für einen Lauf aus der Aufgabenplanung oder der Befehlszeile gestartet (danach leise beenden, wenn nie geöffnet).</summary>
     private bool _startedForRun;
+    /// <summary>Von der Aufgabenplanung gestartet und fertig, aber ein anderer Lauf lief noch: nach dem letzten Lauf beenden.</summary>
+    private bool _exitWhenIdle;
 
     private Engines? _engines;
 
@@ -58,7 +60,8 @@ public partial class App
         base.OnStartup(e);
         var args = e.Args;
         bool demo = Has(args, "--demo");
-        bool tray = Has(args, "--tray");
+        // von einer Windows-Benachrichtigung gestartet: still im Infobereich, die Aktion des Knopfs kommt über den Notifier
+        bool tray = Has(args, "--tray") || Notifier.StartedByToast(args);
         bool restart = Has(args, "--restart");
         string? lang = null;
         for (int i = 0; i < args.Length - 1; i++)
@@ -84,12 +87,23 @@ public partial class App
             _single = new SingleInstance(restart ? TimeSpan.FromSeconds(15) : TimeSpan.Zero);
             if (!_single.IsFirst)
             {
+                if (cmd.Action == CliAction.List)
+                {
+                    // die Liste gehört in diese Konsole, nicht in das laufende Programm (das hat keine)
+                    ConsoleOut.Write(string.Join(Environment.NewLine, JobStore.Load().Select(JobViewModel.ListLine)));
+                    Shutdown(0);
+                    return;
+                }
                 if (cmd.Action != CliAction.None)
                 {
-                    bool sent = _single.SendCommand(CommandLine.ForwardArgs(cmd));
-                    ConsoleOut.Write(sent ? L.T("Auftrag an das laufende Gimbo Backup übergeben.", "Task handed to the running Gimbo Backup.")
-                                          : L.T("Auftrag konnte nicht übergeben werden.", "The task could not be handed over."));
-                    Shutdown(sent ? 0 : 1);
+                    // Läufe: auf das Ergebnis warten, damit Skripte und die Aufgabenplanung den richtigen Exitcode bekommen
+                    bool wait = cmd.Action is CliAction.Run or CliAction.RunAll;
+                    string? reply = _single.SendCommand(CommandLine.ForwardArgs(cmd), wait);
+                    ConsoleOut.Write(reply != null ? L.T("Auftrag an das laufende Gimbo Backup übergeben.", "Task handed to the running Gimbo Backup.")
+                                                   : L.T("Auftrag konnte nicht übergeben werden.", "The task could not be handed over."));
+                    // noch kein Fenster offen: hier einfach warten (der Prozess tut sonst nichts)
+                    int code = reply == null ? 1 : wait ? _single.WaitForReply(reply) : 0;
+                    Shutdown(code);
                     return;
                 }
                 if (!tray) _single.SignalFirst();
@@ -131,7 +145,16 @@ public partial class App
         }
 
         RunHistory.KeepDays = () => _settings.HistoryKeepDays;
-        if (!demo) _ = Task.Run(() => { try { RunHistory.Prune(); } catch { } });
+        // Verlauf und Protokolldateien beim Start kürzen (die Dateien wuchsen sonst bis zur nächsten Änderung der Einstellung)
+        if (!demo)
+        {
+            int keepDays = _settings.HistoryKeepDays;
+            _ = Task.Run(() =>
+            {
+                try { RunHistory.Prune(); } catch { }
+                try { RunLogFile.Prune(keepDays); } catch { }
+            });
+        }
 
         var engines = _engines = Engines.Create(demo);
         _vm = new MainViewModel(_settings, demo, engines.Executor, engines.Catalog, engines.Machine)
@@ -199,7 +222,7 @@ public partial class App
         _pauseTimer.Start();
 
         _single?.OnRequests(() => Dispatcher.BeginInvoke(ShowMainWindow), () => Dispatcher.BeginInvoke(ShowMainWindow),
-            a => Dispatcher.BeginInvoke(() => _ = RunCommandAsync(CommandLine.Parse(a), startedByIt: false)));
+            (a, reply) => Dispatcher.BeginInvoke(() => _ = RunCommandAsync(CommandLine.Parse(a), startedByIt: false, reply)));
 
         bool cli = cmd.Action != CliAction.None;
         _startedForRun = cli && (cmd.Exit || cmd.Trigger is "schedule" or "logon");
@@ -272,6 +295,12 @@ public partial class App
             text = L.T("Die Einstellungen waren unlesbar und wurden zurückgesetzt.", "The settings were unreadable and have been reset.")
                    + (_settings.BrokenCopy is { } copy ? L.T(" Die alte Datei liegt als Kopie daneben: ", " The old file was kept as a copy: ") + copy : "");
         if (text != null) ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen", "Settings"), text));
+        // Aufgabenliste unlesbar (auch die Sicherung): nicht still mit leerer Liste weitermachen. Die Windows-Aufgaben bleiben
+        // stehen, und beim nächsten Speichern wird die alte Datei als Kopie beiseitegelegt statt überschrieben
+        if (_vm is { Demo: false } && JobStore.LoadDamaged)
+            ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht lesbar", "Tasks unreadable"),
+                L.T($"Die Aufgabenliste {JobStore.FilePath} ist beschädigt und ließ sich nicht lesen. Beim nächsten Speichern bleibt sie als Kopie („.defekt-…“) daneben erhalten.",
+                    $"The task list {JobStore.FilePath} is damaged and could not be read. When tasks are next saved, it is kept next to it as a copy (“.defekt-…”).")));
     }
 
     // ================= Dialoge =================
@@ -349,6 +378,12 @@ public partial class App
     public async void ExitApp()
     {
         if (_exiting) return;
+        if (_vm is { ExclusiveWork: true } && ScreenshotFolder == null)
+        {
+            _stopConfirmed = false;
+            ShowNotice(new Notice(NoticeKind.Warning, L.T("Gimbo Backup bleibt offen", "Gimbo Backup stays open"), _vm.ExclusiveWorkText));
+            return;
+        }
         if (_vm != null && _vm.AnyRunning && ScreenshotFolder == null && !_stopConfirmed)
         {
             if (!Dialog.Ask(L.T("Es laufen noch Sicherungen. Abbrechen und beenden?\n\nBisherige Sicherungsstände bleiben unberührt, der Lauf wird beim nächsten Termin neu gestartet.",
@@ -399,6 +434,12 @@ public partial class App
         {
             var exe = ExePath;
             if (exe.Length == 0 || _exiting) return false;
+            if (_vm is { ExclusiveWork: true })
+            {
+                _stopConfirmed = false;
+                ShowNotice(new Notice(NoticeKind.Warning, L.T("Kein Neustart", "No restart"), _vm.ExclusiveWorkText));
+                return false;
+            }
             if (_vm != null && _vm.AnyRunning && !_stopConfirmed
                 && !Dialog.Ask(L.T("Es laufen noch Sicherungen. Abbrechen und neu starten?", "Backups are still running. Cancel and restart?"), DialogKind.Question))
                 return false;
@@ -443,6 +484,12 @@ public partial class App
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
+        // Mitten im Wiederherstellen oder Stick-Einrichten nicht abmelden lassen: die Platte bzw. der Stick wäre unbrauchbar
+        if (_vm is { ExclusiveWork: true })
+        {
+            e.Cancel = true;
+            return;
+        }
         _exiting = true;
         if (_vm != null) _vm.ShuttingDown = true;
         try
@@ -532,24 +579,39 @@ public partial class App
 
     // ================= Befehlszeile und Läufe =================
 
-    /// <summary>Auftrag von der Befehlszeile oder aus der Aufgabenplanung. startedByIt: dieser Start hat das Programm geöffnet.</summary>
-    private async Task RunCommandAsync(CliCommand cmd, bool startedByIt)
+    /// <summary>
+    /// Auftrag von der Befehlszeile oder aus der Aufgabenplanung. startedByIt: dieser Start hat das Programm geöffnet.
+    /// reply: ein zweiter Start wartet auf den Exitcode (siehe <see cref="SingleInstance.WaitForReply"/>).
+    /// </summary>
+    private async Task RunCommandAsync(CliCommand cmd, bool startedByIt, string? reply = null)
     {
-        if (_vm == null || cmd.Action is CliAction.None or CliAction.Help) return;
+        int code = 1;
+        try
+        {
+            code = await RunCommandCoreAsync(cmd, startedByIt);
+        }
+        finally
+        {
+            if (reply != null) SingleInstance.Reply(reply, code);
+        }
+    }
+
+    private async Task<int> RunCommandCoreAsync(CliCommand cmd, bool startedByIt)
+    {
+        if (_vm == null || cmd.Action is CliAction.None or CliAction.Help) return 0;
         if (cmd.Error != null)
         {
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Befehl nicht verstanden", "Command not understood"), cmd.Error));
-            return;
+            return 2;
         }
         var results = new List<RunResult?>();
         bool failed = false;
         switch (cmd.Action)
         {
             case CliAction.List:
-                ConsoleOut.Write(string.Join(Environment.NewLine, _vm.Jobs.Select(j =>
-                    $"{j.Id.ToString("N")[..12]}  {(j.Enabled ? " " : "-")} {j.Name,-32} {j.KindText,-16} {j.LastRunText}")));
+                ConsoleOut.Write(string.Join(Environment.NewLine, _vm.Jobs.Select(j => JobViewModel.ListLine(j.Job))));
                 if (startedByIt && !_windowShown) ExitApp();
-                return;
+                return 0;
             case CliAction.RunAll:
                 results.AddRange(await Task.WhenAll(_vm.Jobs.Where(j => j.Enabled && !j.IsBusy).Select(j => _vm.RunJobAsync(j, cmd.Trigger))));
                 break;
@@ -575,17 +637,24 @@ public partial class App
                 }
                 // Termin der Aufgabenplanung, inzwischen schon nachgeholt (z. B. von der App selbst): nicht doppelt sichern
                 // (die Windows-Aufgabe startet manchmal ein paar Sekunden vor dem Termin: der zählt dann schon)
-                if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job.Schedule, DateTime.Now, Last(j.Job), ScheduleMath.Slack)).ToList();
+                if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job.Schedule, DateTime.Now, Last(j.Job), ScheduleMath.Slack, neverRan: j.Job.LastRun <= j.Job.Created)).ToList();
                 // Anmeldung: der Mindestabstand gilt wie bei den anderen Auslösern
                 if (cmd.Trigger == "logon") jobs = jobs.Where(j => ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun)).ToList();
                 results.AddRange(await Task.WhenAll(jobs.Select(j => _vm.RunJobAsync(j, cmd.Trigger))));
                 break;
         }
-        if (!startedByIt) return;
         // Exitcode für Skripte: 1, wenn ein Lauf fehlschlug, abgebrochen wurde oder eine Aufgabe fehlte
-        if (failed || results.Any(r => r is { Outcome: not (RunOutcome.Success or RunOutcome.Warning) })) _exitCode = 1;
+        int code = failed || results.Any(r => r != null && !r.Outcome.IsOk()) ? 1 : 0;
+        if (!startedByIt) return code;
+        if (code != 0) _exitCode = code;
         // --exit gilt immer; von der Aufgabenplanung gestartet bleibt Gimbo nur, wenn es ohnehin mit Windows startet
-        if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows) && !_vm.AnyRunning) ExitApp();
+        if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows))
+        {
+            // lief noch ein anderer Lauf (Echtzeit, weitergereichter Auftrag), blieb Gimbo bisher für immer unsichtbar offen
+            if (_vm.AnyRunning) _exitWhenIdle = true;
+            else ExitApp();
+        }
+        return code;
     }
 
     private static DateTime Last(BackupJob j) => j.LastRun > j.Created ? j.LastRun : j.Created;
@@ -604,7 +673,7 @@ public partial class App
         if (_vm == null || _exiting || !f.QueueEmpty) return;
         var action = _vm.AfterThisRun ?? _settings.After;
         _vm.AfterThisRun = null;
-        bool ok = f.Result.Outcome is RunOutcome.Success or RunOutcome.Warning;
+        bool ok = f.Result.Outcome.IsOk();
         if (_vm.Demo || !ok) action = AfterRunAction.Nothing;
         // Echtzeit und Leerlauf schalten den PC nie aus, nur ausdrücklich gewählte oder geplante Läufe
         if (f.Trigger is "realtime" or "idle" or "drive") action = action == AfterRunAction.CloseApp ? action : AfterRunAction.Nothing;
@@ -634,6 +703,8 @@ public partial class App
                 if (!Power.Shutdown()) WarnPower(L.T("Herunterfahren nicht möglich", "Shutdown not possible"), hibernate: false);
                 break;
         }
+        // von der Aufgabenplanung gestartet, Fenster nie geöffnet: nach dem letzten Lauf beenden
+        if (_exitWhenIdle && !_windowShown && !_exiting) ExitApp();
     }
 
     /// <summary>Wird der PC gerade benutzt? Dann nicht ausschalten. Rückgabe: Grund für den Hinweis oder null.</summary>
@@ -710,8 +781,9 @@ public partial class App
                 ? L.T($"Neue Version {_release.VersionText} verfügbar (winget).", $"New version {_release.VersionText} available (winget).")
                 : L.T($"Neue Version {_release.VersionText} verfügbar.", $"New version {_release.VersionText} available.");
             bool canWrite = InstalledByWinget || AppUpdate.CanWrite(ExePath);
-            // Auto-Update nur, wenn gerade nichts gesichert wird (sonst bliebe ein halber Lauf zurück)
-            if (_settings.AutoUpdate && canWrite && !InstalledByWinget && !manual && !_vm.AnyRunning)
+            // Auto-Update nur, wenn gerade nichts gesichert oder wiederhergestellt wird und kein Dialog offen ist (sonst bliebe ein
+            // halber Lauf zurück bzw. gingen Eingaben im Aufgaben-Editor verloren); sonst nur anbieten, die nächste Prüfung versucht es wieder
+            if (_settings.AutoUpdate && canWrite && !InstalledByWinget && !manual && !BusyForAutoUpdate(_vm))
             {
                 await InstallUpdateAsync(auto: true);
                 return;
@@ -768,7 +840,7 @@ public partial class App
             var progress = new Progress<double>(p => vm.UpdateStatus = L.T($"Lade Version {release.VersionText} … {p:P0}", $"Downloading version {release.VersionText} … {p:P0}"));
             var newExe = await AppUpdate.PrepareAsync(http, release, exe, progress);
             // Während des Downloads kann ein Lauf gestartet sein: Auto-Update tauscht dann nicht, sondern bietet nur wieder an
-            if (_exiting || (auto && vm.AnyRunning && !_stopConfirmed) || !ConfirmStopForUpdate(release))
+            if (_exiting || (auto && BusyForAutoUpdate(vm) && !_stopConfirmed) || !ConfirmStopForUpdate(release))
             {
                 try { File.Delete(newExe); } catch { }
                 OfferUpdateAgain(vm, release);
@@ -793,6 +865,11 @@ public partial class App
     /// <summary>Laufende Sicherungen: erst fragen, ob sie für das Update abgebrochen werden dürfen.</summary>
     private bool ConfirmStopForUpdate(AppRelease release)
     {
+        if (_vm is { ExclusiveWork: true })
+        {
+            Dialog.Info(_vm.ExclusiveWorkText);
+            return false;
+        }
         if (_vm == null || !_vm.AnyRunning || _stopConfirmed) return true;
         if (!Dialog.Ask(L.T($"Es laufen noch Sicherungen. Abbrechen und auf Version {release.VersionText} aktualisieren?\n\nBisherige Sicherungsstände bleiben unberührt.",
                             $"Backups are still running. Cancel them and update to version {release.VersionText}?\n\nExisting backups stay untouched."), DialogKind.Question))
@@ -800,6 +877,10 @@ public partial class App
         _stopConfirmed = true;
         return true;
     }
+
+    /// <summary>Für das automatische Update zu beschäftigt: Läufe, Wiederherstellen/Rettung oder ein offener Dialog.</summary>
+    private static bool BusyForAutoUpdate(MainViewModel vm) =>
+        vm.AnyRunning || vm.ExclusiveWork || System.Windows.Interop.ComponentDispatcher.IsThreadModal;
 
     private void OfferUpdateAgain(MainViewModel vm, AppRelease release)
     {

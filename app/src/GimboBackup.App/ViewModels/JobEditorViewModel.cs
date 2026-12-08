@@ -33,9 +33,14 @@ public sealed partial class SourceRow(VolumeChoice volume, DiskChoice disk) : Ob
 
     [ObservableProperty] private bool _isChecked;
 
+    /// <summary>Gewählte Quelle, die gerade fehlt (abgesteckt, BitLocker gesperrt): bleibt in der Aufgabe, bis sie abgewählt wird.</summary>
+    public bool Missing { get; init; }
+
     public string Display => Volume.Display;
 
-    public string Detail => $"{Disk.Model} · {Volume.Detail}";
+    public string Detail => Missing
+        ? L.T("Gerade nicht angeschlossen oder gesperrt · bleibt in der Sicherung, solange angehakt", "Not connected or locked right now · stays in the backup while checked")
+        : $"{Disk.Model} · {Volume.Detail}";
 
     public double UsedFraction => Volume.UsedFraction;
 }
@@ -263,6 +268,12 @@ public sealed partial class JobEditorViewModel : ObservableObject
         foreach (var d in disks)
             foreach (var v in d.Volumes)
                 ImageSources.Add(new SourceRow(v, d) { IsChecked = chosen.Contains(v.Id) });
+        // Gewählte Laufwerke, die gerade fehlen, nicht still aus der Aufgabe fallen lassen (sonst würden sie nach dem Speichern
+        // nie mehr gesichert)
+        var none = new DiskChoice(-1, "", "", 0, false, false, "", []);
+        foreach (var s in _job.Image.Sources.Where(s => s.Kind == ImageSourceKind.Volume && s.Id.Length > 0))
+            if (!ImageSources.Any(r => r.Volume.Id.Equals(s.Id, StringComparison.OrdinalIgnoreCase)))
+                ImageSources.Add(new SourceRow(new VolumeChoice(s.Id, "", s.Label, "", 0, 0, false, false, -1), none) { IsChecked = true, Missing = true });
         var sys = disks.FirstOrDefault(d => d.IsSystem);
         SystemDiskText = sys == null ? "" : $"{sys.Model} · {Fmt.Bytes(sys.Size)} · " + L.T("EFI, Windows und Wiederherstellung", "EFI, Windows and recovery");
         OnPropertyChanged(nameof(SystemDiskText));
@@ -534,9 +545,54 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     if (!keep && Password.Length < 8) return L.T("Das Kennwort braucht mindestens 8 Zeichen.", "The password needs at least 8 characters.");
                     if (!keep && Password != PasswordRepeat) return L.T("Die beiden Kennwörter sind verschieden.", "The two passwords differ.");
                 }
+                if (IsImage && ExistingStore() is { } store)
+                {
+                    // Verschlüsselung und Kennwort gehören dem Sicherungsspeicher: hier nur das bisherige Kennwort, kein Wechsel
+                    bool encrypted = GimboBackup.Core.Rescue.StoreFinder.IsEncrypted(store);
+                    if (encrypted && !Encrypt)
+                        return L.T("Die vorhandenen Sicherungen dieser Aufgabe sind verschlüsselt. Ausschalten geht nur mit einem neuen Ziel, sonst wären sie ohne Kennwort nicht mehr lesbar.",
+                                   "The existing backups of this task are encrypted. Turning this off needs a new target, otherwise they could no longer be read without the password.");
+                    if (!encrypted && Encrypt)
+                        return L.T("Die vorhandenen Sicherungen dieser Aufgabe sind nicht verschlüsselt. Für verschlüsselte Sicherungen bitte ein neues Ziel wählen.",
+                                   "The existing backups of this task are not encrypted. Please choose a new target for encrypted backups.");
+                    if (encrypted && Password.Length > 0)
+                    {
+                        try
+                        {
+                            using var _ = Repository.Open(store, Password);
+                        }
+                        catch (WrongPasswordException)
+                        {
+                            return L.T("Das Kennwort passt nicht zu den vorhandenen Sicherungen. Bitte das bisherige Kennwort eingeben (ein Wechsel ist hier nicht möglich).",
+                                       "The password does not match the existing backups. Please enter the previous password (it cannot be changed here).");
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or RepoException or InvalidDataException)
+                        {
+                            // Speicher gerade nicht lesbar: dann prüft der nächste Lauf das Kennwort
+                        }
+                    }
+                }
                 return null;
             default:
                 return null;
+        }
+    }
+
+    /// <summary>Vorhandener Sicherungsspeicher dieser Aufgabe am gewählten Ziel (ohne etwas umzubenennen), sonst null.</summary>
+    private string? ExistingStore()
+    {
+        try
+        {
+            if (!IsValidPath(ImageTarget)) return null;
+            string target = Full(ImageTarget);
+            if (!Directory.Exists(target)) return null;
+            var probe = new BackupJob { Id = _job.Id, Name = Name.Trim(), Kind = JobKind.Image };
+            string folder = JobPaths.StoreFolder(probe, target, rename: false);
+            return Repository.Exists(folder) ? folder : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
         }
     }
 

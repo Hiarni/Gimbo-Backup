@@ -35,7 +35,7 @@ public static class CommandLine
     /// <summary>Schalter des Programms selbst, die kein Auftrag sind (mit Anzahl folgender Werte).</summary>
     private static readonly Dictionary<string, int> Internal = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["--demo"] = 0, ["--tray"] = 0, ["--restart"] = 0, ["--screenshots"] = 1, ["--lang"] = 1, ["--nach-winget-update"] = 1,
+        ["--demo"] = 0, ["--tray"] = 0, ["-ToastActivated"] = 0, ["--restart"] = 0, ["--screenshots"] = 1, ["--lang"] = 1, ["--nach-winget-update"] = 1,
     };
 
     public static bool IsHelp(string a) => a is "-h" or "-?" or "/?" or "/h" || a.Equals("--help", StringComparison.OrdinalIgnoreCase) || a.Equals("--hilfe", StringComparison.OrdinalIgnoreCase);

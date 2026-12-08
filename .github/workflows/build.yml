@@ -51,7 +51,9 @@ jobs:
           [xml]$proj = Get-Content 'app/src/GimboBackup.App/GimboBackup.App.csproj' -Raw -Encoding utf8
           $projVer = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
           if (-not $projVer) { throw 'Keine <Version> in GimboBackup.App.csproj' }
-          if ($ver -ne $projVer -and $base -ne $projVer) { throw "Tag $tag passt nicht zur Version $projVer in GimboBackup.App.csproj" }
+          # genau gleich, auch der Zusatz: eine Beta braucht <Version>X.Y.Z-beta</Version>, sonst meldet die EXE die fertige
+          # Version und der Updater bietet das spätere echte X.Y.Z nie an
+          if ($ver -ne $projVer) { throw "Tag $tag passt nicht zur Version $projVer in GimboBackup.App.csproj" }
           # Ab Version 1 ist jedes Release ein normales GitHub-Release (auch Betas, damit es als „Latest“ erscheint);
           # nur 0.x mit Zusatz (z. B. v0.9.1-beta) war eine Vorabversion.
           $major = [int]$base.Split('.')[0]

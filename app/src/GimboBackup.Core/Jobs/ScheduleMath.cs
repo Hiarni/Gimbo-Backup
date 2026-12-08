@@ -119,21 +119,29 @@ public static class ScheduleMath
     /// nachgeholt (wenn CatchUp), ein doppelter Start der Windows-Aufgabe aber nicht.
     /// <paramref name="early"/>: so viel früher darf der Termin noch zählen. Die Windows-Aufgabe startet manchmal ein paar
     /// Sekunden zu früh (dort <see cref="Slack"/>); die App selbst prüft ohne Vorlauf, damit sie nie vor dem Termin startet.
+    /// <paramref name="neverRan"/>: lastRun ist nur der Zeitpunkt des Anlegens. Dann zählt der Spielraum nicht (eine um 19:55
+    /// angelegte Aufgabe „täglich 20:00“ läuft um 20:00 und nicht erst morgen).
     /// </summary>
-    public static bool IsDue(JobSchedule s, DateTime now, DateTime lastRun, TimeSpan early = default)
+    public static bool IsDue(JobSchedule s, DateTime now, DateTime lastRun, TimeSpan early = default, bool neverRan = false)
     {
         if (!IsTimed(s)) return false;
-        if (lastRun > now + Slack) return true; // Uhr wurde zurückgestellt
+        if (lastRun > now + ClockBack) return true; // Uhr wurde zurückgestellt
         var last = Last(s, now + early);
         if (last == null) return false;
-        if (lastRun >= last.Value - Slack) return false;
+        if (lastRun >= last.Value - (neverRan ? TimeSpan.Zero : Slack)) return false;
         // ohne Nachholen nur, wenn der Termin gerade erst war
         return s.CatchUp || now - last.Value <= TimeSpan.FromMinutes(30);
     }
 
     /// <summary>Für Leerlauf, Anmelden und Laufwerk-angeschlossen: genug Zeit seit dem letzten Lauf vergangen?</summary>
     public static bool MinGapPassed(JobSchedule s, DateTime now, DateTime lastRun) =>
-        lastRun > now || now - lastRun >= TimeSpan.FromHours(Math.Max(0, s.MinHoursBetween));
+        lastRun > now + ClockBack || now - lastRun >= TimeSpan.FromHours(Math.Max(0, s.MinHoursBetween));
+
+    /// <summary>
+    /// Liegt der letzte Lauf mehr als so weit in der Zukunft, wurde die Uhr zurückgestellt. Weniger ist die Umstellung auf
+    /// Winterzeit (Zeiten sind Ortszeit): die Stunde von 2 bis 3 Uhr kommt zweimal, ein Lauf darin darf nicht doppelt starten.
+    /// </summary>
+    public static readonly TimeSpan ClockBack = TimeSpan.FromHours(2);
 
     /// <summary>„Werktags 20:00“, „Täglich 03:00“, „Alle 4 Stunden“, „Wenn die Platte angeschlossen wird“ …</summary>
     public static string Describe(JobSchedule s)

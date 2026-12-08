@@ -103,9 +103,11 @@ public sealed partial class JobViewModel : ObservableObject
 
     public bool IsSync => Job.Kind == JobKind.Sync;
 
-    public string KindText => Job.Kind == JobKind.Image
-        ? Job.Image.Sources.Any(s => s.Kind == ImageSourceKind.System) ? L.T("System-Abbild", "System image") : L.T("Laufwerks-Abbild", "Drive image")
-        : Job.Sync.Mode switch
+    public string KindText => KindOf(Job);
+
+    public static string KindOf(BackupJob job) => job.Kind == JobKind.Image
+        ? job.Image.Sources.Any(s => s.Kind == ImageSourceKind.System) ? L.T("System-Abbild", "System image") : L.T("Laufwerks-Abbild", "Drive image")
+        : job.Sync.Mode switch
         {
             SyncMode.Mirror => L.T("Spiegeln", "Mirror"),
             SyncMode.Update => L.T("Ergänzen", "Update"),
@@ -143,7 +145,13 @@ public sealed partial class JobViewModel : ObservableObject
 
     public string NextRunText => NextRun is { } n ? Relative(n) : Job.Enabled && ScheduleMath.NeedsRunningApp(Job.Schedule) ? ScheduleText : "—";
 
-    public string LastRunText => Job.LastRun == default ? L.T("noch nie", "never") : Relative(Job.LastRun);
+    public string LastRunText => LastRunOf(Job);
+
+    public static string LastRunOf(BackupJob job) => job.LastRun == default ? L.T("noch nie", "never") : Relative(job.LastRun);
+
+    /// <summary>Eine Zeile für <c>--list</c>: Kennung, an/aus, Name, Art, letzter Lauf.</summary>
+    public static string ListLine(BackupJob job) =>
+        $"{job.Id.ToString("N")[..12]}  {(job.Enabled ? " " : "-")} {job.Name,-32} {KindOf(job),-16} {LastRunOf(job)}";
 
     public string LastSuccessText => Job.LastSuccess == default ? L.T("noch nie", "never") : Relative(Job.LastSuccess);
 

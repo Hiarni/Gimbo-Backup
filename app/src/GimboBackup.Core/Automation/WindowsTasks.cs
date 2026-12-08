@@ -14,13 +14,20 @@ namespace GimboBackup.Core.Automation;
 public static class WindowsTasks
 {
     public const string Folder = @"\Gimbo Backup\";
-    public const string AutostartName = Folder + "Autostart";
     private const string JobPrefix = Folder + "Aufgabe ";
+
+    /// <summary>Bis 1.0.3 hieß der Autostart für alle Benutzer gleich: der zweite Benutzer überschrieb den des ersten.</summary>
+    private const string LegacyAutostartName = Folder + "Autostart";
+
+    /// <summary>Autostart je Windows-Benutzer (Aufgaben und Einstellungen liegen ja auch je Benutzer).</summary>
+    public static string AutostartName => Folder + "Autostart " + SafeName(Environment.UserName);
 
     public static string JobTaskName(Guid id) => JobPrefix + id.ToString("N")[..12];
 
     public static string? SetAutostart(bool enabled, bool minimized, string exePath)
     {
+        // alten gemeinsamen Eintrag ablösen, aber nur, wenn er diesem Benutzer gehört
+        if (Exists(LegacyAutostartName) && OwnedByMe(LegacyAutostartName)) Delete(LegacyAutostartName);
         if (!enabled) return Delete(AutostartName);
         return Create(AutostartName, LogonXml(exePath, minimized ? "--tray" : "", "Startet Gimbo Backup mit Windows / Starts Gimbo Backup with Windows", 20));
     }
@@ -37,7 +44,19 @@ public static class WindowsTasks
 
     public static string? RemoveJob(Guid id) => Delete(JobTaskName(id));
 
-    /// <summary>Einträge von Aufgaben entfernen, die es nicht mehr gibt (z. B. gelöscht, während die Aufgabenplanung hing).</summary>
+    /// <summary>Name als Teil eines Eintrags der Aufgabenplanung (ohne Zeichen, die dort verboten sind).</summary>
+    internal static string SafeName(string name)
+    {
+        var sb = new StringBuilder(name.Length);
+        foreach (char c in name) sb.Append(c < 32 || "\\/:*?\"<>|".Contains(c) ? '_' : c);
+        string s = sb.ToString().Trim().TrimEnd('.');
+        return s.Length == 0 ? "_" : s;
+    }
+
+    /// <summary>
+    /// Einträge von Aufgaben entfernen, die es nicht mehr gibt (z. B. gelöscht, während die Aufgabenplanung hing).
+    /// Nur eigene: der Ordner in der Aufgabenplanung gilt für den ganzen PC, die Aufgaben anderer Benutzer stehen nicht in unserer Liste.
+    /// </summary>
     public static void RemoveOrphans(IEnumerable<Guid> existing)
     {
         var keep = existing.Select(JobTaskName).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -48,8 +67,44 @@ public static class WindowsTasks
             var cols = line.Split("\",\"");
             if (cols.Length == 0) continue;
             string tn = cols[0].Trim().Trim('"');
-            if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn)) Delete(tn);
+            if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn) && OwnedByMe(tn)) Delete(tn);
         }
+    }
+
+    /// <summary>Läuft der Eintrag unter dem angemeldeten Benutzer? Im Zweifel (nicht lesbar) nein, dann bleibt er stehen.</summary>
+    private static bool OwnedByMe(string name)
+    {
+        var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{name}\" /XML", 15000);
+        return code == 0 && IsCurrentUser(PrincipalUser(xml));
+    }
+
+    /// <summary>Benutzer aus dem &lt;Principal&gt;-Abschnitt der Aufgaben-XML (SID oder DOMÄNE\Name), sonst null.</summary>
+    internal static string? PrincipalUser(string xml)
+    {
+        int p = xml.IndexOf("<Principal ", StringComparison.Ordinal);
+        if (p < 0) p = xml.IndexOf("<Principal>", StringComparison.Ordinal);
+        if (p < 0) return null;
+        int end = xml.IndexOf("</Principal>", p, StringComparison.Ordinal);
+        int a = xml.IndexOf("<UserId>", p, StringComparison.Ordinal);
+        if (a < 0 || (end >= 0 && a > end)) return null;
+        a += "<UserId>".Length;
+        int b = xml.IndexOf("</UserId>", a, StringComparison.Ordinal);
+        return b < 0 ? null : System.Net.WebUtility.HtmlDecode(xml[a..b]).Trim();
+    }
+
+    private static bool IsCurrentUser(string? user)
+    {
+        if (string.IsNullOrEmpty(user)) return false;
+        try
+        {
+            if (string.Equals(user, System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        catch
+        {
+            // ohne SID über den Namen
+        }
+        return string.Equals(user, Environment.UserDomainName + "\\" + Environment.UserName, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(user, Environment.UserName, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool Exists(string name) => Run($"/Query /TN \"{name}\"", out _) == 0;

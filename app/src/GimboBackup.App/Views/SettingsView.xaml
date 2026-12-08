@@ -80,7 +80,7 @@
                                 <ui:ToggleSwitch IsChecked="{Binding Settings.PauseOnFullscreen}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Weiter, sobald Maus und Tastatur eine Weile ruhen.', 'Continues once mouse and keyboard have been idle for a while.'}" Header="{l:T 'Pausieren, solange jemand am PC arbeitet', 'Pause while someone is using the PC'}" Help="{l:T 'Automatische Läufe halten an und machen danach von selbst weiter. Von Hand gestartete Läufe laufen immer durch.', 'Automatic runs stop and continue by themselves afterwards. Runs you start by hand always run through.'}" Icon="Person24">
-                                <ui:ToggleSwitch IsChecked="{Binding Settings.PauseWhenUserActive}" />
+                                <ui:ToggleSwitch IsChecked="{Binding PauseWhenUserActive}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Weiter, sobald das Netzteil steckt.', 'Continues once the charger is plugged in.'}" Header="{l:T 'Im Akkubetrieb pausieren', 'Pause on battery'}" Help="{l:T 'Automatische Läufe halten an und machen danach von selbst weiter. Von Hand gestartete Läufe laufen immer durch.', 'Automatic runs stop and continue by themselves afterwards. Runs you start by hand always run through.'}" Icon="Battery524">
                                 <ui:ToggleSwitch IsChecked="{Binding Settings.PauseOnBattery}" />

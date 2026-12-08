@@ -54,27 +54,92 @@ public sealed class SingleInstance : IDisposable
         try { (auto ? _auto : _show)?.Set(); } catch { }
     }
 
-    /// <summary>Auftrag an das laufende Programm übergeben. false, wenn das nicht ging.</summary>
-    public bool SendCommand(string[] args)
+    /// <summary>Ein Auftrag. Reply: Kennung, unter der der zweite Start auf den Exitcode wartet (null = wartet nicht).</summary>
+    private sealed record Request(string[] Args, string? Reply);
+
+    /// <summary>
+    /// Auftrag an das laufende Programm übergeben. Rückgabe: Kennung des Auftrags, null, wenn das nicht ging.
+    /// wantReply: das laufende Programm schreibt nach dem Auftrag den Exitcode (abholen mit <see cref="WaitForReply"/>).
+    /// </summary>
+    public string? SendCommand(string[] args, bool wantReply = false)
     {
         try
         {
             Directory.CreateDirectory(RequestFolder);
-            string file = Path.Combine(RequestFolder, $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.json");
-            File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(args));
+            string id = $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}";
+            string file = Path.Combine(RequestFolder, id + ".json");
+            File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(new Request(args, wantReply ? id : null)));
             File.Move(file + ".tmp", file);
-            return _command?.Set() == true;
+            return _command?.Set() == true ? id : null;
         }
         catch
         {
-            return false;
+            return null;
+        }
+    }
+
+    private static string ReplyFile(string id) => Path.Combine(RequestFolder, Path.GetFileName(id) + ".result");
+
+    /// <summary>Im laufenden Programm: Exitcode eines Auftrags für den wartenden zweiten Start hinterlegen.</summary>
+    public static void Reply(string id, int code)
+    {
+        try
+        {
+            string file = ReplyFile(id);
+            File.WriteAllText(file + ".tmp", code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.Move(file + ".tmp", file, overwrite: true);
+        }
+        catch
+        {
+            // der zweite Start bekommt dann 1, sobald das Programm endet
+        }
+    }
+
+    /// <summary>
+    /// Im zweiten Start: warten, bis das laufende Programm den Auftrag erledigt hat, und dessen Exitcode liefern.
+    /// Endet das laufende Programm vorher (ohne Antwort), ist das Ergebnis 1.
+    /// </summary>
+    public int WaitForReply(string id)
+    {
+        string file = ReplyFile(id);
+        while (true)
+        {
+            try
+            {
+                if (File.Exists(file))
+                {
+                    int code = int.TryParse(File.ReadAllText(file), out int c) ? c : 1;
+                    try { File.Delete(file); } catch { }
+                    return code;
+                }
+            }
+            catch
+            {
+                // gerade beim Schreiben: gleich noch einmal
+            }
+            bool gone;
+            try
+            {
+                gone = _mutex.WaitOne(500);
+            }
+            catch (AbandonedMutexException)
+            {
+                gone = true;
+            }
+            if (gone)
+            {
+                // das laufende Programm ist beendet: eine Antwort kann noch knapp davor gekommen sein
+                try { _mutex.ReleaseMutex(); } catch { }
+                if (File.Exists(file)) continue;
+                return 1;
+            }
         }
     }
 
     /// <summary>Wartende Aufträge abholen (und löschen); ältere als zwei Minuten verfallen.</summary>
-    private static List<string[]> TakeCommands()
+    private static List<Request> TakeCommands()
     {
-        var list = new List<string[]>();
+        var list = new List<Request>();
         try
         {
             if (!Directory.Exists(RequestFolder)) return list;
@@ -83,8 +148,8 @@ public sealed class SingleInstance : IDisposable
                 try
                 {
                     if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < TimeSpan.FromMinutes(2)
-                        && JsonSerializer.Deserialize<string[]>(File.ReadAllText(f)) is { } a)
-                        list.Add(a);
+                        && JsonSerializer.Deserialize<Request>(File.ReadAllText(f)) is { Args: not null } r)
+                        list.Add(r);
                 }
                 catch
                 {
@@ -115,14 +180,14 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    public void OnRequests(Action show, Action auto, Action<string[]> command)
+    public void OnRequests(Action show, Action auto, Action<string[], string?> command)
     {
         if (_show != null) _waitShow = ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => show(), null, Timeout.Infinite, executeOnlyOnce: false);
         if (_auto != null) _waitAuto = ThreadPool.RegisterWaitForSingleObject(_auto, (_, _) => auto(), null, Timeout.Infinite, executeOnlyOnce: false);
         if (_command != null)
             _waitCommand = ThreadPool.RegisterWaitForSingleObject(_command, (_, _) =>
             {
-                foreach (var a in TakeCommands()) command(a);
+                foreach (var r in TakeCommands()) command(r.Args, r.Reply);
             }, null, Timeout.Infinite, executeOnlyOnce: false);
     }
 

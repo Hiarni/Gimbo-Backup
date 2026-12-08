@@ -139,3 +139,12 @@ public enum RunOutcome
     /// <summary>Nichts zu tun (z. B. Ziel nicht angeschlossen bei „wenn verfügbar“, keine Änderungen).</summary>
     Skipped,
 }
+
+public static class RunOutcomes
+{
+    /// <summary>
+    /// Der Lauf hat seinen Zweck erfüllt: gelungen, mit Warnungen oder es war nichts zu tun (ein Abgleich ohne Änderungen ist
+    /// genauso aktuell wie einer mit Kopien). Zählt für „zuletzt gesichert“, Exitcode und die Aktion danach.
+    /// </summary>
+    public static bool IsOk(this RunOutcome o) => o is RunOutcome.Success or RunOutcome.Warning or RunOutcome.Skipped;
+}

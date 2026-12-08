@@ -35,10 +35,12 @@ public static class ConsoleTool
 
     /// <summary>
     /// Programm aus dem Systemordner ausführen. Ausgabe und Fehlerausgabe werden gleichzeitig gelesen (ein voller Puffer hielte
-    /// das Programm sonst an), und die Zeitgrenze gilt wirklich: hängt das Programm, wird es beendet.
+    /// das Programm sonst an), und die Zeitgrenze gilt wirklich: hängt das Programm, wird es beendet. Ein Abbruch über
+    /// <paramref name="ct"/> beendet das Programm samt Unterprozessen und wirft <see cref="OperationCanceledException"/>.
     /// </summary>
-    public static (int Code, string Output) Run(string exe, string args, int timeoutMs = 30000)
+    public static (int Code, string Output) Run(string exe, string args, int timeoutMs = 30000, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         try
         {
             var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args)
@@ -53,13 +55,25 @@ public static class ConsoleTool
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(timeoutMs))
+            bool exited;
+            using (ct.Register(() => { try { p.Kill(true); } catch { } }))
+                exited = p.WaitForExit(timeoutMs);
+            if (ct.IsCancellationRequested)
+            {
+                try { p.Kill(true); } catch { }
+                throw new OperationCanceledException(ct);
+            }
+            if (!exited)
             {
                 try { p.Kill(true); } catch { }
                 return (-1, TimeoutText(exe, timeoutMs));
             }
             p.WaitForExit(); // erst jetzt sind beide Ausgaben vollständig
             return (p.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

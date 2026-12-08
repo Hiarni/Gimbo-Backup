@@ -112,6 +112,8 @@ public sealed partial class MainViewModel : ObservableObject
         Jobs.Add(vm);
         SaveJobs();
         ApplyWindowsTask(job);
+        // Auslöser der App (Echtzeit, Laufwerk, Leerlauf) gleich einrichten, nicht erst beim nächsten Start
+        Triggers?.Reset(job);
         OnPropertyChanged(nameof(HasJobs));
         ShowJob(vm);
         RefreshOverview();
@@ -238,6 +240,19 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool AnyRunning => Jobs.Any(j => j.IsBusy);
 
+    /// <summary>
+    /// Eine Wiederherstellung oder der Bau des Rettungssticks/Starteintrags läuft. Die dürfen weder Update noch Beenden oder
+    /// Neustart abbrechen (eine halb beschriebene Platte bzw. ein halb eingerichteter Stick wäre unbrauchbar).
+    /// </summary>
+    public bool ExclusiveWork => RestoreBusy || RescueBusy;
+
+    /// <summary>Text für den Hinweis, warum gerade nicht beendet oder aktualisiert wird.</summary>
+    public string ExclusiveWorkText => RestoreBusy
+        ? L.T("Eine Wiederherstellung läuft gerade. Bitte warten, bis sie fertig ist, oder sie auf der Seite „Wiederherstellen“ abbrechen.",
+              "A restore is running. Please wait until it has finished or cancel it on the “Restore” page.")
+        : L.T("Der Rettungsstick bzw. Starteintrag wird gerade eingerichtet. Bitte warten, bis das fertig ist.",
+              "The rescue stick or boot entry is being set up. Please wait until it has finished.");
+
     /// <summary>Ein automatisch gestarteter Lauf ist aktiv (kein Auto-Update dazwischen).</summary>
     public bool AutomaticRun => Jobs.Any(j => j.IsBusy && j.Trigger is not ("manual" or "tray" or "cli"));
 
@@ -264,6 +279,9 @@ public sealed partial class MainViewModel : ObservableObject
         if (ShuttingDown || j.IsBusy) return null;
         bool automatic = trigger is not ("manual" or "tray" or "cli");
         if (automatic && !j.Enabled) return null;
+        // Während einer Wiederherstellung startet nichts automatisch (die Zielplatte ist offline und halb beschrieben); der
+        // Termin bleibt fällig und wird danach nachgeholt
+        if (automatic && RestoreBusy) return null;
         j.Trigger = trigger;
         j.Cts = new CancellationTokenSource();
         var ct = j.Cts.Token;
@@ -341,6 +359,7 @@ public sealed partial class MainViewModel : ObservableObject
         };
 
         RunResult result;
+        bool beforeRan = false;
         try
         {
             string? before = await RunHookAsync(job.BeforeCommand, runLog, ct);
@@ -348,10 +367,8 @@ public sealed partial class MainViewModel : ObservableObject
                 result = RunResult.Failed(before);
             else
             {
+                beforeRan = true;
                 result = await Task.Run(() => Executor.RunAsync(job, context), CancellationToken.None);
-                string? after = await RunHookAsync(job.AfterCommand, runLog, CancellationToken.None);
-                if (after != null && result.Outcome == RunOutcome.Success)
-                    result = result with { Outcome = RunOutcome.Warning, Summary = result.Summary + " · " + after };
             }
         }
         catch (OperationCanceledException)
@@ -363,6 +380,16 @@ public sealed partial class MainViewModel : ObservableObject
             runLog.Error(ex.ToString());
             result = RunResult.Failed(ex.Message);
         }
+        // Der Befehl danach läuft auch nach Fehler oder Abbruch, sobald der Befehl davor gelungen ist: er startet z. B. einen
+        // Dienst wieder, den der Befehl davor angehalten hat
+        if (beforeRan && !string.IsNullOrWhiteSpace(job.AfterCommand))
+        {
+            string? after;
+            try { after = await RunHookAsync(job.AfterCommand, runLog, CancellationToken.None); }
+            catch (Exception ex) { after = ex.Message; }
+            if (after != null && result.Outcome == RunOutcome.Success)
+                result = result with { Outcome = RunOutcome.Warning, Summary = result.Summary + " · " + after };
+        }
         if (log is { Errors: > 0 } && result.Outcome == RunOutcome.Success)
             result = result with { Outcome = RunOutcome.Warning };
 
@@ -372,21 +399,32 @@ public sealed partial class MainViewModel : ObservableObject
         current.LastRun = start;
         current.LastOutcome = result.Outcome;
         current.LastSummary = result.Summary;
-        if (result.Outcome is RunOutcome.Success or RunOutcome.Warning) current.LastSuccess = start;
+        if (result.Outcome.IsOk()) current.LastSuccess = start;
         SaveJobs();
         var problems = log?.Problems.Take(10).ToList() ?? new List<string>();
-        try
+        // Echtzeit-Lauf ohne jede Änderung: weder Protokolldatei noch Verlaufseintrag (sonst entstünden täglich tausende, und die
+        // Echtzeit-Läufe verdrängten die Abbild-Sicherungen aus dem Verlauf)
+        bool quiet = trigger == "realtime" && result.Outcome == RunOutcome.Skipped && problems.Count == 0;
+        if (quiet && log?.Path is { } quietLog)
         {
-            AddHistory(new RunRecord
-            {
-                JobId = job.Id, JobName = job.Name, Kind = job.Kind, Start = start, Duration = DateTime.Now - start, Outcome = result.Outcome,
-                Trigger = trigger, BytesTotal = result.BytesTotal, BytesWritten = result.BytesWritten, Files = result.Files,
-                Summary = result.Summary, Problems = problems, LogFile = log?.Path, SnapshotId = result.SnapshotId,
-            });
+            log.Dispose();
+            try { File.Delete(quietLog); } catch { }
         }
-        catch
+        if (!quiet)
         {
-            // Verlauf ist nicht kritisch
+            try
+            {
+                AddHistory(new RunRecord
+                {
+                    JobId = job.Id, JobName = job.Name, Kind = job.Kind, Start = start, Duration = DateTime.Now - start, Outcome = result.Outcome,
+                    Trigger = trigger, BytesTotal = result.BytesTotal, BytesWritten = result.BytesWritten, Files = result.Files,
+                    Summary = result.Summary, Problems = problems, LogFile = log?.Path, SnapshotId = result.SnapshotId,
+                });
+            }
+            catch
+            {
+                // Verlauf ist nicht kritisch
+            }
         }
         j.State = JobState.Idle;
         j.Progress = 0;
@@ -402,7 +440,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
         log.Info(L.T("Befehl: ", "Command: ") + command);
-        var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /s /c \"" + command + "\"", 30 * 60 * 1000), ct);
+        // Abbrechen beendet auch einen hängenden Befehl (samt Unterprozessen), statt bis zu 30 Minuten zu warten
+        var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /s /c \"" + command + "\"", 30 * 60 * 1000, ct), CancellationToken.None);
         if (output.Trim().Length > 0) log.Info(output.Trim());
         if (code == 0) return null;
         string err = L.T($"Befehl endete mit Code {code}", $"Command ended with code {code}");

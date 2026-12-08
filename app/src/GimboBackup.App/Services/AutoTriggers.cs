@@ -2,6 +2,7 @@ using System.Windows.Threading;
 using GimboBackup.App.ViewModels;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Runs;
+using GimboBackup.Core.Settings;
 using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.Services;
@@ -61,7 +62,7 @@ public sealed class AutoTriggers : IDisposable
                 // der Windows-Aufgabe nach dem Programmstart eine Minute Vorrang lassen (sie meldet sich über die Befehlszeile)
                 if (now - _started < TimeSpan.FromMinutes(1)) continue;
                 if (s.NotOnBattery && _onBattery()) continue;
-                if (ScheduleMath.IsDue(s, now, last)) _ = _vm.RunJobAsync(j, "schedule");
+                if (ScheduleMath.IsDue(s, now, last, neverRan: job.LastRun <= job.Created)) _ = _vm.RunJobAsync(j, "schedule");
             }
             else if (s.Kind == TriggerKind.Idle)
             {
@@ -115,15 +116,25 @@ public sealed class AutoTriggers : IDisposable
         _watches.Clear();
     }
 
-    /// <summary>Beobachtet die Quellordner einer Echtzeit-Aufgabe und startet nach einer Ruhepause einen Abgleich der Änderungen.</summary>
+    /// <summary>
+    /// Beobachtet die Quellordner einer Echtzeit-Aufgabe und startet nach einer Ruhepause einen Abgleich der Änderungen. Schreibt
+    /// ein Programm ständig weiter, läuft der Abgleich spätestens nach einer Höchstwartezeit; fällt ein Ordner weg (USB abgezogen,
+    /// Netzwerk weg), wird er beobachtet, sobald er wieder da ist, und dann einmal alles verglichen.
+    /// </summary>
     private sealed class Watch : IDisposable
     {
         private readonly AutoTriggers _owner;
         private readonly Guid _id;
-        private readonly List<FileSystemWatcher> _watchers = new();
+
+        /// <summary>Beobachtete Wurzeln und ihr Beobachter (null: fehlt gerade oder fiel aus).</summary>
+        private readonly Dictionary<string, FileSystemWatcher?> _watchers = new(StringComparer.OrdinalIgnoreCase);
+
         private readonly DispatcherTimer _quiet;
         private readonly object _lock = new();
         private HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Filter der Aufgabe: Änderungen an ausgeschlossenen Dateien (Protokolle, Zwischenspeicher) lösen nichts aus.</summary>
+        private readonly GimboBackup.Core.Sync.SyncFilter _filter;
 
         /// <summary>Was der laufende Abgleich selbst schreibt (Pfad und Ordner darüber): keine Änderung des Benutzers.</summary>
         private readonly HashSet<string> _own = new(StringComparer.OrdinalIgnoreCase);
@@ -132,8 +143,8 @@ public sealed class AutoTriggers : IDisposable
         private bool _ownRunning;
         private DateTime _ownUntil;
 
-        /// <summary>Versionsordner der Aufgabe (vollständige Pfade); Änderungen darin lösen nichts aus.</summary>
-        private readonly List<string> _versionRoots = new();
+        /// <summary>Versionsordner der Aufgabe und Gimbos eigener Ordner (vollständige Pfade); Änderungen darin lösen nichts aus.</summary>
+        private readonly List<string> _ignoredRoots = new();
 
         /// <summary>Puffer übergelaufen oder Beobachter neu: alles vergleichen statt nur der gemeldeten Pfade.</summary>
         private bool _full = true;
@@ -144,74 +155,136 @@ public sealed class AutoTriggers : IDisposable
         /// <summary>Der Abgleich beim Start steht noch aus (der nimmt alle Änderungen mit).</summary>
         private bool _startRun = true;
 
+        /// <summary>Ruhepause nach der letzten Änderung und Höchstwartezeit ab der ersten noch offenen Änderung.</summary>
+        private TimeSpan _delay;
+        private TimeSpan MaxDelay => TimeSpan.FromTicks(Math.Max(_delay.Ticks * 10, TimeSpan.FromMinutes(5).Ticks));
+        private DateTime? _firstPending;
+
+        /// <summary>Nach einem Fehlschlag: nicht vor diesem Zeitpunkt erneut (neue Änderungen schieben die Wiederholung nicht auf).</summary>
+        private DateTime _retryAt;
+
+        /// <summary>Wiederholungen nach Läufen mit Warnungen (gesperrte Dateien): höchstens ein paar, sonst läuft es endlos.</summary>
+        private int _warnRetries;
+
+        private bool _disposed;
+
         public Watch(AutoTriggers owner, BackupJob job)
         {
             _owner = owner;
             _id = job.Id;
-            _quiet = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(2, job.Schedule.RealTimeDelaySeconds)) };
+            _delay = TimeSpan.FromSeconds(Math.Max(2, job.Schedule.RealTimeDelaySeconds));
+            _quiet = new DispatcherTimer { Interval = _delay };
             _quiet.Tick += (_, _) => Fire();
+            _filter = GimboBackup.Core.Sync.SyncFilter.Create(job.Sync.Filter);
+            // Protokolle, Stand und Aufgabenliste schreibt Gimbo selbst, auch wenn sie in einer beobachteten Quelle liegen
+            _ignoredRoots.Add(AppSettings.Folder.TrimEnd('\\'));
             // Quellen beobachten, bei Zwei-Wege auch die Ziele; gewechselte Laufwerksbuchstaben (USB) über die Volume-ID auflösen
-            var roots = new List<string>();
             bool twoWay = job.Sync.Mode == SyncMode.TwoWay;
             for (int i = 0; i < job.Sync.Pairs.Count; i++)
             {
                 var p = job.Sync.Pairs[i];
                 string src = JobPaths.Resolve(p.Source, p.SourceVolumeId), dst = JobPaths.Resolve(p.Target, p.TargetVolumeId);
-                roots.Add(src);
-                if (twoWay) roots.Add(dst);
+                _watchers.TryAdd(src.TrimEnd('\\'), null);
+                if (twoWay) _watchers.TryAdd(dst.TrimEnd('\\'), null);
                 // eigene Versionsordner (auch frei benannte) sind keine Änderungen des Benutzers
                 try
                 {
-                    _versionRoots.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(src, job.Sync.VersionFolder, i, job.Sync.Pairs.Count, twoWay, true).TrimEnd('\\'));
-                    _versionRoots.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(dst, job.Sync.VersionFolder, i, job.Sync.Pairs.Count, twoWay, false).TrimEnd('\\'));
+                    _ignoredRoots.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(src, job.Sync.VersionFolder, i, job.Sync.Pairs.Count, twoWay, true).TrimEnd('\\'));
+                    _ignoredRoots.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(dst, job.Sync.VersionFolder, i, job.Sync.Pairs.Count, twoWay, false).TrimEnd('\\'));
                 }
                 catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
                 {
                     // leerer oder ungültiger Ordner: dann gibt es dort auch keine Versionen
                 }
             }
-            foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                try
-                {
-                    if (!Directory.Exists(root)) continue;
-                    var w = new FileSystemWatcher(root)
-                    {
-                        IncludeSubdirectories = true,
-                        InternalBufferSize = 64 * 1024,
-                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
-                    };
-                    w.Changed += OnChange;
-                    w.Created += OnChange;
-                    w.Deleted += OnChange;
-                    w.Renamed += (s, e) =>
-                    {
-                        Add(e.OldFullPath);
-                        OnChange(s, e);
-                    };
-                    w.Error += (_, _) =>
-                    {
-                        lock (_lock) _full = true;
-                        Kick();
-                    };
-                    w.EnableRaisingEvents = true;
-                    _watchers.Add(w);
-                }
-                catch
-                {
-                    // Ordner nicht beobachtbar (z. B. Netzwerk ohne Rechte): dann bleibt der Abgleich beim nächsten Start
-                }
-            }
+            Connect(initial: true);
             // Beim Start einmal alles vergleichen (Änderungen, während Gimbo nicht lief), etwas verzögert
             _quiet.Interval = TimeSpan.FromSeconds(60);
             _quiet.Start();
         }
 
-        private bool Ignored(string path) => IsOwn(path) ||
+        /// <summary>Fehlende oder ausgefallene Beobachter anlegen, sobald ihr Ordner (wieder) da ist.</summary>
+        private void Connect(bool initial)
+        {
+            bool reconnected = false;
+            foreach (var root in _watchers.Keys.ToList())
+            {
+                if (_watchers[root] != null) continue;
+                try
+                {
+                    if (!Directory.Exists(root)) continue;
+                    var w = new FileSystemWatcher(root.Length == 2 ? root + "\\" : root)
+                    {
+                        IncludeSubdirectories = true,
+                        InternalBufferSize = 64 * 1024,
+                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                    };
+                    w.Changed += (_, e) => OnChange(root, e.FullPath);
+                    w.Created += (_, e) => OnChange(root, e.FullPath);
+                    w.Deleted += (_, e) => OnChange(root, e.FullPath);
+                    w.Renamed += (_, e) =>
+                    {
+                        Add(root, e.OldFullPath);
+                        OnChange(root, e.FullPath);
+                    };
+                    w.Error += (_, _) =>
+                    {
+                        // Puffer übergelaufen oder Ordner weg (Laufwerk abgezogen, Netzwerk getrennt): neu verbinden, alles vergleichen
+                        lock (_lock) _full = true;
+                        _quiet.Dispatcher.BeginInvoke(() =>
+                        {
+                            if (_disposed || !_watchers.TryGetValue(root, out var cur) || cur != w) return;
+                            w.Dispose();
+                            _watchers[root] = null;
+                            Connect(initial: false);
+                        });
+                        Kick();
+                    };
+                    w.EnableRaisingEvents = true;
+                    _watchers[root] = w;
+                    reconnected = true;
+                }
+                catch
+                {
+                    // Ordner nicht beobachtbar (z. B. Netzwerk ohne Rechte): beim nächsten Takt erneut versuchen
+                }
+            }
+            if (reconnected && !initial)
+            {
+                lock (_lock) _full = true;
+                Kick();
+            }
+        }
+
+        private bool Ignored(string root, string path) => IsOwn(path) ||
             path.Contains(@"\.gimbo-versionen", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".gimbo-tmp", StringComparison.OrdinalIgnoreCase)
             || path.Contains(@"\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
-            || _versionRoots.Any(v => path.StartsWith(v, StringComparison.OrdinalIgnoreCase) && (path.Length == v.Length || path[v.Length] == '\\'));
+            || _ignoredRoots.Any(v => path.StartsWith(v, StringComparison.OrdinalIgnoreCase) && (path.Length == v.Length || path[v.Length] == '\\'))
+            || Filtered(root, path);
+
+        /// <summary>Liegt der Pfad in einem ausgeschlossenen Ordner oder ist die Datei selbst ausgeschlossen? Im Zweifel nein.</summary>
+        private bool Filtered(string root, string path)
+        {
+            try
+            {
+                if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
+                var parts = path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 0) return false;
+                string parent = "";
+                for (int i = 0; i < parts.Length - 1; i++)
+                {
+                    if (_filter.ExcludedByName(parent, parts[i], true)) return true;
+                    parent = parent.Length == 0 ? parts[i] : parent + "\\" + parts[i];
+                }
+                bool isDir = Directory.Exists(path);
+                return _filter.ExcludedByName(parent, parts[^1], isDir);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         private bool IsOwn(string path)
         {
@@ -234,39 +307,55 @@ public sealed class AutoTriggers : IDisposable
             }
         }
 
-        private void Add(string path)
+        private void Add(string root, string path)
         {
-            if (Ignored(path)) return;
+            if (Ignored(root, path)) return;
             lock (_lock) _changed.Add(path);
         }
 
-        private void OnChange(object sender, FileSystemEventArgs e)
+        private void OnChange(string root, string path)
         {
-            if (Ignored(e.FullPath)) return;
-            Add(e.FullPath);
+            if (Ignored(root, path)) return;
+            lock (_lock) _changed.Add(path);
             Kick();
         }
 
+        /// <summary>
+        /// Neue Änderung: Ruhepause neu beginnen, aber höchstens bis zur Höchstwartezeit ab der ersten offenen Änderung
+        /// (sonst schöbe ein Programm, das alle paar Sekunden schreibt, den Abgleich ewig auf).
+        /// </summary>
         private void Kick() => _quiet.Dispatcher.BeginInvoke(() =>
         {
-            if (_startRun) return;
+            if (_disposed || _startRun) return;
+            var now = DateTime.UtcNow;
+            if (now < _retryAt) return; // Wiederholung nach einem Fehlschlag steht schon an und nimmt alles mit
+            _firstPending ??= now;
             _quiet.Stop();
+            if (now - _firstPending.Value >= MaxDelay)
+            {
+                Fire();
+                return;
+            }
+            _quiet.Interval = _delay;
             _quiet.Start();
         });
 
+        /// <summary>Alle 30 Sekunden: ausgefallene Beobachter neu verbinden, nach einem Lauf liegengebliebene Änderungen abgleichen.</summary>
         public void TickPending()
         {
+            if (_disposed) return;
+            Connect(initial: false);
             if (_pending) Fire();
         }
 
         private void Fire()
         {
             _quiet.Stop();
+            if (_disposed) return;
             _startRun = false;
             var job = _owner.Find(_id);
             if (job == null) return;
-            var delay = TimeSpan.FromSeconds(Math.Max(2, job.Job.Schedule.RealTimeDelaySeconds));
-            if (_quiet.Interval != delay) _quiet.Interval = delay;
+            _delay = TimeSpan.FromSeconds(Math.Max(2, job.Job.Schedule.RealTimeDelaySeconds));
             if (job.IsBusy)
             {
                 _pending = true;
@@ -281,6 +370,8 @@ public sealed class AutoTriggers : IDisposable
                 _changed = new(StringComparer.OrdinalIgnoreCase);
                 _full = false;
             }
+            _firstPending = null;
+            _retryAt = default;
             if (!full && paths.Count == 0 && !_pending) return;
             _pending = false;
             _ = RunAsync(job, full ? null : paths);
@@ -306,30 +397,46 @@ public sealed class AutoTriggers : IDisposable
                     _ownUntil = DateTime.UtcNow.AddSeconds(3);
                 }
             }
-            if (result is not { Outcome: RunOutcome.Success or RunOutcome.Warning })
+            if (_disposed) return; // Aufgabe inzwischen geändert oder entfernt: der neue Beobachter übernimmt
+            if (result == null || !result.Outcome.IsOk())
             {
                 // Lauf nicht gelungen oder gar nicht gestartet: die gemeldeten Änderungen wären sonst verloren. Beim nächsten
                 // Mal alles vergleichen, nach einem Fehler (z. B. Ziel nicht angeschlossen) frühestens in fünf Minuten
                 lock (_lock) _full = true;
-                if (result is { Outcome: RunOutcome.Failed })
-                {
-                    _quiet.Stop();
-                    _quiet.Interval = TimeSpan.FromMinutes(5);
-                    _quiet.Start();
-                }
+                if (result is { Outcome: RunOutcome.Failed }) RetryLater();
                 else if (result == null) _pending = true;
                 return;
             }
+            if (result.Outcome == RunOutcome.Warning && _warnRetries < 3)
+            {
+                // Einzelne Dateien gingen nicht (z. B. gerade gesperrt): später noch einmal alles vergleichen, sonst bliebe deren
+                // letzte Fassung liegen, bis zufällig wieder etwas geändert wird
+                _warnRetries++;
+                lock (_lock) _full = true;
+                RetryLater();
+                return;
+            }
+            if (result.Outcome != RunOutcome.Warning) _warnRetries = 0;
             // während des Laufs eingegangene Änderungen gleich hinterher
             bool more;
             lock (_lock) more = _changed.Count > 0 || _full;
             if (more) Kick();
         }
 
+        private void RetryLater()
+        {
+            if (_disposed) return;
+            _quiet.Stop();
+            _retryAt = DateTime.UtcNow.AddMinutes(5);
+            _quiet.Interval = TimeSpan.FromMinutes(5);
+            _quiet.Start();
+        }
+
         public void Dispose()
         {
+            _disposed = true;
             _quiet.Stop();
-            foreach (var w in _watchers) w.Dispose();
+            foreach (var w in _watchers.Values) w?.Dispose();
             _watchers.Clear();
         }
     }

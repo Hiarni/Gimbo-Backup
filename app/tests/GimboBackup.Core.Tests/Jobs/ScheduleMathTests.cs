@@ -53,4 +53,29 @@ public class ScheduleMathTests
         Assert.True(ScheduleMath.IsDue(s, At(7, 19, 59), lastRun, ScheduleMath.Slack));
         Assert.True(ScheduleMath.IsDue(s, At(7, 20, 1), lastRun));
     }
+
+    [Fact]
+    public void TaskCreatedShortlyBeforeItsTimeRunsTheSameDay()
+    {
+        // um 19:55 angelegt, „täglich 20:00“: der erste Lauf ist heute 20:00, nicht erst morgen
+        var s = new JobSchedule { Kind = TriggerKind.Daily, Time = "20:00", CatchUp = true };
+        var created = At(7, 19, 55);
+        Assert.True(ScheduleMath.IsDue(s, At(7, 20, 0), created, neverRan: true));
+        Assert.True(ScheduleMath.IsDue(s, At(7, 19, 59), created, ScheduleMath.Slack, neverRan: true));
+        // nach einem echten Lauf kurz vor dem Termin (Windows-Aufgabe zu früh) gilt der Spielraum weiter
+        Assert.False(ScheduleMath.IsDue(s, At(7, 20, 1), At(7, 19, 59)));
+    }
+
+    [Fact]
+    public void ChangeToWinterTimeDoesNotRunTwice()
+    {
+        // täglich 02:30, gelaufen um 02:30 Sommerzeit; nach der Umstellung ist es wieder 02:05: nicht noch einmal
+        var s = new JobSchedule { Kind = TriggerKind.Daily, Time = "02:30", CatchUp = true };
+        var lastRun = new DateTime(2026, 10, 25, 2, 30, 0);
+        Assert.False(ScheduleMath.IsDue(s, new DateTime(2026, 10, 25, 2, 5, 0), lastRun));
+        Assert.False(ScheduleMath.IsDue(s, new DateTime(2026, 10, 25, 2, 31, 0), lastRun));
+        Assert.False(ScheduleMath.MinGapPassed(new JobSchedule { MinHoursBetween = 4 }, new DateTime(2026, 10, 25, 2, 5, 0), lastRun));
+        // echte zurückgestellte Uhr (Tage): wieder fällig
+        Assert.True(ScheduleMath.IsDue(s, new DateTime(2026, 10, 20, 3, 0, 0), lastRun));
+    }
 }

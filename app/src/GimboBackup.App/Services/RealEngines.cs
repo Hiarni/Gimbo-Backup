@@ -61,7 +61,7 @@ internal static class JobPaths
     /// Ordner des Sicherungsspeichers einer Abbild-Aufgabe: „Ziel\Name der Aufgabe“. Eine Merkdatei mit der Aufgaben-Id hält ihn
     /// der Aufgabe zu; wurde die Aufgabe umbenannt, wird der alte Ordner gefunden und (wenn möglich) mit umbenannt.
     /// </summary>
-    public static string StoreFolder(BackupJob job, string target)
+    public static string StoreFolder(BackupJob job, string target, bool rename = true)
     {
         string wanted = Path.Combine(target, SafeName(job.Name));
         string id = job.Id.ToString("N");
@@ -77,7 +77,7 @@ internal static class JobPaths
                 foreach (var dir in Directory.EnumerateDirectories(target))
                 {
                     if (ReadMarker(dir) != id) continue;
-                    if (Directory.Exists(wanted)) return dir;
+                    if (Directory.Exists(wanted) || !rename) return dir;
                     try
                     {
                         Directory.Move(dir, wanted);
@@ -310,6 +310,14 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                                         $"The target drive is not connected ({root} is a different drive). If it was reformatted, open and save the task once."));
 
         string folder = JobPaths.StoreFolder(job, target);
+        // Die Verschlüsselung gehört dem vorhandenen Speicher; passt die Aufgabe nicht dazu (Datei von Hand geändert), nicht
+        // stillschweigend anders sichern als angezeigt
+        if (Repository.Exists(folder) && GimboBackup.Core.Rescue.StoreFinder.IsEncrypted(folder) != img.Encrypt)
+            return RunResult.Failed(img.Encrypt
+                ? L.T("Die vorhandenen Sicherungen dieser Aufgabe sind nicht verschlüsselt. Für verschlüsselte Sicherungen bitte ein neues Ziel wählen.",
+                      "The existing backups of this task are not encrypted. Please choose a new target for encrypted backups.")
+                : L.T("Die vorhandenen Sicherungen dieser Aufgabe sind verschlüsselt. Bitte „Verschlüsseln“ in der Aufgabe wieder einschalten.",
+                      "The existing backups of this task are encrypted. Please turn “Encrypt” back on in the task."));
         string? password = null;
         if (img.Encrypt)
         {

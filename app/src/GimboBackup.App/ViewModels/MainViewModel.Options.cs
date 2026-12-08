@@ -29,6 +29,18 @@ public sealed partial class MainViewModel
     /// </summary>
     [ObservableProperty] private int _settingsTab;
 
+    /// <summary>„Pause bei PC-Nutzung“: über das ViewModel, damit Einstellungsseite und Infobereich-Menü denselben Stand zeigen.</summary>
+    public bool PauseWhenUserActive
+    {
+        get => Settings.PauseWhenUserActive;
+        set
+        {
+            if (Settings.PauseWhenUserActive == value) return;
+            Settings.PauseWhenUserActive = value;
+            OnPropertyChanged();
+        }
+    }
+
     // ---------------- Zusammengefasste Auswahl (ein Feld statt mehrerer Schalter) ----------------
 
     /// <summary>Schonend arbeiten: 0 aus, 1 nur automatische Läufe, 2 alle Läufe.</summary>
