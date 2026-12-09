@@ -596,10 +596,7 @@ public partial class App
                 break;
             case Notifier.ActionReport:
                 if (path.Length > 0 && File.Exists(path))
-                {
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
-                    catch { ShowMainWindow(); _win?.ShowPage("reports"); }
-                }
+                    Views.ReportWindow.Show(path, _settings.ReportInApp);
                 else
                 {
                     ShowMainWindow();

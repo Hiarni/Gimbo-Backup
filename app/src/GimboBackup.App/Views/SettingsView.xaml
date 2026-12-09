@@ -114,8 +114,11 @@
                             <c:SettingCard Description="{l:T 'Kein Bericht, wenn schon alles aktuell war.', 'No report when everything was already up to date.'}" Header="{l:T 'Nur wenn sich etwas geändert hat', 'Only when something changed'}" IsEnabled="{Binding ReportAfterRun}" Sub="True">
                                 <ui:ToggleSwitch IsChecked="{Binding ReportOnlyChanges}" />
                             </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Nach einem von Hand gestarteten Lauf im Browser.', 'In the browser after a run you started by hand.'}" Header="{l:T 'Bericht gleich öffnen', 'Open the report right away'}" IsEnabled="{Binding ReportAfterRun}" Sub="True">
+                            <c:SettingCard Description="{l:T 'Nach einem von Hand gestarteten Lauf.', 'After a run you started by hand.'}" Header="{l:T 'Bericht gleich öffnen', 'Open the report right away'}" IsEnabled="{Binding ReportAfterRun}" Sub="True">
                                 <ui:ToggleSwitch IsChecked="{Binding ReportOpenManual}" />
+                            </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Eigenes Fenster mit Suche, Zoom, Drucken und PDF. Aus: im Standardbrowser.', 'Own window with search, zoom, print and PDF. Off: in the default browser.'}" Header="{l:T 'Berichte in Gimbo Backup öffnen', 'Open reports in Gimbo Backup'}" Help="{l:T 'Das Fenster nutzt die Edge-Anzeige von Windows (WebView2), die in Windows 11 schon dabei ist. Fehlt sie, öffnet sich der Bericht im Browser. Im Fenster gibt es außerdem „Im Browser öffnen“.', 'The window uses the Windows Edge view (WebView2), which comes with Windows 11. If it is missing, the report opens in the browser. The window also offers “Open in browser”.'}" Icon="WindowText20">
+                                <ui:ToggleSwitch IsChecked="{Binding ReportInApp}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{Binding ReportFolderDisplay}" Header="{l:T 'Speicherort', 'Location'}" Icon="Folder24">
                                 <StackPanel Orientation="Horizontal">

@@ -14,7 +14,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>GimboBackup</AssemblyName>
     <RootNamespace>GimboBackup.App</RootNamespace>
-    <Version>1.1.5</Version>
+    <Version>1.1.6</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Gimbo Backup</Product>
@@ -39,6 +39,8 @@
     <PackageReference Include="WPF-UI" Version="4.3.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <!-- Berichtsfenster: zeigt den HTML-Bericht mit der Edge-Engine von Windows (WebView2-Runtime ist in Windows 11 enthalten) -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
 
   <ItemGroup>

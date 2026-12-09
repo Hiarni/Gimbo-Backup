@@ -1,0 +1,96 @@
+<ui:FluentWindow
+    x:Class="GimboBackup.App.Views.ReportWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="clr-namespace:GimboBackup.App.Controls"
+    xmlns:l="clr-namespace:GimboBackup.App"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:wv="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+    Width="1180"
+    Height="860"
+    MinWidth="720"
+    MinHeight="480"
+    ExtendsContentIntoTitleBar="True"
+    ResizeMode="CanResize"
+    ShowInTaskbar="True"
+    TextOptions.TextFormattingMode="Display"
+    WindowBackdropType="Mica"
+    WindowCornerPreference="Round"
+    WindowStartupLocation="CenterScreen">
+    <!--
+        Bericht im eigenen Fenster: Kopf wie die übrigen Fenster (Symbol, Aufgabe, Art · Zeit · Ergebnis), rechts die Steuerung
+        (Suche mit Trefferzähler, Zoom, Drucken, PDF, Browser, Ordner), darunter der Bericht in WebView2. Hell/Dunkel folgt der App.
+    -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <ui:TitleBar x:Name="Bar" />
+
+        <!--  Kopf und Steuerung  -->
+        <Grid Grid.Row="1" Margin="20,0,20,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <DockPanel VerticalAlignment="Center">
+                <c:UiIconBadge x:Name="Badge" Margin="0,0,12,0" VerticalAlignment="Center" Size="40" Symbol="DocumentBulletList24" Tone="Accent" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="Head" Style="{StaticResource H2}" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Margin="0,2,0,0" Orientation="Horizontal">
+                        <c:UiChip x:Name="Outcome" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                        <TextBlock x:Name="Sub" VerticalAlignment="Center" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </StackPanel>
+            </DockPanel>
+
+            <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
+                <!--  Hinweis nach PDF (klickbar: öffnet die Datei)  -->
+                <ui:HyperlinkButton x:Name="Status" Margin="0,0,8,0" Padding="6,4" VerticalAlignment="Center" Click="OnStatus" Visibility="Collapsed" />
+
+                <!--  Suche  -->
+                <ui:TextBox
+                    x:Name="Search"
+                    Width="230"
+                    VerticalAlignment="Center"
+                    ClearButtonEnabled="True"
+                    Icon="{ui:SymbolIcon Search24}"
+                    KeyDown="OnSearchKey"
+                    PlaceholderText="{l:T 'Im Bericht suchen', 'Search report'}"
+                    TextChanged="OnSearchChanged"
+                    ToolTip="{l:T 'Suchen (Strg+F) · Enter: nächster, Umschalt+Enter: vorheriger Treffer', 'Search (Ctrl+F) · Enter: next, Shift+Enter: previous match'}" />
+                <TextBlock x:Name="Count" MinWidth="74" Margin="8,0,2,0" VerticalAlignment="Center" Style="{StaticResource Muted}" TextAlignment="Center" />
+                <ui:Button x:Name="BtnPrev" Padding="7" Appearance="Transparent" Click="OnPrev" Icon="{ui:SymbolIcon ChevronUp24}" IsEnabled="False" ToolTip="{l:T 'Vorheriger Treffer (Umschalt+F3)', 'Previous match (Shift+F3)'}" />
+                <ui:Button x:Name="BtnNext" Padding="7" Appearance="Transparent" Click="OnNext" Icon="{ui:SymbolIcon ChevronDown24}" IsEnabled="False" ToolTip="{l:T 'Nächster Treffer (F3)', 'Next match (F3)'}" />
+
+                <Border Width="1" Height="22" Margin="10,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+                <!--  Zoom  -->
+                <ui:Button Padding="7" Appearance="Transparent" Click="OnZoomOut" Icon="{ui:SymbolIcon ZoomOut24}" ToolTip="{l:T 'Verkleinern (Strg+Minus)', 'Zoom out (Ctrl+Minus)'}" />
+                <ui:Button x:Name="ZoomText" MinWidth="58" Padding="6,5" Appearance="Transparent" Click="OnZoomReset" Content="100 %" ToolTip="{l:T 'Originalgröße (Strg+0)', 'Actual size (Ctrl+0)'}" />
+                <ui:Button Padding="7" Appearance="Transparent" Click="OnZoomIn" Icon="{ui:SymbolIcon ZoomIn24}" ToolTip="{l:T 'Vergrößern (Strg+Plus)', 'Zoom in (Ctrl+Plus)'}" />
+
+                <Border Width="1" Height="22" Margin="10,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+                <!--  Ausgabe  -->
+                <ui:Button Margin="0,0,6,0" Click="OnPrint" Content="{l:T 'Drucken', 'Print'}" Icon="{ui:SymbolIcon Print24}" ToolTip="{l:T 'Mit Vorschau drucken (Strg+P)', 'Print with preview (Ctrl+P)'}" />
+                <ui:Button Margin="0,0,6,0" Click="OnPdf" Content="PDF" Icon="{ui:SymbolIcon DocumentPdf24}" ToolTip="{l:T 'Als PDF speichern (Strg+S)', 'Save as PDF (Ctrl+S)'}" />
+                <ui:Button Padding="7" Appearance="Transparent" Click="OnBrowser" Icon="{ui:SymbolIcon Open24}" ToolTip="{l:T 'Im Browser öffnen', 'Open in browser'}" />
+                <ui:Button Padding="7" Appearance="Transparent" Click="OnFolder" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="{l:T 'Im Ordner zeigen', 'Show in folder'}" />
+            </StackPanel>
+        </Grid>
+
+        <!--  Bericht  -->
+        <Border Grid.Row="2" Margin="12,0,12,12" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" ClipToBounds="True" CornerRadius="8">
+            <Grid>
+                <StackPanel x:Name="Loading" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <ui:ProgressRing IsIndeterminate="True" />
+                    <TextBlock x:Name="LoadingText" Margin="0,12,0,0" HorizontalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Bericht wird geladen …', 'Loading report …'}" />
+                </StackPanel>
+                <wv:WebView2 x:Name="Web" Visibility="Hidden" />
+            </Grid>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

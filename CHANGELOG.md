@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.6
+
+- Berichte im eigenen Fenster: Berichte öffnen sich jetzt in Gimbo Backup statt im Browser, im Design der App. Mit Suche samt Trefferzähler, Zoom, Drucken mit Vorschau, Speichern als PDF, „Im Browser öffnen“ und „Im Ordner zeigen“. Abschaltbar unter *Berichte* und *Einstellungen › Arbeitsweise* (dann wie bisher im Browser)
+
 ## 1.1.5
 
 - Pausieren und Fortsetzen: Ein automatischer Lauf, den die automatische Pause angehalten hat (PC in Benutzung, Vollbild, Akku), lässt sich jetzt von Hand fortsetzen und läuft dann bis zum Ende weiter. Bisher pausierte ihn die Automatik zwei Sekunden später wieder, etwa nachdem ein anderer Lauf seinen Bericht geöffnet hatte, und half nur Stoppen und neu Starten. Die Aufgabe zeigt jetzt „Pausiert (automatisch)“

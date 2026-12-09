@@ -105,7 +105,17 @@
                             <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Open24" Tone="Neutral" />
                             <StackPanel Margin="12,0,0,0">
                                 <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Gleich öffnen', 'Open right away'}" TextWrapping="Wrap" />
-                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Nach einem von Hand gestarteten Lauf im Browser.', 'In the browser after a run you started by hand.'}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Nach einem von Hand gestarteten Lauf.', 'After a run you started by hand.'}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Margin="0,0,0,8" Style="{StaticResource Card}">
+                        <DockPanel>
+                            <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportInApp}" />
+                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="WindowText20" Tone="Neutral" />
+                            <StackPanel Margin="12,0,0,0">
+                                <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'In Gimbo Backup öffnen', 'Open in Gimbo Backup'}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Eigenes Fenster mit Suche, Zoom, Drucken und PDF. Aus: im Browser.', 'Own window with search, zoom, print and PDF. Off: in the browser.'}" TextWrapping="Wrap" />
                             </StackPanel>
                         </DockPanel>
                     </Border>

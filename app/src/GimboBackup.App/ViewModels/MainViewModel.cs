@@ -440,7 +440,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     reportFile = file;
                     record = record with { ReportFile = file };
-                    if (Settings.ReportOpenManual && trigger is "manual" or "tray" && !Demo) OpenPath(file);
+                    if (Settings.ReportOpenManual && trigger is "manual" or "tray" && !Demo) ShowReport(file);
                 }
             }
             try

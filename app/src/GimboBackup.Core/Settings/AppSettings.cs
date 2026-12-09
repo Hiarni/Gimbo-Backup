@@ -89,8 +89,11 @@ public sealed class AppSettings
     /// <summary>Nur wenn der Lauf etwas geändert hat oder Probleme hatte (keine Berichte für „alles aktuell“).</summary>
     public bool ReportOnlyChanges { get; set; } = true;
 
-    /// <summary>Bericht nach einem von Hand gestarteten Lauf gleich im Browser öffnen.</summary>
+    /// <summary>Bericht nach einem von Hand gestarteten Lauf gleich öffnen.</summary>
     public bool ReportOpenManual { get; set; }
+
+    /// <summary>Berichte im eigenen Fenster von Gimbo Backup öffnen (Suche, Zoom, Drucken, PDF); aus: im Standardbrowser.</summary>
+    public bool ReportInApp { get; set; } = true;
 
     /// <summary>Ordner für Berichte; leer = Dokumente\Gimbo Backup\Berichte.</summary>
     public string? ReportFolder { get; set; }

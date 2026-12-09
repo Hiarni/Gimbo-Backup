@@ -101,6 +101,16 @@ public sealed partial class MainViewModel
         set { Settings.ReportOpenManual = value; Settings.Save(); OnPropertyChanged(); }
     }
 
+    /// <summary>Berichte im eigenen Fenster statt im Browser öffnen.</summary>
+    public bool ReportInApp
+    {
+        get => Settings.ReportInApp;
+        set { Settings.ReportInApp = value; Settings.Save(); OnPropertyChanged(); }
+    }
+
+    /// <summary>Bericht zeigen, wie in den Optionen gewählt (eigenes Fenster oder Browser).</summary>
+    private void ShowReport(string path) => Views.ReportWindow.Show(path, Settings.ReportInApp);
+
     // ---------------- Ausnahmen ----------------
 
     public bool IgnoreInUse
@@ -244,7 +254,7 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void OpenReport(ReportRow? row)
     {
-        if (row != null) OpenPath(row.File.Path);
+        if (row != null) ShowReport(row.File.Path);
     }
 
     [RelayCommand]
@@ -329,7 +339,7 @@ public sealed partial class MainViewModel
                 : L.T("Der Bericht zu diesem Lauf ist nicht mehr da (gelöscht oder verschoben).", "The report for this run is gone (deleted or moved)."));
             return;
         }
-        OpenPath(f);
+        ShowReport(f);
     }
 
     private static void OpenPath(string path)

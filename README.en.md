@@ -43,7 +43,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Automation** | Daily, weekly, monthly, every few hours, at sign-in, when idle, in real time or as soon as the target is connected. Through Windows Task Scheduler without an administrator prompt, missed runs are caught up |
 | **Gentle** | Automatic runs at low priority, pause on battery, in full screen or while someone is using the PC, several tasks at once or one after another, then sleep or shut down if you like |
 | **Run panel** | Shows step by step what a run is doing: which file is being copied, replaced, moved or deleted and where to, colour-coded by kind, plus what is left (changes per kind, amount of data, time). In Overview, Tasks and the notification area |
-| **Reports** | After every run a clear page: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder, permanently). For images: drives, sizes, newly stored data, verification and snapshot. Available under *Reports* and in the history, can be turned off |
+| **Reports** | After every run a clear page: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder, permanently). For images: drives, sizes, newly stored data, verification and snapshot. Available under *Reports* and in the history, can be turned off. Opens in its own window with search, zoom, print and PDF (or in the browser if you prefer) |
 | **Exceptions** | Files in use, access denied, changes during the run, unreadable folders and a missing shadow copy can be set not to count as errors and not to lower “healthy”. The report lists them separately |
 | **Notifications** | Windows notifications, reminders for overdue backups, optionally to your phone. History of all runs with log |
 | **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), command line |
@@ -75,6 +75,10 @@ One stick is enough for several PCs: the rescue shows for each backup which PC i
 <tr>
 <td width="50%"><img src="docs/screenshots/en/einstellungen.png" alt="Settings"><br><sub><b>Settings</b></sub></td>
 <td width="50%"><img src="docs/screenshots/en/uebersicht-hell.png" alt="Light theme"><br><sub><b>Light theme</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/bericht-fenster.png" alt="Report in its own window"><br><sub><b>Report in its own window · search, zoom, print, PDF</b></sub></td>
+<td width="50%"></td>
 </tr>
 </table>
 

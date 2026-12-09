@@ -102,7 +102,26 @@ internal static class Screenshots
             App.Save(win, F("berichte.png"));
             // ein Bericht zum Ansehen (für die README als Bild aus dem Browser)
             if (vm.Reports.FirstOrDefault(r => r.File.Kind == Core.Automation.ReportKind.Sync) is { } sample)
+            {
                 File.Copy(sample.File.Path, F("bericht-beispiel.html"), overwrite: true);
+                // der Bericht im eigenen Fenster (mit Suche), sofern WebView2 da ist
+                if (Views.ReportWindow.Available)
+                {
+                    try
+                    {
+                        // höchstens 40 s: zeichnet WebView2 auf einem Bau-Server nicht, fehlt nur dieses Bild
+                        var rep = Offscreen(Views.ReportWindow.ForScreenshot(sample.File.Path));
+                        async Task Take()
+                        {
+                            await rep.SearchForScreenshotAsync("galerie");
+                            await rep.SaveScreenshotAsync(F("bericht-fenster.png"));
+                        }
+                        await Task.WhenAny(Take(), Task.Delay(40000));
+                        rep.Close();
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                }
+            }
             win.ShowPage("settings");
             string[] tabs = ["einstellungen", "einstellungen-laeufe", "einstellungen-hinweise", "einstellungen-info"];
             for (int t = 0; t < tabs.Length; t++)
