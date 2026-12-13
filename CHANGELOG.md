@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.7
+
+- Berichte liegen jetzt neben Einstellungen, Verlauf und Protokollen unter `%APPDATA%\GimboBackup\reports` statt in *Dokumente*. Vorhandene Berichte ziehen beim ersten Öffnen der Seite *Berichte* von selbst um, die Links im Verlauf funktionieren weiter. Ein selbst gewählter Ordner bleibt, wie er ist
+
 ## 1.1.6
 
 - Berichte im eigenen Fenster: Berichte öffnen sich jetzt in Gimbo Backup statt im Browser, im Design der App. Mit Suche samt Trefferzähler, Zoom, Drucken mit Vorschau, Speichern als PDF, „Im Browser öffnen“ und „Im Ordner zeigen“. Abschaltbar unter *Berichte* und *Einstellungen › Arbeitsweise* (dann wie bisher im Browser)

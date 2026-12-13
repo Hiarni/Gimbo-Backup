@@ -23,19 +23,58 @@ public static class ReportWriter
     /// <summary>Gruppen mit mehr Zeilen beginnen zugeklappt.</summary>
     private const int OpenUpTo = 200;
 
-    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Gimbo Backup", L.T("Berichte", "Reports"));
+    /// <summary>Neben Einstellungen, Verlauf und Protokollen (%APPDATA%\GimboBackup), nicht mehr in „Dokumente“ (bis 1.1.6).</summary>
+    public static string DefaultFolder => Path.Combine(AppSettings.Folder, "reports");
+
+    /// <summary>Früherer Standardordner unter „Dokumente“; je nach Sprache „Berichte“ oder „Reports“.</summary>
+    public static string OldDocumentsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Gimbo Backup");
+
+    /// <summary>
+    /// Berichte aus dem früheren Standardordner in den neuen holen und die leeren alten Ordner entfernen.
+    /// Was schon da ist oder sich nicht verschieben lässt, bleibt liegen; gibt die Zahl der verschobenen Berichte zurück.
+    /// </summary>
+    public static int MoveOldReports(string oldRoot, string target)
+    {
+        int moved = 0;
+        foreach (var old in new[] { Path.Combine(oldRoot, "Berichte"), Path.Combine(oldRoot, "Reports") })
+        {
+            if (!Directory.Exists(old)) continue;
+            Directory.CreateDirectory(target);
+            foreach (var f in Directory.GetFiles(old, "*.html"))
+            {
+                string to = Path.Combine(target, Path.GetFileName(f));
+                if (File.Exists(to)) continue;
+                try { File.Move(f, to); moved++; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            if (!Directory.EnumerateFileSystemEntries(old).Any()) Directory.Delete(old);
+        }
+        if (Directory.Exists(oldRoot) && !Directory.EnumerateFileSystemEntries(oldRoot).Any()) Directory.Delete(oldRoot);
+        return moved;
+    }
+
+    /// <summary>Bericht eines Laufs finden: am gespeicherten Ort oder, nach dem Umzug aus „Dokumente“, im Standardordner.</summary>
+    public static string? Locate(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || File.Exists(path)) return path;
+        string moved = Path.Combine(DefaultFolder, Path.GetFileName(path));
+        return File.Exists(moved) ? moved : null;
+    }
 
     /// <summary>Nur für Screenshots: Berichte woanders ablegen, ohne die Anzeige des Ordners zu ändern.</summary>
     public static string? FolderOverride { get; set; }
 
-    /// <summary>Berichtsordner laut Einstellung (leer = Standard unter Dokumente).</summary>
+    /// <summary>Berichtsordner laut Einstellung (leer = Standard unter %APPDATA%).</summary>
     public static string FolderFor(AppSettings s) => FolderOverride ?? ConfiguredFolder(s);
 
     public static string ConfiguredFolder(AppSettings s) => string.IsNullOrWhiteSpace(s.ReportFolder) ? DefaultFolder : s.ReportFolder!;
 
-    /// <summary>Ordner zum Anzeigen: unter „Dokumente“ ohne den Benutzerpfad davor.</summary>
+    /// <summary>Ordner zum Anzeigen: unter %APPDATA% oder „Dokumente“ ohne den Benutzerpfad davor.</summary>
     public static string Friendly(string folder)
     {
+        string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData).TrimEnd('\\');
+        if (roaming.Length > 0 && folder.StartsWith(roaming + "\\", StringComparison.OrdinalIgnoreCase))
+            return "%APPDATA%" + folder[roaming.Length..];
         string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments).TrimEnd('\\');
         if (docs.Length > 0 && folder.StartsWith(docs + "\\", StringComparison.OrdinalIgnoreCase))
             return L.T("Dokumente", "Documents") + folder[docs.Length..];

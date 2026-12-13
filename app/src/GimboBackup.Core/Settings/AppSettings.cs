@@ -95,7 +95,7 @@ public sealed class AppSettings
     /// <summary>Berichte im eigenen Fenster von Gimbo Backup öffnen (Suche, Zoom, Drucken, PDF); aus: im Standardbrowser.</summary>
     public bool ReportInApp { get; set; } = true;
 
-    /// <summary>Ordner für Berichte; leer = Dokumente\Gimbo Backup\Berichte.</summary>
+    /// <summary>Ordner für Berichte; leer = %APPDATA%\GimboBackup\reports (bis 1.1.6: Dokumente\Gimbo Backup\Berichte).</summary>
     public string? ReportFolder { get; set; }
 
     /// <summary>Berichte nach so vielen Tagen von selbst löschen (0 = nie).</summary>

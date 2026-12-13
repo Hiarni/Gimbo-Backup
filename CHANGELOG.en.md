@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.7
+
+- Reports now live next to settings, history and logs under `%APPDATA%\GimboBackup\reports` instead of *Documents*. Existing reports move over on their own the first time you open the *Reports* page, and the links in the history keep working. A folder you chose yourself stays as it is
+
 ## 1.1.6
 
 - Reports in their own window: reports now open in Gimbo Backup instead of the browser, in the app's theme. With search and match counter, zoom, print with preview, save as PDF, “Open in browser” and “Show in folder”. Can be turned off under *Reports* and *Settings › Operation* (then in the browser as before)

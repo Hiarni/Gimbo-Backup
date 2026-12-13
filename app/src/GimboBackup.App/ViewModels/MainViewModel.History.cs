@@ -59,7 +59,7 @@ public sealed class HistoryRow(RunRecord r)
 
     public bool HasLog => Record.LogFile is { } f && File.Exists(f);
 
-    public bool HasReport => Record.ReportFile is { } f && File.Exists(f);
+    public bool HasReport => ReportWriter.Locate(Record.ReportFile) != null;
 }
 
 /// <summary>Verlauf aller Läufe mit Filtern.</summary>

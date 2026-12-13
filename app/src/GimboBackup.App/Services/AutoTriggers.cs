@@ -176,7 +176,7 @@ public sealed class AutoTriggers : IDisposable
             _quiet = new DispatcherTimer { Interval = _delay };
             _quiet.Tick += (_, _) => Fire();
             _filter = GimboBackup.Core.Sync.SyncFilter.Create(job.Sync.Filter);
-            // Protokolle, Stand und Aufgabenliste schreibt Gimbo selbst, auch wenn sie in einer beobachteten Quelle liegen
+            // Protokolle, Stand, Berichte und Aufgabenliste schreibt Gimbo selbst, auch wenn sie in einer beobachteten Quelle liegen
             _ignoredRoots.Add(AppSettings.Folder.TrimEnd('\\'));
             // Quellen beobachten, bei Zwei-Wege auch die Ziele; gewechselte Laufwerksbuchstaben (USB) über die Volume-ID auflösen
             bool twoWay = job.Sync.Mode == SyncMode.TwoWay;

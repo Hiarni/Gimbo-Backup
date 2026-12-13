@@ -177,8 +177,16 @@ public sealed partial class MainViewModel
 
     private List<ReportRow> _allReports = new();
 
+    private bool _oldReportsMoved;
+
     public void LoadReports()
     {
+        if (!_oldReportsMoved && !Demo && ReportFolderIsDefault)
+        {
+            _oldReportsMoved = true;
+            try { ReportWriter.MoveOldReports(ReportWriter.OldDocumentsFolder, ReportWriter.DefaultFolder); }
+            catch (Exception ex) { Debug.WriteLine(ex); }
+        }
         List<ReportFile> files;
         try { files = ReportFiles.List(ReportFolder); }
         catch (Exception ex)
@@ -332,7 +340,7 @@ public sealed partial class MainViewModel
     private void OpenRunReport(HistoryRow? row)
     {
         row ??= SelectedRun;
-        if (row?.Record.ReportFile is not { } f || !File.Exists(f))
+        if (ReportWriter.Locate(row?.Record.ReportFile) is not { } f)
         {
             Dialog.Info(row?.Record.ReportFile == null
                 ? L.T("Zu diesem Lauf wurde kein Bericht gespeichert.", "No report was saved for this run.")
