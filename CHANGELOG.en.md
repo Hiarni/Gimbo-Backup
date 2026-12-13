@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.8
+
+- Back up settings: under *Settings › Updates and about*, all settings and tasks can be backed up to a ZIP file and restored, for example for a new PC or after reinstalling. The file is checked before it is applied, and the previous settings are kept as `.bak` in the data folder. Saved passwords of encrypted tasks only work on the same PC with the same user; otherwise Gimbo asks for them at the next run
+
 ## 1.1.7
 
 - Reports now live next to settings, history and logs under `%APPDATA%\GimboBackup\reports` instead of *Documents*. Existing reports move over on their own the first time you open the *Reports* page, and the links in the history keep working. A folder you chose yourself stays as it is

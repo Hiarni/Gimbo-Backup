@@ -12,6 +12,10 @@
 
 </div>
 
+## 1.1.8
+
+- Einstellungen sichern: Unter *Einstellungen › Updates und Info* lassen sich alle Einstellungen und Aufgaben in einer ZIP-Datei sichern und wiederherstellen, etwa für einen neuen PC oder nach einer Neuinstallation. Die Datei wird vor dem Einspielen geprüft, die bisherigen Einstellungen bleiben als `.bak` im Datenordner. Gespeicherte Kennwörter verschlüsselter Aufgaben gelten nur am selben PC mit demselben Benutzer, sonst fragt Gimbo beim nächsten Lauf danach
+
 ## 1.1.7
 
 - Berichte liegen jetzt neben Einstellungen, Verlauf und Protokollen unter `%APPDATA%\GimboBackup\reports` statt in *Dokumente*. Vorhandene Berichte ziehen beim ersten Öffnen der Seite *Berichte* von selbst um, die Links im Verlauf funktionieren weiter. Ein selbst gewählter Ordner bleibt, wie er ist

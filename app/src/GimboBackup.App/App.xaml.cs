@@ -122,6 +122,8 @@ public partial class App
             }
             SingleInstance.DropStaleCommands();
             _single.PublishOwner();
+            // erst jetzt: das alte Programm hat beim Beenden schon gespeichert und würde die eingespielten Dateien sonst überschreiben
+            _configImported = ConfigBackup.ApplyPending();
             // Neustart: das alte Programm kann beim Beenden noch gespeichert haben, also frisch lesen
             LoadSettings(lang);
         }
@@ -316,8 +318,18 @@ public partial class App
     }
 
     /// <summary>Die Einstellungsdatei war unlesbar: einmal sagen, dass sie zurückgesetzt oder aus der Sicherung geholt wurde.</summary>
+    private bool? _configImported;
+
     private void WarnBrokenSettings()
     {
+        if (_configImported == true)
+            ShowNotice(new Notice(NoticeKind.Done, L.T("Einstellungen wiederhergestellt", "Settings restored"),
+                L.T("Einstellungen und Aufgaben stammen jetzt aus der Sicherung. Die vorigen liegen als .bak im Datenordner.",
+                    "Settings and tasks now come from the backup. The previous ones are kept as .bak in the data folder.")));
+        else if (_configImported == false)
+            ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen wiederherstellen", "Restore settings"),
+                L.T("Die Sicherung ließ sich nicht einspielen. Die bisherigen Einstellungen bleiben.",
+                    "The backup could not be applied. The previous settings are kept.")));
         string? text = null;
         if (_settings.RestoredFromBackup)
             text = L.T("Die Einstellungen waren unlesbar und wurden aus der Sicherung geholt.", "The settings were unreadable and were restored from the backup.");

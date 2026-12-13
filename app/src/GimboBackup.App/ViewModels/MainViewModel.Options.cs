@@ -226,6 +226,54 @@ public sealed partial class MainViewModel
         }
     }
 
+    [RelayCommand]
+    private void ExportConfig()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = L.T("Einstellungen sichern", "Back up settings"),
+            Filter = L.T("ZIP-Datei (*.zip)|*.zip", "ZIP file (*.zip)|*.zip"),
+            FileName = $"Gimbo Backup {L.T("Einstellungen", "settings")} {Environment.MachineName} {DateTime.Now:yyyy-MM-dd}.zip",
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            Settings.Save();
+            SaveJobs();
+            ConfigBackup.Export(dlg.FileName);
+            Dialog.Info(L.T("Einstellungen und Aufgaben sind gesichert:\n", "Settings and tasks have been backed up:\n") + dlg.FileName, DialogKind.Info);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Info(ex.Message, DialogKind.Warning);
+        }
+    }
+
+    [RelayCommand]
+    private void ImportConfig()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = L.T("Einstellungen wiederherstellen", "Restore settings"),
+            Filter = L.T("ZIP-Datei (*.zip)|*.zip", "ZIP file (*.zip)|*.zip"),
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            ConfigBackup.Read(dlg.FileName);
+            if (!Dialog.Ask(L.T("Die jetzigen Einstellungen und Aufgaben werden durch die aus der Datei ersetzt. Gimbo Backup startet dafür neu.\n\nGespeicherte Kennwörter verschlüsselter Aufgaben gelten nur am selben PC mit demselben Benutzer, sonst fragt Gimbo beim nächsten Lauf danach.",
+                                "The current settings and tasks are replaced by those from the file. Gimbo Backup restarts for this.\n\nSaved passwords of encrypted tasks only work on the same PC with the same user; otherwise Gimbo asks for them at the next run."),
+                                DialogKind.Question, defaultNo: true))
+                return;
+            File.Copy(dlg.FileName, ConfigBackup.PendingPath, true);
+            RestartApp?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Dialog.Info(ex.Message, DialogKind.Warning);
+        }
+    }
+
     // ---------------- Hinweise ----------------
 
     [RelayCommand]

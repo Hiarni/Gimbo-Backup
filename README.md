@@ -46,7 +46,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Berichte** | Nach jedem Lauf eine übersichtliche Seite: was neu, ersetzt, verschoben oder umbenannt (von → nach) und gelöscht wurde und wohin die alte Fassung ging (Papierkorb, Versionsordner, endgültig). Bei Abbildern Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Stand. Abrufbar unter *Berichte* und im Verlauf, abschaltbar. Öffnet sich in einem eigenen Fenster mit Suche, Zoom, Drucken und PDF (oder auf Wunsch im Browser) |
 | **Ausnahmen** | Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie zählen auf Wunsch nicht als Fehler und senken „in Ordnung“ nicht. Im Bericht stehen sie gesondert |
 | **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
-| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Befehlszeile |
+| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen, Befehlszeile |
 
 **Rettung bereitlegen:** Unter *Rettung* einmal einen USB-Stick einrichten (ab 1 GB) oder den Starteintrag einschalten. Im Notfall
 den PC davon starten (Bootmenü, meist F12, F11 oder F8), Sicherung und Stand wählen, Zielplatte bestätigen, fertig. Die Rettung baut

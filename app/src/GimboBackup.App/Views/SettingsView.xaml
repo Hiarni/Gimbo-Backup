@@ -244,6 +244,12 @@
                                     <ui:Button Command="{Binding OpenDataFolderCommand}" Content="{l:T 'Datenordner', 'Data folder'}" />
                                 </StackPanel>
                             </c:SettingCard>
+                            <c:SettingCard Description="{l:T 'Alle Einstellungen und Aufgaben in einer Datei, etwa für einen neuen PC.', 'All settings and tasks in one file, e.g. for a new PC.'}" Header="{l:T 'Einstellungen sichern', 'Back up settings'}" Icon="ArchiveArrowBack24">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:Button Margin="0,0,8,0" Command="{Binding ExportConfigCommand}" Content="{l:T 'Sichern …', 'Back up …'}" />
+                                    <ui:Button Command="{Binding ImportConfigCommand}" Content="{l:T 'Wiederherstellen …', 'Restore …'}" />
+                                </StackPanel>
+                            </c:SettingCard>
                             <c:SettingCard Header="{l:T 'Befehlszeile', 'Command line'}" Icon="WindowConsole20" Wide="True">
                                 <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding CommandLineText}" TextWrapping="Wrap" />
                             </c:SettingCard>

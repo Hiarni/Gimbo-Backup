@@ -46,7 +46,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Reports** | After every run a clear page: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder, permanently). For images: drives, sizes, newly stored data, verification and snapshot. Available under *Reports* and in the history, can be turned off. Opens in its own window with search, zoom, print and PDF (or in the browser if you prefer) |
 | **Exceptions** | Files in use, access denied, changes during the run, unreadable folders and a missing shadow copy can be set not to count as errors and not to lower “healthy”. The report lists them separately |
 | **Notifications** | Windows notifications, reminders for overdue backups, optionally to your phone. History of all runs with log |
-| **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), command line |
+| **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), back up and restore settings and tasks in one file, command line |
 
 **Prepare the rescue:** Under *Rescue*, set up a USB stick once (from 1 GB) or turn on the boot entry. In an emergency, boot the PC
 from it (boot menu, usually F12, F11 or F8), choose backup and restore point, confirm the target disk, done. The rescue is built on
