@@ -187,7 +187,12 @@ public partial class App
         _vm.ApplyStartOptions = ApplyStartOptions;
         _vm.CheckUpdate = CheckUpdateAsync;
         _vm.InstallUpdate = InstallUpdateAsync;
-        _vm.RestartApp = () => _ = RestartAsync([]);
+        _vm.RestartApp = async () =>
+        {
+            // kein Neustart (abgelehnt oder gesperrt): eine bereitgelegte Wiederherstellung nicht Tage später still einspielen
+            if (!await RestartAsync([]))
+                try { File.Delete(ConfigBackup.PendingPath); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        };
         _vm.EditDialog = EditJob;
         _vm.RestoreDialog = ChooseRestoreTarget;
         // Rückfragen der Engines kommen aus Arbeits-Threads: im UI-Thread mit sichtbarem Fenster stellen

@@ -307,8 +307,8 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             string text = empty != null
                 ? L.T($"Die Quelle {empty.Source.Root} ist leer.\n\nIm Ziel würde dadurch alles gelöscht. Ist die Quelle wirklich leer und soll der Abgleich trotzdem laufen?",
                       $"The source {empty.Source.Root} is empty.\n\nThis would delete everything in the target. Is the source really empty and should the sync run anyway?")
-                : L.T($"{Fmt.Number(plan.Totals.Deletes)} Dateien würden gelöscht ({Fmt.Percent(plan.DeletePercent / 100)} des Ziels).\n\nDas ist mehr als die eingestellte Grenze von {s.MaxDeletePercent} %. Trotzdem abgleichen?",
-                      $"{Fmt.Number(plan.Totals.Deletes)} files would be deleted ({Fmt.Percent(plan.DeletePercent / 100)} of the target).\n\nThat is more than the set limit of {s.MaxDeletePercent} %. Sync anyway?");
+                : L.T($"{Fmt.Percent(plan.DeletePercent / 100)} des Ziels würden gelöscht oder endgültig überschrieben.\n\nDas ist mehr als die eingestellte Grenze von {s.MaxDeletePercent} %. Trotzdem abgleichen?",
+                      $"{Fmt.Percent(plan.DeletePercent / 100)} of the target would be deleted or permanently overwritten.\n\nThat is more than the set limit of {s.MaxDeletePercent} %. Sync anyway?");
             confirmed = await ask(job, text);
             if (!confirmed)
             {

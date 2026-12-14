@@ -157,11 +157,21 @@ public sealed class SyncEngine
         {
             if (SyncPaths.TryGetRelative(src, vr, out string r1) && r1.Length > 0) exSrc.Add(r1);
             if (SyncPaths.TryGetRelative(dst, vr, out string r2) && r2.Length > 0) exDst.Add(r2);
+            // gleichnamiger Ordner auf der Gegenseite: er würde in den Versionsordner kopiert (und dort aufgeräumt) oder fehlte still
+            foreach (var (rel, other) in new[] { (r1, dst), (r2, src) })
+            {
+                if (rel is not { Length: > 0 }) continue;
+                string twin = Path.Combine(other, rel);
+                if (!versionRoots.Contains(twin, StringComparer.OrdinalIgnoreCase) && Directory.Exists(twin))
+                    return Invalid(pairIndex, s.Mode, src, dst, L.T($"Der Versionsordner „{rel}“ heißt wie ein Ordner in {other}. Bitte den Versionsordner anders benennen.",
+                                                                    $"The version folder “{rel}” has the same name as a folder in {other}. Please give the version folder another name."));
+            }
         }
 
-        // Ordner anderer Paare: derselbe Zielordner (bei Zwei-Wege jede Seite) ist ein Fehler, darin liegende werden ausgenommen –
-        // sonst löschte Spiegeln dieses Paars bei jedem Lauf, was das andere Paar dort ablegt (oder dessen Originale)
-        var written = twoWay ? new[] { (dst, exDst), (src, exSrc) } : new[] { (dst, exDst) };
+        // Ordner anderer Paare im eigenen Zielordner (bei Zwei-Wege jede Seite): ablehnen, sonst löschte Spiegeln dieses Paars bei
+        // jedem Lauf, was das andere Paar dort ablegt (oder dessen Originale); Ausnehmen ließe beide Paare hin und her kopieren.
+        // Einweg-Kette (Ziel dieses Paars = Quelle eines anderen) bleibt erlaubt
+        var written = twoWay ? new[] { dst, src } : new[] { dst };
         for (int j = 0; j < pairCount; j++)
         {
             if (j == pairIndex) continue;
@@ -169,11 +179,13 @@ public sealed class SyncEngine
             foreach (var (other, mustDiffer) in new[] { (TryResolve(o.Target, o.TargetVolumeId), true), (TryResolve(o.Source, o.SourceVolumeId), twoWay) })
             {
                 if (other == null) continue;
-                foreach (var (root, ex) in written)
+                foreach (var root in written)
                 {
                     if (!SyncPaths.TryGetRelativeResolved(root, other, out string rel)) continue;
-                    if (rel.Length > 0) ex.Add(rel);
-                    else if (mustDiffer)
+                    if (rel.Length > 0)
+                        return Invalid(pairIndex, s.Mode, src, dst, L.T($"Ein Ordner von Paar {j + 1} liegt in {root}. Die Ordner der Paare dürfen nicht ineinander liegen.",
+                                                                        $"A folder of pair {j + 1} is inside {root}. The folders of the pairs must not be inside each other."));
+                    if (mustDiffer)
                         return Invalid(pairIndex, s.Mode, src, dst, L.T($"Paar {j + 1} nutzt denselben Ordner {root}. Jedes Paar braucht einen eigenen Zielordner.",
                                                                         $"Pair {j + 1} uses the same folder {root}. Every pair needs its own target folder."));
                 }

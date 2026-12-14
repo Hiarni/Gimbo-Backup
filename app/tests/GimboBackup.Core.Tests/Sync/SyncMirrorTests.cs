@@ -439,40 +439,44 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
-    public async Task OverlappingPairs_NestedTargetKept_SameTargetRejected()
+    public async Task OverlappingPairs_AreRejected_NothingDeleted()
     {
         Write(Src, "a.txt", "a");
         string fotos = P(Base, "fotos"), docs2 = P(Base, "docs2");
         Write(fotos, "bild.jpg", "b");
         Write(docs2, "c.txt", "c");
         var job = Job(SyncMode.Mirror);
+        // Ziel eines anderen Paars im Ziel: Spiegeln von Paar 1 löschte es sonst bei jedem Lauf
         job.Sync!.Pairs.Add(new FolderPair { Source = fotos, Target = P(Dst, "Fotos") });
-        // Quelle eines anderen Paars im Ziel: darf nie gelöscht werden
-        job.Sync.Pairs.Add(new FolderPair { Source = P(Dst, "Original"), Target = P(Base, "ziel3") });
-        Write(Dst, "Original\\o.txt", "o");
-        var r1 = await RunAsync(job);
-        var r2 = await RunAsync(job);
-        Assert.Equal(RunOutcome.Success, r1.Outcome);
-        Assert.Equal(RunOutcome.Skipped, r2.Outcome);
-        Assert.True(Exists(Dst, "Fotos\\bild.jpg"));
-        Assert.True(Exists(Dst, "Original\\o.txt"));
-        Assert.Empty(VersionFiles(Dst));
-
-        job.Sync.Pairs.Add(new FolderPair { Source = docs2, Target = Dst + "\\" });
+        await RunAsync(job);
         var plan = await Engine().PlanAsync(job, Log);
         Assert.True(plan.Pairs[0].InvalidPair);
-        Assert.True(plan.Pairs[3].InvalidPair);
         Assert.False(plan.Pairs[1].HasError);
+        Assert.True(Exists(Dst, "Fotos\\bild.jpg"));
+        Assert.Empty(VersionFiles(Dst));
+
+        // Quelle eines anderen Paars im Ziel: deren Originale dürfen nie gelöscht werden
+        job.Sync.Pairs[1] = new FolderPair { Source = P(Dst, "Original"), Target = P(Base, "ziel3") };
+        Write(Dst, "Original\\o.txt", "o");
+        await RunAsync(job);
+        Assert.True(Exists(Dst, "Original\\o.txt"));
+        Assert.True((await Engine().PlanAsync(job, Log)).Pairs[0].InvalidPair);
+
+        // derselbe Zielordner
+        job.Sync.Pairs[1] = new FolderPair { Source = docs2, Target = Dst + "\\" };
+        plan = await Engine().PlanAsync(job, Log);
+        Assert.True(plan.Pairs[0].InvalidPair);
+        Assert.True(plan.Pairs[1].InvalidPair);
     }
 
     [Fact]
-    public async Task RelativeVersionFolder_SameNamedSourceFolderIsCopied()
+    public async Task VersionFolderNamedLikeSourceFolder_IsRejected()
     {
+        // sonst landete die Quelle im Versionsordner (und würde dort aufgeräumt) oder fehlte still im Abgleich
         Write(Src, "Archiv\\a.txt", "a");
-        var job = Job(SyncMode.Mirror, s => s.VersionFolder = "Archiv");
-        var r = await RunAsync(job);
-        Assert.Equal(RunOutcome.Success, r.Outcome);
-        Assert.Equal("a", Read(Dst, "Archiv\\a.txt"));
+        var plan = await Engine().PlanAsync(Job(SyncMode.Mirror, s => s.VersionFolder = "Archiv"), Log);
+        Assert.True(plan.Pairs[0].InvalidPair);
+        Assert.False(Exists(Dst, "Archiv\\a.txt"));
     }
 
     [Fact]

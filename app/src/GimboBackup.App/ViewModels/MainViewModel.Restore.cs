@@ -344,7 +344,7 @@ public sealed partial class MainViewModel
             return;
         var r = await RestoreActionAsync(request.Kind == RestoreKind.Vhdx ? L.T("Wird als VHDX ausgegeben …", "Exporting as VHDX …") : L.T("Wird wiederhergestellt …", "Restoring …"),
             (p, ct) => Catalog.RestoreAsync(job.Job, snap.Id, request, p, _restorePause, ct), writesDisk: request.Kind != RestoreKind.Vhdx);
-        if (r != null) Raise(new Notice(r.Outcome == RunOutcome.Success ? NoticeKind.Done : NoticeKind.Warning, L.T("Wiederherstellen", "Restore"), r.Summary));
+        if (r != null) Raise(new Notice(r.Outcome switch { RunOutcome.Success => NoticeKind.Done, RunOutcome.Failed => NoticeKind.Error, _ => NoticeKind.Warning }, L.T("Wiederherstellen", "Restore"), r.Summary));
     }
 
     [RelayCommand]

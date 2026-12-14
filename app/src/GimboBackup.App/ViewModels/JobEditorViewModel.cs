@@ -535,6 +535,11 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     var written = pairs.SelectMany(p => IsTwoWay ? new[] { Full(p.Source), Full(p.Target) } : new[] { Full(p.Target) }).ToList();
                     if (written.Distinct(StringComparer.OrdinalIgnoreCase).Count() < written.Count)
                         return L.T("Zwei Paare nutzen denselben Ordner. Jedes Paar braucht einen eigenen Zielordner.", "Two pairs use the same folder. Every pair needs its own target folder.");
+                    // Ordner eines Paars im Zielordner eines anderen: Spiegeln löschte dort, was nicht aus der eigenen Quelle kommt
+                    var all = pairs.SelectMany((p, i) => new[] { (i, Full(p.Source)), (i, Full(p.Target)) }).ToList();
+                    foreach (var (i, w) in pairs.SelectMany((p, i) => IsTwoWay ? new[] { (i, Full(p.Source)), (i, Full(p.Target)) } : new[] { (i, Full(p.Target)) }))
+                        if (all.Any(o => o.Item1 != i && o.Item2.StartsWith(w.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
+                            return L.T("Die Ordner der Paare dürfen nicht ineinander liegen.", "The folders of the pairs must not be inside each other.");
                 }
                 return null;
             case 2:
