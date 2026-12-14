@@ -180,15 +180,6 @@ public sealed class SyncState
         File.Move(tmp, path, overwrite: true);
     }
 
-    /// <summary>Stand löschen (z. B. wenn eine Aufgabe entfernt oder ihre Ordner geändert werden).</summary>
-    public static void Delete(string path)
-    {
-        foreach (var f in new[] { path, path + ".bak", path + ".tmp" })
-        {
-            try { File.Delete(f); } catch { }
-        }
-    }
-
     /// <summary>
     /// Neuen Stand nach einem Lauf bauen: für erfolgreiche (oder unnötige) Aktionen der neue Zustand, für fehlgeschlagene
     /// der alte – so wird beim nächsten Lauf genau das Fehlgeschlagene erneut erkannt.

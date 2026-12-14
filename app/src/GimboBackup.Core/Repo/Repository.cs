@@ -260,18 +260,6 @@ public sealed partial class Repository : IDisposable
         Config = cfg;
     }
 
-    /// <summary>Kompressionsstufe für künftige Sicherungen ändern (bestehende Daten bleiben, wie sie sind).</summary>
-    public void SetCompression(int compression)
-    {
-        ThrowIfDisposed();
-        if (compression is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(compression));
-        using var guard = MetadataGuard(L.T("Einstellungen", "settings"));
-        var cfg = JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(Config, GimboJson.Default.RepoConfig), GimboJson.Default.RepoConfig)!;
-        cfg.Compression = compression;
-        WriteConfig(Folder, cfg, CurrentConfigBytes());
-        Config = cfg;
-    }
-
     // ---------------- Index ----------------
 
     internal ChunkIndex Index

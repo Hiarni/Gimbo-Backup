@@ -214,13 +214,14 @@ public class PruneTests
     }
 
     [Fact]
-    public async Task PruneReportsTrulyLostBlockAfterCompleteRebuildAndStillFreesSpace()
+    public async Task PruneReportsBlockRemovedByVerifyAsLostAndStillFreesSpace_EveryTime()
     {
         using var tmp = new TempDir();
         var a = Kit.MixedBlocks(20, 31);
         using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
         var idA = await Kit.BackupAsync(repo, a, parallel: 1);
         var idB = await Kit.BackupAsync(repo, Kit.MixedBlocks(20, 32), parallel: 1);
+        var idC = await Kit.BackupAsync(repo, Kit.MixedBlocks(20, 33), parallel: 1);
         await repo.DeleteSnapshotsAsync([idB]);
 
         // ein Block von A ist wirklich verloren: Nutzdaten verfälscht, die Prüfung nimmt ihn aus dem Index
@@ -232,10 +233,15 @@ public class PruneTests
         Assert.False((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
         Assert.False(repo.Index.Contains(repo.Codec.Hash(a[0])));
 
+        // der Block kommt nie wieder (nur der alte Stand A braucht ihn): jedes Aufräumen meldet ihn und gibt trotzdem Platz frei,
+        // auch innerhalb der Frist des automatischen Neuaufbaus
         var res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
-        Assert.True(res.IndexRebuild is { Complete: true });
         Assert.NotEmpty(res.Problems);
         Assert.True(res.PacksDeleted > 0, "Packs des gelöschten Stands B werden trotzdem frei");
+        await repo.DeleteSnapshotsAsync([idC]);
+        res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.NotEmpty(res.Problems);
+        Assert.True(res.PacksDeleted > 0, "Packs des gelöschten Stands C werden trotzdem frei");
 
         // A bleibt bis auf den verlorenen Block lesbar
         var v = await repo.VerifyAsync(VerifyLevel.Full);

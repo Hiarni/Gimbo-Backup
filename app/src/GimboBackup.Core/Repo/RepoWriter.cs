@@ -40,7 +40,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
     private volatile int _state; // 0 offen, 1 übernommen (Commit), 2 abgebrochen, 3 Commit läuft
     private int _activePuts;
 
-    private long _newBytes, _dedupBytes, _storedBytes, _newChunks, _dedupChunks;
+    private long _newBytes, _storedBytes, _newChunks, _dedupChunks;
 
     internal RepoWriter(Repository repo, RepoLock lk, int zstdLevel)
     {
@@ -55,9 +55,6 @@ public sealed class RepoWriter : IChunkSink, IDisposable
 
     /// <summary>Neu gespeicherte Bytes (Originalgröße, nach Entdoppelung).</summary>
     public long NewBytes => Interlocked.Read(ref _newBytes);
-
-    /// <summary>Durch Entdoppelung gesparte Bytes (Originalgröße).</summary>
-    public long DedupBytes => Interlocked.Read(ref _dedupBytes);
 
     /// <summary>Tatsächlich in Packs geschriebene Bytes (komprimiert, ggf. verschlüsselt, mit Eintragsköpfen).</summary>
     public long StoredBytes => Interlocked.Read(ref _storedBytes);
@@ -85,7 +82,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
                 ThrowIfUnusableLocked();
                 if (KnownLocked(id, data.Length))
                 {
-                    CountDedup(data.Length);
+                    CountDedup();
                     return ValueTask.FromResult(r);
                 }
                 if (_inflight.TryGetValue(id, out var t)) other = t.Task;
@@ -134,7 +131,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
                     ThrowIfUnusableLocked();
                     if (KnownLocked(r.Id, r.Length))
                     {
-                        CountDedup(r.Length);
+                        CountDedup();
                         return r;
                     }
                     if (_inflight.TryGetValue(r.Id, out var t)) other = t.Task;
@@ -157,11 +154,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
         }
     }
 
-    private void CountDedup(int length)
-    {
-        Interlocked.Add(ref _dedupBytes, length);
-        Interlocked.Increment(ref _dedupChunks);
-    }
+    private void CountDedup() => Interlocked.Increment(ref _dedupChunks);
 
     private bool KnownLocked(ChunkId id, int length)
     {

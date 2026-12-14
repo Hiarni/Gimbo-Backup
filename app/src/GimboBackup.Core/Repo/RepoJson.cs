@@ -77,4 +77,8 @@ public sealed class VerifyState
 
     /// <summary>Packs, deren benötigte Blöcke vollständig gelesen und fehlerfrei waren.</summary>
     public List<string> VerifiedPacks { get; set; } = new();
+
+    /// <summary>Als beschädigt aus dem Index genommene Blöcke, die ein Stand noch braucht: Aufräumen meldet sie als verloren
+    /// statt als Indexschaden (sonst bräche jedes Aufräumen ab, solange der alte Stand bleibt).</summary>
+    public List<ChunkId> LostChunks { get; set; } = new();
 }

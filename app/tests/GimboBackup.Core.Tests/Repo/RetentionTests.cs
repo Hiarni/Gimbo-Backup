@@ -171,14 +171,31 @@ public class RetentionTests
         using var repo = Kit.Create(tmp.Path);
         var mine = new List<string>();
         var other = new List<string>();
+        var day0 = DateTime.UtcNow.Date.AddDays(-10); // der andere PC sichert noch (Stände jünger als 90 Tage)
         for (int i = 0; i < 3; i++)
         {
-            mine.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, i), created: new DateTime(2026, 12, 1 + i, 10, 0, 0, DateTimeKind.Utc)));
-            other.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 10 + i), created: new DateTime(2026, 12, 1 + i, 12, 0, 0, DateTimeKind.Utc), machine: "ANDERER-PC"));
+            mine.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, i), created: day0.AddDays(i).AddHours(10)));
+            other.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 10 + i), created: day0.AddDays(i).AddHours(12), machine: "ANDERER-PC"));
         }
         // ein Stand je Tag: gemischt behielte jeder Tag nur den späteren (den des anderen PCs)
         var res = await repo.ApplyRetentionAsync(P(daily: 1), zone: TimeZoneInfo.Utc);
         Assert.Equal(new[] { mine[0], mine[1] }, res.Deleted.Order());
         Assert.Equal(other.Append(mine[2]).Order(), repo.ListSnapshots().Select(s => s.Id).Order());
+    }
+
+    [Fact]
+    public async Task RetentionThinsSnapshotsOfAbandonedPcName()
+    {
+        // nach Neuinstallation/Umbenennen sichert der alte PC-Name nie mehr: seine Stände werden mit ausgedünnt
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path);
+        var day0 = DateTime.UtcNow.Date;
+        var old = new List<string>();
+        for (int i = 0; i < 3; i++)
+            old.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 10 + i), created: day0.AddDays(-200 + i), machine: "ALTER-PC"));
+        var mine = await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 1), created: day0.AddDays(-1));
+        var res = await repo.ApplyRetentionAsync(P(last: 2), zone: TimeZoneInfo.Utc);
+        Assert.Equal(old.Take(2).Order(), res.Deleted.Order());
+        Assert.Equal(new[] { old[2], mine }.Order(), repo.ListSnapshots().Select(s => s.Id).Order());
     }
 }

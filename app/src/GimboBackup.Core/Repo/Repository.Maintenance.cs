@@ -27,7 +27,7 @@ public sealed partial class Repository
     // ---------------- Aufbewahrung ----------------
 
     /// <summary>
-    /// Wendet die Aufbewahrungsregeln auf die Stände dieses PCs an (Auswahl: <see cref="Retention.Select"/>, Tage in der Zeitzone des Rechners) und löscht
+    /// Wendet die Aufbewahrungsregeln auf die Stände dieses PCs (und verlassener PC-Namen) an (Auswahl: <see cref="Retention.Select"/>, Tage in der Zeitzone des Rechners) und löscht
     /// die übrigen Stände. Vor jedem Löschen wird der Stand erneut gelesen: inzwischen angeheftete bleiben. Platz gibt erst
     /// <see cref="PruneAsync"/> frei. Liest gerade ein anderer Vorgang, wird nichts gelöscht (<see cref="RetentionResult.SkippedForReaders"/>).
     /// </summary>
@@ -36,10 +36,14 @@ public sealed partial class Repository
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(policy);
-        // Nur Stände dieses PCs: sichern zwei PCs in denselben Speicher, darf einer nie den Verlauf des anderen ausdünnen
-        var snaps = ListSnapshots().Where(s => s.Machine.Length == 0
-                                               || s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).ToList();
-        var plan = Retention.Select(snaps, policy, DateTime.UtcNow, zone ?? TimeZoneInfo.Local);
+        // Nur Stände dieses PCs: sichern zwei PCs in denselben Speicher, darf einer nie den Verlauf des anderen ausdünnen. Ein
+        // PC-Name ohne Stand seit 90 Tagen ist verlassen (neu installiert, umbenannt): dessen Stände zählen mit, sonst füllt sich das Ziel
+        var now = DateTime.UtcNow;
+        var all = ListSnapshots();
+        var active = all.Where(s => s.Created > now.AddDays(-90)).Select(s => s.Machine).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var snaps = all.Where(s => s.Machine.Length == 0 || !active.Contains(s.Machine)
+                                   || s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).ToList();
+        var plan = Retention.Select(snaps, policy, now, zone ?? TimeZoneInfo.Local);
         var result = new RetentionResult { Plan = plan, DryRun = dryRun };
         var remove = plan.Remove.ToList();
         if (dryRun || remove.Count == 0) return Task.FromResult(result);
@@ -205,18 +209,22 @@ public sealed partial class Repository
             var drop = new HashSet<(string, uint)>(result.Corrupt);
             var packs = cur.Index.GetPacks();
             var lists = packs.Select(_ => new List<IndexEntry>()).ToArray();
-            int removed = 0;
+            var removedIds = new List<ChunkId>();
             cur.Index.ForEach((id, loc, _) =>
             {
-                if (drop.Contains((packs[loc.Pack].Name, loc.Offset))) removed++;
+                if (drop.Contains((packs[loc.Pack].Name, loc.Offset))) removedIds.Add(id);
                 else lists[loc.Pack].Add(new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength));
             });
+            int removed = removedIds.Count;
             if (removed == 0) return;
             lk.EnsureHeld();
             int written = 0;
             bool gone = RewriteIndex(packs.Select((p, i) => new IndexPack(p.Name, p.Length, lists[i])), cur.Files, ref written);
             var fresh = LoadIndexFromDisk();
             SetIndex(fresh.Index, fresh.Problems, fresh.Files, fresh.Signature);
+            var state = LoadVerifyState() ?? new VerifyState();
+            state.LostChunks = state.LostChunks.Union(removedIds).ToList();
+            SaveVerifyState(state);
             if (gone)
                 result.Problems.Add(new VerifyProblem(L.T($"{removed} beschädigte Blöcke aus dem Index genommen: die nächste Sicherung speichert sie neu.",
                 $"{removed} damaged blocks removed from the index: the next backup stores them again.")));
@@ -458,6 +466,7 @@ public sealed partial class Repository
         {
             LastFullVerify = wholeRepo ? DateTime.UtcNow : previous?.LastFullVerify,
             VerifiedPacks = verified.Order(StringComparer.Ordinal).ToList(),
+            LostChunks = previous?.LostChunks ?? new(),
         });
     }
 
@@ -668,10 +677,15 @@ public sealed partial class Repository
             else
             {
                 Report(L.T("Benötigte Blöcke bestimmen", "Determining needed blocks"));
-                long missing = await CollectLiveAsync(idx, manifests, live, ct).ConfigureAwait(false);
-                // Hat der Neuaufbau eben jedes Pack ganz gelesen, gibt es die fehlenden Blöcke nirgends mehr: melden und trotzdem
-                // aufräumen (sie sind ohnehin nicht da), statt jedes Mal abzubrechen und nie Platz freizugeben.
-                if (missing > 0 && result.IndexRebuild is { Complete: true })
+                var missingIds = await CollectLiveAsync(idx, manifests, live, ct).ConfigureAwait(false);
+                int missing = missingIds.Count;
+                // Von der Prüfung als beschädigt entfernte Blöcke nur merken, solange sie noch fehlen und gebraucht werden
+                var state = LoadVerifyState();
+                if (state != null && !options.DryRun && state.LostChunks.RemoveAll(c => !missingIds.Contains(c)) > 0) SaveVerifyState(state);
+                // Hat der Neuaufbau eben jedes Pack ganz gelesen oder hat die Prüfung genau diese Blöcke als beschädigt entfernt, gibt
+                // es sie nirgends mehr: melden und trotzdem aufräumen (sie sind ohnehin nicht da), statt jedes Mal abzubrechen und nie
+                // Platz freizugeben.
+                if (missing > 0 && (result.IndexRebuild is { Complete: true } || missingIds.IsSubsetOf(state?.LostChunks ?? [])))
                     result.Problems.Add(L.T($"{missing} benötigte Blöcke sind in keinem Pack mehr vorhanden und verloren; betroffene Stände lassen sich nicht vollständig wiederherstellen. Bitte die Sicherung prüfen.",
                         $"{missing} needed blocks no longer exist in any pack and are lost; affected backups cannot be fully restored. Please verify the backup."));
                 else if (missing > 0)
@@ -937,13 +951,13 @@ public sealed partial class Repository
     }
 
     /// <summary>
-    /// Sammelt alle benötigten Blöcke (Blocklisten und deren Inhalt) und zählt, wie viele davon im Index fehlen. Eine Blockliste,
+    /// Sammelt alle benötigten Blöcke (Blocklisten und deren Inhalt) und liefert die, die im Index fehlen. Eine Blockliste,
     /// deren Teile schon im Index fehlen, wird nicht gelesen (zählt als fehlend). Unlesbare Blocklisten → Abbruch.
     /// </summary>
-    private async Task<long> CollectLiveAsync(ChunkIndex idx, List<(string Id, SnapshotManifest? Manifest, string? Error)> manifests,
+    private async Task<HashSet<ChunkId>> CollectLiveAsync(ChunkIndex idx, List<(string Id, SnapshotManifest? Manifest, string? Error)> manifests,
         HashSet<ChunkId> live, CancellationToken ct)
     {
-        long missing = 0;
+        var missing = new HashSet<ChunkId>();
         using var reader = new ChunkReader(this, idx);
         foreach (var (id, m, _) in manifests)
         {
@@ -956,7 +970,7 @@ public sealed partial class Repository
                     live.Add(r.Id);
                     if (!idx.Contains(r.Id))
                     {
-                        missing++;
+                        missing.Add(r.Id);
                         partsMissing = true;
                     }
                 }
@@ -974,7 +988,7 @@ public sealed partial class Repository
                 foreach (var b in blocks)
                 {
                     live.Add(b.Id);
-                    if (!idx.Contains(b.Id)) missing++;
+                    if (!idx.Contains(b.Id)) missing.Add(b.Id);
                 }
             }
         }

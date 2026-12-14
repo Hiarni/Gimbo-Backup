@@ -455,12 +455,13 @@ public class SyncMirrorTests : SyncTestBase
         Assert.True(Exists(Dst, "Fotos\\bild.jpg"));
         Assert.Empty(VersionFiles(Dst));
 
-        // Quelle eines anderen Paars im Ziel: deren Originale dürfen nie gelöscht werden
+        // Quelle eines anderen Paars im Ziel: erlaubt (wird nur gelesen), deren Originale dürfen nie gelöscht werden
         job.Sync.Pairs[1] = new FolderPair { Source = P(Dst, "Original"), Target = P(Base, "ziel3") };
         Write(Dst, "Original\\o.txt", "o");
+        Assert.False((await Engine().PlanAsync(job, Log)).HasError);
         await RunAsync(job);
         Assert.True(Exists(Dst, "Original\\o.txt"));
-        Assert.True((await Engine().PlanAsync(job, Log)).Pairs[0].InvalidPair);
+        Assert.True(Exists(P(Base, "ziel3"), "o.txt"));
 
         // derselbe Zielordner
         job.Sync.Pairs[1] = new FolderPair { Source = docs2, Target = Dst + "\\" };
@@ -477,6 +478,37 @@ public class SyncMirrorTests : SyncTestBase
         var plan = await Engine().PlanAsync(Job(SyncMode.Mirror, s => s.VersionFolder = "Archiv"), Log);
         Assert.True(plan.Pairs[0].InvalidPair);
         Assert.False(Exists(Dst, "Archiv\\a.txt"));
+    }
+
+    [Fact]
+    public async Task ChainedMirror_SourceWithDefaultVersionFolder_IsValid()
+    {
+        // Quelle ist das Ziel eines anderen Abgleichs und hat dessen „.gimbo-versionen“: nie ablehnen, nur auslassen
+        Write(Src, "a.txt", "a");
+        Write(Src, ".gimbo-versionen\\x.txt", "x");
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.True(Exists(Dst, "a.txt"));
+        Assert.False(Exists(Dst, ".gimbo-versionen\\x.txt"));
+    }
+
+    [Fact]
+    public async Task ChainedMirror_NestedSourceInTarget_IsValid_AndSurvives()
+    {
+        // Paar 2 liest einen Unterordner im Ziel von Paar 1: mit Gegenstück in der Quelle verwaltet Paar 1 ihn (Kette),
+        // ohne Gegenstück liegen dort Originale, die Spiegeln nie löschen darf
+        Write(Src, "Fotos\\neu.jpg", "n");
+        Directory.CreateDirectory(P(Dst, "Fotos"));
+        Write(Dst, "Original\\o.txt", "o");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        job.Sync.Pairs.Add(new FolderPair { Source = P(Dst, "Original"), Target = P(Base, "nas-original") });
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.False(plan.HasError);
+        var r = await Engine().RunAsync(job, plan, new SyncRunOptions { Log = Log });
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(["Fotos\\neu.jpg", "Original\\o.txt"], Files(Dst));
+        Assert.True(Exists(P(Base, "nas-original"), "o.txt"));
     }
 
     [Fact]

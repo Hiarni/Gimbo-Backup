@@ -121,8 +121,13 @@ internal static unsafe class FileCopier
                 // mit richtiger Größe und Zeit, aber Nullen dastehen – und wird nie mehr repariert
                 if (!SyncNative.FlushFileBuffers(msg->DestinationFile))
                 {
-                    ctx.FlushError = Marshal.GetLastPInvokeError();
-                    return SyncNative.COPYFILE2_PROGRESS_CANCEL;
+                    int err = Marshal.GetLastPInvokeError();
+                    // ERROR_INVALID_FUNCTION/ERROR_NOT_SUPPORTED: Ziel (WebDAV, manche NAS/Cloud) kann nicht leeren – kein Fehler
+                    if (err is not (1 or 50))
+                    {
+                        ctx.FlushError = err;
+                        return SyncNative.COPYFILE2_PROGRESS_CANCEL;
+                    }
                 }
                 if (ctx.CreateTicks > SyncNative.FileTimeOffset)
                 {

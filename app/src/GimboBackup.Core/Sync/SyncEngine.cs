@@ -43,7 +43,7 @@ public sealed class SyncRunOptions
 
     public IRunLog? Log { get; init; }
 
-    /// <summary>Eigene Änderungen des Laufs (vollständige Pfade), z. B. <see cref="SyncWatcher.NoteOwnWrite"/>.</summary>
+    /// <summary>Eigene Änderungen des Laufs (vollständige Pfade), z. B. für die Echtzeit-Beobachtung.</summary>
     public Action<string>? OwnWrite { get; init; }
 
     /// <summary>Schreibt jede Änderung für den Bericht mit (optional).</summary>
@@ -51,7 +51,7 @@ public sealed class SyncRunOptions
 }
 
 /// <summary>
-/// Fassade des Ordner-Abgleichs für die App: planen (Vorschau), ausführen, Echtzeit-Beobachtung, Versionen aufräumen.
+/// Fassade des Ordner-Abgleichs für die App: planen (Vorschau), ausführen, Versionen aufräumen.
 /// </summary>
 public sealed class SyncEngine
 {
@@ -160,7 +160,8 @@ public sealed class SyncEngine
             // gleichnamiger Ordner auf der Gegenseite: er würde in den Versionsordner kopiert (und dort aufgeräumt) oder fehlte still
             foreach (var (rel, other) in new[] { (r1, dst), (r2, src) })
             {
-                if (rel is not { Length: > 0 }) continue;
+                // Standardname nimmt der Filter auf beiden Seiten immer aus (z. B. Kette: Ziel eines Abgleichs als Quelle des nächsten)
+                if (rel is not { Length: > 0 } || rel.Equals(SyncPaths.VersionFolderName, StringComparison.OrdinalIgnoreCase)) continue;
                 string twin = Path.Combine(other, rel);
                 if (!versionRoots.Contains(twin, StringComparer.OrdinalIgnoreCase) && Directory.Exists(twin))
                     return Invalid(pairIndex, s.Mode, src, dst, L.T($"Der Versionsordner „{rel}“ heißt wie ein Ordner in {other}. Bitte den Versionsordner anders benennen.",
@@ -170,7 +171,7 @@ public sealed class SyncEngine
 
         // Ordner anderer Paare im eigenen Zielordner (bei Zwei-Wege jede Seite): ablehnen, sonst löschte Spiegeln dieses Paars bei
         // jedem Lauf, was das andere Paar dort ablegt (oder dessen Originale); Ausnehmen ließe beide Paare hin und her kopieren.
-        // Einweg-Kette (Ziel dieses Paars = Quelle eines anderen) bleibt erlaubt
+        // Einweg-Kette (Ziel dieses Paars = Quelle eines anderen, auch ein Unterordner davon) bleibt erlaubt
         var written = twoWay ? new[] { dst, src } : new[] { dst };
         for (int j = 0; j < pairCount; j++)
         {
@@ -182,6 +183,13 @@ public sealed class SyncEngine
                 foreach (var root in written)
                 {
                     if (!SyncPaths.TryGetRelativeResolved(root, other, out string rel)) continue;
+                    // Einweg-Quelle eines anderen Paars im eigenen Ziel wird nur gelesen. Kommt sie nicht aus der eigenen Quelle,
+                    // liegen dort Originale: im Ziel ausnehmen, damit Spiegeln sie nie löscht. Sonst verwaltet dieses Paar sie (Kette)
+                    if (!mustDiffer)
+                    {
+                        if (rel.Length > 0 && !Directory.Exists(Path.Combine(src, rel))) exDst.Add(rel);
+                        continue;
+                    }
                     if (rel.Length > 0)
                         return Invalid(pairIndex, s.Mode, src, dst, L.T($"Ein Ordner von Paar {j + 1} liegt in {root}. Die Ordner der Paare dürfen nicht ineinander liegen.",
                                                                         $"A folder of pair {j + 1} is inside {root}. The folders of the pairs must not be inside each other."));
@@ -350,28 +358,6 @@ public sealed class SyncEngine
         return total;
     }
 
-    /// <summary>Echtzeit-Beobachtung für eine Aufgabe (Quellen, bei Zwei-Wege beide Seiten). Noch nicht gestartet.</summary>
-    public SyncWatcher CreateWatcher(BackupJob job, Func<SyncWatchBatch, Task> onChanges, IRunLog? log = null)
-    {
-        var s = job.Sync ?? throw new ArgumentException(nameof(job));
-        var roots = new List<string>();
-        var versionRoots = new List<string>();
-        bool twoWay = s.Mode == SyncMode.TwoWay;
-        for (int i = 0; i < s.Pairs.Count; i++)
-        {
-            var p = s.Pairs[i];
-            string src = Resolve(p.Source, p.SourceVolumeId), dst = Resolve(p.Target, p.TargetVolumeId);
-            // auch ein gerade fehlendes Laufwerk beobachten: der Beobachter verbindet sich, sobald es wieder da ist
-            // (ein Abgleich auf ein falsches Laufwerk scheitert ohnehin beim Planen)
-            roots.Add(src);
-            if (twoWay) roots.Add(dst);
-            // eigene Versionen (auch frei benannte Versionsordner) sind keine Änderungen des Benutzers
-            versionRoots.Add(SyncVersions.RootFor(src, s.VersionFolder, i, s.Pairs.Count, twoWay, true));
-            versionRoots.Add(SyncVersions.RootFor(dst, s.VersionFolder, i, s.Pairs.Count, twoWay, false));
-        }
-        return new SyncWatcher(roots, TimeSpan.FromSeconds(Math.Max(1, job.Schedule.RealTimeDelaySeconds)), onChanges, log, ignoredFolders: versionRoots);
-    }
-
     /// <summary>Versionen aller Paare nach den Aufbewahrungsregeln aufräumen (auch ohne Abgleich aufrufbar).</summary>
     public VersionCleanupResult CleanupVersions(BackupJob job, IRunLog? log = null, CancellationToken ct = default)
     {
@@ -402,12 +388,5 @@ public sealed class SyncEngine
             }
         }
         return new VersionCleanupResult(files, bytes, folders, errors);
-    }
-
-    /// <summary>Gespeicherte Zwei-Wege-Stände einer Aufgabe löschen (wenn sie entfernt oder ihre Ordner geändert werden).</summary>
-    public void ForgetState(BackupJob job)
-    {
-        int n = Math.Max(job.Sync?.Pairs.Count ?? 0, 1);
-        for (int i = 0; i < n + 8; i++) SyncState.Delete(SyncState.PathFor(StateFolder, job.Id, i));
     }
 }
