@@ -16,7 +16,7 @@ public static class JobStore
 {
     private static readonly object Lock = new();
 
-    private static readonly JsonSerializerOptions Json = new()
+    internal static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
         AllowTrailingCommas = true,
@@ -42,6 +42,10 @@ public static class JobStore
             if (list == null) return new();
             list.RemoveAll(j => j is null);
             foreach (var j in list) Normalize(j);
+            // doppelte oder leere Kennung (Handbearbeitung, kopierter Eintrag): sonst träfen Lauf, Verlauf und Aufgabenplanung beide
+            var ids = new HashSet<Guid>();
+            foreach (var j in list)
+                if (j.Id == Guid.Empty || !ids.Add(j.Id)) ids.Add(j.Id = Guid.NewGuid());
             return list;
         }
     }
@@ -84,6 +88,7 @@ public static class JobStore
         j.Sync ??= new SyncSettings();
         j.Sync.Pairs ??= new();
         j.Sync.Pairs.RemoveAll(p => p is null);
+        foreach (var p in j.Sync.Pairs) (p.Source, p.Target) = (DriveRoot(p.Source), DriveRoot(p.Target));
         j.Sync.Filter ??= new FilterSet();
         j.Sync.Filter.Include ??= new();
         j.Sync.Filter.Exclude ??= new();
@@ -102,7 +107,7 @@ public static class JobStore
         j.Image.Sources ??= new();
         j.Image.Sources.RemoveAll(s => s is null);
         if (j.Image.Sources.RemoveAll(s => !Enum.IsDefined(s.Kind)) > 0) j.Enabled = false;
-        j.Image.Target ??= "";
+        j.Image.Target = DriveRoot(j.Image.Target);
         j.Image.Retention ??= new Repo.RetentionPolicy();
         j.Image.Compression = Math.Clamp(j.Image.Compression, 0, 2);
         var s = j.Schedule;
@@ -119,4 +124,7 @@ public static class JobStore
         if (s.Kind == TriggerKind.RealTime && j.Kind != JobKind.Sync) s.Kind = TriggerKind.Manual;
         j.WarnAfterDays = Math.Clamp(j.WarnAfterDays, 0, 365);
     }
+
+    /// <summary>Ältere Fassungen speicherten Laufwerkswurzeln als „E:“, das ist aber der aktuelle Ordner auf E:, nicht E:\.</summary>
+    private static string DriveRoot(string? p) => p is [_, ':'] && char.IsAsciiLetter(p[0]) ? p + "\\" : p ?? "";
 }

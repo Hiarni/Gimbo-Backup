@@ -261,7 +261,9 @@ public sealed partial class MainViewModel
         }
         catch (OperationCanceledException)
         {
-            RestoreStatus = L.T("Abgebrochen", "Cancelled");
+            RestoreStatus = RestoreWriting
+                ? L.T("Abgebrochen. Das Ziel ist nur teilweise beschrieben und so unbrauchbar: bitte noch einmal wiederherstellen.", "Cancelled. The target is only partly written and unusable like this: please restore it again.")
+                : L.T("Abgebrochen", "Cancelled");
             return null;
         }
         catch (Exception ex)
@@ -292,7 +294,17 @@ public sealed partial class MainViewModel
     }
 
     [RelayCommand]
-    private void CancelRestoreAction() => _restoreCts?.Cancel();
+    private void CancelRestoreAction()
+    {
+        if (RestoreWriting && !Dialog.Ask(L.T("Die Wiederherstellung schreibt gerade auf das Ziel. Abbrechen macht die Platte bzw. Partition unbrauchbar, bis sie noch einmal vollständig wiederhergestellt wird.\n\nTrotzdem abbrechen?",
+                                              "The restore is writing to the target right now. Cancelling leaves the disk or partition unusable until it is fully restored again.\n\nCancel anyway?"),
+                                          DialogKind.Warning, defaultNo: true)) return;
+        _restoreCts?.Cancel();
+    }
+
+    partial void OnRestoreBusyChanged(bool value) => RunsChanged();
+
+    partial void OnRescueBusyChanged(bool value) => RunsChanged();
 
     [RelayCommand]
     private async Task BrowseSnapshotAsync(PartitionRow? part)

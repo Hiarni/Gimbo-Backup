@@ -838,7 +838,8 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         }
         catch (OperationCanceledException)
         {
-            log.Warn(L.T("Wiederherstellen abgebrochen.", "Restore cancelled."));
+            log.Warn(request.Kind == RestoreKind.Vhdx ? L.T("Wiederherstellen abgebrochen.", "Restore cancelled.")
+                : L.T("Wiederherstellen abgebrochen. Das Ziel ist nur teilweise beschrieben und so unbrauchbar: bitte noch einmal wiederherstellen.", "Restore cancelled. The target is only partly written and unusable like this: please restore it again."));
             throw;
         }
         catch (Exception ex)

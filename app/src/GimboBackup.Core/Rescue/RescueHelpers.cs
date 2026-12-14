@@ -89,6 +89,31 @@ public static class SecureFolder
         PurgeForeign(full);
     }
 
+    /// <summary>
+    /// Datenordner der App (%APPDATA%\GimboBackup): Die App läuft erhöht und führt aus, was dort steht (Befehle vor und nach einer
+    /// Aufgabe, Aufträge). Darum schreiben dort nur Administratoren und SYSTEM, das Konto selbst darf nur noch lesen. Anders als
+    /// <see cref="AdminOnly"/> wird nichts gelöscht: darin liegen die Einstellungen und Aufgaben des Benutzers.
+    /// </summary>
+    public static void AdminWriteUserRead(string dir)
+    {
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+        RejectLink(full);
+        var di = Directory.CreateDirectory(full);
+        using var me = WindowsIdentity.GetCurrent();
+        var want = Build();
+        want.AddAccessRule(new FileSystemAccessRule(me.User!, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                                                    PropagationFlags.None, AccessControlType.Allow));
+        want.SetOwner(Admins);
+        // nur bei Abweichung setzen: Setzen verteilt die Rechte jedes Mal über den ganzen Inhalt (Protokolle, Verlauf)
+        var sec = di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
+        if (sec.AreAccessRulesProtected && sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier == Admins && Rules(sec) == Rules(want)) return;
+        RejectLink(full);
+        di.SetAccessControl(want);
+    }
+
+    private static string Rules(DirectorySecurity s) => string.Join(";", s.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+        .Select(r => $"{r.IdentityReference.Value} {r.AccessControlType} {r.FileSystemRights} {r.InheritanceFlags} {r.IsInherited}").Order(StringComparer.Ordinal));
+
     /// <summary>Leert einen abgesicherten Ordner ganz. Bleibt etwas zurück (in Benutzung), wird abgelehnt.</summary>
     public static void Clear(string dir)
     {

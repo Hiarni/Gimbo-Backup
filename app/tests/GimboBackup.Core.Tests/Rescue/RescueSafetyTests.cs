@@ -150,6 +150,7 @@ public class RescueSafetyTests
             // Rechte setzen würde dem Ziel folgen: ablehnen, bevor irgendetwas geändert wird
             Assert.Throws<IOException>(() => SecureFolder.AdminOnly(link));
             Assert.Throws<IOException>(() => SecureFolder.AdminOnlyBelow(root, Path.Combine(link, "unter")));
+            Assert.Throws<IOException>(() => SecureFolder.AdminWriteUserRead(link));
 
             // Löschen entfernt nur die Verknüpfung; im Ziel bleibt alles, auch der Schreibschutz
             RescueImageBuilder.TryDeleteDir(link);

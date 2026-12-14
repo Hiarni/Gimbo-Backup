@@ -6,7 +6,6 @@ using GimboBackup.App.Services;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Repo;
 using GimboBackup.Core.Util;
-using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.ViewModels;
 
@@ -54,12 +53,12 @@ public sealed partial class JobEditorViewModel : ObservableObject
     private readonly IMachine _machine;
     private readonly BackupJob _job;
 
-    public JobEditorViewModel(BackupJob? job, string? preset, IMachine machine, IReadOnlyList<string> existingNames)
+    public JobEditorViewModel(BackupJob? job, string? preset, IMachine machine, IReadOnlyList<BackupJob> jobs)
     {
         _machine = machine;
         IsNew = job == null;
-        _existing = existingNames.Where(n => job == null || !n.Equals(job.Name, StringComparison.CurrentCultureIgnoreCase)).ToList();
         _job = job ?? new BackupJob();
+        _others = jobs.Where(o => o.Id != _job.Id).ToList();
         Volumes = machine.Volumes();
         Load(_job);
         if (IsNew)
@@ -75,7 +74,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
         _ = LoadDisksAsync();
     }
 
-    private readonly List<string> _existing;
+    /// <summary>Die übrigen Aufgaben: Name und Ordner dürfen sich nicht mit dieser überschneiden.</summary>
+    private readonly List<BackupJob> _others;
 
     public bool IsNew { get; }
 
@@ -508,7 +508,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
         {
             case 1:
                 if (Name.Trim().Length == 0) return L.T("Bitte gib der Aufgabe einen Namen.", "Please give the task a name.");
-                if (_existing.Contains(Name.Trim(), StringComparer.CurrentCultureIgnoreCase)) return L.T("Es gibt schon eine Aufgabe mit diesem Namen.", "A task with this name already exists.");
+                if (_others.Any(o => o.Name.Equals(Name.Trim(), StringComparison.CurrentCultureIgnoreCase))) return L.T("Es gibt schon eine Aufgabe mit diesem Namen.", "A task with this name already exists.");
                 if (IsImage)
                 {
                     if (!IsSystem && !ImageSources.Any(s => s.IsChecked)) return L.T("Bitte mindestens ein Laufwerk zum Sichern wählen.", "Please choose at least one drive to back up.");
@@ -518,6 +518,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     var sources = IsSystem ? Volumes.Where(v => v.IsSystem) : ImageSources.Where(s => s.IsChecked).Select(s => s.Volume);
                     if (targetRoot != null && sources.Any(v => v.Root.Equals(targetRoot, StringComparison.OrdinalIgnoreCase)))
                         return L.T("Das Ziel darf nicht auf einem Laufwerk liegen, das gesichert wird. Nimm am besten eine zweite oder externe Platte.", "The target must not be on a drive that is being backed up. Ideally use a second or external drive.");
+                    return Clash([Full(ImageTarget)]);
                 }
                 else
                 {
@@ -528,7 +529,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                         if (!IsValidPath(p.Source) || !IsValidPath(p.Target)) return L.T("Bitte bei jedem Paar Quelle und Ziel als vollständigen Ordner angeben.", "Please enter source and target of every pair as a full folder path.");
                         string a = Full(p.Source), b = Full(p.Target);
                         if (a.Equals(b, StringComparison.OrdinalIgnoreCase)) return L.T("Quelle und Ziel sind derselbe Ordner.", "Source and target are the same folder.");
-                        if (b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase) || a.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase))
+                        if (RunOverlap.Touches([a], [b]))
                             return L.T("Quelle und Ziel dürfen nicht ineinander liegen.", "Source and target must not be inside each other.");
                     }
                     // zwei Paare in denselben Ordner: Spiegeln des einen löschte, was das andere dort ablegt (bei Zwei-Wege jede Seite)
@@ -541,8 +542,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     foreach (var (i, w) in all)
                         if (all.Any(o => o.Item1 != i && o.Item2.StartsWith(w.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
                             return L.T("Die Ordner der Paare dürfen nicht ineinander liegen.", "The folders of the pairs must not be inside each other.");
+                    return Clash([.. written, _job.Sync.VersionFolder]);
                 }
-                return null;
             case 2:
                 if (Trigger == TriggerKind.Weekly && !Days.Any(d => d.IsChecked)) return L.T("Bitte mindestens einen Wochentag wählen.", "Please choose at least one weekday.");
                 if (ShowTime && !TimeOnly.TryParse(Time, CultureInfo.InvariantCulture, out _)) return L.T("Bitte die Uhrzeit als SS:MM angeben, z. B. 20:00.", "Please enter the time as HH:MM, e.g. 20:00.");
@@ -588,6 +589,12 @@ public sealed partial class JobEditorViewModel : ObservableObject
         }
     }
 
+    /// <summary>Schreibt diese Aufgabe in Ordner, die eine andere beschreibt? Dann löschte die eine beim Spiegeln, was die andere ablegt.</summary>
+    private string? Clash(IEnumerable<string> written) => RunOverlap.Clash(IsImage, written.Where(Path.IsPathFullyQualified), _others) is { } o
+        ? L.T($"Die Aufgabe „{o.Name}“ schreibt schon in diese Ordner (oder darüber bzw. darin). Bitte für jede Aufgabe ein eigenes Ziel wählen.",
+              $"The task “{o.Name}” already writes to these folders (or above or inside them). Please choose a separate target for each task.")
+        : null;
+
     /// <summary>Vorhandener Sicherungsspeicher dieser Aufgabe am gewählten Ziel (ohne etwas umzubenennen), sonst null.</summary>
     private string? ExistingStore()
     {
@@ -612,7 +619,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
         catch { return false; }
     }
 
-    private static string Full(string p) => Path.GetFullPath(p.Trim()).TrimEnd('\\');
+    // Laufwerkswurzel bleibt „E:\“: „E:“ wäre der aktuelle Ordner auf E:
+    private static string Full(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p.Trim()));
 
     private static string? Root(string p)
     {
@@ -649,7 +657,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
             i.DeepVerifyWeeks = Math.Clamp(DeepVerifyWeeks, 0, 52);
             i.Retention = new RetentionPolicy
             {
-                KeepLast = Math.Clamp(KeepLast, 1, 100), KeepDaily = Math.Clamp(KeepDaily, 0, 365), KeepWeekly = Math.Clamp(KeepWeekly, 0, 260),
+                KeepLast = Math.Clamp(KeepLast, 0, 100), KeepDaily = Math.Clamp(KeepDaily, 0, 365), KeepWeekly = Math.Clamp(KeepWeekly, 0, 260),
                 KeepMonthly = Math.Clamp(KeepMonthly, 0, 240), KeepYearly = Math.Clamp(KeepYearly, 0, 50),
             };
         }
@@ -695,14 +703,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
 
     private static List<string> Lines(string text) =>
         text.Split('\n').Select(l => l.Trim().Trim('"')).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-
-    public static IReadOnlyList<(string Key, string Title, string Text, SymbolRegular Symbol)> Kinds =>
-    [
-        ("0", L.T("Windows-System", "Windows system"), L.T("Abbild von allem zum Starten", "Image of everything to boot"), SymbolRegular.ShieldCheckmark24),
-        ("1", L.T("Laufwerk oder Platte", "Drive or disk"), L.T("Abbild ausgewählter Laufwerke", "Image of selected drives"), SymbolRegular.Storage24),
-        ("2", L.T("Ordner spiegeln", "Mirror folders"), L.T("Genaue Kopie, immer aktuell", "Exact copy, always current"), SymbolRegular.FolderSync24),
-        ("3", L.T("Ordner mit Versionen", "Folders with versions"), L.T("Ältere Fassungen bleiben", "Older versions are kept"), SymbolRegular.History24),
-    ];
 }
 
 /// <summary>Wochentag-Knopf im Zeitplan.</summary>

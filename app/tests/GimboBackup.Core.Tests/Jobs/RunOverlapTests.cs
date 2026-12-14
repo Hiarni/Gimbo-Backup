@@ -16,4 +16,25 @@ public class RunOverlapTests
         // leere Einträge (kein eigener Versionsordner) zählen nicht
         Assert.False(RunOverlap.Touches(["", @"D:\A"], ["", @"D:\B"]));
     }
+
+    [Fact]
+    public void JobsMustNotWriteIntoEachOthersFoldersButMayChain()
+    {
+        var mirror = new BackupJob { Name = "Spiegel", Sync = { Pairs = [new FolderPair { Source = @"C:\Daten", Target = @"D:\Backup" }] } };
+        var image = new BackupJob { Name = "Abbild", Kind = JobKind.Image, Image = { Target = @"E:\Gimbo" } };
+        var twoWay = new BackupJob { Name = "Zwei", Sync = { Mode = SyncMode.TwoWay, Pairs = [new FolderPair { Source = @"F:\Team", Target = @"G:\Team" }] } };
+        BackupJob[] others = [mirror, image, twoWay];
+
+        // in denselben Ordner, darüber oder darin schreiben: Überschneidung
+        Assert.Same(mirror, RunOverlap.Clash(false, [@"d:\backup\"], others));
+        Assert.Same(mirror, RunOverlap.Clash(true, [@"D:\Backup\Fotos"], others));
+        Assert.Same(mirror, RunOverlap.Clash(false, [@"D:\"], others));
+        Assert.Same(image, RunOverlap.Clash(false, [@"E:\Gimbo"], others));
+        Assert.Same(twoWay, RunOverlap.Clash(false, [@"F:\Team\Neu"], others)); // Zwei-Wege schreibt auch in die Quelle
+        // Kette: eine Quelle der anderen beschreiben oder deren Ziel als eigene Quelle lesen (diese Aufgabe schreibt nach X:)
+        Assert.Null(RunOverlap.Clash(false, [@"C:\Daten"], others));
+        Assert.Null(RunOverlap.Clash(false, [@"X:\Kopie"], others));
+        // zwei Abbilder ins selbe Ziel: jedes hat dort seinen eigenen Ordner
+        Assert.Null(RunOverlap.Clash(true, [@"E:\Gimbo"], others));
+    }
 }

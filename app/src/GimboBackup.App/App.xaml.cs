@@ -124,6 +124,9 @@ public partial class App
                 Shutdown();
                 return;
             }
+            // Aufgaben (mit Befehlen davor/danach) und Aufträge laufen hier mit vollen Rechten: nur erhöht beschreibbar
+            try { GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(AppSettings.Folder); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             SingleInstance.DropStaleCommands();
             _single.PublishOwner();
             // erst jetzt: das alte Programm hat beim Beenden schon gespeichert und würde die eingespielten Dateien sonst überschreiben
@@ -361,8 +364,7 @@ public partial class App
     private BackupJob? EditJob(BackupJob? job, string? preset)
     {
         if (_vm == null) return null;
-        var names = _vm.Jobs.Select(j => j.Name).ToList();
-        var model = new JobEditorViewModel(job, preset, _vm.Machine, names);
+        var model = new JobEditorViewModel(job, preset, _vm.Machine, _vm.Jobs.Select(j => j.Job).ToList());
         var w = new Views.JobEditorWindow(model);
         if (_win is { IsVisible: true }) w.Owner = _win;
         else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;

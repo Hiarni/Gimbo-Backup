@@ -141,7 +141,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var copy = JobStore.Clone(j.Job);
         copy.Id = Guid.NewGuid();
-        copy.Name = L.T($"{j.Name} (Kopie)", $"{j.Name} (copy)");
+        string name = L.T($"{j.Name} (Kopie)", $"{j.Name} (copy)");
+        copy.Name = name;
+        for (int n = 2; Jobs.Any(x => x.Name.Equals(copy.Name, StringComparison.CurrentCultureIgnoreCase)); n++) copy.Name = $"{name} {n}";
         copy.Enabled = false;
         copy.Created = DateTime.Now;
         copy.LastRun = default;
@@ -601,13 +603,15 @@ public sealed partial class MainViewModel : ObservableObject
         await Task.WhenAll(tasks);
     }
 
-    /// <summary>Hält den PC wach, solange eine Sicherung läuft oder wartet (sonst schläft er mitten im Lauf ein).</summary>
+    /// <summary>Hält den PC wach, solange eine Sicherung, Wiederherstellung oder der Rettungsstick läuft oder eine Sicherung wartet.</summary>
     private bool _keepingAwake;
 
     internal void RunsChanged()
     {
-        // im Akkubetrieb pausierte Läufe halten den Laptop nicht wach
-        bool awake = !Demo && Jobs.Any(j => j.IsBusy && !j.AutoPaused);
+        // automatisch (Akku, Benutzung) pausierte Läufe halten den PC nicht wach, und die hinter ihnen wartenden auch nicht
+        bool autoPaused = Jobs.Any(j => j.IsRunning && j.AutoPaused);
+        bool awake = !Demo && (Jobs.Any(j => j.IsRunning && !j.AutoPaused) || (!autoPaused && Jobs.Any(j => j.State == JobState.Queued))
+                               || RestoreBusy || RescueBusy);
         if (awake != _keepingAwake)
         {
             _keepingAwake = awake;

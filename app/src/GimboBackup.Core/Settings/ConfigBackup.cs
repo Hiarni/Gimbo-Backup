@@ -3,6 +3,9 @@ using System.Text.Json;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Util;
 
+// Nur in der App (nicht in der Rettungsumgebung): JSON per Reflection ist hier in Ordnung.
+#pragma warning disable IL2026, IL3050
+
 namespace GimboBackup.Core.Settings;
 
 /// <summary>
@@ -12,6 +15,9 @@ namespace GimboBackup.Core.Settings;
 public static class ConfigBackup
 {
     private const long MaxEntry = 50 * 1024 * 1024;
+
+    // wie die Einstellungen selbst lesen (dort privat): zusätzlich NaN/Infinity als Zahl
+    private static readonly JsonSerializerOptions SettingsJson = new(JobStore.Json) { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     private static (string Entry, string Path)[] Files =>
     [
@@ -50,9 +56,9 @@ public static class ConfigBackup
                 if (e.Length > MaxEntry) throw new InvalidDataException(name);
                 using var r = new StreamReader(e.Open());
                 string text = r.ReadToEnd();
-                using var doc = JsonDocument.Parse(text);
-                var want = name == "jobs.json" ? JsonValueKind.Array : JsonValueKind.Object;
-                if (doc.RootElement.ValueKind != want) throw new InvalidDataException(name);
+                // ganz lesen wie beim Laden: „[1,2]“ ist zwar ein Feld, aber keine Aufgabenliste
+                object? parsed = name == "jobs.json" ? JsonSerializer.Deserialize<List<BackupJob>>(text, JobStore.Json) : JsonSerializer.Deserialize<AppSettings>(text, SettingsJson);
+                if (parsed == null) throw new InvalidDataException(name);
                 found[name] = text;
             }
         }

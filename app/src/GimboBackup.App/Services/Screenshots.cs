@@ -52,7 +52,7 @@ internal static class Screenshots
             App.Save(win, F("aufgaben.png"));
 
             // Editor: Art, Ziel, Zeitplan, Optionen
-            var editor = new JobEditorViewModel(null, null, vm.Machine, vm.Jobs.Select(j => j.Name).ToList());
+            var editor = new JobEditorViewModel(null, null, vm.Machine, vm.Jobs.Select(j => j.Job).ToList());
             var ew = Offscreen(new Views.JobEditorWindow(editor));
             await Task.Delay(800);
             App.Save(ew, F("editor-art.png"));
@@ -72,7 +72,7 @@ internal static class Screenshots
             App.Save(ew, F("editor-optionen.png"));
             ew.Close();
 
-            var image = new JobEditorViewModel(null, "system", vm.Machine, vm.Jobs.Select(j => j.Name).ToList()) { ImageTarget = @"E:\Gimbo Backup" };
+            var image = new JobEditorViewModel(null, "system", vm.Machine, vm.Jobs.Select(j => j.Job).ToList()) { ImageTarget = @"E:\Gimbo Backup" };
             var iw = Offscreen(new Views.JobEditorWindow(image));
             await Task.Delay(800);
             App.Save(iw, F("editor-system.png"));

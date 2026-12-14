@@ -60,5 +60,35 @@ public class ConfigBackupTests : IDisposable
 
         File.WriteAllText(zip, "keine zip");
         Assert.Throws<InvalidDataException>(() => ConfigBackup.Read(zip));
+
+        // gültiges JSON, aber keine Aufgabenliste bzw. keine Einstellungen
+        foreach (var (entry, text) in new[] { ("jobs.json", "[1,2]"), ("jobs.json", "null"), ("settings.json", "[]"), ("settings.json", "null") })
+        {
+            File.Delete(zip);
+            using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+            using (var w = new StreamWriter(z.CreateEntry(entry).Open()))
+                w.Write(text);
+            Assert.Throws<InvalidDataException>(() => ConfigBackup.Read(zip));
+        }
+    }
+
+    [Fact]
+    public void DuplicateOrEmptyJobIdsGetNewOnesOnLoad()
+    {
+        var id = Guid.NewGuid();
+        File.WriteAllText(JobStore.FilePath, $$$"""[{"Id":"{{{id}}}","Name":"A"},{"Id":"{{{id}}}","Name":"B"},{"Id":"{{{Guid.Empty}}}","Name":"C"},{"Name":"D"}]""");
+        var jobs = JobStore.Load();
+        Assert.Equal(id, jobs[0].Id);
+        Assert.Equal(4, jobs.Select(j => j.Id).Where(g => g != Guid.Empty).Distinct().Count());
+    }
+
+    [Fact]
+    public void DriveRootsSavedWithoutBackslashAreRepaired()
+    {
+        var j = new BackupJob { Image = { Target = "E:" } };
+        j.Sync.Pairs = [new FolderPair { Source = "D:", Target = @"F:\Backup" }, new FolderPair { Source = @"\\nas\x", Target = "g:" }];
+        JobStore.Normalize(j);
+        Assert.Equal(@"E:\", j.Image.Target);
+        Assert.Equal([@"D:\", @"F:\Backup", @"\\nas\x", @"g:\"], j.Sync.Pairs.SelectMany(p => new[] { p.Source, p.Target }));
     }
 }
