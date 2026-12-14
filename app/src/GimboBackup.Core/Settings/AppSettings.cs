@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GimboBackup.Core.Automation;
 using GimboBackup.Core.Util;
 
 // Die Einstellungen laufen nur in der App (nicht in der Rettungsumgebung): JSON per Reflection ist hier in Ordnung.
@@ -50,7 +51,7 @@ public sealed class AppSettings
     /// <summary>Benachrichtigungen nur bei Warnungen und Fehlern (erfolgreiche Läufe still).</summary>
     public bool NotifyOnlyProblems { get; set; }
 
-    /// <summary>Zusätzlich aufs Handy: ntfy-Adresse (https://ntfy.sh/thema) oder Discord-Webhook; leer = aus.</summary>
+    /// <summary>Zusätzlich aufs Handy: ntfy-Adresse (https://ntfy.sh/thema) oder ein anderer Dienst, der reinen Text per POST annimmt (Discord-Webhooks nicht, die brauchen JSON); leer = aus.</summary>
     public string PushUrl { get; set; } = "";
 
     // ---------------- Ablauf ----------------
@@ -229,7 +230,7 @@ public sealed class AppSettings
             if (!File.Exists(file)) continue;
             try
             {
-                if (JsonSerializer.Deserialize<AppSettings>(ReadShared(file), Json) is { } s)
+                if (JsonSerializer.Deserialize<AppSettings>(SafeFile.ReadShared(file), Json) is { } s)
                 {
                     s.Normalize();
                     s._targetUnreadable = targetUnreadable;
@@ -263,27 +264,6 @@ public sealed class AppSettings
             _keepBackup = copyFailed,
             BrokenCopy = broken,
         };
-    }
-
-    /// <summary>
-    /// Liest die Datei; hält sie gerade ein anderes Programm (Virenscanner, Synchronisierung) fest, kurz warten und erneut
-    /// versuchen, statt sie gleich als kaputt zu werten und die Einstellungen zurückzusetzen.
-    /// </summary>
-    private static string ReadShared(string file)
-    {
-        for (int i = 1; ; i++)
-        {
-            try
-            {
-                using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var r = new StreamReader(fs);
-                return r.ReadToEnd();
-            }
-            catch (IOException) when (i < 4 && File.Exists(file))
-            {
-                Thread.Sleep(200);
-            }
-        }
     }
 
     /// <summary>Kopiert eine unlesbare Datei nach "&lt;Datei&gt;.defekt-&lt;Zeitstempel&gt;", außer es gibt schon eine Kopie mit gleichem Inhalt.</summary>

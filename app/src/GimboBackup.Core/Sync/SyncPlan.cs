@@ -177,8 +177,12 @@ public sealed class SyncPlan
 
     public bool HasError => SourceMissing || TargetMissing || InvalidPair || Error != null;
 
+    /// <summary>Spiegeln würde in einem Unterordner des Ziels löschen, den ein anderes Paar als Quelle liest (Kette). Ob er
+    /// mitverwaltet wird, hängt am Gegenstück in der Quelle; entsteht dort zufällig ein gleichnamiger Ordner, wären es Originale.</summary>
+    public bool ChainDeletions { get; internal set; }
+
     /// <summary>Vor dem Ausführen fragen (bzw. bei automatischen Läufen abbrechen).</summary>
-    public bool NeedsConfirmation => SuspiciousEmptySource || TooManyDeletions;
+    public bool NeedsConfirmation => SuspiciousEmptySource || TooManyDeletions || ChainDeletions;
 
     /// <summary>Hinweise (übersprungene Links, Konflikte Datei/Ordner …); höchstens 500.</summary>
     public IReadOnlyList<string> Warnings => _warnings;

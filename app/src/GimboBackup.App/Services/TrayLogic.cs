@@ -1,7 +1,6 @@
 namespace GimboBackup.App.Services;
 
-// Reine Logik rund um den Infobereich (ohne WPF und ohne Windows-Aufrufe), damit die Kerntests sie prüfen können:
-// Die Testbibliothek bindet diese Datei direkt ein (GimboBackup.Core.Tests.csproj).
+// Reine Logik rund um den Infobereich (ohne WPF und ohne Windows-Aufrufe).
 
 public static partial class TrayNative
 {

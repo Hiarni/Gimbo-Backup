@@ -512,6 +512,40 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task ChainedMirror_NewUnrelatedSourceFolder_DeletesOnlyAfterConfirmation()
+    {
+        // neuer, fremder Ordner „Fotos“ in der Quelle: ab da verwaltet Paar 1 den Ordner im Ziel mit und würde dort Originale löschen
+        Directory.CreateDirectory(P(Src, "Fotos"));
+        Write(Dst, "Fotos\\original.jpg", "o");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.True(plan.Pairs[0].ChainDeletions);
+        Assert.True(plan.NeedsConfirmation);
+        Assert.Contains(Log.Lines, l => l.Level == LogLevel.Info && l.Text.Contains("Fotos") && l.Text.Contains(Util.L.T("mitverwaltet", "managed by this pair")));
+
+        await Engine().RunAsync(job, plan, new SyncRunOptions { Log = Log });
+        Assert.True(Exists(Dst, "Fotos\\original.jpg"));
+
+        await RunAsync(job, confirm: true);
+        Assert.False(Exists(Dst, "Fotos\\original.jpg"));
+    }
+
+    [Fact]
+    public async Task ChainedMirror_SubfolderWithoutCounterpart_IsReportedAsExcluded()
+    {
+        // Gegenstück in der Quelle gelöscht: der Ordner im Ziel bleibt stehen, das Protokoll sagt warum
+        Write(Src, "a.txt", "a");
+        Write(Dst, "Fotos\\original.jpg", "o");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.False(plan.NeedsConfirmation);
+        Assert.Contains(Log.Lines, l => l.Level == LogLevel.Info && l.Text.Contains("Fotos") && l.Text.Contains(Util.L.T("ausgenommen", "excluded")));
+        Assert.DoesNotContain(plan.Pairs[0].Describe(), a => a.Path.StartsWith("Fotos", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Scan_LargeFileHeldOpen_ReportsCurrentSize()
     {
         WriteBytes(Src, "outlook.pst", 16 * 1024 * 1024, 1);

@@ -6,8 +6,7 @@ using System.Windows.Data;
 namespace GimboBackup.App.Views;
 
 /// <summary>
-/// Gemeinsames Verhalten der Einstellungsseiten (Einstellungen, Zeitplan):
-/// dynamisch eine oder zwei Spalten über die ganze Breite und sofortiges Speichern.
+/// Gemeinsames Verhalten der Einstellungsseite: sofortiges Speichern.
 /// </summary>
 public static class PageLayout
 {
@@ -34,9 +33,6 @@ public static class PageLayout
         }));
         page.AddHandler(UIElement.LostKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((_, e) => Commit(e.OriginalSource, false)));
     }
-
-    /// <summary>Breiter wird der Inhalt nicht, darüber steht er mittig.</summary>
-    public const double MaxContentWidth = 1480;
 
     /// <summary>
     /// Schalter und Felder, die direkt an die Einstellungen binden, nach jeder Änderung sofort sichern

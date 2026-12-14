@@ -7,9 +7,8 @@ using System.Text.RegularExpressions;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>Ein gefundenes Update. Stage: Vorabstufe (alpha &lt; beta &lt; rc &lt; fertige Version), wichtig bei gleicher Nummer.
-/// LocalFile: Update aus einer lokalen Datei statt eines Downloads (für die Tests von <see cref="AppUpdate.PrepareAsync"/>).</summary>
-public sealed record AppRelease(Version Version, string Source, Uri? ZipUrl = null, string? LocalFile = null, string? Sha256 = null, int Stage = AppUpdate.Final)
+/// <summary>Ein gefundenes Update. Stage: Vorabstufe (alpha &lt; beta &lt; rc &lt; fertige Version), wichtig bei gleicher Nummer.</summary>
+public sealed record AppRelease(Version Version, Uri? ZipUrl = null, string? Sha256 = null, int Stage = AppUpdate.Final)
 {
     public string VersionText => Version.ToString(3) + AppUpdate.StageSuffix(Stage);
 }
@@ -162,7 +161,7 @@ public static partial class AppUpdate
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) continue;
             var digest = a.TryGetProperty("digest", out var g) ? g.GetString() : null;
             var sha = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..].ToLowerInvariant() : null;
-            return new AppRelease(version, "GitHub", ZipUrl: uri, Sha256: sha, Stage: ParseStage(tagName));
+            return new AppRelease(version, ZipUrl: uri, Sha256: sha, Stage: ParseStage(tagName));
         }
         return null;
     }
@@ -180,8 +179,6 @@ public static partial class AppUpdate
         }
     }
 
-    public static AppRelease? NewerThan(Version current, params AppRelease?[] found) => NewerThan(current, Final, found);
-
     public static AppRelease? NewerThan(Version current, int currentStage, params AppRelease?[] found) =>
         found.Where(r => r is not null && IsNewer(r.Version, r.Stage, current, currentStage))
              .OrderByDescending(r => r!.Version).ThenByDescending(r => r!.Stage).FirstOrDefault();
@@ -190,57 +187,35 @@ public static partial class AppUpdate
     {
         var dir = Path.GetDirectoryName(exePath)!;
         var newExe = exePath + ".new";
-        var ext = release.ZipUrl is { } z && !z.AbsolutePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? ".exe" : ".zip";
-        var download = Path.Combine(dir, $".gimbo-update-{Guid.NewGuid().ToString("N")[..6]}{ext}");
+        var download = Path.Combine(dir, $".gimbo-update-{Guid.NewGuid().ToString("N")[..6]}.zip");
         try
         {
-            string source;
-            if (release.LocalFile is { } local)
-            {
-                source = local;
-            }
-            else if (release.ZipUrl is { } url && http is not null)
-            {
-                await Download.DownloadAsync(http, url, download, st =>
-                {
-                    if (st.Fraction >= 0) progress?.Report(Math.Min(0.9, st.Fraction * 0.9));
-                    detail?.Report(st.Text);
-                }, ct: ct).ConfigureAwait(false);
-                source = download;
-            }
-            else
-            {
+            if (release.ZipUrl is not { } url || http is null)
                 throw new InvalidOperationException(L.T("Keine Quelle für das Update.", "No source for the update."));
-            }
+            await Download.DownloadAsync(http, url, download, st =>
+            {
+                if (st.Fraction >= 0) progress?.Report(Math.Min(0.9, st.Fraction * 0.9));
+                detail?.Report(st.Text);
+            }, ct: ct).ConfigureAwait(false);
 
-            // Aus dem Netz nur mit Prüfsumme (GitHub nennt sie zu jeder Datei): ohne sie ließe sich eine abgebrochene oder
-            // veränderte Datei nicht erkennen. Lokale Datei: liegt neben der ZIP eine Prüfsumme (.sha256), muss sie passen.
-            // Fehlt sie dort, entscheidet die Versionsprüfung unten.
-            if (release.LocalFile == null && release.Sha256 is not { Length: 64 })
+            // Nur mit Prüfsumme (GitHub nennt sie zu jeder Datei): ohne sie ließe sich eine abgebrochene oder veränderte Datei nicht erkennen
+            if (release.Sha256 is not { Length: 64 } expected)
                 throw new InvalidOperationException(L.T("Zum Update fehlt die Prüfsumme, es lässt sich nicht sicher prüfen. Es wurde nichts geändert.",
                                                         "The update has no checksum, so it cannot be verified. Nothing was changed."));
-            if ((release.Sha256 ?? (release.LocalFile is { } lf ? SidecarSha256(lf) : null)) is { Length: 64 } expected)
-            {
-                string actual;
-                await using (var fs = File.OpenRead(source)) actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false)).ToLowerInvariant();
-                if (actual != expected)
-                    throw new InvalidOperationException(L.T("Das heruntergeladene Update ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert.",
-                                                            "The downloaded update is damaged (checksum mismatch). Nothing was changed."));
-            }
+            string actual;
+            await using (var fs = File.OpenRead(download)) actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false)).ToLowerInvariant();
+            if (actual != expected)
+                throw new InvalidOperationException(L.T("Das heruntergeladene Update ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert.",
+                                                        "The downloaded update is damaged (checksum mismatch). Nothing was changed."));
 
             DeleteFile(newExe);
-            if (source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            using (var zip = ZipFile.OpenRead(download))
             {
-                using var zip = ZipFile.OpenRead(source);
                 // Nur das Programm selbst; eine beliebige andere .exe im Paket (z. B. tools/vc_redist.exe) wäre das falsche.
                 var entry = zip.Entries.FirstOrDefault(e => e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase))
                             ?? zip.Entries.FirstOrDefault(e => e.Name.Equals(OldExeName, StringComparison.OrdinalIgnoreCase))
                             ?? throw new InvalidOperationException(L.T("Im Update fehlt das Programm.", "The update does not contain the program."));
                 entry.ExtractToFile(newExe);
-            }
-            else
-            {
-                File.Copy(source, newExe);
             }
             // Eine schreibgeschützte Quelle vererbt das Attribut; als EXE ließe sie sich beim nächsten Update nicht mehr löschen.
             ClearReadOnly(newExe);
@@ -262,22 +237,6 @@ public static partial class AppUpdate
         {
             try { DeleteFile(download); } catch { }
         }
-    }
-
-    /// <summary>Prüfsumme aus „&lt;Datei&gt;.sha256“ oder „&lt;Name&gt;.sha256“ neben der Datei (erstes Wort aus 64 Hex-Zeichen).
-    /// null, wenn keine solche Datei daneben liegt; liegt eine da, die keine Prüfsumme enthält, gilt das Update als beschädigt.</summary>
-    public static string? SidecarSha256(string file)
-    {
-        foreach (var side in new[] { file + ".sha256", Path.ChangeExtension(file, ".sha256") })
-        {
-            if (!File.Exists(side)) continue;
-            var hash = File.ReadAllText(side).Split([' ', '\t', '\r', '\n', '*'], StringSplitOptions.RemoveEmptyEntries)
-                           .FirstOrDefault(w => w.Length == 64 && w.All(char.IsAsciiHexDigit));
-            return hash?.ToLowerInvariant()
-                   ?? throw new InvalidOperationException(L.T($"Die Prüfsummendatei {Path.GetFileName(side)} enthält keine Prüfsumme. Es wurde nichts geändert.",
-                                                             $"The checksum file {Path.GetFileName(side)} contains no checksum. Nothing was changed."));
-        }
-        return null;
     }
 
     private static void ClearReadOnly(string file)

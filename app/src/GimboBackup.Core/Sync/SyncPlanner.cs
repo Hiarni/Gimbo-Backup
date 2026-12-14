@@ -144,8 +144,6 @@ public static class SyncPlanner
 
     private sealed class Run
     {
-        private const ScanFlags SkipFlags = ScanFlags.Link | ScanFlags.CaseDuplicate | ScanFlags.Unreadable;
-
         private readonly SyncPlan _plan;
         private readonly SyncSettings _settings;
         private readonly SyncPlanInput _input;

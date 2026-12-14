@@ -25,15 +25,36 @@ internal static class SafeFile
             {
                 if (!File.Exists(f)) continue;
                 any = true;
-                if (parse(File.ReadAllText(f)) is { } v) return v;
+                if (parse(ReadShared(f)) is { } v) return v;
             }
             catch
             {
-                // beschädigt oder gerade nicht lesbar: nächste Fassung versuchen
+                // beschädigt oder länger gesperrt: nächste Fassung versuchen
             }
         }
         damaged = any;
         return null;
+    }
+
+    /// <summary>
+    /// Liest die Datei; hält sie gerade ein anderes Programm (Virenscanner, Synchronisierung) fest, kurz warten und erneut
+    /// versuchen, statt gleich auf die ältere Sicherung auszuweichen (das nächste Speichern schriebe sonst den alten Stand).
+    /// </summary>
+    public static string ReadShared(string file)
+    {
+        for (int i = 1; ; i++)
+        {
+            try
+            {
+                using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var r = new StreamReader(fs);
+                return r.ReadToEnd();
+            }
+            catch (IOException) when (i < 4 && File.Exists(file))
+            {
+                Thread.Sleep(200);
+            }
+        }
     }
 
     /// <summary>Unlesbare Dateien beiseitelegen („.defekt-Zeit“), damit sie nicht ohne Spur überschrieben werden.</summary>

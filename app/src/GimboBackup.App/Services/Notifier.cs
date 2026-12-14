@@ -29,7 +29,7 @@ public sealed record Notice(NoticeKind Kind, string Title, string Text)
     /// Leer: eigener Eintrag, ältere Hinweise derselben Art bleiben stehen.</summary>
     public string ReplaceKey { get; init; } = "";
 
-    public const string ReplaceFile = "file", ReplaceUpdate = "update";
+    public const string ReplaceUpdate = "update";
 
     /// <summary>Aus den bisherigen Meldungen (Titel „Gimbo Backup – fertig“, Text, Warnung) einen Hinweis machen.</summary>
     public static Notice From(string title, string text, bool warning)

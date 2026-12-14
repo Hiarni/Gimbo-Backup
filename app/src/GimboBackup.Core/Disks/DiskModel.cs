@@ -299,10 +299,6 @@ public sealed class DiskCatalogSnapshot
     /// <summary>Die Platte, auf der das laufende Windows liegt (null z. B. in der Rettungsumgebung).</summary>
     public DiskInfo? SystemDisk => Disks.FirstOrDefault(d => d.IsSystem);
 
-    public IEnumerable<int> SystemDiskNumbers => Disks.Where(d => d.IsSystem).Select(d => d.Number);
-
-    public IEnumerable<int> PageFileDiskNumbers => Disks.Where(d => d.HasPageFile).Select(d => d.Number);
-
     /// <summary>Volume über GUID-Pfad oder Buchstaben („C:“, „C:\“).</summary>
     public VolumeInfo? FindVolume(string idOrLetter)
     {

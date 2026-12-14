@@ -153,21 +153,6 @@ public static class SyncExecutor
             return parent.Length == 0 ? root : SyncPaths.Combine(root, parent);
         }
 
-        private static string OldText(OldVersion o) => o switch
-        {
-            OldVersion.RecycleBin => L.T("in den Papierkorb", "to the recycle bin"),
-            OldVersion.Versions => L.T("in den Versionsordner", "to the version folder"),
-            OldVersion.Permanent => L.T("endgültig", "permanently"),
-            _ => "",
-        };
-
-        private static OldVersion OldOf(DeletionHandling h) => h switch
-        {
-            DeletionHandling.RecycleBin => OldVersion.RecycleBin,
-            DeletionHandling.Permanent => OldVersion.Permanent,
-            _ => OldVersion.Versions,
-        };
-
         public SyncResult Run()
         {
             try
