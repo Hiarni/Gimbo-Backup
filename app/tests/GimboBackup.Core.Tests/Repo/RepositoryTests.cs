@@ -377,6 +377,7 @@ public class RepositoryTests
         WriteLock(lockPath, "ANDERER-PC", 4242);
         var ex = Assert.Throws<RepoLockedException>(() => repo.BeginWrite());
         Assert.Contains("ANDERER-PC", ex.Message);
+        Assert.Contains(tmp.Path, ex.Message); // sagt, in welchem Ordner die Sperrdatei zu löschen ist
         using (var w = repo.BeginWrite(takeOverForeignLock: true)) w.Abort();
         Assert.False(File.Exists(lockPath));
 
@@ -481,5 +482,49 @@ public class RepositoryTests
         }
         // alter Index zeigt auf gelöschte Packs: der Leser lädt neu und findet die Blöcke
         await Kit.AssertRestoresAsync(repo, b, keep);
+    }
+
+    [Fact]
+    public async Task FullVerifyForgetsCorruptBlockSoNextBackupStoresItAgain()
+    {
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(20, 41);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var first = await Kit.BackupAsync(repo, blocks, parallel: 1);
+        var id0 = repo.Codec.Hash(blocks[0]);
+        Assert.True(repo.Index.TryGet(id0, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var bytes = File.ReadAllBytes(path);
+        bytes[loc.Offset + RepoFormat.EntryHeaderSize + 100] ^= 0x5A;
+        File.WriteAllBytes(path, bytes);
+
+        Assert.False((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+        Assert.False(repo.Index.Contains(id0), "beschädigter Block muss aus dem Index, sonst wird dagegen entdoppelt");
+
+        var second = await Kit.BackupAsync(repo, blocks, parallel: 1);
+        await Kit.AssertRestoresAsync(repo, second, blocks);
+        var v = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: second);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+        // gleicher Inhalt, gleicher Schlüssel: auch der alte Stand ist wieder ganz
+        await Kit.AssertRestoresAsync(repo, first, blocks);
+    }
+
+    [Fact]
+    public async Task VerifyNewBlocksRemembersVerifiedPacksBetweenBackups()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var a = await Kit.BackupAsync(repo, Kit.MixedBlocks(20, 51));
+        var v1 = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: a, onlyNewSinceLastFullVerify: true);
+        Assert.True(v1.Ok, string.Join("\n", v1.Problems));
+        Assert.Equal(0, v1.ChunksSkipped);
+        Assert.Null(repo.LastFullVerify); // nur ein Stand geprüft: keine vollständige Prüfung
+
+        var b = await Kit.BackupAsync(repo, Kit.MixedBlocks(20, 51).Concat(Kit.MixedBlocks(5, 52)).ToList());
+        var v2 = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: b, onlyNewSinceLastFullVerify: true);
+        Assert.True(v2.Ok, string.Join("\n", v2.Problems));
+        Assert.True(v2.ChunksSkipped > 0, "Packs aus der ersten Prüfung werden übersprungen");
+        Assert.True(v2.ChunksChecked < v1.ChunksChecked);
+        Assert.Null(repo.LastFullVerify);
     }
 }

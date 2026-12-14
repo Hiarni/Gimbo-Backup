@@ -49,6 +49,9 @@ public sealed class VerifyResult
     public List<string> AffectedSnapshots { get; } = new();
 
     public TimeSpan Elapsed { get; set; }
+
+    /// <summary>Einträge (Pack, Offset), deren Inhalt gelesen und beschädigt war (nicht bloß unlesbar).</summary>
+    internal List<(string Pack, uint Offset)> Corrupt { get; } = new();
 }
 
 /// <summary>Entscheidung der Aufbewahrung für einen Stand.</summary>
@@ -148,6 +151,9 @@ public sealed class RebuildIndexResult
     public long ChunksIndexed { get; set; }
 
     public List<string> Problems { get; } = new();
+
+    /// <summary>Jedes Pack ohne Lesefehler bis zum Ende gelesen und keine alte Indexdatei unlesbar: was jetzt nicht im Index steht, ist verloren.</summary>
+    public bool Complete { get; set; }
 }
 
 /// <summary>Kennzahlen einer Sicherung.</summary>

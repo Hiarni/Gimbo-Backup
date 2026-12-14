@@ -100,7 +100,7 @@ internal static class Kit
     {
         JobId = "job-1",
         JobName = job,
-        Machine = "TEST-PC",
+        Machine = Environment.MachineName,
         OsVersion = "Windows 11 Pro",
         TotalBytes = total,
         Disks =
@@ -137,7 +137,7 @@ internal static class Kit
     };
 
     /// <summary>Sichert die Blöcke als eine Partition (Index = Position) und liefert die Id des Stands.</summary>
-    public static async Task<string> BackupAsync(Repository repo, IReadOnlyList<byte[]> blocks, int parallel = 4, string job = "Test", DateTime? created = null)
+    public static async Task<string> BackupAsync(Repository repo, IReadOnlyList<byte[]> blocks, int parallel = 4, string job = "Test", DateTime? created = null, string? machine = null)
     {
         using var w = repo.BeginWrite();
         var refs = new BlockRef[blocks.Count];
@@ -149,6 +149,7 @@ internal static class Kit
         var list = await w.PutBlockListAsync(refs);
         var m = Manifest(list, blocks.Count, blocks.Sum(b => (long)b.Length), job);
         if (created != null) m.Created = created.Value;
+        if (machine != null) m.Machine = machine;
         return w.Commit(m);
     }
 

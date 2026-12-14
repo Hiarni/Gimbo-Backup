@@ -459,7 +459,7 @@ public sealed partial class Repository : IDisposable
     private List<(string Id, string Path)> ListSnapshotFiles()
     {
         var result = new List<(string, string)>();
-        if (!Directory.Exists(SnapshotsFolder)) return result;
+        // Kein Exists-Abkürzer: ein kurz unerreichbarer Ordner hieße sonst „keine Stände“, und das Aufräumen löschte alles
         foreach (var f in Directory.EnumerateFiles(SnapshotsFolder, "*" + RepoFormat.SnapshotExt))
         {
             if (!f.EndsWith(RepoFormat.SnapshotExt, StringComparison.OrdinalIgnoreCase)) continue;

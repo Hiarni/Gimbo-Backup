@@ -72,7 +72,8 @@ public sealed class RepoLockInfo
 /// <summary>Stand der vollständigen Prüfung (verified.json).</summary>
 public sealed class VerifyState
 {
-    public DateTime LastFullVerify { get; set; }
+    /// <summary>Letzte Prüfung über alle Stände (null = noch keine; Prüfungen nur des Neuen ändern sie nicht).</summary>
+    public DateTime? LastFullVerify { get; set; }
 
     /// <summary>Packs, deren benötigte Blöcke vollständig gelesen und fehlerfrei waren.</summary>
     public List<string> VerifiedPacks { get; set; } = new();

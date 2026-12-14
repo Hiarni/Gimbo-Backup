@@ -194,4 +194,55 @@ public class PruneTests
         Assert.Single(Kit.IndexFiles(tmp.Path));
         for (int i = 1; i < 4; i++) await Kit.AssertRestoresAsync(repo, ids[i], Kit.MixedBlocks(12, 20 + i));
     }
+
+    [Fact]
+    public async Task PruneAbortsWhenSnapshotsFolderIsUnreachable()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        await Kit.BackupAsync(repo, Kit.MixedBlocks(10, 1));
+        foreach (var f in Kit.PackFiles(tmp.Path)) Kit.Age(f, TimeSpan.FromDays(1));
+        var packs = Kit.PackFiles(tmp.Path).Length;
+        var indexFiles = Kit.IndexFiles(tmp.Path).Length;
+
+        // Ordner kurz weg (Netz, Rechte): nie „keine Stände“, also nie alles löschen
+        Directory.Move(Path.Combine(tmp.Path, "snapshots"), Path.Combine(tmp.Path, "snapshots-weg"));
+        await Assert.ThrowsAnyAsync<IOException>(() => repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true }));
+        await Assert.ThrowsAnyAsync<IOException>(() => repo.VerifyAsync(VerifyLevel.Full));
+        Assert.Equal(packs, Kit.PackFiles(tmp.Path).Length);
+        Assert.Equal(indexFiles, Kit.IndexFiles(tmp.Path).Length);
+    }
+
+    [Fact]
+    public async Task PruneReportsTrulyLostBlockAfterCompleteRebuildAndStillFreesSpace()
+    {
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(20, 31);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        var idB = await Kit.BackupAsync(repo, Kit.MixedBlocks(20, 32), parallel: 1);
+        await repo.DeleteSnapshotsAsync([idB]);
+
+        // ein Block von A ist wirklich verloren: Nutzdaten verfälscht, die Prüfung nimmt ihn aus dem Index
+        Assert.True(repo.Index.TryGet(repo.Codec.Hash(a[0]), out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var bytes = File.ReadAllBytes(path);
+        bytes[loc.Offset + RepoFormat.EntryHeaderSize + 100] ^= 0x5A;
+        File.WriteAllBytes(path, bytes);
+        Assert.False((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+        Assert.False(repo.Index.Contains(repo.Codec.Hash(a[0])));
+
+        var res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.True(res.IndexRebuild is { Complete: true });
+        Assert.NotEmpty(res.Problems);
+        Assert.True(res.PacksDeleted > 0, "Packs des gelöschten Stands B werden trotzdem frei");
+
+        // A bleibt bis auf den verlorenen Block lesbar
+        var v = await repo.VerifyAsync(VerifyLevel.Full);
+        Assert.Equal(new[] { idA }, v.AffectedSnapshots);
+        using var reader = repo.OpenReader();
+        var buf = new byte[a[1].Length];
+        await reader.ReadAsync(new ChunkRef(repo.Codec.Hash(a[1]), a[1].Length), buf);
+        Assert.Equal(a[1], buf);
+    }
 }

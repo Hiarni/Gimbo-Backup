@@ -127,9 +127,9 @@ internal sealed class RepoLock : IDisposable
             }
 
             if (!TryRemoveStale(path, takeOverForeign, out var holder))
-                throw new RepoLockedException(LockedMessage(holder));
+                throw new RepoLockedException(LockedMessage(holder, folder));
         }
-        throw new RepoLockedException(LockedMessage(null));
+        throw new RepoLockedException(LockedMessage(null, folder));
     }
 
     /// <summary>true: verwaiste Sperre entfernt (erneut versuchen). false: die Sperre ist gültig.</summary>
@@ -222,7 +222,7 @@ internal sealed class RepoLock : IDisposable
         };
     }
 
-    private static string LockedMessage(RepoLockInfo? h)
+    private static string LockedMessage(RepoLockInfo? h, string folder)
     {
         if (h == null)
             return L.T("Die Sicherung wird gerade von einem anderen Vorgang benutzt.", "The backup is currently in use by another operation.");
@@ -235,9 +235,10 @@ internal sealed class RepoLock : IDisposable
             ? L.T(" – auf diesem PC, Prozess ", " – on this PC, process ") + h.ProcessId.ToString(CultureInfo.InvariantCulture)
             : L.T(" – vom PC „", " – by PC \"") + h.Machine + L.T("“", "\""));
         sb.Append(L.T(", seit ", ", since ")).Append(since).Append('.');
+        // Die App bietet keine Übernahme an: genau sagen, was man selbst tun kann (Stick abgezogen, PC umbenannt)
         if (!here)
-            sb.Append(L.T(" Läuft dort nichts mehr, kann die Sperre ausdrücklich übernommen werden.",
-                " If nothing is running there any more, the lock can be taken over explicitly."));
+            sb.Append(L.T($" Sichert dort gerade nichts (z. B. Laufwerk abgezogen oder PC umbenannt), die Datei „{RepoFormat.LockFile}“ im Ordner {folder} löschen und erneut starten.",
+                $" If nothing is backing up there right now (e.g. the drive was unplugged or the PC renamed), delete the file \"{RepoFormat.LockFile}\" in the folder {folder} and start again."));
         return sb.ToString();
     }
 

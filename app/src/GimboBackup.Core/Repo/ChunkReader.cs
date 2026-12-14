@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using GimboBackup.Core.Util;
 using Microsoft.Win32.SafeHandles;
 
@@ -14,19 +15,25 @@ public sealed class ChunkReader : IChunkSource, IDisposable
 {
     private readonly Repository _repo;
     private readonly ChunkIndex? _fixedIndex;
-    private readonly HandleCache _handles = new(64);
+    private readonly HandleCache _handles;
     private readonly ReaderMarker? _marker;
+    private readonly bool _uncached;
     private int _disposed;
 
     /// <param name="repo">Sicherung.</param>
     /// <param name="fixedIndex">Fester Index (Prüfen, Aufräumen); null = jeweils der aktuelle der Sicherung.</param>
     /// <param name="marker">Lesemarke, die mit dem Leser endet (hält das Aufräumen in anderen Vorgängen zurück).</param>
-    internal ChunkReader(Repository repo, ChunkIndex? fixedIndex = null, ReaderMarker? marker = null)
+    /// <param name="uncached">Am Zwischenspeicher vorbei lesen (FILE_FLAG_NO_BUFFERING), fürs Prüfen.</param>
+    internal ChunkReader(Repository repo, ChunkIndex? fixedIndex = null, ReaderMarker? marker = null, bool uncached = false)
     {
         _repo = repo;
         _fixedIndex = fixedIndex;
         _marker = marker;
+        _uncached = uncached;
+        _handles = new HandleCache(64, uncached ? (FileOptions)NoBuffering : FileOptions.Asynchronous | FileOptions.RandomAccess);
     }
+
+    private const int NoBuffering = 0x20000000;
 
     public async ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default)
     {
@@ -96,17 +103,21 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     /// <summary>Liest ab Offset so viel wie möglich (weniger nur am Dateiende).</summary>
     internal async ValueTask<int> ReadRawAsync(string packName, long offset, Memory<byte> buffer, CancellationToken ct)
     {
-        var lease = _handles.Get(RepoFormat.PackPath(_repo.Folder, packName));
+        string path = RepoFormat.PackPath(_repo.Folder, packName);
+        var lease = _handles.Get(path);
         try
         {
-            int done = 0;
-            while (done < buffer.Length)
+            if (!_uncached) return await ReadFullyAsync(lease.Handle, offset, buffer, ct).ConfigureAwait(false);
+            try
             {
-                int n = await RandomAccess.ReadAsync(lease.Handle, buffer[done..], offset + done, ct).ConfigureAwait(false);
-                if (n == 0) break;
-                done += n;
+                return ReadUncached(lease.Handle, offset, buffer.Span);
             }
-            return done;
+            catch (IOException ex) when (ex.HResult == unchecked((int)0x80070057))
+            {
+                // ERROR_INVALID_PARAMETER: das Ziel verlangt eine andere Ausrichtung (Sektoren über 4 KiB), dann eben gepuffert
+                using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return await ReadFullyAsync(h, offset, buffer, ct).ConfigureAwait(false);
+            }
         }
         catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
         {
@@ -115,6 +126,47 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         finally
         {
             _handles.Release(lease);
+        }
+    }
+
+    private static async ValueTask<int> ReadFullyAsync(SafeFileHandle h, long offset, Memory<byte> buffer, CancellationToken ct)
+    {
+        int done = 0;
+        while (done < buffer.Length)
+        {
+            int n = await RandomAccess.ReadAsync(h, buffer[done..], offset + done, ct).ConfigureAwait(false);
+            if (n == 0) break;
+            done += n;
+        }
+        return done;
+    }
+
+    /// <summary>Liest ungepuffert: ganze 4-KiB-Sektoren in einen ausgerichteten Puffer, davon den gewünschten Teil.</summary>
+    private static unsafe int ReadUncached(SafeFileHandle h, long offset, Span<byte> dest)
+    {
+        const int Sector = 4096;
+        long start = offset & ~(long)(Sector - 1);
+        int skip = (int)(offset - start);
+        int len = (skip + dest.Length + Sector - 1) & ~(Sector - 1);
+        void* mem = NativeMemory.AlignedAlloc((nuint)len, Sector);
+        try
+        {
+            var buf = new Span<byte>(mem, len);
+            int n = 0;
+            while (n < len)
+            {
+                int r = RandomAccess.Read(h, buf[n..], start + n);
+                n += Math.Max(r, 0);
+                // kein ganzer Sektor mehr: Dateiende (danach wäre der Offset nicht mehr ausgerichtet)
+                if (r <= 0 || r % Sector != 0) break;
+            }
+            int got = Math.Clamp(n - skip, 0, dest.Length);
+            buf.Slice(skip, got).CopyTo(dest);
+            return got;
+        }
+        finally
+        {
+            NativeMemory.AlignedFree(mem);
         }
     }
 
@@ -159,7 +211,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
 internal sealed class PackMissingException(string message, Exception inner) : IOException(message, inner);
 
 /// <summary>Offene Pack-Dateien (zuletzt benutzte zuerst behalten). Geschlossen wird erst, wenn niemand mehr liest.</summary>
-internal sealed class HandleCache(int capacity) : IDisposable
+internal sealed class HandleCache(int capacity, FileOptions options) : IDisposable
 {
     internal sealed class Lease
     {
@@ -191,8 +243,7 @@ internal sealed class HandleCache(int capacity) : IDisposable
         try
         {
             // Delete teilen: Aufräumen in einem anderen Vorgang darf die Datei löschen, laufendes Lesen bleibt gültig.
-            h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-                FileOptions.Asynchronous | FileOptions.RandomAccess);
+            h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, options);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
