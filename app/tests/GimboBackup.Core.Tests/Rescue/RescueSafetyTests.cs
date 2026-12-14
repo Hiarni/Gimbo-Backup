@@ -164,7 +164,7 @@ public class RescueSafetyTests
         }
     }
 
-    private static bool MakeJunction(string link, string target)
+    internal static bool MakeJunction(string link, string target)
     {
         var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(a);

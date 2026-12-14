@@ -38,6 +38,17 @@ public sealed class MountedVhdx : IDisposable
 public static class VhdxImaging
 {
     /// <summary>
+    /// Ungefährer Platz, den die VHDX einer gesicherten Platte belegt: jeder gespeicherte Block auf ganze VHDX-Blöcke gerundet,
+    /// dazu Verwaltung und Partitionstabelle.
+    /// </summary>
+    public static long SpaceNeeded(DiskImage d)
+    {
+        long vb = VirtualDisk.BlockBytes;
+        // shortcut: nimmt an, dass Partitionen auf 1 MiB ausgerichtet sind (sonst bis doppelt so viel), bei Fehlschlägen wegen Platz genauer rechnen
+        return d.Partitions.Sum(p => Math.Max(p.UsedBytes, p.BlockCount * ((p.BlockSize + vb - 1) / vb * vb))) + 64L * vb;
+    }
+
+    /// <summary>
     /// Stellt die Platte aus dem Sicherungsstand in eine neue, dynamische VHDX wieder her. Auch Teil-Abbilder (einzelne
     /// Partitionen) gehen: sie liegen an ihren Original-Offsets. Bei einem Fehler wird die halbfertige Datei gelöscht.
     /// </summary>

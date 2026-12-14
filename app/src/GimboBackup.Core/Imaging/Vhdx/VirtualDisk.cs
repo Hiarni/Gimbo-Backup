@@ -92,6 +92,9 @@ public sealed unsafe partial class VirtualDisk : IDisposable
     private static Win32Exception Fail(int code, string what) =>
         new(code, $"{what}: {new Win32Exception(code).Message} ({code})");
 
+    /// <summary>VHDX-Blockgröße: kleiner als der Standard (32 MiB), sonst belegt jeder verstreute Block 32 MiB in der Datei.</summary>
+    internal const int BlockBytes = 1 << 20;
+
     /// <summary>Legt eine dynamisch wachsende VHDX an (wirft, wenn die Datei schon existiert).</summary>
     public static VirtualDisk Create(string path, long size, int logicalSector = 512, int physicalSector = 4096)
     {
@@ -105,7 +108,7 @@ public sealed unsafe partial class VirtualDisk : IDisposable
         p->Version = 2;
         p->UniqueId = Guid.NewGuid();
         p->MaximumSize = (ulong)size;
-        p->BlockSizeInBytes = 0; // Standard (32 MiB)
+        p->BlockSizeInBytes = BlockBytes;
         p->SectorSizeInBytes = (uint)logicalSector;
         p->PhysicalSectorSizeInBytes = (uint)Math.Max(physicalSector, logicalSector);
         int r = CreateVirtualDisk(&type, path, 0, 0, 0, 0, buf, 0, out nint h);

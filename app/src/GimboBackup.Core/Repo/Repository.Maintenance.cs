@@ -36,14 +36,20 @@ public sealed partial class Repository
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(policy);
-        // Nur Stände dieses PCs: sichern zwei PCs in denselben Speicher, darf einer nie den Verlauf des anderen ausdünnen. Ein
-        // PC-Name ohne Stand seit 90 Tagen ist verlassen (neu installiert, umbenannt): dessen Stände zählen mit, sonst füllt sich das Ziel
+        // Nur Stände dieses PCs: sichern zwei PCs in denselben Speicher, darf einer nie den Verlauf des anderen ausdünnen (auch
+        // nicht, wenn er selten sichert). Ein PC-Name, dessen neuester Stand älter ist als der älteste dieses PCs, ist verlassen
+        // (neu installiert, umbenannt): der wird nach denselben Regeln für sich ausgedünnt, sonst füllt sich das Ziel.
         var now = DateTime.UtcNow;
         var all = ListSnapshots();
-        var active = all.Where(s => s.Created > now.AddDays(-90)).Select(s => s.Machine).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var snaps = all.Where(s => s.Machine.Length == 0 || !active.Contains(s.Machine)
-                                   || s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).ToList();
-        var plan = Retention.Select(snaps, policy, now, zone ?? TimeZoneInfo.Local);
+        static string Group(SnapshotInfo s) => s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? "" : s.Machine;
+        var firstMine = all.Where(s => Group(s).Length == 0).Select(s => Retention.ToUtc(s.Created)).DefaultIfEmpty(DateTime.MinValue).Min();
+        var plan = new RetentionPlan
+        {
+            Items = all.GroupBy(Group, StringComparer.OrdinalIgnoreCase)
+                .Where(g => g.Key.Length == 0 || g.Max(s => Retention.ToUtc(s.Created)) < firstMine)
+                .SelectMany(g => Retention.Select(g.ToList(), policy, now, zone ?? TimeZoneInfo.Local).Items)
+                .OrderByDescending(i => Retention.ToUtc(i.Snapshot.Created)).ToList(),
+        };
         var result = new RetentionResult { Plan = plan, DryRun = dryRun };
         var remove = plan.Remove.ToList();
         if (dryRun || remove.Count == 0) return Task.FromResult(result);
@@ -209,22 +215,19 @@ public sealed partial class Repository
             var drop = new HashSet<(string, uint)>(result.Corrupt);
             var packs = cur.Index.GetPacks();
             var lists = packs.Select(_ => new List<IndexEntry>()).ToArray();
-            var removedIds = new List<ChunkId>();
+            int removed = 0;
             cur.Index.ForEach((id, loc, _) =>
             {
-                if (drop.Contains((packs[loc.Pack].Name, loc.Offset))) removedIds.Add(id);
+                if (drop.Contains((packs[loc.Pack].Name, loc.Offset))) removed++;
                 else lists[loc.Pack].Add(new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength));
             });
-            int removed = removedIds.Count;
             if (removed == 0) return;
             lk.EnsureHeld();
             int written = 0;
             bool gone = RewriteIndex(packs.Select((p, i) => new IndexPack(p.Name, p.Length, lists[i])), cur.Files, ref written);
             var fresh = LoadIndexFromDisk();
             SetIndex(fresh.Index, fresh.Problems, fresh.Files, fresh.Signature);
-            var state = LoadVerifyState() ?? new VerifyState();
-            state.LostChunks = state.LostChunks.Union(removedIds).ToList();
-            SaveVerifyState(state);
+            // Nicht als verloren merken: ob es den Block wirklich nirgends mehr gibt, zeigt erst ein vollständiger Neuaufbau beim Aufräumen
             if (gone)
                 result.Problems.Add(new VerifyProblem(L.T($"{removed} beschädigte Blöcke aus dem Index genommen: die nächste Sicherung speichert sie neu.",
                 $"{removed} damaged blocks removed from the index: the next backup stores them again.")));
@@ -466,7 +469,8 @@ public sealed partial class Repository
         {
             LastFullVerify = wholeRepo ? DateTime.UtcNow : previous?.LastFullVerify,
             VerifiedPacks = verified.Order(StringComparer.Ordinal).ToList(),
-            LostChunks = previous?.LostChunks ?? new(),
+            // frisch gelesen: ein Aufräumen kann sie während der Prüfung geändert haben
+            LostChunks = LoadVerifyState()?.LostChunks ?? new(),
         });
     }
 
@@ -677,15 +681,22 @@ public sealed partial class Repository
             else
             {
                 Report(L.T("Benötigte Blöcke bestimmen", "Determining needed blocks"));
-                var missingIds = await CollectLiveAsync(idx, manifests, live, ct).ConfigureAwait(false);
+                var (missingIds, listMissing) = await CollectLiveAsync(idx, manifests, live, ct).ConfigureAwait(false);
                 int missing = missingIds.Count;
-                // Von der Prüfung als beschädigt entfernte Blöcke nur merken, solange sie noch fehlen und gebraucht werden
+                // Verlorene Blöcke nur merken, solange sie noch fehlen und gebraucht werden
                 var state = LoadVerifyState();
                 if (state != null && !options.DryRun && state.LostChunks.RemoveAll(c => !missingIds.Contains(c)) > 0) SaveVerifyState(state);
-                // Hat der Neuaufbau eben jedes Pack ganz gelesen oder hat die Prüfung genau diese Blöcke als beschädigt entfernt, gibt
-                // es sie nirgends mehr: melden und trotzdem aufräumen (sie sind ohnehin nicht da), statt jedes Mal abzubrechen und nie
-                // Platz freizugeben.
-                if (missing > 0 && (result.IndexRebuild is { Complete: true } || missingIds.IsSubsetOf(state?.LostChunks ?? [])))
+                bool rebuilt = result.IndexRebuild is { Complete: true };
+                if (rebuilt && missing > 0 && !listMissing && !options.DryRun)
+                {
+                    state ??= new VerifyState();
+                    state.LostChunks = missingIds.ToList();
+                    SaveVerifyState(state);
+                }
+                // Hat der Neuaufbau eben (oder bei einem früheren Aufräumen) jedes Pack ganz gelesen, gibt es diese Blöcke nirgends
+                // mehr: melden und trotzdem aufräumen, statt jedes Mal abzubrechen und nie Platz freizugeben. Fehlt aber ein Teil einer
+                // Blockliste, ist unbekannt, welche Blöcke sie braucht: dann nie weiter, sonst fiele deren Inhalt dem Aufräumen zum Opfer.
+                if (missing > 0 && !listMissing && (rebuilt || missingIds.IsSubsetOf(state?.LostChunks ?? [])))
                     result.Problems.Add(L.T($"{missing} benötigte Blöcke sind in keinem Pack mehr vorhanden und verloren; betroffene Stände lassen sich nicht vollständig wiederherstellen. Bitte die Sicherung prüfen.",
                         $"{missing} needed blocks no longer exist in any pack and are lost; affected backups cannot be fully restored. Please verify the backup."));
                 else if (missing > 0)
@@ -951,13 +962,14 @@ public sealed partial class Repository
     }
 
     /// <summary>
-    /// Sammelt alle benötigten Blöcke (Blocklisten und deren Inhalt) und liefert die, die im Index fehlen. Eine Blockliste,
-    /// deren Teile schon im Index fehlen, wird nicht gelesen (zählt als fehlend). Unlesbare Blocklisten → Abbruch.
+    /// Sammelt alle benötigten Blöcke (Blocklisten und deren Inhalt) und liefert die, die im Index fehlen, und ob dabei ein Teil
+    /// einer Blockliste fehlte (deren Inhalt ist dann unbekannt). Eine solche Blockliste wird nicht gelesen. Unlesbare Blocklisten → Abbruch.
     /// </summary>
-    private async Task<HashSet<ChunkId>> CollectLiveAsync(ChunkIndex idx, List<(string Id, SnapshotManifest? Manifest, string? Error)> manifests,
+    private async Task<(HashSet<ChunkId> Missing, bool ListMissing)> CollectLiveAsync(ChunkIndex idx, List<(string Id, SnapshotManifest? Manifest, string? Error)> manifests,
         HashSet<ChunkId> live, CancellationToken ct)
     {
         var missing = new HashSet<ChunkId>();
+        bool listMissing = false;
         using var reader = new ChunkReader(this, idx);
         foreach (var (id, m, _) in manifests)
         {
@@ -974,7 +986,11 @@ public sealed partial class Repository
                         partsMissing = true;
                     }
                 }
-                if (partsMissing) continue;
+                if (partsMissing)
+                {
+                    listMissing = true;
+                    continue;
+                }
                 IReadOnlyList<BlockRef> blocks;
                 try
                 {
@@ -992,7 +1008,7 @@ public sealed partial class Repository
                 }
             }
         }
-        return missing;
+        return (missing, listMissing);
     }
 
     /// <summary>Je Pack die maßgeblichen Einträge (ohne Doppel); Packs ohne solche fallen weg.</summary>

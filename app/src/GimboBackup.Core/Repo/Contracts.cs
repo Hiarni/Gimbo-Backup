@@ -82,6 +82,9 @@ public interface IChunkSource
     ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default);
 
     ValueTask<IReadOnlyList<BlockRef>> ReadBlockListAsync(IReadOnlyList<ChunkRef> parts, CancellationToken ct = default);
+
+    /// <summary>Ist der Block vorhanden (ohne ihn zu lesen)? Für die Vorprüfung vor dem Wiederherstellen.</summary>
+    bool Has(ChunkId id);
 }
 
 public class RepoException(string message, Exception? inner = null) : Exception(message, inner);

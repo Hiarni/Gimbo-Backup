@@ -10,6 +10,44 @@ public class RestoreSafetyTests
 {
     private const long GiB = 1L << 30;
 
+    [Fact]
+    public void RepositoryBehindJunctionResolvesToTargetVolume()
+    {
+        // D:\Sicherung als Verknüpfung auf E:\Ordner – geschützt werden muss E:. Am liebsten auf einen vorhandenen Ordner eines anderen
+        // Volumes zeigen (nur lesen, nichts anlegen; auf eine Volume-Wurzel wäre es ein Bereitstellungspunkt), sonst auf einen Ordner hier.
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-junction-" + Guid.NewGuid().ToString("N"));
+        string link = Path.Combine(root, "Sicherung");
+        string? tempVol = Native.VolumeGuidForPath(Path.GetTempPath());
+        Assert.NotNull(tempVol);
+        static IEnumerable<string> Folders(string vol)
+        {
+            try { return Directory.GetDirectories(vol).Where(d => (File.GetAttributes(d) & (FileAttributes.Hidden | FileAttributes.System)) == 0).ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+        }
+        string target = DiskCatalog.ReadVolumesOnly().Select(v => v.GuidPath)
+            .Where(g => !g.Equals(tempVol, StringComparison.OrdinalIgnoreCase) && Directory.Exists(g))
+            .SelectMany(Folders).FirstOrDefault() ?? Path.Combine(root, "ziel");
+        try
+        {
+            Directory.CreateDirectory(root);
+            if (!target.StartsWith(@"\\?\", StringComparison.Ordinal)) Directory.CreateDirectory(target);
+            if (!Tests.Rescue.RescueSafetyTests.MakeJunction(link, target)) return; // ohne mklink nicht prüfbar
+            string? expected = Native.VolumeGuidForPath(target);
+            Assert.NotNull(expected);
+            Assert.Equal(expected, Native.VolumeGuidForPath(link), StringComparer.OrdinalIgnoreCase);
+            // Symbolische Verknüpfung (der Fall, den GetVolumePathName nicht auflöst); braucht Recht oder Entwicklermodus
+            try { Directory.CreateSymbolicLink(Path.Combine(root, "Symlink"), target); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+            Assert.Equal(expected, Native.VolumeGuidForPath(Path.Combine(root, "Symlink")), StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            try { Directory.Delete(Path.Combine(root, "Symlink")); } catch { }
+            try { Directory.Delete(link); } catch { } // nur die Verknüpfung
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
     private static DiskImage Image(string style = "GPT", int sector = 512, bool partial = false) => new()
     {
         Number = 0,

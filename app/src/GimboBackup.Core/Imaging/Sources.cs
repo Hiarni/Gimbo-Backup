@@ -135,12 +135,13 @@ public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
             if (!_disks.TryGetValue(disk.Number, out var dev))
             {
                 dev = WindowsBlockDevice.OpenRead(disk.Path);
-                // Nummern können sich ändern: Größe muss zum Katalog passen
-                if (dev.Length != disk.Size)
+                // Nummern können sich ändern: es muss noch dieselbe Platte sein wie im Katalog (gleiche Prüfung wie vor dem Zurückschreiben)
+                string? why = PhysicalDiskTarget.VerifyIdentity(dev.Handle, disk.Identity);
+                if (why != null)
                 {
                     dev.Dispose();
-                    throw new IOException(L.T($"{disk.Path} hat sich geändert (Größe {dev.Length:N0} statt {disk.Size:N0}). Bitte erneut versuchen.",
-                                              $"{disk.Path} has changed (size {dev.Length:N0} instead of {disk.Size:N0}). Please try again."));
+                    throw new IOException(L.T($"{disk.Path} ist nicht mehr die geplante Platte ({why}). Bitte erneut versuchen.",
+                                              $"{disk.Path} is no longer the planned disk ({why}). Please try again."));
                 }
                 _disks[disk.Number] = dev;
             }

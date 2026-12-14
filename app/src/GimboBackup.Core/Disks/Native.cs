@@ -223,6 +223,17 @@ internal static unsafe partial class Native
     public static string? VolumeGuidForPath(string path)
     {
         char* buf = stackalloc char[1024];
+        // Über ein Handle: folgt Verzeichnis-Verknüpfungen und Symlinks bis zum Volume, auf dem die Daten wirklich liegen
+        using (var h = CreateFile(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0))
+        {
+            int n = h.IsInvalid ? 0 : GetFinalPathNameByHandle(h, buf, 1024, 1 /* VOLUME_NAME_GUID */);
+            if (n is > 0 and < 1024)
+            {
+                string fp = new(buf, 0, n);
+                int end = fp.IndexOf('\\', 4);
+                if (fp.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase) && end > 0) return fp[..(end + 1)];
+            }
+        }
         if (!GetVolumePathName(path, buf, 1024)) return null;
         string mp = new(buf);
         if (!mp.EndsWith('\\')) mp += "\\";
@@ -241,6 +252,9 @@ internal static unsafe partial class Native
 
     /// <summary>Gerätepfad zum Öffnen eines Volumes: „\\?\Volume{…}“ ohne abschließenden Backslash (sonst öffnet man den Stammordner).</summary>
     public static string VolumeDevicePath(string guidPath) => guidPath.TrimEnd('\\');
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
+    private static partial int GetFinalPathNameByHandle(SafeFileHandle h, char* buf, int size, int flags);
 
     [LibraryImport("virtdisk.dll")]
     private static partial int GetStorageDependencyInformation(SafeFileHandle h, int flags, int size, byte* info, out int used);

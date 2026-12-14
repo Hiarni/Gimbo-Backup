@@ -221,6 +221,10 @@ public sealed class ImageRestoreEngine
         if (p.BlockCount > 0 && blocks.Count != p.BlockCount)
             throw new RepoCorruptException(L.T($"Blockliste von Partition {p.Number}: {blocks.Count} statt {p.BlockCount} Blöcke.",
                                                $"Block list of partition {p.Number}: {blocks.Count} instead of {p.BlockCount} blocks."));
+        int missing = blocks.Count(b => !_source.Has(b.Id));
+        if (missing > 0)
+            throw new RepoCorruptException(L.T($"Partition {p.Number}: {missing} Blöcke fehlen in der Sicherung. Es wurde nichts geschrieben; bitte die Sicherung prüfen.",
+                                               $"Partition {p.Number}: {missing} blocks are missing from the backup. Nothing was written; please verify the backup."));
         return blocks;
     }
 

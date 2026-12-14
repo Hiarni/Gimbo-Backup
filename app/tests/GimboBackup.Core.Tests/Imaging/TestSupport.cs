@@ -95,6 +95,8 @@ public sealed class MemoryChunkStore : IChunkSink, IChunkSource
     }
 
     public bool Remove(ChunkId id) => _chunks.TryRemove(id, out _);
+
+    public bool Has(ChunkId id) => _chunks.ContainsKey(id);
 }
 
 /// <summary>Temporärer Ordner unter %TEMP%\gimbo-image-tests-&lt;zufall&gt;, wird beim Dispose gelöscht.</summary>

@@ -726,7 +726,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             // wird so nie als fertig wiederverwendet. Reste eines früheren Versuchs vorher löschen.
             string partial = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.partial.vhdx");
             if (File.Exists(partial)) File.Delete(partial);
-            long need = d.Partitions.Sum(p => p.UsedBytes);
+            long need = VhdxImaging.SpaceNeeded(d);
             long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(partial))!).AvailableFreeSpace;
             if (free < need)
                 throw new IOException(L.T($"Zum Durchsuchen ist zu wenig Platz auf {Path.GetPathRoot(partial)}: nötig etwa {Fmt.Bytes(need)}, frei {Fmt.Bytes(free)}.",
@@ -782,7 +782,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
                 string dir = Path.GetDirectoryName(request.Target) ?? "";
                 if (!Directory.Exists(dir)) return ["!" + L.T($"Ordner {dir} gibt es nicht.", $"Folder {dir} does not exist.")];
                 if (File.Exists(request.Target)) return ["!" + L.T("Die Datei gibt es schon.", "The file already exists.")];
-                long need = src.Disk.Partitions.Sum(p => p.UsedBytes);
+                long need = VhdxImaging.SpaceNeeded(src.Disk);
                 long free = new DriveInfo(Path.GetPathRoot(request.Target)!).AvailableFreeSpace;
                 return free < need
                     ? ["!" + L.T($"Zu wenig Platz: nötig etwa {Fmt.Bytes(need)}, frei {Fmt.Bytes(free)}.", $"Not enough space: about {Fmt.Bytes(need)} needed, {Fmt.Bytes(free)} free.")]

@@ -233,13 +233,15 @@ public class PruneTests
         Assert.False((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
         Assert.False(repo.Index.Contains(repo.Codec.Hash(a[0])));
 
-        // der Block kommt nie wieder (nur der alte Stand A braucht ihn): jedes Aufräumen meldet ihn und gibt trotzdem Platz frei,
-        // auch innerhalb der Frist des automatischen Neuaufbaus
+        // der Block kommt nie wieder (nur der alte Stand A braucht ihn): erst ein vollständiger Neuaufbau beweist das, danach meldet
+        // jedes Aufräumen ihn und gibt trotzdem Platz frei, auch innerhalb der Frist des automatischen Neuaufbaus
         var res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.True(res.IndexRebuild is { Complete: true });
         Assert.NotEmpty(res.Problems);
         Assert.True(res.PacksDeleted > 0, "Packs des gelöschten Stands B werden trotzdem frei");
         await repo.DeleteSnapshotsAsync([idC]);
         res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.Null(res.IndexRebuild);
         Assert.NotEmpty(res.Problems);
         Assert.True(res.PacksDeleted > 0, "Packs des gelöschten Stands C werden trotzdem frei");
 
@@ -250,5 +252,35 @@ public class PruneTests
         var buf = new byte[a[1].Length];
         await reader.ReadAsync(new ChunkRef(repo.Codec.Hash(a[1]), a[1].Length), buf);
         Assert.Equal(a[1], buf);
+    }
+
+    [Fact]
+    public async Task PruneAbortsWhenPartOfBlockListIsLost()
+    {
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(20, 41);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        var idB = await Kit.BackupAsync(repo, Kit.MixedBlocks(20, 42), parallel: 1);
+        await repo.DeleteSnapshotsAsync([idB]);
+
+        // Blockliste von A verfälscht: die Prüfung nimmt sie aus dem Index, damit ist unbekannt, welche Blöcke A braucht
+        var part = repo.LoadSnapshot(idA).Disks[0].Partitions[0].BlockList[0];
+        Assert.True(repo.Index.TryGet(part.Id, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var bytes = File.ReadAllBytes(path);
+        bytes[loc.Offset + RepoFormat.EntryHeaderSize + 10] ^= 0x5A;
+        File.WriteAllBytes(path, bytes);
+        Assert.False((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+        Assert.False(repo.Index.Contains(part.Id));
+
+        // nie „verloren, trotzdem weiter“: sonst löschte das Aufräumen den ganzen Inhalt von A
+        await Assert.ThrowsAsync<RepoIndexDamagedException>(() => repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true }));
+        await Assert.ThrowsAsync<RepoIndexDamagedException>(() => repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true }));
+        foreach (var b in a)
+        {
+            Assert.True(repo.Index.TryGet(repo.Codec.Hash(b), out var l));
+            Assert.True(File.Exists(RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(l.Pack).Name)));
+        }
     }
 }

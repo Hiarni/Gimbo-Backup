@@ -35,6 +35,20 @@ public sealed class ChunkReader : IChunkSource, IDisposable
 
     private const int NoBuffering = 0x20000000;
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _packExists = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool Has(ChunkId id)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            var idx = _fixedIndex ?? _repo.Index;
+            if (idx.TryGet(id, out var loc)
+                && _packExists.GetOrAdd(idx.GetPack(loc.Pack).Name, n => File.Exists(RepoFormat.PackPath(_repo.Folder, n)))) return true;
+            // vielleicht inzwischen umgepackt: einmal mit neuem Index
+            if (attempt > 0 || _fixedIndex != null || !_repo.RefreshIndexIfChanged()) return false;
+        }
+    }
+
     public async ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default)
     {
         if (dest.Length < chunk.Length) throw new ArgumentException(L.T("Zielpuffer zu klein", "Destination buffer too small"), nameof(dest));

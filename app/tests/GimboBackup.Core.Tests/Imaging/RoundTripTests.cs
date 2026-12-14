@@ -423,7 +423,38 @@ public class RoundTripTests
         var blocks = await store.ReadBlockListAsync(di.Partitions[2].BlockList);
         store.Remove(blocks[blocks.Count / 2].Id);
         using var target = FileBlockDevice.Create(tmp.File("dst.img"), 40 * MiB, 512);
-        await Assert.ThrowsAsync<RepoCorruptException>(() => new ImageRestoreEngine(store).RestoreDiskAsync(r.Manifest, di, new FileDiskTarget(target)));
+        var t = new FileDiskTarget(target);
+        // Vorprüfung: nichts schreiben, solange ein Block fehlt
+        await Assert.ThrowsAsync<RepoCorruptException>(() => new ImageRestoreEngine(store).RestoreDiskAsync(r.Manifest, di, t));
+        Assert.False(t.Prepared);
+        Assert.Equal(0, target.BytesWritten);
+    }
+
+    [Fact]
+    public async Task MissingPackInRepositoryFailsBeforeAnythingIsWritten()
+    {
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
+        using var repo = Tests.Repo.Kit.Create(tmp.File("repo"), packSize: 64 * 1024);
+        SnapshotManifest m;
+        using (var w = repo.BeginWrite())
+        {
+            m = (await new ImageBackupEngine(w, new TestSourceProvider(disk), new ImageBackupOptions()).RunAsync(disk.WholePlan())).Manifest;
+            w.Commit(m);
+        }
+        var di = m.Disks[0];
+        string PackOf(ChunkId id) => repo.Index.TryGet(id, out var loc) ? repo.Index.GetPack(loc.Pack).Name : "";
+        using var reader = repo.OpenReader();
+        // ein Pack nur mit Inhalt (ohne Blocklisten) verschwindet
+        var listPacks = di.Partitions.SelectMany(p => p.BlockList).Select(c => PackOf(c.Id)).ToHashSet();
+        var blocks = await reader.ReadBlockListAsync(di.Partitions[2].BlockList);
+        File.Delete(RepoFormat.PackPath(repo.Folder, blocks.Select(b => PackOf(b.Id)).First(p => !listPacks.Contains(p))));
+
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 40 * MiB, 512);
+        var t = new FileDiskTarget(target);
+        await Assert.ThrowsAsync<RepoCorruptException>(() => new ImageRestoreEngine(reader).RestoreDiskAsync(m, di, t));
+        Assert.False(t.Prepared);
+        Assert.Equal(0, target.BytesWritten);
     }
 
     [Fact]
