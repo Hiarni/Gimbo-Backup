@@ -520,7 +520,7 @@ public class SyncMirrorTests : SyncTestBase
         var job = Job(SyncMode.Mirror);
         job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
         var plan = await Engine().PlanAsync(job, Log);
-        Assert.True(plan.Pairs[0].ChainDeletions);
+        Assert.Contains("Fotos", plan.Pairs[0].ChainBrake);
         Assert.True(plan.NeedsConfirmation);
         Assert.Contains(Log.Lines, l => l.Level == LogLevel.Info && l.Text.Contains("Fotos") && l.Text.Contains(Util.L.T("mitverwaltet", "managed by this pair")));
 
@@ -529,6 +529,23 @@ public class SyncMirrorTests : SyncTestBase
 
         await RunAsync(job, confirm: true);
         Assert.False(Exists(Dst, "Fotos\\original.jpg"));
+    }
+
+    [Fact]
+    public async Task ChainedMirror_SingleDeletionInManagedSubfolder_RunsWithoutConfirmation()
+    {
+        // normale Kette: ein Foto in der Quelle gelöscht, das Ziel folgt ohne Rückfrage (1 von 4 liegt unter der Grenze)
+        foreach (var n in new[] { "1", "2", "3", "4" }) Write(Src, $"Fotos\\{n}.jpg", n);
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        Directory.CreateDirectory(P(Dst, "Fotos"));
+        Assert.Equal(RunOutcome.Success, (await RunAsync(job)).Outcome);
+        File.Delete(P(Src, "Fotos\\1.jpg"));
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.Null(plan.Pairs[0].ChainBrake);
+        Assert.False(plan.NeedsConfirmation);
+        await Engine().RunAsync(job, plan, new SyncRunOptions { Log = Log });
+        Assert.Equal(["Fotos\\2.jpg", "Fotos\\3.jpg", "Fotos\\4.jpg"], Files(Dst));
     }
 
     [Fact]

@@ -173,7 +173,7 @@ public sealed class SyncEngine
         // jedem Lauf, was das andere Paar dort ablegt (oder dessen Originale); Ausnehmen ließe beide Paare hin und her kopieren.
         // Einweg-Kette (Ziel dieses Paars = Quelle eines anderen, auch ein Unterordner davon) bleibt erlaubt
         var written = twoWay ? new[] { dst, src } : new[] { dst };
-        var chained = new List<string>();
+        var chained = new List<(string Rel, int Pair)>();
         for (int j = 0; j < pairCount; j++)
         {
             if (j == pairIndex) continue;
@@ -192,9 +192,9 @@ public sealed class SyncEngine
                         // Entscheidung hängt am Gegenstück in der Quelle und kippt, sobald es entsteht oder verschwindet: im Protokoll nennen
                         if (Directory.Exists(Path.Combine(src, rel)))
                         {
-                            chained.Add(rel);
-                            log.Info(L.T($"„{rel}“ im Ziel ist die Quelle von Paar {j + 1} und hat ein Gegenstück in der Quelle: wird mitverwaltet, Löschungen darin nur nach Bestätigung.",
-                                         $"“{rel}” in the target is the source of pair {j + 1} and has a counterpart in the source: managed by this pair, deletions in it only after confirmation."));
+                            chained.Add((rel, j + 1));
+                            log.Info(L.T($"„{rel}“ im Ziel ist die Quelle von Paar {j + 1} und hat ein Gegenstück in der Quelle: wird mitverwaltet.",
+                                         $"“{rel}” in the target is the source of pair {j + 1} and has a counterpart in the source: managed by this pair."));
                         }
                         else
                         {
@@ -265,9 +265,23 @@ public sealed class SyncEngine
             plan.LeftKey = leftKey;
             plan.RightKey = rightKey;
         }
-        if (chained.Count > 0 && !plan.HasError)
-            plan.ChainDeletions = plan.Actions.Any(a => a.Kind is SyncActionKind.Delete or SyncActionKind.Move && (a.Flags & SyncActionFlags.Dropped) == 0
-                                                        && chained.Any(r => SyncPaths.TryGetRelative(r, plan.PathOf(a), out _)));
+        // Kette kippt (z. B. neuer, fremder Ordner gleichen Namens in der Quelle): dann ginge auf einmal ein großer Teil des
+        // Unterordners weg. Darum die Bremse der Aufgabe je Unterordner; einzelne Löschungen einer normalen Kette laufen durch
+        if (!plan.HasError && s.MaxDeletePercent > 0)
+        {
+            foreach (var (rel, other) in chained)
+            {
+                int at = plan.Target.Find(rel);
+                long files = at > 0 ? FilesUnder(plan.Target, at) : 0;
+                int gone = plan.Actions.Count(a => a.Kind is SyncActionKind.Delete or SyncActionKind.Move && (a.Flags & SyncActionFlags.Dropped) == 0
+                                                   && SyncPaths.TryGetRelative(rel, plan.PathOf(a), out _));
+                double pct = files > 0 ? gone * 100.0 / files : 0;
+                if (pct <= s.MaxDeletePercent) continue;
+                plan.ChainBrake = L.T($"Sicherheitsbremse: Der Abgleich würde {Fmt.Percent(pct / 100)} von „{rel}“ im Ziel löschen, das die Quelle von Paar {other} ist (erlaubt: {s.MaxDeletePercent} %).",
+                                      $"Safety brake: the sync would delete {Fmt.Percent(pct / 100)} of “{rel}” in the target, which is the source of pair {other} (allowed: {s.MaxDeletePercent} %).");
+                break;
+            }
+        }
 
         if (plan.HasError) log.Error(plan.Error ?? "");
         else
@@ -286,14 +300,19 @@ public sealed class SyncEngine
             else if (plan.TooManyDeletions)
                 log.Warn(L.T($"Sicherheitsbremse: {Fmt.Percent(plan.DeletePercent / 100)} der Dateien würden gelöscht oder endgültig überschrieben (erlaubt: {s.MaxDeletePercent} %).",
                              $"Safety brake: {Fmt.Percent(plan.DeletePercent / 100)} of the files would be deleted or permanently overwritten (allowed: {s.MaxDeletePercent} %)."));
-            if (plan.ChainDeletions)
-                log.Warn(ChainBrakeText);
+            if (plan.ChainBrake != null)
+                log.Warn(plan.ChainBrake);
         }
         return plan;
     }
 
-    private static string ChainBrakeText => L.T("Sicherheitsbremse: Im Ziel würden Dateien in einem Ordner gelöscht, den ein anderes Paar als Quelle liest.",
-                                                "Safety brake: files would be deleted in a target folder that another pair reads as its source.");
+    private static long FilesUnder(ScanTree t, int dir)
+    {
+        long n = 0;
+        var d = t[dir];
+        for (int i = d.ChildStart; i < d.ChildStart + d.ChildCount; i++) n += t[i].IsDirectory ? FilesUnder(t, i) : 1;
+        return n;
+    }
 
     private static SyncPlan Invalid(int pairIndex, SyncMode mode, string src, string dst, string error)
     {
@@ -352,7 +371,7 @@ public sealed class SyncEngine
                     : p.TooManyDeletions
                     ? L.T($"Sicherheitsbremse: {Fmt.Percent(p.DeletePercent / 100)} der Dateien würden gelöscht oder endgültig überschrieben. Nicht ausgeführt; bitte prüfen und bestätigen.",
                           $"Safety brake: {Fmt.Percent(p.DeletePercent / 100)} of the files would be deleted or permanently overwritten. Not run; please check and confirm.")
-                    : ChainBrakeText + L.T(" Nicht ausgeführt; bitte prüfen und bestätigen.", " Not run; please check and confirm.");
+                    : p.ChainBrake + L.T(" Nicht ausgeführt; bitte prüfen und bestätigen.", " Not run; please check and confirm.");
                 options.Log.Error(msg);
                 r = new SyncResult { Outcome = RunOutcome.Failed, Message = msg };
             }
