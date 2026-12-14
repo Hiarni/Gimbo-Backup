@@ -79,11 +79,14 @@ public partial class App
             if (args[i].Equals("--screenshots", StringComparison.OrdinalIgnoreCase)) ScreenshotFolder = args[i + 1];
             if (args[i].Equals("--lang", StringComparison.OrdinalIgnoreCase)) lang = args[i + 1];
         }
-        if (ScreenshotFolder != null)
+        if (ScreenshotFolder != null) demo = true;
+        if (demo)
         {
-            demo = true;
-            AppSettings.OverridePath = Path.Combine(Path.GetTempPath(), $"gimbo-backup-shots-{Environment.ProcessId}.json");
-            RunHistory.OverridePath = Path.Combine(Path.GetTempPath(), $"gimbo-backup-shots-{Environment.ProcessId}-history.json");
+            // Demo: Einstellungen, Verlauf und Berichte nur unter Temp, sonst überschriebe oder lichtete sie die echten aus
+            string tmp = Path.Combine(Path.GetTempPath(), ScreenshotFolder != null ? $"gimbo-backup-shots-{Environment.ProcessId}" : "gimbo-backup-demo");
+            AppSettings.OverridePath = tmp + ".json";
+            RunHistory.OverridePath = tmp + "-history.json";
+            ReportWriter.FolderOverride = tmp + "-reports";
         }
 
         // Sprache vor dem Lesen der Befehlszeile festlegen, sonst kämen Fehler und Meldungen in der Sprache von Windows
@@ -92,7 +95,8 @@ public partial class App
         var cmd = ScreenshotFolder == null ? CommandLine.Parse(args) : new CliCommand();
         bool helpOnly = cmd.Action == CliAction.Help || cmd.Error != null;
 
-        if (ScreenshotFolder == null && !helpOnly)
+        // Demo nimmt die Einzelinstanz nicht: ein Lauf der Aufgabenplanung landete sonst in der Demo und meldete Erfolg
+        if (!demo && !helpOnly)
         {
             _single = new SingleInstance(restart ? TimeSpan.FromSeconds(15) : TimeSpan.Zero);
             if (!_single.IsFirst)
@@ -266,6 +270,8 @@ public partial class App
             ApplyStartOptions();
             // Einträge der Aufgabenplanung mit den Aufgaben abgleichen (z. B. EXE verschoben, Aufgabe auf anderem PC angelegt)
             _vm.SyncWindowsTasks();
+            // zum Durchsuchen geschriebene VHDX früherer Sitzungen löschen, sie füllten sonst Laufwerk C:
+            _ = engines.Catalog.UnmountAllAsync();
         }
         _ = UpdateLoopAsync();
     }
@@ -700,7 +706,8 @@ public partial class App
                 break;
         }
         // Exitcode für Skripte: 1, wenn ein Lauf fehlschlug, abgebrochen wurde oder eine Aufgabe fehlte
-        int code = failed || results.Any(r => r != null && !r.Outcome.IsOk()) ? 1 : 0;
+        // (beim Beenden nicht gestartet ist kein Erfolg, sonst holte die Aufgabenplanung den Termin nie nach)
+        int code = failed || results.Any(r => r != null && !r.Outcome.IsOk()) || (_vm.ShuttingDown && results.Any(r => r == null)) ? 1 : 0;
         if (!startedByIt) return code;
         if (code != 0) _exitCode = code;
         // --exit gilt immer; von der Aufgabenplanung gestartet bleibt Gimbo nur, wenn es ohnehin mit Windows startet

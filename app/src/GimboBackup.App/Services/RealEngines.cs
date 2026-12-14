@@ -726,6 +726,11 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             // wird so nie als fertig wiederverwendet. Reste eines früheren Versuchs vorher löschen.
             string partial = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.partial.vhdx");
             if (File.Exists(partial)) File.Delete(partial);
+            long need = d.Partitions.Sum(p => p.UsedBytes);
+            long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(partial))!).AvailableFreeSpace;
+            if (free < need)
+                throw new IOException(L.T($"Zum Durchsuchen ist zu wenig Platz auf {Path.GetPathRoot(partial)}: nötig etwa {Fmt.Bytes(need)}, frei {Fmt.Bytes(free)}.",
+                                          $"Not enough space on {Path.GetPathRoot(partial)} to browse: about {Fmt.Bytes(need)} needed, {Fmt.Bytes(free)} free."));
             // neue IDs: die Kopie darf neben der Originalplatte eingebunden sein
             var r = await VhdxImaging.RestoreToNewVhdxAsync(partial, new SnapshotManifestRef(m, d), reader,
                 new RestoreOptions { NewIds = true, Verify = false, RepairBoot = false, ForceDismount = false }, progress, null, null, ct);

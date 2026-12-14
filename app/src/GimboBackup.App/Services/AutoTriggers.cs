@@ -66,7 +66,7 @@ public sealed class AutoTriggers : IDisposable
             }
             else if (s.Kind == TriggerKind.Idle)
             {
-                if (UserPresence.IdleTime() >= TimeSpan.FromMinutes(s.IdleMinutes) && ScheduleMath.MinGapPassed(s, now, job.LastRun)
+                if (ScheduleMath.IdleDue(s, now, UserPresence.IdleTime(), job.LastRun)
                     && UserPresence.FullscreenApp(null) == null && !(s.NotOnBattery && _onBattery()))
                     _ = _vm.RunJobAsync(j, "idle");
             }
@@ -148,6 +148,9 @@ public sealed class AutoTriggers : IDisposable
 
         /// <summary>Puffer übergelaufen oder Beobachter neu: alles vergleichen statt nur der gemeldeten Pfade.</summary>
         private bool _full = true;
+
+        /// <summary>Ab so vielen Pfaden gleich alles vergleichen (die Menge wüchse sonst ohne Grenze).</summary>
+        private const int MaxChanged = 5000;
 
         /// <summary>Änderungen kamen, während die Aufgabe lief: danach noch einmal.</summary>
         private bool _pending;
@@ -310,13 +313,21 @@ public sealed class AutoTriggers : IDisposable
         private void Add(string root, string path)
         {
             if (Ignored(root, path)) return;
-            lock (_lock) _changed.Add(path);
+            lock (_lock)
+            {
+                if (_changed.Count < MaxChanged) _changed.Add(path);
+                else _full = true;
+            }
         }
 
         private void OnChange(string root, string path)
         {
             if (Ignored(root, path)) return;
-            lock (_lock) _changed.Add(path);
+            lock (_lock)
+            {
+                if (_changed.Count < MaxChanged) _changed.Add(path);
+                else _full = true;
+            }
             Kick();
         }
 
@@ -366,7 +377,7 @@ public sealed class AutoTriggers : IDisposable
             lock (_lock)
             {
                 paths = _changed;
-                full = _full || paths.Count > 5000;
+                full = _full || paths.Count > MaxChanged;
                 _changed = new(StringComparer.OrdinalIgnoreCase);
                 _full = false;
             }

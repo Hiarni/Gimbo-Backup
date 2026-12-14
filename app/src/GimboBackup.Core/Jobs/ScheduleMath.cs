@@ -138,6 +138,14 @@ public static class ScheduleMath
         lastRun > now + ClockBack || now - lastRun >= TimeSpan.FromHours(Math.Max(0, s.MinHoursBetween));
 
     /// <summary>
+    /// Leerlauf: lange genug untätig, Mindestabstand vorbei und höchstens ein Lauf je Leerlaufphase (lastRun ist der Start des
+    /// letzten Laufs). Ein fertiger Lauf lässt den PC untätig zurück; mit Abstand 0 begänne er sonst bei jeder Prüfung von vorn.
+    /// </summary>
+    public static bool IdleDue(JobSchedule s, DateTime now, TimeSpan idle, DateTime lastRun) =>
+        idle >= TimeSpan.FromMinutes(s.IdleMinutes) && MinGapPassed(s, now, lastRun)
+        && (now - idle > lastRun || lastRun > now + ClockBack);
+
+    /// <summary>
     /// Liegt der letzte Lauf mehr als so weit in der Zukunft, wurde die Uhr zurückgestellt. Weniger ist die Umstellung auf
     /// Winterzeit (Zeiten sind Ortszeit): die Stunde von 2 bis 3 Uhr kommt zweimal, ein Lauf darin darf nicht doppelt starten.
     /// </summary>

@@ -78,4 +78,16 @@ public class ScheduleMathTests
         // echte zurückgestellte Uhr (Tage): wieder fällig
         Assert.True(ScheduleMath.IsDue(s, new DateTime(2026, 10, 20, 3, 0, 0), lastRun));
     }
+
+    [Fact]
+    public void IdleRunsOncePerIdlePhaseEvenWithoutGap()
+    {
+        var s = new JobSchedule { Kind = TriggerKind.Idle, IdleMinutes = 10, MinHoursBetween = 0 };
+        // seit 22:00 untätig, Lauf um 22:10 begonnen und fertig: um 23:00 noch dieselbe Leerlaufphase, nicht noch einmal
+        Assert.False(ScheduleMath.IdleDue(s, At(7, 23), TimeSpan.FromMinutes(60), At(7, 22, 10)));
+        // um 23:00 benutzt, seit 23:00 wieder untätig: neue Phase, nach 10 Minuten fällig
+        Assert.True(ScheduleMath.IdleDue(s, At(7, 23, 10), TimeSpan.FromMinutes(10), At(7, 22, 10)));
+        // noch nicht lange genug untätig
+        Assert.False(ScheduleMath.IdleDue(s, At(7, 23, 5), TimeSpan.FromMinutes(5), At(7, 22, 10)));
+    }
 }

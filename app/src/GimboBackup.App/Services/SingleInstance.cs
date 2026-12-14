@@ -66,7 +66,8 @@ public sealed class SingleInstance : IDisposable
         try
         {
             // wer den Auftrag annimmt: auf genau diesen Prozess wartet WaitForReply (nicht auf irgendein Gimbo, z. B. nach Neustart)
-            _receiver = ReadOwner();
+            // (eine Datei eines beendeten Vorgängers zählt nicht: dann sähe WaitForReply ihn tot und meldete 1)
+            _receiver = ReadOwner() is { } o && Alive(o) ? o : null;
             Directory.CreateDirectory(RequestFolder);
             string id = $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}";
             string file = Path.Combine(RequestFolder, id + ".json");
@@ -195,10 +196,14 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
+    private static readonly object TakeLock = new();
+
     /// <summary>Wartende Aufträge abholen (und löschen); ältere als zwei Minuten verfallen.</summary>
     private static List<Request> TakeCommands()
     {
         var list = new List<Request>();
+        // Rückrufe des Thread-Pools können gleichzeitig laufen: sonst läse jeder dieselbe Datei und der doppelte Auftrag meldete früh 0
+        lock (TakeLock)
         try
         {
             if (!Directory.Exists(RequestFolder)) return list;

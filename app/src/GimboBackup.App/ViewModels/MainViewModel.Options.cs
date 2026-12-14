@@ -190,7 +190,8 @@ public sealed partial class MainViewModel
             Settings.HistoryKeepDays = KeepDays[Math.Clamp(value, 0, KeepDays.Length - 1)];
             Settings.Save();
             OnPropertyChanged();
-            _ = Task.Run(() =>
+            // Demo: die Protokolle liegen im echten Ordner
+            if (!Demo) _ = Task.Run(() =>
             {
                 RunHistory.Prune();
                 RunLogFile.Prune(Settings.HistoryKeepDays);

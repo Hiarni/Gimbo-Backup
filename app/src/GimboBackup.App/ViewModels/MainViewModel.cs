@@ -258,18 +258,40 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasActive => Jobs.Any(j => j.IsBusy);
 
-    /// <summary>Zwei Läufe dürfen nicht gleichzeitig: ohne „parallel“ nie; sonst nicht auf dasselbe Ziellaufwerk und nie zwei Abbilder.</summary>
+    /// <summary>
+    /// Zwei Läufe dürfen nicht gleichzeitig: ohne „parallel“ nie; sonst nie zwei Abbilder, nicht auf dasselbe Ziellaufwerk und
+    /// nicht, wenn einer in Ordner schreibt, die der andere liest oder schreibt.
+    /// </summary>
     private bool Conflicts(JobViewModel a, JobViewModel b)
     {
         if (!Settings.ParallelJobs) return true;
         if (a.IsImage && b.IsImage) return true;
-        var ta = TargetRoots(a.Job);
-        return TargetRoots(b.Job).Any(r => ta.Contains(r, StringComparer.OrdinalIgnoreCase));
+        var fa = Folders(a.Job);
+        var fb = Folders(b.Job);
+        return fa.Targets.Select(Root).Intersect(fb.Targets.Select(Root), StringComparer.OrdinalIgnoreCase).Any()
+            || RunOverlap.Touches(fa.Written, fb.All) || RunOverlap.Touches(fb.Written, fa.All);
     }
 
-    private static IEnumerable<string> TargetRoots(BackupJob j) =>
-        (j.Kind == JobKind.Image ? [j.Image.Target] : j.Sync.Pairs.Select(p => p.Target))
-        .Select(p => { try { return Path.GetPathRoot(p) ?? p; } catch { return p; } });
+    /// <summary>Ziele, beschriebene und alle Ordner, aufgelöst wie beim Lauf (der Buchstabe eines USB-Laufwerks kann wechseln).</summary>
+    private static (List<string> Targets, List<string> Written, List<string> All) Folders(BackupJob j)
+    {
+        if (j.Kind == JobKind.Image)
+        {
+            string t = JobPaths.Resolve(j.Image.Target, j.Image.TargetVolumeId);
+            return ([t], [t], [t]);
+        }
+        var targets = j.Sync.Pairs.Select(p => JobPaths.Resolve(p.Target, p.TargetVolumeId)).ToList();
+        var sources = j.Sync.Pairs.Select(p => JobPaths.Resolve(p.Source, p.SourceVolumeId)).ToList();
+        // ein relativer Versionsordner liegt im Ziel und ist damit schon erfasst
+        string versions = Path.IsPathFullyQualified(j.Sync.VersionFolder) ? j.Sync.VersionFolder : "";
+        List<string> written = [.. targets, versions, .. j.Sync.Mode == SyncMode.TwoWay ? sources : []];
+        return (targets, written, [.. written, .. sources]);
+    }
+
+    private static string Root(string p)
+    {
+        try { return Path.GetPathRoot(p) ?? p; } catch { return p; }
+    }
 
     /// <summary>Startet eine Aufgabe (oder reiht sie ein). Gibt das Ergebnis zurück, null wenn nicht gestartet.</summary>
     public async Task<RunResult?> RunJobAsync(JobViewModel j, string trigger, IReadOnlyCollection<string>? changed = null, Action<string>? ownWrite = null)
@@ -582,9 +604,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Hält den PC wach, solange eine Sicherung läuft oder wartet (sonst schläft er mitten im Lauf ein).</summary>
     private bool _keepingAwake;
 
-    private void RunsChanged()
+    internal void RunsChanged()
     {
-        bool awake = !Demo && Jobs.Any(j => j.IsBusy);
+        // im Akkubetrieb pausierte Läufe halten den Laptop nicht wach
+        bool awake = !Demo && Jobs.Any(j => j.IsBusy && !j.AutoPaused);
         if (awake != _keepingAwake)
         {
             _keepingAwake = awake;
@@ -614,6 +637,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Settings.PauseOnBattery && onBattery) reason = L.T("Akkubetrieb", "On battery");
         else reason = UserPresence.BusyReason(Settings.PauseOnFullscreen, Settings.PauseWhenUserActive, 1);
         AutoPauseReason = reason ?? "";
+        bool changed = false;
         // Von Hand gestartete Läufe und solche, die der Nutzer trotz Pause fortgesetzt hat, hält die Automatik nicht an
         foreach (var j in Jobs.Where(j => j.IsRunning && !j.KeepRunning && j.Trigger is not ("manual" or "tray" or "cli")))
         {
@@ -621,13 +645,16 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 j.AutoPaused = true;
                 j.Pause.Pause();
+                changed = true;
             }
             else if (reason == null && j.AutoPaused)
             {
                 j.AutoPaused = false;
                 j.Pause.Resume();
+                changed = true;
             }
         }
+        if (changed) RunsChanged();
     }
 
     // ---------------- Übersicht ----------------

@@ -295,7 +295,12 @@ public sealed partial class JobViewModel : ObservableObject
     private void Run() => _ = _owner.RunJobAsync(this, "manual");
 
     [RelayCommand]
-    private void TogglePause() => SetPausedByUser(!Pause.IsPaused, _owner.AutoPauseReason.Length > 0);
+    private void TogglePause()
+    {
+        SetPausedByUser(!Pause.IsPaused, _owner.AutoPauseReason.Length > 0);
+        // von Hand fortgesetzt (auch im Akkubetrieb): wieder wach halten
+        _owner.RunsChanged();
+    }
 
     [RelayCommand]
     private void Stop() => _owner.StopJob(this);
