@@ -12,7 +12,7 @@
 
 </div>
 
-## 1.1.9
+## 1.1.10
 
 - Better protection against data loss: Gimbo Backup was thoroughly reviewed and 20 issues are fixed (list below). Tasks whose folder pairs lie inside each other or whose version folder has the same name as a folder in the source are now refused with a message and need to be adjusted. Copying many small files takes a little longer, because every copy is safely on the disk before it replaces the old version
 

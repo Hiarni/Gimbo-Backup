@@ -12,7 +12,7 @@
 
 </div>
 
-## 1.1.9
+## 1.1.10
 
 - Mehr Schutz vor Datenverlust: Gimbo Backup wurde gründlich durchgeprüft, 20 Stellen sind behoben (Liste unten). Aufgaben, deren Ordnerpaare ineinander liegen oder deren Versionsordner so heißt wie ein Ordner der Quelle, werden jetzt mit einer Meldung abgelehnt und müssen angepasst werden. Viele kleine Dateien zu kopieren dauert etwas länger, weil jede Kopie sicher auf der Platte landet, bevor sie die alte Fassung ersetzt
 
