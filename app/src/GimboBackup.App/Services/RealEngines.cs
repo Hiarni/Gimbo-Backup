@@ -304,7 +304,9 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         if (plan.NeedsConfirmation && !plan.HasError && Interactive(c) && ui.ConfirmDeletions is { } ask)
         {
             var empty = plan.Pairs.FirstOrDefault(p => p.SuspiciousEmptySource);
-            string text = empty != null
+            var chain = plan.Pairs.FirstOrDefault(p => p.ChainBrake != null)?.ChainBrake;
+            string text = chain != null ? chain + L.T("\n\nTrotzdem abgleichen?", "\n\nSync anyway?")
+                : empty != null
                 ? L.T($"Die Quelle {empty.Source.Root} ist leer.\n\nIm Ziel würde dadurch alles gelöscht. Ist die Quelle wirklich leer und soll der Abgleich trotzdem laufen?",
                       $"The source {empty.Source.Root} is empty.\n\nThis would delete everything in the target. Is the source really empty and should the sync run anyway?")
                 : L.T($"{Fmt.Percent(plan.DeletePercent / 100)} des Ziels würden gelöscht oder endgültig überschrieben.\n\nDas ist mehr als die eingestellte Grenze von {s.MaxDeletePercent} %. Trotzdem abgleichen?",

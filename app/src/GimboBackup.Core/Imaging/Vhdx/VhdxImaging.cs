@@ -23,8 +23,6 @@ public sealed class MountedVhdx : IDisposable
     /// <summary>Volumes der eingebundenen Platte (mit den von Windows vergebenen Laufwerksbuchstaben).</summary>
     public List<VolumeInfo> Volumes { get; }
 
-    public IEnumerable<string> Letters => Volumes.Select(v => v.Letter).OfType<string>();
-
     /// <summary>Laufwerke („X:\“), das der Partition an <paramref name="partitionOffset"/> zuerst.</summary>
     public IReadOnlyList<string> RootsFor(long? partitionOffset) => VhdxImaging.OrderRoots(Volumes, partitionOffset);
 

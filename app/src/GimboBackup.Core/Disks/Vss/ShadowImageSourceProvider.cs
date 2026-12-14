@@ -17,8 +17,6 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
 
     private ShadowCopySet? _set;
 
-    public ShadowCopySet? Shadows => _set;
-
     public override async Task PrepareAsync(ImagePlan plan, ImageBackupOptions options, IRunLog? log, CancellationToken ct)
     {
         ShadowCopySet.CleanupStale(workDir, log);
