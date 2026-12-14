@@ -12,6 +12,40 @@
 
 </div>
 
+## 1.1.9
+
+- Mehr Schutz vor Datenverlust: Gimbo Backup wurde gründlich durchgeprüft, 20 Stellen sind behoben (Liste unten). Aufgaben, deren Ordnerpaare ineinander liegen oder deren Versionsordner so heißt wie ein Ordner der Quelle, werden jetzt mit einer Meldung abgelehnt und müssen angepasst werden. Viele kleine Dateien zu kopieren dauert etwas länger, weil jede Kopie sicher auf der Platte landet, bevor sie die alte Fassung ersetzt
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-20.svg" alt="20 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ordnerpaare, die ineinander liegen oder denselben Zielordner nutzen, werden abgelehnt, statt dass Spiegeln die Dateien des anderen Paars löscht |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Jede Kopie wird vor dem Umbenennen auf die Platte geschrieben: nach einem Stromausfall bleiben keine Dateien voller Nullen zurück |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Die Sicherheitsbremse zählt bei „endgültig löschen“ auch Überschreiben mit, etwa wenn Erpressersoftware die Quelle verschlüsselt hat |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Ist das Netzlaufwerk beim Löschen nicht erreichbar, kommt eine gelöschte Datei nicht mehr zurück |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Große, dauerhaft geöffnete Dateien (etwa Outlook-PST) werden mit ihrem aktuellen Stand erkannt und gesichert |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Heißt der Versionsordner wie ein Ordner der Quelle, wird das gemeldet, statt den Ordner still auszulassen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Das Planen hängt nicht mehr bei sehr vielen gleich großen Dateien |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ist der Ordner mit den Ständen kurz nicht erreichbar, bricht das Aufräumen ab, statt den ganzen Speicher zu löschen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Beschädigte Blöcke werden nach der vollständigen Prüfung aussortiert, die nächste Sicherung speichert sie neu |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Sichern mehrere PCs in denselben Speicher, räumt die Aufbewahrung nur die Stände des eigenen PCs auf |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Die Prüfung nach der Sicherung liest vom Ziel selbst statt aus dem Zwischenspeicher von Windows |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Die Prüfung der neuen Blöcke merkt sich Geprüftes und liest nicht wochenlang den ganzen Stand neu |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ist ein Block wirklich verloren, meldet das Aufräumen das und gibt trotzdem Platz frei, statt dauerhaft abzubrechen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Bei einer liegengebliebenen Sperre eines anderen PCs sagt die Meldung, welche Datei sich löschen lässt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Liegt die Sicherung in einer eingebundenen VHDX, ist die Platte mit der VHDX-Datei als Ziel gesperrt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein fehlgeschlagenes Zurückschreiben erscheint als Fehler statt als Warnung |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | EFI- und Wiederherstellungspartition werden vor dem Lesen geleert, Änderungen während des Lesens ergeben eine Warnung |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Die Rettungsumgebung erkennt die gewählte Zielplatte auch an Modell und Plattenkennung wieder |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Rettungsstick: ein gegen einen baugleichen Stick getauschter Stick wird vor dem Löschen erkannt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Wird der Neustart beim Wiederherstellen der Einstellungen abgelehnt, wird die Datei nicht Tage später doch eingespielt |
+
+</details>
+
 ## 1.1.8
 
 - Einstellungen sichern: Unter *Einstellungen › Updates und Info* lassen sich alle Einstellungen und Aufgaben in einer ZIP-Datei sichern und wiederherstellen, etwa für einen neuen PC oder nach einer Neuinstallation. Die Datei wird vor dem Einspielen geprüft, die bisherigen Einstellungen bleiben als `.bak` im Datenordner. Gespeicherte Kennwörter verschlüsselter Aufgaben gelten nur am selben PC mit demselben Benutzer, sonst fragt Gimbo beim nächsten Lauf danach

@@ -12,6 +12,40 @@
 
 </div>
 
+## 1.1.9
+
+- Better protection against data loss: Gimbo Backup was thoroughly reviewed and 20 issues are fixed (list below). Tasks whose folder pairs lie inside each other or whose version folder has the same name as a folder in the source are now refused with a message and need to be adjusted. Copying many small files takes a little longer, because every copy is safely on the disk before it replaces the old version
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-20.svg" alt="20 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Folder pairs that lie inside each other or share a target folder are refused instead of mirroring deleting the other pair's files |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Every copy is written to the disk before it is renamed: a power cut no longer leaves files full of zeros |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | With “delete permanently”, the safety brake also counts overwrites, for example when ransomware has encrypted the source |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: if the network drive is unreachable while deleting, a deleted file no longer comes back |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Large files that stay open (such as Outlook PST) are detected with their current state and backed up |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If the version folder has the same name as a folder in the source, this is reported instead of silently skipping the folder |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Planning no longer hangs with very many files of the same size |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If the folder with the snapshots is briefly unreachable, cleanup stops instead of deleting the whole store |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Damaged blocks are sorted out after the full verification, and the next backup stores them again |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If several PCs back up to the same store, retention only removes the snapshots of its own PC |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | The verification after a backup reads from the target itself instead of the Windows cache |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Verifying new blocks remembers what was checked and no longer rereads the whole snapshot for weeks |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If a block is truly lost, cleanup reports it and still frees space instead of stopping every time |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | For a leftover lock of another PC, the message says which file can be deleted |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If the backup is inside a mounted VHDX, the disk holding the VHDX file can no longer be chosen as the target |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A failed restore is shown as an error instead of a warning |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | EFI and recovery partitions are flushed before reading, and changes during reading cause a warning |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue environment also recognises the chosen target disk by model and disk ID |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Rescue stick: a stick swapped for an identical one is detected before it is erased |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | If the restart for restoring settings is declined, the file is no longer applied days later |
+
+</details>
+
 ## 1.1.8
 
 - Back up settings: under *Settings › Updates and about*, all settings and tasks can be backed up to a ZIP file and restored, for example for a new PC or after reinstalling. The file is checked before it is applied, and the previous settings are kept as `.bak` in the data folder. Saved passwords of encrypted tasks only work on the same PC with the same user; otherwise Gimbo asks for them at the next run
