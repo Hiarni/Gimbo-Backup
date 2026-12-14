@@ -12,6 +12,36 @@
 
 </div>
 
+## 1.1.12
+
+- Mehr Schutz vor Datenverlust: Ganze Laufwerke als Ordner werden richtig gespeichert, „Alle Stände behalten“ bleibt erhalten, zwei Aufgaben dürfen nicht mehr in dieselben Ordner schreiben, und die Aufbewahrung gilt je PC. Dazu weitere Fehler beim Zurückschreiben, im Speicher und beim Abgleich behoben (Liste unten). Einstellungsdateien lassen sich ab jetzt nur noch mit Administratorrechten von Hand bearbeiten
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-16.svg" alt="16 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ein ganzes Laufwerk als Quelle oder Ziel (z. B. E:\) wird richtig gespeichert; bisher wurde daraus „E:“ und es wurde ein falscher Ordner abgeglichen. Gespeicherte Aufgaben werden beim Start repariert |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | „Alle Stände behalten“ bleibt beim Speichern im Editor erhalten, statt zu „1 Stand“ zu werden |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Zwei Aufgaben, die in dieselben Ordner schreiben, werden im Editor abgelehnt; eine Kopie öffnet sich gleich zum Anpassen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Doppelte Aufgaben-Kennungen werden beim Laden bereinigt, Kopien bekommen eindeutige Namen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Der Import von Einstellungen prüft die Aufgaben vollständig und lehnt unbrauchbare Dateien ab |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Kurz gesperrte Einstellungsdateien (z. B. durch einen Virenscanner) werden erneut gelesen, statt still eine ältere Fassung zu laden |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Der Datenordner ist nur noch für Administratoren beschreibbar, damit andere Programme der App keine Befehle unterschieben können |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Die Aufbewahrung gilt je PC: ein selten sichernder zweiter PC verliert seine Stände nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein beschädigter Teil einer Blockliste lässt das Aufräumen abbrechen, statt Abbilddaten zu löschen; Blöcke gelten erst nach einem vollständigen Neuaufbau als verloren |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ketten mit Unterordner: Würde ein großer Teil eines mitverwalteten Unterordners gelöscht, fragt Gimbo vorher nach |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Die VHDX zum Durchsuchen wächst nur noch um 1-MiB-Blöcke, und der Platzbedarf wird richtig geschätzt |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Vor dem Sichern einer ganzen Platte wird sie nicht nur an der Größe, sondern an Modell, Seriennummer und Kennung erkannt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Fehlende Daten im Speicher werden vor dem Zurückschreiben erkannt, bevor das Ziel verändert wird |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Beim Zurückschreiben bleibt der PC wach, und Abbrechen fragt vorher nach und sagt danach, dass das Ziel neu beschrieben werden muss |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein Sicherungsspeicher hinter einer symbolischen Ordner-Verknüpfung wird beim Zurückschreiben geschützt |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Eine wartende Aufgabe hält den Laptop im Akkubetrieb nicht mehr wach, solange die laufende pausiert ist |
+
+</details>
+
 ## 1.1.11
 
 - Ketten-Sicherungen laufen wieder: Ein Spiegel lässt sich wieder weiter sichern, auch mit Versionsordner oder als Unterordner einer anderen Aufgabe. Dazu 14 Fehler in Abgleich, Speicher und Automatik behoben (Liste unten) und rund 950 Zeilen ungenutzter Code entfernt

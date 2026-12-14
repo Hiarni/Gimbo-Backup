@@ -12,6 +12,36 @@
 
 </div>
 
+## 1.1.12
+
+- Better protection against data loss: whole drives as folders are saved correctly, "Keep all backups" stays, two tasks may no longer write into the same folders, and retention applies per PC. Also further issues in restoring, the backup store and sync are fixed (list below). Settings files can now only be edited by hand with administrator rights
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-16.svg" alt="16 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | A whole drive as source or target (e.g. E:\) is saved correctly; it used to become "E:" and a wrong folder was synced. Saved tasks are repaired at startup |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | "Keep all backups" stays when saving in the editor instead of becoming "1 backup" |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Two tasks writing into the same folders are refused in the editor; a copy opens right away for adjusting |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Duplicate task IDs are fixed on load, copies get unique names |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Importing settings checks the tasks completely and refuses unusable files |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Briefly locked settings files (e.g. by a virus scanner) are read again instead of silently loading an older version |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The data folder is only writable by administrators, so other programs cannot slip commands to the app |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Retention applies per PC: a second PC that backs up rarely no longer loses its backups |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A damaged part of a block list makes cleanup stop instead of deleting image data; blocks only count as lost after a complete rebuild |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Chains with a subfolder: if a large part of a managed subfolder would be deleted, Gimbo asks first |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | The VHDX for browsing only grows in 1 MiB blocks, and the space needed is estimated correctly |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Before backing up a whole disk it is recognised by model, serial number and ID, not only by size |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Missing data in the store is detected before restoring, before the target is changed |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | The PC stays awake while restoring, and cancelling asks first and then says the target must be restored again |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A backup store behind a symbolic folder link is protected when restoring |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A waiting task no longer keeps the laptop awake on battery while the running one is paused |
+
+</details>
+
 ## 1.1.11
 
 - Chained backups work again: a mirror can be backed up further again, also with a version folder or as a subfolder of another task. Also 14 issues in sync, backup store and automation are fixed (list below) and about 950 lines of unused code removed

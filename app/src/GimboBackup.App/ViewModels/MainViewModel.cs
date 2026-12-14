@@ -155,6 +155,8 @@ public sealed partial class MainViewModel : ObservableObject
         SaveJobs();
         SelectedJob = vm;
         RefreshOverview();
+        // gleiche Ordner wie das Original: gleich zum Anpassen öffnen (der Editor meldet die Überschneidung)
+        EditJob(vm);
     }
 
     public void DeleteJob(JobViewModel j)
