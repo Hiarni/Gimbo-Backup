@@ -12,6 +12,34 @@
 
 </div>
 
+## 1.1.11
+
+- Chained backups work again: a mirror can be backed up further again, also with a version folder or as a subfolder of another task. Also 14 issues in sync, backup store and automation are fixed (list below) and about 950 lines of unused code removed
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-14.svg" alt="14 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A mirror can be backed up further again (chain) even when it contains a version folder – since 1.1.10 the task was refused |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A one-way chain whose source is a subfolder inside another pair's target is no longer refused; mirroring never deletes originals there |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Targets that do not support flushing the write cache (WebDAV, some NAS) no longer cancel every copy |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Real-time monitoring keeps at most 5000 changed paths and then runs a full sync instead of using more and more memory |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | After verification has removed damaged blocks, cleanup keeps running with every backup instead of failing for a week |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Snapshots of a PC name that has not backed up for 90 days (reinstalled, renamed) are thinned out again |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Browsing checks the free space on C: first, and leftover browse files are deleted at startup |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | An idle task runs at most once per idle period instead of restarting all night with a minimum gap of 0 |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A task paused because of battery power no longer keeps the laptop awake |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Two simultaneous requests from Task Scheduler no longer report success too early |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Two starts in the same second no longer report a failure to Task Scheduler when the backup ran |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A scheduled run that arrives while Gimbo Backup is closing counts as not run and is caught up |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | "Run several tasks at once" also detects tasks that write to or read from the same folders |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The demo (--demo) no longer changes real settings, reports or history and no longer takes scheduled runs |
+
+</details>
+
 ## 1.1.10
 
 - Better protection against data loss: Gimbo Backup was thoroughly reviewed and 20 issues are fixed (list below). Tasks whose folder pairs lie inside each other or whose version folder has the same name as a folder in the source are now refused with a message and need to be adjusted. Copying many small files takes a little longer, because every copy is safely on the disk before it replaces the old version

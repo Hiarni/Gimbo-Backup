@@ -12,6 +12,34 @@
 
 </div>
 
+## 1.1.11
+
+- Ketten-Sicherungen laufen wieder: Ein Spiegel lässt sich wieder weiter sichern, auch mit Versionsordner oder als Unterordner einer anderen Aufgabe. Dazu 14 Fehler in Abgleich, Speicher und Automatik behoben (Liste unten) und rund 950 Zeilen ungenutzter Code entfernt
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-14.svg" alt="14 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein Spiegel lässt sich wieder weiter sichern (Kette), auch wenn er einen Versionsordner enthält – seit 1.1.10 wurde die Aufgabe abgelehnt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Eine Einweg-Kette, deren Quelle ein Unterordner im Ziel einer anderen Aufgabe ist, wird nicht mehr abgelehnt; Spiegeln löscht dort nie fremde Originale |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ziele, die das Leeren des Schreibpuffers nicht kennen (WebDAV, manche NAS), brechen nicht mehr jede Kopie ab |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Die Echtzeit-Überwachung merkt sich höchstens 5000 geänderte Pfade und gleicht danach ganz ab, statt immer mehr Speicher zu belegen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Nachdem die Prüfung beschädigte Blöcke aussortiert hat, läuft das Aufräumen weiter bei jeder Sicherung, statt eine Woche lang abzubrechen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Stände eines PC-Namens, der seit 90 Tagen nichts gesichert hat (neu installiert, umbenannt), werden wieder ausgedünnt |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Durchsuchen prüft vorher den freien Platz auf C:, und übrig gebliebene Durchsuchen-Dateien werden beim Start gelöscht |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Eine Leerlauf-Aufgabe läuft höchstens einmal pro Leerlauf, statt bei Mindestabstand 0 die ganze Nacht neu zu starten |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Eine wegen Akkubetrieb pausierte Aufgabe hält den Laptop nicht mehr wach |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Zwei gleichzeitige Aufträge der Aufgabenplanung melden keinen verfrühten Erfolg mehr |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Zwei Starts in derselben Sekunde melden der Aufgabenplanung keinen Fehler mehr, wenn die Sicherung lief |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ein Termin, der beim Beenden von Gimbo Backup eintrifft, gilt als nicht gelaufen und wird nachgeholt |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Mehrere Aufgaben gleichzeitig“ erkennt auch Aufgaben, die in dieselben Ordner schreiben oder daraus lesen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Die Vorführung (--demo) ändert keine echten Einstellungen, Berichte oder Verläufe mehr und nimmt keine geplanten Läufe an |
+
+</details>
+
 ## 1.1.10
 
 - Mehr Schutz vor Datenverlust: Gimbo Backup wurde gründlich durchgeprüft, 20 Stellen sind behoben (Liste unten). Aufgaben, deren Ordnerpaare ineinander liegen oder deren Versionsordner so heißt wie ein Ordner der Quelle, werden jetzt mit einer Meldung abgelehnt und müssen angepasst werden. Viele kleine Dateien zu kopieren dauert etwas länger, weil jede Kopie sicher auf der Platte landet, bevor sie die alte Fassung ersetzt
