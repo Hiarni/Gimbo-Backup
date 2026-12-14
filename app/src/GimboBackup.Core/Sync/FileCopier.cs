@@ -64,6 +64,9 @@ internal static unsafe class FileCopier
 
         /// <summary>Erstellzeit wurde schon über das Ziel-Handle der Kopie gesetzt (spart ein weiteres Öffnen).</summary>
         public bool CreationSet;
+
+        /// <summary>Win32-Fehler beim Auf-die-Platte-Schreiben der Kopie (0 = keiner).</summary>
+        public int FlushError;
     }
 
     /// <summary>Kopiert; liefert 0 oder einen Win32-Fehlercode (ERROR_REQUEST_ABORTED bei Abbruch).</summary>
@@ -83,6 +86,7 @@ internal static unsafe class FileCopier
                 CallbackContext = GCHandle.ToIntPtr(handle),
             };
             int hr = SyncNative.CopyFile2(sourceLong, destLong, &p);
+            if (ctx.FlushError != 0) return ctx.FlushError;
             if (hr >= 0)
             {
                 // Rest für Fortschritt und Bremse nachtragen (kleine Dateien melden nicht immer Blöcke)
@@ -111,11 +115,21 @@ internal static unsafe class FileCopier
         {
             ctx = (Context)GCHandle.FromIntPtr(context).Target!;
             if (ctx.Ct.IsCancellationRequested) return SyncNative.COPYFILE2_PROGRESS_CANCEL;
-            if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_FINISHED && msg->StreamNumber == 1 && ctx.CreateTicks > SyncNative.FileTimeOffset && msg->DestinationFile != 0)
+            if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_FINISHED && msg->StreamNumber == 1 && msg->DestinationFile != 0)
             {
-                // nur die Erstellzeit; 0 in den übrigen Feldern heißt „unverändert“
-                var info = new SyncNative.FileBasicInfo { CreationTime = SyncNative.FileTimeFromTicks(ctx.CreateTicks) };
-                ctx.CreationSet = SyncNative.SetFileInformationByRawHandle(msg->DestinationFile, SyncNative.FileBasicInfoClass, &info, (uint)sizeof(SyncNative.FileBasicInfo));
+                // Daten auf die Platte zwingen, bevor die Zwischendatei umbenannt wird: sonst kann nach Stromausfall das Ziel
+                // mit richtiger Größe und Zeit, aber Nullen dastehen – und wird nie mehr repariert
+                if (!SyncNative.FlushFileBuffers(msg->DestinationFile))
+                {
+                    ctx.FlushError = Marshal.GetLastPInvokeError();
+                    return SyncNative.COPYFILE2_PROGRESS_CANCEL;
+                }
+                if (ctx.CreateTicks > SyncNative.FileTimeOffset)
+                {
+                    // nur die Erstellzeit; 0 in den übrigen Feldern heißt „unverändert“
+                    var info = new SyncNative.FileBasicInfo { CreationTime = SyncNative.FileTimeFromTicks(ctx.CreateTicks) };
+                    ctx.CreationSet = SyncNative.SetFileInformationByRawHandle(msg->DestinationFile, SyncNative.FileBasicInfoClass, &info, (uint)sizeof(SyncNative.FileBasicInfo));
+                }
             }
             else if (msg->Type == SyncNative.COPYFILE2_CALLBACK_CHUNK_FINISHED)
             {

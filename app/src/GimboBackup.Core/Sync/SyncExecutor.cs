@@ -414,11 +414,15 @@ public static class SyncExecutor
 
         private static TargetState CheckTarget(string fullPath, in ScanEntry expected, out SyncNative.FileAttributeData data)
         {
-            if (!SyncNative.TryStat(SyncPaths.Long(fullPath), out data, out _)) return TargetState.Missing;
+            // nur „nicht gefunden“ heißt weg; andere Fehler (NAS getrennt, kein Zugriff) überspringen, sonst vergäße der Stand die Datei
+            if (!SyncNative.TryStat(SyncPaths.Long(fullPath), out data, out int err))
+                return Gone(err) ? TargetState.Missing : TargetState.Changed;
             if ((data.Attributes & (uint)FileAttributes.Directory) != 0) return TargetState.Changed;
             if (data.Size != expected.Size || SyncNative.TicksFromFileTime(data.LastWrite) != expected.WriteTicks) return TargetState.Changed;
             return TargetState.Same;
         }
+
+        private static bool Gone(int err) => err is SyncNative.ERROR_FILE_NOT_FOUND or SyncNative.ERROR_PATH_NOT_FOUND;
 
         private void EnsureDir(string fullDir)
         {
@@ -746,9 +750,10 @@ public static class SyncExecutor
             var tree = Tree(ToSide(a));
             string full = tree.FullPath(a.To);
             string lp = SyncPaths.Long(full);
-            if (!SyncNative.TryStat(lp, out var d, out _))
+            if (!SyncNative.TryStat(lp, out var d, out int serr))
             {
-                Ok(i);
+                if (Gone(serr)) Ok(i);
+                else Skip(i, tree.RelativePath(a.To), ChangedReason()); // wie bei Dateien: nicht erreichbar heißt nicht weg
                 return;
             }
             Own(full);

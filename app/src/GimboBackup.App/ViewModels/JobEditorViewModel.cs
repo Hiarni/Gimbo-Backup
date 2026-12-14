@@ -531,6 +531,10 @@ public sealed partial class JobEditorViewModel : ObservableObject
                         if (b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase) || a.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase))
                             return L.T("Quelle und Ziel dürfen nicht ineinander liegen.", "Source and target must not be inside each other.");
                     }
+                    // zwei Paare in denselben Ordner: Spiegeln des einen löschte, was das andere dort ablegt (bei Zwei-Wege jede Seite)
+                    var written = pairs.SelectMany(p => IsTwoWay ? new[] { Full(p.Source), Full(p.Target) } : new[] { Full(p.Target) }).ToList();
+                    if (written.Distinct(StringComparer.OrdinalIgnoreCase).Count() < written.Count)
+                        return L.T("Zwei Paare nutzen denselben Ordner. Jedes Paar braucht einen eigenen Zielordner.", "Two pairs use the same folder. Every pair needs its own target folder.");
                 }
                 return null;
             case 2:

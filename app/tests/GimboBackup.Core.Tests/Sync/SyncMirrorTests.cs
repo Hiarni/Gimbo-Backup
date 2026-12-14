@@ -439,6 +439,56 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task OverlappingPairs_NestedTargetKept_SameTargetRejected()
+    {
+        Write(Src, "a.txt", "a");
+        string fotos = P(Base, "fotos"), docs2 = P(Base, "docs2");
+        Write(fotos, "bild.jpg", "b");
+        Write(docs2, "c.txt", "c");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = fotos, Target = P(Dst, "Fotos") });
+        // Quelle eines anderen Paars im Ziel: darf nie gelöscht werden
+        job.Sync.Pairs.Add(new FolderPair { Source = P(Dst, "Original"), Target = P(Base, "ziel3") });
+        Write(Dst, "Original\\o.txt", "o");
+        var r1 = await RunAsync(job);
+        var r2 = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r1.Outcome);
+        Assert.Equal(RunOutcome.Skipped, r2.Outcome);
+        Assert.True(Exists(Dst, "Fotos\\bild.jpg"));
+        Assert.True(Exists(Dst, "Original\\o.txt"));
+        Assert.Empty(VersionFiles(Dst));
+
+        job.Sync.Pairs.Add(new FolderPair { Source = docs2, Target = Dst + "\\" });
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.True(plan.Pairs[0].InvalidPair);
+        Assert.True(plan.Pairs[3].InvalidPair);
+        Assert.False(plan.Pairs[1].HasError);
+    }
+
+    [Fact]
+    public async Task RelativeVersionFolder_SameNamedSourceFolderIsCopied()
+    {
+        Write(Src, "Archiv\\a.txt", "a");
+        var job = Job(SyncMode.Mirror, s => s.VersionFolder = "Archiv");
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("a", Read(Dst, "Archiv\\a.txt"));
+    }
+
+    [Fact]
+    public void Scan_LargeFileHeldOpen_ReportsCurrentSize()
+    {
+        WriteBytes(Src, "outlook.pst", 16 * 1024 * 1024, 1);
+        using var fs = new FileStream(P(Src, "outlook.pst"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        fs.Seek(0, SeekOrigin.End);
+        fs.Write(new byte[1024 * 1024]);
+        fs.Flush();
+        // Ordnereintrag kann noch die alte Größe zeigen, solange die Datei offen ist
+        var tree = SyncScanner.Scan(Src, SyncFilter.Create(null), new ScanOptions { RefreshLargeFiles = true });
+        Assert.Equal(17L * 1024 * 1024, tree[tree.Find("outlook.pst")].Size);
+    }
+
+    [Fact]
     public async Task ChangedSincePlan_IsSkippedNotOverwritten()
     {
         Write(Src, "a.txt", "quelle", T0.AddHours(1));

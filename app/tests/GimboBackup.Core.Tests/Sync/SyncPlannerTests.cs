@@ -135,6 +135,32 @@ public class SyncPlannerTests
     }
 
     [Fact]
+    public void MoveDetection_HugeSameSizeBucket_FallsBackToCopy()
+    {
+        // 1001 gleich große Waisen: keine Verschiebungssuche (sonst quadratisch), trotzdem richtig per Kopieren + Löschen
+        var src = Tree("S:", F("neu\\a.txt", 7, T));
+        var dst = Tree("D:", Enumerable.Range(0, 1001).Select(i => F($"alt\\f{i}.txt", 7, T)).Append(F("alt\\a.txt", 7, T)).ToArray());
+        var plan = SyncPlanner.Plan(src, dst, S(c: s => s.MaxDeletePercent = 0));
+        Assert.Equal(0, plan.Totals.Moves);
+        Assert.Equal(1, plan.Totals.Copies);
+        Assert.Equal(1002, plan.Totals.Deletes);
+    }
+
+    [Fact]
+    public void SafetyBrake_CountsPermanentOverwrites()
+    {
+        // alles verschlüsselt (andere Größe): ohne Versionen wäre jede Zieldatei verloren wie gelöscht
+        var src = Tree("S:", Enumerable.Range(0, 20).Select(i => F($"f{i}.txt", 200)).ToArray());
+        var dst = Tree("D:", Enumerable.Range(0, 20).Select(i => F($"f{i}.txt", 100)).ToArray());
+        var permanent = SyncPlanner.Plan(src, dst, S(c: s => { s.Deletion = DeletionHandling.Permanent; s.MaxDeletePercent = 50; }));
+        Assert.Equal(20, permanent.Totals.Updates);
+        Assert.True(permanent.TooManyDeletions);
+        // mit Versionen bleibt die alte Fassung erhalten: keine Bremse
+        var versioned = SyncPlanner.Plan(src, dst, S(c: s => { s.Deletion = DeletionHandling.Versioning; s.MaxDeletePercent = 50; }));
+        Assert.False(versioned.TooManyDeletions);
+    }
+
+    [Fact]
     public void SourceMissing_IsError_NeverEmpty()
     {
         var src = new ScanTree(@"S:\fehlt") { RootState = ScanRootState.Missing };

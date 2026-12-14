@@ -757,6 +757,9 @@ public static class SyncPlanner
                 if (a.Kind != SyncActionKind.Copy || (a.Flags & SyncActionFlags.ReplacesFolder) != 0) continue;
                 ref readonly var src = ref FromTree(a.Direction)[a.From];
                 if (src.Size <= 0 || !orphans.TryGetValue((a.Direction, src.Size), out var list)) continue;
+                // shortcut: mehr als 1000 verwaiste Dateien gleicher Größe werden nicht als Verschiebung gesucht (sonst quadratisch,
+                // bei 200.000 hängt die Planung) – dann Kopieren + Löschen, das ist richtig, nur langsamer; bei Bedarf nach Zeit gruppieren
+                if (list.Count > 1000) continue;
                 var to = ToTree(a.Direction);
                 candidates.Clear();
                 foreach (int o in list)
@@ -823,13 +826,23 @@ public static class SyncPlanner
 
             var t = _plan.Totals;
             int delLeft = 0, delRight = 0;
+            // endgültig überschrieben ist so verloren wie gelöscht (z. B. von Erpressersoftware verschlüsselte Quelle)
+            bool overwriteLoses = _settings.Deletion == DeletionHandling.Permanent;
             foreach (var a in _actions)
             {
                 switch (a.Kind)
                 {
                     case SyncActionKind.CreateDir: t.CreateDirs++; break;
                     case SyncActionKind.Copy: t.Copies++; t.CopyBytes += a.Bytes; break;
-                    case SyncActionKind.Update: t.Updates++; t.UpdateBytes += a.Bytes; break;
+                    case SyncActionKind.Update:
+                        t.Updates++;
+                        t.UpdateBytes += a.Bytes;
+                        if (overwriteLoses && (a.Flags & SyncActionFlags.KeepVersion) == 0)
+                        {
+                            if (a.Direction == SyncDirection.LeftToRight) delRight++;
+                            else delLeft++;
+                        }
+                        break;
                     case SyncActionKind.KeepBoth: t.Copies += 2; t.CopyBytes += a.Bytes; break;
                     case SyncActionKind.Delete:
                         t.Deletes++;
@@ -854,7 +867,7 @@ public static class SyncPlanner
             // Gegenseite (unlesbar, Datei gegen Ordner) übersprungen wurden, zeigen, dass die Seite nicht leer ist
             _plan.SuspiciousEmptySource = (delRight > 0 && srcFiles == 0 && !HasFilesInScope(_src)) || (delLeft > 0 && dstFiles == 0 && !HasFilesInScope(_dst));
             int max = _settings.MaxDeletePercent;
-            _plan.TooManyDeletions = max > 0 && t.Deletes >= SyncPlan.MinDeletionsForBrake && _plan.DeletePercent > max;
+            _plan.TooManyDeletions = max > 0 && delLeft + delRight >= SyncPlan.MinDeletionsForBrake && _plan.DeletePercent > max;
         }
 
         /// <summary>Gibt es auf der Seite eine Datei, die nicht selbst ausgeschlossen ist (Link, unlesbar, Attribute …)?</summary>

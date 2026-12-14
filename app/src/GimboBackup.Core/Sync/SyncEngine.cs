@@ -67,6 +67,14 @@ public sealed class SyncEngine
     private string Resolve(string path, string? volumeId) =>
         SyncPaths.NormalizeRoot(_o.ResolvePath != null && !string.IsNullOrEmpty(path) ? _o.ResolvePath(path, volumeId) : path);
 
+    /// <summary>Wie <see cref="Resolve"/>, aber null bei leerem oder ungültigem Pfad (der Fehler gehört dem eigenen Paar).</summary>
+    private string? TryResolve(string path, string? volumeId)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try { return Resolve(path, volumeId); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException) { return null; }
+    }
+
     /// <summary>
     /// Volume-ID gemerkt, aber hinter dem aufgelösten Pfad steckt ein anderes Laufwerk (oder keins)? Fehlt das gemerkte
     /// Laufwerk, bleibt der Pfad beim alten Buchstaben – den kann inzwischen ein anderes Laufwerk haben. Ohne diese Prüfung
@@ -135,21 +143,49 @@ public sealed class SyncEngine
         if (twoWay && (srcInDst || dstInSrc))
             return Invalid(pairIndex, s.Mode, src, dst, L.T("Bei Zwei-Wege dürfen die Ordner nicht ineinander liegen.", "For two-way sync the folders must not be inside each other."));
 
-        // Ausnahmen für beide Seiten: verschachteltes Ziel/Quelle und Versionsordner
+        // Ausnahmen: verschachteltes Ziel/Quelle für beide Seiten; Versionsordner und Ordner anderer Paare nur auf der Seite,
+        // in der sie liegen – sonst fehlte ein gleichnamiger Ordner der Gegenseite still im Abgleich
         var excluded = new List<string>();
         if (dstInSrc && dstRelInSrc.Length > 0) excluded.Add(dstRelInSrc);
         if (srcInDst && srcRelInDst.Length > 0) excluded.Add(srcRelInDst);
+        var exSrc = new List<string>(excluded);
+        var exDst = new List<string>(excluded);
         int pairCount = s.Pairs.Count;
-        foreach (var vr in new[] { SyncVersions.RootFor(src, s.VersionFolder, pairIndex, pairCount, twoWay, true), SyncVersions.RootFor(dst, s.VersionFolder, pairIndex, pairCount, twoWay, false) })
+        var versionRoots = new List<string> { SyncVersions.RootFor(dst, s.VersionFolder, pairIndex, pairCount, twoWay, false) };
+        if (twoWay) versionRoots.Add(SyncVersions.RootFor(src, s.VersionFolder, pairIndex, pairCount, twoWay, true)); // links nur bei Zwei-Wege
+        foreach (var vr in versionRoots)
         {
-            if (SyncPaths.TryGetRelative(src, vr, out string r1) && r1.Length > 0) excluded.Add(r1);
-            if (SyncPaths.TryGetRelative(dst, vr, out string r2) && r2.Length > 0) excluded.Add(r2);
+            if (SyncPaths.TryGetRelative(src, vr, out string r1) && r1.Length > 0) exSrc.Add(r1);
+            if (SyncPaths.TryGetRelative(dst, vr, out string r2) && r2.Length > 0) exDst.Add(r2);
         }
-        var filter = SyncFilter.Create(s.Filter, excluded);
 
-        var scanOpts = new ScanOptions { Log = log, Pause = pause, Progress = progress, QuietUnreadable = (_o.IgnoredProblems & ProblemKinds.Unreadable) != 0 };
-        var tSrc = SyncScanner.ScanAsync(src, filter, scanOpts, ct);
-        var tDst = SyncScanner.ScanAsync(dst, filter, scanOpts, ct);
+        // Ordner anderer Paare: derselbe Zielordner (bei Zwei-Wege jede Seite) ist ein Fehler, darin liegende werden ausgenommen –
+        // sonst löschte Spiegeln dieses Paars bei jedem Lauf, was das andere Paar dort ablegt (oder dessen Originale)
+        var written = twoWay ? new[] { (dst, exDst), (src, exSrc) } : new[] { (dst, exDst) };
+        for (int j = 0; j < pairCount; j++)
+        {
+            if (j == pairIndex) continue;
+            var o = s.Pairs[j];
+            foreach (var (other, mustDiffer) in new[] { (TryResolve(o.Target, o.TargetVolumeId), true), (TryResolve(o.Source, o.SourceVolumeId), twoWay) })
+            {
+                if (other == null) continue;
+                foreach (var (root, ex) in written)
+                {
+                    if (!SyncPaths.TryGetRelativeResolved(root, other, out string rel)) continue;
+                    if (rel.Length > 0) ex.Add(rel);
+                    else if (mustDiffer)
+                        return Invalid(pairIndex, s.Mode, src, dst, L.T($"Paar {j + 1} nutzt denselben Ordner {root}. Jedes Paar braucht einen eigenen Zielordner.",
+                                                                        $"Pair {j + 1} uses the same folder {root}. Every pair needs its own target folder."));
+                }
+            }
+        }
+        var filter = SyncFilter.Create(s.Filter, exSrc);
+        var dstFilter = SyncFilter.Create(s.Filter, exDst);
+
+        bool quiet = (_o.IgnoredProblems & ProblemKinds.Unreadable) != 0;
+        // offene große Dateien nur auf Seiten nachlesen, von denen kopiert wird
+        var tSrc = SyncScanner.ScanAsync(src, filter, new ScanOptions { Log = log, Pause = pause, Progress = progress, QuietUnreadable = quiet, RefreshLargeFiles = true }, ct);
+        var tDst = SyncScanner.ScanAsync(dst, dstFilter, new ScanOptions { Log = log, Pause = pause, Progress = progress, QuietUnreadable = quiet, RefreshLargeFiles = twoWay }, ct);
         await Task.WhenAll(tSrc, tDst).ConfigureAwait(false);
         var left = tSrc.Result;
         var right = tDst.Result;
@@ -211,8 +247,8 @@ public sealed class SyncEngine
             if (plan.SuspiciousEmptySource)
                 log.Warn(L.T("Sicherheitsbremse: Die Quelle ist leer, im Ziel würde alles gelöscht.", "Safety brake: the source is empty, everything in the target would be deleted."));
             else if (plan.TooManyDeletions)
-                log.Warn(L.T($"Sicherheitsbremse: {Fmt.Percent(plan.DeletePercent / 100)} der Dateien würden gelöscht (erlaubt: {s.MaxDeletePercent} %).",
-                             $"Safety brake: {Fmt.Percent(plan.DeletePercent / 100)} of the files would be deleted (allowed: {s.MaxDeletePercent} %)."));
+                log.Warn(L.T($"Sicherheitsbremse: {Fmt.Percent(plan.DeletePercent / 100)} der Dateien würden gelöscht oder endgültig überschrieben (erlaubt: {s.MaxDeletePercent} %).",
+                             $"Safety brake: {Fmt.Percent(plan.DeletePercent / 100)} of the files would be deleted or permanently overwritten (allowed: {s.MaxDeletePercent} %)."));
         }
         return plan;
     }
@@ -271,8 +307,8 @@ public sealed class SyncEngine
                 string msg = p.SuspiciousEmptySource
                     ? L.T($"Sicherheitsbremse: Die Quelle {p.Source.Root} ist leer – im Ziel würde alles gelöscht. Nicht ausgeführt; bitte prüfen und bestätigen.",
                           $"Safety brake: the source {p.Source.Root} is empty – everything in the target would be deleted. Not run; please check and confirm.")
-                    : L.T($"Sicherheitsbremse: {p.Totals.Deletes} Dateien ({Fmt.Percent(p.DeletePercent / 100)}) würden gelöscht. Nicht ausgeführt; bitte prüfen und bestätigen.",
-                          $"Safety brake: {p.Totals.Deletes} files ({Fmt.Percent(p.DeletePercent / 100)}) would be deleted. Not run; please check and confirm.");
+                    : L.T($"Sicherheitsbremse: {Fmt.Percent(p.DeletePercent / 100)} der Dateien würden gelöscht oder endgültig überschrieben. Nicht ausgeführt; bitte prüfen und bestätigen.",
+                          $"Safety brake: {Fmt.Percent(p.DeletePercent / 100)} of the files would be deleted or permanently overwritten. Not run; please check and confirm.");
                 options.Log.Error(msg);
                 r = new SyncResult { Outcome = RunOutcome.Failed, Message = msg };
             }

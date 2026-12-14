@@ -315,6 +315,45 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public async Task TargetUnreachableAtDelete_IsSkipped_DeletionFollowsLater()
+    {
+        Write(Src, "sub\\a.txt", "a");
+        Write(Src, "bleibt.txt", "b");
+        var job = TwoWay();
+        await RunAsync(job);
+        File.Delete(P(Src, "sub\\a.txt"));
+        var engine = Engine();
+        var plan = await engine.PlanAsync(job, Log);
+        // nach dem Vergleich nicht mehr abfragbar (wie ein getrenntes NAS: Fehler, aber nicht „nicht gefunden“)
+        var file = new FileInfo(P(Dst, "sub\\a.txt"));
+        var rule = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.ReadAttributes, System.Security.AccessControl.AccessControlType.Deny);
+        var acl = file.GetAccessControl();
+        acl.AddAccessRule(rule);
+        file.SetAccessControl(acl);
+        try
+        {
+            using (AccessDenier.Deny(P(Dst, "sub")))
+            {
+                Assert.False(File.Exists(file.FullName)); // Abfrage scheitert wirklich
+                var r = await engine.RunAsync(job, plan, new SyncRunOptions { Log = Log });
+                Assert.Equal(0, r.Deleted);
+                Assert.Equal(1, r.Skipped);
+            }
+        }
+        finally
+        {
+            acl = file.GetAccessControl();
+            acl.RemoveAccessRule(rule);
+            file.SetAccessControl(acl);
+        }
+        // wieder erreichbar: der Stand kennt die Datei noch, die Löschung folgt (statt sie zurückzukopieren)
+        await RunAsync(job);
+        Assert.False(Exists(Src, "sub\\a.txt"));
+        Assert.False(Exists(Dst, "sub\\a.txt"));
+    }
+
+    [Fact]
     public async Task UnreadableFolderOnOneSide_StateKept_NothingDeleted()
     {
         Write(Src, "geheim\\a.txt", "a");

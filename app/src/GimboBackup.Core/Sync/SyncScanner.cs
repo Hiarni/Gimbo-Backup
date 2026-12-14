@@ -23,6 +23,9 @@ public sealed class ScanOptions
 
     /// <summary>Nicht lesbare Ordner nur als Hinweis protokollieren (vom Nutzer als Ausnahme eingestellt).</summary>
     public bool QuietUnreadable { get; set; }
+
+    /// <summary>Große Dateien einzeln nachlesen (Quellseite: offene Dateien sonst scheinbar unverändert).</summary>
+    public bool RefreshLargeFiles { get; set; }
 }
 
 /// <summary>
@@ -278,6 +281,14 @@ public static class SyncScanner
                     }
 
                     if (isDir && _filter.PrunesDirectory(raw.Attributes)) e.Flags |= ScanFlags.Pruned;
+                    // shortcut: nur Dateien ab 16 MB werden nachgelesen, bei Bedarf senken. Der Ordnereintrag hinkt bei offen
+                    // gehaltenen Dateien (Outlook-PST, Datenbanken) hinterher; die Datei selbst liefert Größe und Zeit aktuell.
+                    if (!isDir && _options.RefreshLargeFiles && raw.Size >= 16L * 1024 * 1024
+                        && SyncNative.TryStat(SyncPaths.Long(SyncPaths.Combine(w.FullPath, raw.Name)), out var live, out _))
+                    {
+                        e.Size = live.Size;
+                        e.WriteTicks = SyncNative.TicksFromFileTime(live.LastWrite);
+                    }
                     children.Add(e);
                 }
                 error = reader.Error;
