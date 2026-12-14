@@ -339,7 +339,28 @@ public static unsafe class DiskCatalog
         while (probe != null && !Directory.Exists(probe) && !File.Exists(probe)) probe = Path.GetDirectoryName(probe);
         string? guid = Native.VolumeGuidForPath(probe ?? full);
         var v = guid != null ? snap.FindVolume(guid) : null;
-        return v != null ? v.Extents.ToList() : [];
+        return v != null ? WithHostDisks(v.Extents, snap, Native.VirtualDiskHostVolumes) : [];
+    }
+
+    /// <summary>
+    /// Liegt das Volume auf einer eingebundenen VHD/VHDX, gehören die Volumes mit deren Datei (samt Eltern) dazu, sonst wäre die
+    /// Platte mit der Datei beim Wiederherstellen nicht geschützt. Ist die Datei einer dateibasierten Platte nicht zu finden,
+    /// gelten vorsichtshalber alle echten Platten als belegt (Zurückschreiben wird abgelehnt statt blind erlaubt).
+    /// </summary>
+    internal static List<VolumeExtent> WithHostDisks(IEnumerable<VolumeExtent> extents, DiskCatalogSnapshot snap, Func<int, List<string>?> hostVolumes)
+    {
+        var all = extents.ToList();
+        foreach (int n in all.Select(e => e.Disk).Distinct().ToList())
+        {
+            if (snap.Disk(n) is not { IsVirtual: true } d) continue;
+            var raw = hostVolumes(n);
+            // Datei auf einer Freigabe: keine lokale Platte zu schützen
+            var hosts = raw?.Where(h => !(h.StartsWith(@"\\", StringComparison.Ordinal) && !h.StartsWith(@"\\?\", StringComparison.Ordinal)))
+                .Select(snap.FindVolume).ToList();
+            if (raw is { Count: > 0 } && hosts!.All(h => h != null)) all.AddRange(hosts!.SelectMany(h => h!.Extents));
+            else if (d.Bus == "VHD") all.AddRange(snap.Disks.Where(x => !x.IsVirtual).Select(x => new VolumeExtent(x.Number, 0, x.Size)));
+        }
+        return all;
     }
 
     /// <summary>

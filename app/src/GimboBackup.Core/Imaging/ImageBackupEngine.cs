@@ -169,6 +169,12 @@ public sealed class ImageBackupEngine
             // ---------------- Lesen und Speichern ----------------
             var errors = new ReadErrors();
             long done = await CopyAsync(work, total, progress, pause, log, errors, ct).ConfigureAwait(false);
+            foreach (var w in work)
+            {
+                if (w.Source.Recheck?.Invoke() is not { } changed) continue;
+                log.Warn(changed);
+                warned = true;
+            }
 
             // ---------------- Sicherungsstand ----------------
             progress?.Report(new RunProgress(RunPhase.Commit, done, total));

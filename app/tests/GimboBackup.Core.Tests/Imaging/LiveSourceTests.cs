@@ -10,7 +10,7 @@ public class LiveSourceTests
     private const long MiB = 1 << 20;
 
     /// <summary>Wie <see cref="TestSourceProvider"/>, aber mit Warnungen je Quelle und wahlweise ohne lesbaren MBR.</summary>
-    private sealed class WarningProvider(TestDisk disk, string? warning, bool headReadable) : IImageSourceProvider
+    private sealed class WarningProvider(TestDisk disk, string? warning, bool headReadable, string? recheck = null) : IImageSourceProvider
     {
         private readonly TestSourceProvider _inner = new(disk);
 
@@ -20,6 +20,7 @@ public class LiveSourceTests
         {
             var src = _inner.Open(p, o, log);
             if (warning != null) src.Warnings.Add(warning);
+            src.Recheck = () => recheck;
             return src;
         }
 
@@ -39,6 +40,28 @@ public class LiveSourceTests
 
         var (ok, _) = await RoundTripTests.Backup(disk, provider: new WarningProvider(disk, null, true));
         Assert.Equal(RunOutcome.Success, ok.Outcome);
+    }
+
+    [Fact]
+    public async Task AllocationGrownDuringReadIsAWarning()
+    {
+        using var tmp = new TempDir();
+        var parts = new List<TestPartition> { new() { Offset = MiB, Length = 8 * MiB, ClusterSize = 4096, FileSystem = "FAT32" } };
+        using var disk = new TestDisk(tmp.File("src.img"), 12 * MiB, 512, parts);
+        var log = new MemoryRunLog();
+        var (r, _) = await RoundTripTests.Backup(disk, provider: new WarningProvider(disk, null, true, "während der Sicherung beschrieben"), log: log);
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+        Assert.Contains(log.Lines, l => l.Level == LogLevel.Warning && l.Text.Contains("während der Sicherung"));
+
+        // Neu belegte Cluster zählen, frei gewordene nicht
+        var before = new BitmapAllocation(4096, 20);
+        before.Set(0, 4);
+        var after = new BitmapAllocation(4096, 20);
+        after.Set(2, 2);
+        Assert.Equal(0, after.NewlyUsed(before));
+        after.Set(9, 3);
+        after.Set(19, 1);
+        Assert.Equal(4, after.NewlyUsed(before));
     }
 
     [Fact]

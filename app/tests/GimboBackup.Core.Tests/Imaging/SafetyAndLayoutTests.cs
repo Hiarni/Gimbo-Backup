@@ -595,6 +595,39 @@ public class DiskStructsTests
     }
 
     [Fact]
+    public void RepositoryInMountedVhdxProtectsTheHostDisk()
+    {
+        const long GiB = 1L << 30;
+        var host = new VolumeInfo { GuidPath = @"\\?\Volume{a}\", Extents = { new VolumeExtent(0, 1 << 20, 100 * GiB) } };
+        var snap = new DiskCatalogSnapshot
+        {
+            Disks =
+            {
+                new DiskInfo { Number = 0, Size = 500 * GiB, Bus = "NVMe" },
+                new DiskInfo { Number = 1, Size = 64 * GiB, Bus = "USB" },
+                new DiskInfo { Number = 2, Size = 50 * GiB, Bus = "VHD", IsVirtual = true },
+                new DiskInfo { Number = 3, Size = 50 * GiB, Bus = "SCSI", Model = "Msft Virtual Disk", IsVirtual = true }, // Hyper-V-Gast
+            },
+            Volumes = { host },
+        };
+        var inVhdx = new[] { new VolumeExtent(2, 1 << 20, 40 * GiB) };
+        int[] Disks(IEnumerable<VolumeExtent> x) => x.Select(e => e.Disk).Distinct().Order().ToArray();
+
+        // Datei gefunden: virtuelle Platte und das Volume mit der Datei
+        var found = DiskCatalog.WithHostDisks(inVhdx, snap, _ => [@"\\?\Volume{a}"]);
+        Assert.Equal([0, 2], Disks(found));
+        Assert.Contains(host.Extents[0], found);
+        // Datei nicht ermittelbar oder Volume unbekannt: alle echten Platten gesperrt
+        Assert.Equal([0, 1, 2], Disks(DiskCatalog.WithHostDisks(inVhdx, snap, _ => null)));
+        Assert.Equal([0, 1, 2], Disks(DiskCatalog.WithHostDisks(inVhdx, snap, _ => [@"\\?\Volume{x}\"])));
+        // Datei auf einer Freigabe: keine lokale Platte betroffen
+        Assert.Equal([2], Disks(DiskCatalog.WithHostDisks(inVhdx, snap, _ => [@"\\nas\vhd\"])));
+        // Platte im Hyper-V-Gast und echte Platten: unverändert
+        Assert.Equal([3], Disks(DiskCatalog.WithHostDisks([new VolumeExtent(3, 0, GiB)], snap, _ => null)));
+        Assert.Equal([1], Disks(DiskCatalog.WithHostDisks([new VolumeExtent(1, 0, GiB)], snap, _ => throw new InvalidOperationException())));
+    }
+
+    [Fact]
     public void SubstDrivesMapToTheRealPath()
     {
         var dos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

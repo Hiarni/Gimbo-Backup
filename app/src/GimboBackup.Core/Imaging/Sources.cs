@@ -44,6 +44,9 @@ public sealed class PartitionSource : IDisposable
     /// <summary>Einschränkungen, die das Ergebnis zur Warnung machen (z. B. im Betrieb ohne Schattenkopie gelesen).</summary>
     public List<string> Warnings { get; } = new();
 
+    /// <summary>Nach dem Lesen: Warnung, wenn sich die festgehaltene Belegung inzwischen vergrößert hat (sonst null).</summary>
+    public Func<string?>? Recheck { get; set; }
+
     /// <summary>Wird mit der Quelle freigegeben (Geräte, Volume-Handles).</summary>
     public List<IDisposable> Owned { get; } = new();
 
@@ -154,10 +157,24 @@ public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
         {
             try
             {
-                var alloc = WindowsVolumeAllocation.Open(Native.VolumeDevicePath(p.Partition.Volume.GuidPath));
+                string dev = Native.VolumeDevicePath(p.Partition.Volume.GuidPath);
+                var alloc = WindowsVolumeAllocation.Open(dev);
                 src.Owned.Add(alloc);
+                // EFI/Wiederherstellung im Betrieb: erst Zwischengespeichertes auf die Platte, sonst fehlt es im roh gelesenen Abbild
+                bool live = p.Method == ReadMethod.DirectUsed;
+                if (live) WindowsVolumeAllocation.Flush(dev);
                 // Belegung einmal festhalten: Bestimmen der Blöcke und Nullen beim Lesen sehen dieselbe Bitmap
                 src.Allocation = BitmapAllocation.Capture(alloc) ?? (IVolumeAllocation)alloc;
+                if (live && src.Allocation is BitmapAllocation first)
+                    src.Recheck = () =>
+                    {
+                        long grown;
+                        try { grown = BitmapAllocation.Capture(alloc)?.NewlyUsed(first) ?? 0; }
+                        catch { return null; } // nicht mehr lesbar: nichts zu vergleichen
+                        return grown == 0 ? null
+                            : L.T($"{p.Display}: wurde während der Sicherung beschrieben ({grown:N0} neu belegte Cluster fehlen im Abbild). Bitte die Sicherung wiederholen.",
+                                  $"{p.Display}: was written to during the backup ({grown:N0} newly used clusters are missing from the image). Please run the backup again.");
+                    };
             }
             catch (Exception ex)
             {

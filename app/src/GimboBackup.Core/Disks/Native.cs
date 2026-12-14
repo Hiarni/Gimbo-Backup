@@ -242,6 +242,44 @@ internal static unsafe partial class Native
     /// <summary>Gerätepfad zum Öffnen eines Volumes: „\\?\Volume{…}“ ohne abschließenden Backslash (sonst öffnet man den Stammordner).</summary>
     public static string VolumeDevicePath(string guidPath) => guidPath.TrimEnd('\\');
 
+    [LibraryImport("virtdisk.dll")]
+    private static partial int GetStorageDependencyInformation(SafeFileHandle h, int flags, int size, byte* info, out int used);
+
+    /// <summary>
+    /// Volumes, auf denen die Datei(en) einer eingebundenen virtuellen Platte liegen (HostVolumeName, auch die Eltern einer
+    /// differenzierenden Platte); null, wenn nicht ermittelbar oder keine dateibasierte Platte.
+    /// </summary>
+    public static List<string>? VirtualDiskHostVolumes(int disk)
+    {
+        using var h = CreateFile(@"\\.\PhysicalDrive" + disk, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+        if (h.IsInvalid) return null;
+        int size = 4096;
+        for (int tries = 0; tries < 4; tries++)
+        {
+            var buf = new byte[size];
+            fixed (byte* p = buf)
+            {
+                *(int*)p = 2; // STORAGE_DEPENDENCY_INFO_VERSION_2
+                int err, used;
+                // HOST_VOLUMES (1) | DISK_HANDLE (2): die ganze Kette bis zur echten Platte
+                try { err = GetStorageDependencyInformation(h, 1 | 2, size, p, out used); }
+                catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return null; }
+                if (err == ERROR_INSUFFICIENT_BUFFER && used > size) { size = used; continue; }
+                if (err != 0) return null;
+                // STORAGE_DEPENDENCY_INFO: Version@0, NumberEntries@4, Einträge ab 8; TYPE_2: Flags, Provider, StorageType (20), AncestorLevel, dann 4 Zeiger
+                int count = *(int*)(p + 4), ptr = IntPtr.Size, entry = 32 + 4 * ptr;
+                var list = new List<string>();
+                for (int i = 0; i < count && 8 + (i + 1) * entry <= size; i++)
+                {
+                    nint host = *(nint*)(p + 8 + i * entry + 32 + ptr); // HostVolumeName
+                    if (host != 0) list.Add(new string((char*)host));
+                }
+                return list;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Öffnet ein Gerät nur für Abfragen (geht auch ohne Administratorrechte).</summary>
     public static SafeFileHandle OpenQuery(string path) =>
         CreateFile(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);

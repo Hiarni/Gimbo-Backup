@@ -83,7 +83,7 @@ public static class RescueStick
         return ok;
     }
 
-    /// <summary>Ist das noch dieselbe Platte wie beim Auswählen (Nummer, Größe, Modell, Seriennummer)?</summary>
+    /// <summary>Ist das noch dieselbe Platte wie beim Auswählen (Nummer, Größe, Modell, Seriennummer)? Vor dem Löschen strenger: <see cref="DiskIdentity.Describes"/>.</summary>
     public static bool Matches(DiskInfo disk, DiskIdentity expected) =>
         disk.Number == expected.Number && Same(disk.Identity, expected);
 
@@ -98,7 +98,8 @@ public static class RescueStick
         // Unmittelbar vor dem Löschen: ist es noch derselbe Stick, den der Benutzer bestätigt hat, und liegen keine Sicherungen darauf?
         var catalog = DiskCatalog.Read();
         var disk = catalog.Disk(expected.Number);
-        if (disk == null || !Matches(disk, expected))
+        // Auch Datenträger-Kennung vergleichen: zwei gleiche Sticks ohne Seriennummer können während des Abbild-Baus getauscht werden
+        if (disk == null || !expected.Describes(disk))
             throw new IOException(L.T("Der Stick wurde abgezogen oder gewechselt. Bitte ihn in der Liste neu wählen.", "The stick was removed or changed. Please choose it again in the list."));
         long wimSize = new FileInfo(wim).Length;
         if (Refusal(disk, wimSize, allowVirtual) is { } why) throw new IOException(why);

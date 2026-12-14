@@ -180,12 +180,19 @@ public class RescueTests
     {
         var disk = new DiskInfo { Number = 4, Size = 64L << 30, Bus = "USB", Model = "SanDisk Ultra", Serial = " 0401 ", Style = DiskStyle.Mbr, Signature = 1 };
         var chosen = disk.Identity;
-        Assert.True(RescueStick.Matches(disk, chosen));
-        // Neu formatiert (andere Signatur, anderer Stil): immer noch derselbe Stick
-        Assert.True(RescueStick.Matches(new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0401", Style = DiskStyle.Gpt, DiskId = Guid.NewGuid() }, chosen));
+        Assert.True(chosen.Describes(disk));
+        // Neu formatiert (andere Signatur, anderer Stil): in der Liste derselbe Stick, vor dem Löschen aber nicht mehr der bestätigte
+        var reformatted = new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0401", Style = DiskStyle.Gpt, DiskId = Guid.NewGuid() };
+        Assert.True(RescueStick.Matches(reformatted, chosen));
+        Assert.False(chosen.Describes(reformatted));
+        // Gleicher Stick ohne Seriennummer unter derselben Nummer getauscht: nur die Signatur unterscheidet ihn
+        var noSerial = new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Style = DiskStyle.Mbr, Signature = 1 };
+        Assert.False(noSerial.Identity.Describes(new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Style = DiskStyle.Mbr, Signature = 2 }));
         // Anderer Stick unter derselben Nummer, oder derselbe unter anderer Nummer: nie
+        Assert.False(chosen.Describes(new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0402" }));
+        Assert.False(chosen.Describes(new DiskInfo { Number = 4, Size = 4L << 40, Model = "USB-Platte", Serial = "" }));
+        Assert.False(chosen.Describes(new DiskInfo { Number = 5, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0401" }));
         Assert.False(RescueStick.Matches(new DiskInfo { Number = 4, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0402" }, chosen));
-        Assert.False(RescueStick.Matches(new DiskInfo { Number = 4, Size = 4L << 40, Model = "USB-Platte", Serial = "" }, chosen));
         Assert.False(RescueStick.Matches(new DiskInfo { Number = 5, Size = 64L << 30, Model = "SanDisk Ultra", Serial = "0401" }, chosen));
     }
 

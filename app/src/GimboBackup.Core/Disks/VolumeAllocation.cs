@@ -94,6 +94,15 @@ public sealed class BitmapAllocation : IVolumeAllocation
 
     public bool IsUsed(long c) => (_bits[c >> 3] & (1 << (int)(c & 7))) != 0;
 
+    /// <summary>Cluster, die hier belegt, in <paramref name="before"/> aber frei sind (wurden dort als frei genullt).</summary>
+    public long NewlyUsed(BitmapAllocation before)
+    {
+        long n = 0;
+        for (int i = 0; i < _bits.Length; i++)
+            n += System.Numerics.BitOperations.PopCount((uint)(_bits[i] & ~(i < before._bits.Length ? before._bits[i] : 0)));
+        return n;
+    }
+
     public long ReadBitmap(long startCluster, Span<byte> dest)
     {
         if (startCluster % 8 != 0) throw new ArgumentException("Start kein Vielfaches von 8", nameof(startCluster));
@@ -181,6 +190,13 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
         }
         state = locked ? LiveVolumeState.Locked : Native.FlushFileBuffers(h) ? LiveVolumeState.Flushed : LiveVolumeState.Unprotected;
         return FromHandle(h, devicePath, locked);
+    }
+
+    /// <summary>Schreibt Zwischengespeichertes des Volumes auf die Platte, ohne es zu sperren; false, wenn das nicht ging.</summary>
+    public static bool Flush(string devicePath)
+    {
+        using var h = Native.CreateFile(devicePath.TrimEnd('\\'), Native.GENERIC_READ | Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, 0, Native.OPEN_EXISTING, 0, 0);
+        return !h.IsInvalid && Native.FlushFileBuffers(h);
     }
 
     /// <summary>Liest die Eckdaten über ein offenes Volume-Handle; das Handle gehört danach der Belegung (bei Fehler geschlossen).</summary>

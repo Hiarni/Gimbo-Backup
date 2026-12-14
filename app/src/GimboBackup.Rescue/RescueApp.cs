@@ -389,7 +389,7 @@ internal sealed class RescueApp(RescueConfig? config)
         var src = new SnapshotManifestRef(c.Snapshot!, c.Disk!, c.Partition);
         var catalog = DiskCatalog.Read();
         var target = catalog.Disk(c.Target!.Number);
-        if (target == null || target.Serial != c.Target.Serial || target.Size != c.Target.Size)
+        if (target == null || !c.Target.Identity.Describes(target)) // Nummer allein reicht nicht: gleich große Platten ohne Seriennummer können die Plätze tauschen
         {
             Tui.Header(Step(5, L.T("Prüfen", "Check")));
             Tui.Warn(L.T("Die Zielplatte hat sich geändert. Bitte neu wählen.", "The target disk has changed. Please choose again."));
@@ -399,7 +399,7 @@ internal sealed class RescueApp(RescueConfig? config)
         bool keepIds = c.Partition == null && RestoreSafety.SuggestKeepIds(c.Disk!, catalog, target.Number);
         if (c.Partition != null && c.TargetPartition == null) return null; // Zielpartition fehlt: zurück zur Auswahl
         long? offset = c.Partition != null ? c.TargetPartition!.Offset : null;
-        var issues = WindowsRestore.Check(src, target.Identity, offset, keepIds, [c.Repo!.Folder], catalog);
+        var issues = WindowsRestore.Check(src, c.Target.Identity, offset, keepIds, [c.Repo!.Folder], catalog);
         bool allowed = RestoreSafety.IsAllowed(issues);
 
         Tui.Header(Step(5, L.T("Prüfen und bestätigen", "Check and confirm")));
@@ -443,10 +443,10 @@ internal sealed class RescueApp(RescueConfig? config)
             return null;
         }
 
-        return Execute(c, src, target, keepIds, offset);
+        return Execute(c, src, c.Target.Identity, keepIds, offset);
     }
 
-    private bool Execute(Choice c, SnapshotManifestRef src, DiskInfo target, bool keepIds, long? offset)
+    private bool Execute(Choice c, SnapshotManifestRef src, DiskIdentity target, bool keepIds, long? offset)
     {
         Tui.Header(Step(6, L.T("Zurückschreiben", "Restoring")));
         Tui.Line(L.T("Bitte den PC nicht ausschalten und keine Platte abziehen.", "Please do not switch off the PC or unplug any disk."), ConsoleColor.Yellow);
@@ -461,8 +461,8 @@ internal sealed class RescueApp(RescueConfig? config)
             var reader = c.Reader ??= repo.OpenReader(); // Lesemarke steht meist schon seit der Standwahl
             var options = new RestoreOptions { NewIds = !keepIds };
             result = offset is long o
-                ? WindowsRestore.RestorePartitionAsync(src, reader, target.Identity, o, options, [repo.Folder], progress, null, log).GetAwaiter().GetResult()
-                : WindowsRestore.RestoreDiskAsync(src, reader, target.Identity, options, [repo.Folder], progress, null, log).GetAwaiter().GetResult();
+                ? WindowsRestore.RestorePartitionAsync(src, reader, target, o, options, [repo.Folder], progress, null, log).GetAwaiter().GetResult()
+                : WindowsRestore.RestoreDiskAsync(src, reader, target, options, [repo.Folder], progress, null, log).GetAwaiter().GetResult();
         }
         catch (RestoreRefusedException ex)
         {
