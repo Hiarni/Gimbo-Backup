@@ -74,54 +74,6 @@ internal static class TrayUi
         return g;
     }
 
-    /// <summary>Gestapelter Balken: komprimiert (grün), schon in Ordnung (grau), übersprungen (gelb), Fehler (rot).</summary>
-    public static Grid StackBar(RunCounts c, double height = 6)
-    {
-        var g = new Grid { Height = height };
-        var parts = Segments(c).ToList();
-        if (parts.Count == 0)
-        {
-            var empty = new Border { CornerRadius = new CornerRadius(height / 2) };
-            empty.SetResourceReference(Border.BackgroundProperty, "ControlStrongFillColorDisabledBrush");
-            g.Children.Add(empty);
-            return g;
-        }
-        for (var i = 0; i < parts.Count; i++)
-        {
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(parts[i].Count, GridUnitType.Star), MinWidth = 4 });
-            var left = i == 0 ? height / 2 : 0;
-            var right = i == parts.Count - 1 ? height / 2 : 0;
-            var seg = new Border
-            {
-                Background = parts[i].Brush,
-                CornerRadius = new CornerRadius(left, right, right, left),
-                Margin = new Thickness(0, 0, i == parts.Count - 1 ? 0 : 2, 0),
-            };
-            Grid.SetColumn(seg, i);
-            g.Children.Add(seg);
-        }
-        return g;
-    }
-
-    // Balkenfarben (hell, dunkel): auf Karte bzw. Benachrichtigung mindestens 3:1, Bedeutung wie überall (grün, grau, gelb, rot).
-    private static readonly (SolidColorBrush Light, SolidColorBrush Dark) SegGreen = (Palette.B("#1A7F37"), Palette.B("#3FB950"));
-    private static readonly (SolidColorBrush Light, SolidColorBrush Dark) SegSlate = (Palette.B("#6E7781"), Palette.B("#8B949E"));
-    private static readonly (SolidColorBrush Light, SolidColorBrush Dark) SegAmber = (Palette.B("#B45309"), Palette.B("#D29922"));
-    private static readonly (SolidColorBrush Light, SolidColorBrush Dark) SegRed = (Palette.B("#CF222E"), Palette.B("#F85149"));
-
-    /// <summary>Teile des gestapelten Balkens im aktuellen Design der App.</summary>
-    public static IEnumerable<(int Count, SolidColorBrush Brush, string Label)> Segments(RunCounts c) => Segments(c, Light);
-
-    /// <summary>Teile des gestapelten Balkens für helles oder dunkles Design (Benachrichtigungsbild: nach Windows).</summary>
-    public static IEnumerable<(int Count, SolidColorBrush Brush, string Label)> Segments(RunCounts c, bool light)
-    {
-        SolidColorBrush Pick((SolidColorBrush Light, SolidColorBrush Dark) p) => light ? p.Light : p.Dark;
-        if (c.Compressed > 0) yield return (c.Compressed, Pick(SegGreen), L.T("optimiert", "optimized"));
-        if (c.Ok > 0) yield return (c.Ok, Pick(SegSlate), L.T("schon in Ordnung", "already fine"));
-        if (c.Skipped > 0) yield return (c.Skipped, Pick(SegAmber), L.T("übersprungen", "skipped"));
-        if (c.Errors > 0) yield return (c.Errors, Pick(SegRed), c.Errors == 1 ? L.T("Fehler", "error") : L.T("Fehler", "errors"));
-    }
-
     /// <summary>Das Symbol aus dem Infobereich (Kachel mit Kästchen) für Hinweisfenster und Infobereich-Karte.</summary>
     public static Image AppIcon(double size)
     {
@@ -227,7 +179,7 @@ internal static class TrayCard
         var chip = TrayUi.Chip(s.PhaseText, s.Phase switch
         {
             TrayPhase.Paused => ThemeColors.Warn,
-            TrayPhase.Running or TrayPhase.Starting => ThemeColors.Info,
+            TrayPhase.Running => ThemeColors.Info,
             _ => null,
         });
         Grid.SetColumn(chip, 2);
@@ -299,24 +251,6 @@ internal static class TrayCard
             u.MaxWidth = TrayUi.CardWidth - 60;
             row.Children.Add(u);
             root.Children.Add(row);
-        }
-
-        var c = s.Counts;
-        if (c.Compressed + c.Skipped + c.Errors > 0 || c.HasGain)
-        {
-            var chips = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            void Add(string text, SolidColorBrush color)
-            {
-                var ch = TrayUi.Chip(text, color);
-                ch.Margin = new Thickness(0, 0, 6, 4);
-                chips.Children.Add(ch);
-            }
-            var n = (int x) => x.ToString("N0", L.Culture);
-            Add(n(c.Compressed) + " " + L.T("optimiert", "optimized"), ThemeColors.Ok);
-            if (c.HasGain) Add(c.Gain, ThemeColors.Info);
-            if (c.Errors > 0) Add(n(c.Errors) + " " + (c.Errors == 1 ? L.T("Fehler", "error") : L.T("Fehler", "errors")), ThemeColors.Err);
-            if (c.Skipped > 0) Add(n(c.Skipped) + " " + L.T("übersprungen", "skipped"), ThemeColors.Warn);
-            root.Children.Add(chips);
         }
 
         return TrayUi.Surface(root);

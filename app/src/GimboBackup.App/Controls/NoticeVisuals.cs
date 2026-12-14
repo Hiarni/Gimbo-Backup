@@ -68,29 +68,6 @@ internal static class NoticeCard
         body.Children.Add(texts);
         root.Children.Add(body);
 
-        if (n.Counts is { Any: true } c)
-        {
-            var bar = TrayUi.StackBar(c, 6);
-            bar.Margin = new Thickness(0, 14, 0, 8);
-            root.Children.Add(bar);
-            var legend = new WrapPanel();
-            foreach (var (count, brush, label) in TrayUi.Segments(c))
-            {
-                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 2) };
-                item.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = brush, Margin = new Thickness(0, 1, 5, 0), VerticalAlignment = VerticalAlignment.Center });
-                item.Children.Add(TrayUi.Text(count.ToString("N0", L.Culture) + " " + label, 12, "TextFillColorSecondaryBrush"));
-                legend.Children.Add(item);
-            }
-            if (c.HasGain)
-            {
-                var g = TrayUi.Text(c.Gain, 12, weight: FontWeights.SemiBold);
-                g.Foreground = ThemeColors.Info;
-                g.Margin = new Thickness(0, 0, 0, 2);
-                legend.Children.Add(g);
-            }
-            root.Children.Add(legend);
-        }
-
         var buttons = Notifier.Buttons(n);
         if (buttons.Count > 0)
         {
@@ -178,59 +155,6 @@ internal static class ToastImages
         g.Children.Add(new System.Windows.Shapes.Path { Data = geo, Stroke = pen.Brush, StrokeThickness = pen.Thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
         return g;
     }
-
-    /// <summary>Balken mit Zahlen für „Lauf fertig“: durchsichtiger Grund, Schrift passend zum Windows-Design.</summary>
-    public static FrameworkElement Summary(RunCounts c, bool light)
-    {
-        var primary = new SolidColorBrush(light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Color.FromRgb(0xFF, 0xFF, 0xFF));
-        var secondary = new SolidColorBrush(light ? Color.FromArgb(0xC0, 0, 0, 0) : Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF));
-        var info = light ? Color.FromRgb(0x09, 0x69, 0xDA) : Color.FromRgb(0x4C, 0xA2, 0xFF);
-        var root = new StackPanel { Margin = new Thickness(2, 4, 2, 4) };
-        var bar = new Grid { Height = 10 };
-        var parts = TrayUi.Segments(c, light).ToList();
-        if (parts.Count == 0)
-            bar.Children.Add(new Border { CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(light ? Color.FromArgb(0x30, 0, 0, 0) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)) });
-        for (var i = 0; i < parts.Count; i++)
-        {
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(parts[i].Count, GridUnitType.Star), MinWidth = 6 });
-            var l = i == 0 ? 5 : 0;
-            var r = i == parts.Count - 1 ? 5 : 0;
-            var seg = new Border { Background = parts[i].Brush, CornerRadius = new CornerRadius(l, r, r, l), Margin = new Thickness(0, 0, i == parts.Count - 1 ? 0 : 3, 0) };
-            Grid.SetColumn(seg, i);
-            bar.Children.Add(seg);
-        }
-        root.Children.Add(bar);
-
-        // Zahlen unter dem Balken (umbrechend), darunter der Gewinn: ein Toast ist nur etwa 360 Pixel breit.
-        var legend = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        foreach (var (count, brush, label) in parts)
-        {
-            var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 14, 2) };
-            item.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = brush, Margin = new Thickness(0, 1, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-            item.Children.Add(new TextBlock { Text = count.ToString("N0", L.Culture), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = primary, VerticalAlignment = VerticalAlignment.Center });
-            item.Children.Add(new TextBlock { Text = " " + label, FontSize = 14, Foreground = secondary, VerticalAlignment = VerticalAlignment.Center });
-            legend.Children.Add(item);
-        }
-        root.Children.Add(legend);
-        if (c.HasGain)
-        {
-            root.Children.Add(new TextBlock
-            {
-                Text = c.Gain,
-                FontSize = 14,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(info),
-                Margin = new Thickness(0, 4, 0, 0),
-            });
-        }
-        TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
-        TextOptions.SetTextRenderingMode(root, TextRenderingMode.Grayscale);
-        return new Border { Background = Brushes.Transparent, Child = root, Width = SummaryWidth };
-    }
-
-    public const double SummaryWidth = 364;
-    /// <summary>0: Höhe nach Inhalt.</summary>
-    public const double SummaryHeight = 0;
 
     internal static string N(int n) => n.ToString("N0", CultureInfo.CurrentCulture);
 }

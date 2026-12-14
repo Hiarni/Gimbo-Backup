@@ -42,13 +42,6 @@ public static class Tones
     /// <summary>Grau für „bereits vorhanden“, „andere PCs“ u. ä., als Text auf beiden Designs lesbar.</summary>
     public static SolidColorBrush Neutral => ThemeBrushes.Neutral;
 
-    /// <summary>Reihenfarbe für Diagramme (Index läuft über die Palette).</summary>
-    public static SolidColorBrush SeriesAt(int index)
-    {
-        var n = ThemeBrushes.Series.Length;
-        return ThemeBrushes.Series[((index % n) + n) % n];
-    }
-
     /// <summary>Gleiche Farbe mit geringerer Deckkraft (für getönte Hintergründe), folgt dem Design.</summary>
     public static SolidColorBrush Tint(Brush? brush, double opacity) => ThemeBrushes.Tint(brush, opacity);
 }

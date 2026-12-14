@@ -16,8 +16,6 @@ public sealed unsafe class VolumeLockSet : IDisposable
 
     public IReadOnlyList<string> Locked => _locks.Select(l => l.Volume).ToList();
 
-    public bool IsLocked(string guidPath) => _locks.Any(l => string.Equals(l.Volume, guidPath, StringComparison.OrdinalIgnoreCase));
-
     /// <summary>
     /// Sperrt das Volume. Lässt es sich nicht sperren (Dateien offen), wird es mit force zwangsweise ausgehängt (offene
     /// Dateien anderer Programme werden ungültig) und erneut gesperrt.

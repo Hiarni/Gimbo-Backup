@@ -254,9 +254,6 @@ public sealed partial class MainViewModel : ObservableObject
         : L.T("Der Rettungsstick bzw. Starteintrag wird gerade eingerichtet. Bitte warten, bis das fertig ist.",
               "The rescue stick or boot entry is being set up. Please wait until it has finished.");
 
-    /// <summary>Ein automatisch gestarteter Lauf ist aktiv (kein Auto-Update dazwischen).</summary>
-    public bool AutomaticRun => Jobs.Any(j => j.IsBusy && j.Trigger is not ("manual" or "tray" or "cli"));
-
     public IEnumerable<JobViewModel> ActiveJobs => Jobs.Where(j => j.IsBusy);
 
     public bool HasActive => Jobs.Any(j => j.IsBusy);

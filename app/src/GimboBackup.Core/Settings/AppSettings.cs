@@ -138,8 +138,6 @@ public sealed class AppSettings
 
     public DateTime LastUpdateCheck { get; set; }
 
-    public string? SkippedVersion { get; set; }
-
     // ---------------- Rettung ----------------
 
     /// <summary>Eintrag „Gimbo Backup Rettung“ im Startmenü von Windows (Bootmenü) eingerichtet.</summary>

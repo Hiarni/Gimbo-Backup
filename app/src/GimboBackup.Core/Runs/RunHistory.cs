@@ -113,18 +113,6 @@ public static class RunHistory
         return removed;
     }
 
-    /// <summary>Alle Einträge einer gelöschten Aufgabe entfernen.</summary>
-    public static void RemoveJob(Guid jobId)
-    {
-        lock (Lock)
-        {
-            var list = LoadRaw(out bool damaged);
-            if (damaged) return;
-            if (list.RemoveAll(x => Parse(x)?.JobId == jobId) > 0) Write(list, true);
-        }
-        Changed?.Invoke();
-    }
-
     public static void Clear()
     {
         lock (Lock) SafeFile.Delete(FilePath);

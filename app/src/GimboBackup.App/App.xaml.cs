@@ -825,7 +825,6 @@ public partial class App
                 await InstallUpdateAsync(auto: true);
                 return;
             }
-            if (!manual && _settings.SkippedVersion == _release.VersionText) return;
             ShowNotice(new Notice(NoticeKind.Update, L.T("Neue Version verfügbar", "New version available"),
                 L.T($"Gimbo Backup {_release.VersionText} ist da.", $"Gimbo Backup {_release.VersionText} is available."))
             {

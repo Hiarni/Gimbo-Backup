@@ -45,7 +45,6 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
             CanStart = vm.Jobs.Any(j => j.Enabled && !j.IsBusy),
             CanPause = running.Count > 0,
             PauseIsResume = vm.AllPaused,
-            CanStop = busy.Count > 0,
             CanCancel = busy.Count > 0,
             PauseOnUse = vm.Settings.PauseWhenUserActive,
             AfterRun = vm.AfterThisRun ?? vm.Settings.After,
@@ -58,8 +57,6 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
 
     public void PauseResume() => vm.PauseAll();
 
-    public void StopAfterCurrent() => vm.StopAll();
-
     public void Cancel() => vm.StopAll();
 
     public void SetPauseOnUse(bool on)
@@ -70,10 +67,6 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
 
     /// <summary>Gilt nur für die laufenden Sicherungen (die gespeicherte Einstellung bleibt für Zeitplan-Läufe).</summary>
     public void SetAfterRun(AfterRunAction action) => vm.AfterThisRun = action;
-
-    public void SelectProfile(string name)
-    {
-    }
 
     /// <summary>Menüpunkt „Aufgaben …“.</summary>
     public void OpenTargetFolder()
@@ -86,10 +79,6 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
     {
         app.ShowMainWindow();
         vm.NavigateCommand.Execute("history");
-    }
-
-    public void OpenConvert()
-    {
     }
 
     public void Exit() => app.ExitApp();

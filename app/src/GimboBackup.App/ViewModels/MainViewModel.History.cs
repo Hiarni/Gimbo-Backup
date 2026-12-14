@@ -57,8 +57,6 @@ public sealed class HistoryRow(RunRecord r)
 
     public string Detail => string.Join("\n", new[] { Record.Summary }.Concat(Record.Problems.Take(8)));
 
-    public bool HasLog => Record.LogFile is { } f && File.Exists(f);
-
     public bool HasReport => ReportWriter.Locate(Record.ReportFile) != null;
 }
 

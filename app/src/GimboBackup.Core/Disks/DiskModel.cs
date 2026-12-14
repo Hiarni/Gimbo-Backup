@@ -276,9 +276,6 @@ public sealed class DiskInfo
 
     public DiskIdentity Identity => new(Number, Size, Model, Serial, Style, DiskId, Signature);
 
-    /// <summary>Könnte Ziel einer Sicherung sein (Wechselplatte/USB, nicht die Systemplatte).</summary>
-    public bool IsBackupTargetCandidate => !IsSystem && (IsRemovable || Bus == "USB") && Partitions.Any(p => p.Volume is { FileSystem.Length: > 0 });
-
     public string Display => $"{(Model.Length > 0 ? Model : L.T("Platte", "Disk"))} · {Fmt.Bytes(Size)}" + (Bus.Length > 0 ? $" · {Bus}" : "");
 }
 

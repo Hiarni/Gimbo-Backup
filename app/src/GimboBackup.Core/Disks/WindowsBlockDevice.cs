@@ -52,21 +52,6 @@ public sealed unsafe class WindowsBlockDevice : IBlockDevice
         }
     }
 
-    /// <summary>Zum Schreiben öffnen. Nur über die Wiederherstellungs-Ziele aufrufen (die vorher die Sicherheitsprüfung machen).</summary>
-    internal static WindowsBlockDevice OpenWrite(string path)
-    {
-        Native.EnsureBackupPrivileges();
-        var h = Native.CreateFile(path, Native.GENERIC_READ | Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, 0,
-            Native.OPEN_EXISTING, Native.FILE_FLAG_NO_BUFFERING | Native.FILE_FLAG_WRITE_THROUGH, 0);
-        if (h.IsInvalid) throw Native.Error(path);
-        try { return new WindowsBlockDevice(h, path, writable: true, ownsHandle: true); }
-        catch
-        {
-            h.Dispose();
-            throw;
-        }
-    }
-
     /// <summary>Über ein schon geöffnetes Handle (Platte, die für Layout-Änderungen ohnehin offen ist).</summary>
     internal static WindowsBlockDevice FromHandle(SafeFileHandle handle, string name, bool writable, int minSectorSize = 0) =>
         new(handle, name, writable, ownsHandle: false, minSectorSize);

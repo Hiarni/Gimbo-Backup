@@ -262,9 +262,6 @@ public sealed class BackupJob
 
     public string AfterCommand { get; set; } = "";
 
-    /// <summary>Hinweis nach jedem Lauf (false: nur bei Fehlern).</summary>
-    public bool NotifyAlways { get; set; } = true;
-
     /// <summary>Warnen, wenn die letzte erfolgreiche Sicherung älter ist als so viele Tage (0 = nie).</summary>
     public int WarnAfterDays { get; set; } = 7;
 

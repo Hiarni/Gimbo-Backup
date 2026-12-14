@@ -10,8 +10,6 @@ namespace GimboBackup.App.ViewModels;
 /// <summary>Ein Schritt der Schrittanzeige. State: 0 kommt noch, 1 läuft gerade, 2 erledigt.</summary>
 public sealed record RunStepItem(int Number, string Name, int State, bool Last)
 {
-    public bool IsDone => State == 2;
-
     public bool IsCurrent => State == 1;
 
     public UiTone Tone => State switch { 2 => UiTone.Ok, 1 => UiTone.Accent, _ => UiTone.Neutral };

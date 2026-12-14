@@ -55,9 +55,6 @@ public sealed class ImagePlan
     /// <summary>Volumes, für die eine Schattenkopie gebraucht wird (GUID-Pfade).</summary>
     public IEnumerable<string> ShadowVolumes => Partitions.Where(p => p.Method == ReadMethod.ShadowCopy && p.Partition.Volume != null)
         .Select(p => p.Partition.Volume!.GuidPath).Distinct(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Summe der Partitionsgrößen (obere Grenze für die Datenmenge).</summary>
-    public long TotalPartitionBytes => Partitions.Sum(p => p.Partition.Length);
 }
 
 public static class ImagePlanner

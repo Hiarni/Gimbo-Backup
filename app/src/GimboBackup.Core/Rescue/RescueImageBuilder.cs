@@ -138,13 +138,6 @@ public sealed class RescueImageBuilder(string workDir)
         return stamp;
     }
 
-    /// <summary>Gebautes Abbild und Arbeitsordner entfernen (Starteintrag und Stick haben eigene Kopien).</summary>
-    public async Task CleanAsync(IRunLog? log)
-    {
-        await DiscardStaleMountAsync(log, CancellationToken.None).ConfigureAwait(false);
-        TryDeleteDir(WorkDir);
-    }
-
     private RescueBuildStamp? ReadStamp()
     {
         try { return File.Exists(StampPath) ? JsonSerializer.Deserialize(File.ReadAllBytes(StampPath), RescueJson.Default.RescueBuildStamp) : null; }

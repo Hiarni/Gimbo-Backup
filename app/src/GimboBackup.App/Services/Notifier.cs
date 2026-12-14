@@ -18,7 +18,6 @@ public enum NoticeKind
 /// <summary>Ein Hinweis an den Nutzer. Folder: Zielordner für den Knopf „Zielordner“.</summary>
 public sealed record Notice(NoticeKind Kind, string Title, string Text)
 {
-    public RunCounts? Counts { get; init; }
     public string Folder { get; init; } = "";
 
     /// <summary>Bericht zum Lauf (HTML) für den Knopf „Bericht“; leer = keiner.</summary>
@@ -226,7 +225,6 @@ public sealed class Notifier : IDisposable
             var folder = ImageFolder();
             if (n.Kind == NoticeKind.Info) b.AddAppLogoOverride(new Uri(AppLogo(folder)));
             else b.AddAppLogoOverride(new Uri(StatusLogo(folder, n.Kind)), ToastGenericAppLogoCrop.Circle);
-            if (n.Counts is { Any: true } c) b.AddInlineImage(new Uri(SummaryImage(folder, c)));
         }
         b.AddText(n.Title, hintMaxLines: 1);
         var lines = n.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -243,8 +241,7 @@ public sealed class Notifier : IDisposable
         return b.GetXml();
     }
 
-    /// <summary>%LOCALAPPDATA%\GimboKonverter\toast: Bilder der Benachrichtigungen. Alte Bilder werden beim Anlegen neuer gelöscht
-    /// (nach drei Tagen, so lange bleiben Benachrichtigungen höchstens im Infocenter).</summary>
+    /// <summary>%LOCALAPPDATA%\GimboBackup\toast: Bilder der Benachrichtigungen.</summary>
     public static string ImageFolder()
     {
         var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GimboBackup", "toast");
@@ -272,26 +269,6 @@ public sealed class Notifier : IDisposable
         var file = Path.Combine(folder, $"status-{kind.ToString().ToLowerInvariant()}-v1.png");
         if (!File.Exists(file)) ToastImages.SavePng(ToastImages.StatusLogo(kind), 48, 48, file);
         return file;
-    }
-
-    public static string SummaryImage(string folder, RunCounts c, bool? light = null)
-    {
-        Cleanup(folder);
-        var file = Path.Combine(folder, $"lauf-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}.png");
-        ToastImages.SavePng(ToastImages.Summary(c, light ?? TrayNative.SystemUsesLightTheme()), ToastImages.SummaryWidth, ToastImages.SummaryHeight, file);
-        return file;
-    }
-
-    private static void Cleanup(string folder)
-    {
-        try
-        {
-            foreach (var f in Directory.EnumerateFiles(folder, "lauf-*.png"))
-                if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-3)) File.Delete(f);
-        }
-        catch
-        {
-        }
     }
 
     // ---------------- Eigenes Hinweisfenster (Rückfall) ----------------

@@ -6,7 +6,6 @@ namespace GimboBackup.App.Services;
 public enum TrayPhase
 {
     Ready,
-    Starting,
     Running,
     Waiting,
     Paused,
@@ -37,13 +36,6 @@ public sealed record TraySlot(string File, double Percent, bool Indeterminate, d
     }
 }
 
-/// <summary>Zähler eines Laufs für Karte, Hinweis und Hinweisbild.</summary>
-public sealed record RunCounts(int Compressed, int Ok, int Skipped, int Errors, string Gain, bool Compress = true)
-{
-    public bool Any => Compressed + Ok + Skipped + Errors > 0;
-    public bool HasGain => Gain.Length > 0 && Gain != "0 MB";
-}
-
 /// <summary>Momentaufnahme des Programms für Karte und Menü am Infobereich. Reine Daten, damit Karte, Menü und
 /// Screenshot-Modus ohne laufenden Lauf (und ohne echte Einstellungen) gezeigt werden können.</summary>
 public sealed record TrayState
@@ -64,9 +56,6 @@ public sealed record TrayState
     public double? RemainingSeconds { get; init; }
     public IReadOnlyList<TraySlot> Slots { get; init; } = [];
 
-    /// <summary>Zähler des laufenden oder letzten Laufs. Compress: Komprimieren (sonst z. B. Prüflauf, dann ohne „komprimiert“).</summary>
-    public RunCounts Counts { get; init; } = new(0, 0, 0, 0, "");
-
     public string Status { get; init; } = "";
     public string LastRun { get; init; } = "";
     public string Update { get; init; } = "";
@@ -78,12 +67,9 @@ public sealed record TrayState
 
     /// <summary>Der Menüpunkt setzt fort statt zu pausieren (wie „Alle fortsetzen“ im Fenster).</summary>
     public bool PauseIsResume { get; init; }
-    public bool CanStop { get; init; }
     public bool CanCancel { get; init; }
     public bool PauseOnUse { get; init; }
     public AfterRunAction AfterRun { get; init; }
-    public IReadOnlyList<string> Profiles { get; init; } = [];
-    public bool CanSwitchProfile { get; init; }
     public bool HasTarget { get; init; }
 
     public bool Active => Phase is not TrayPhase.Ready;
@@ -93,7 +79,6 @@ public sealed record TrayState
     {
         TrayPhase.Paused => BatteryPaused ? L.T("Pausiert · Akkubetrieb", "Paused · on battery")
             : AutoPaused ? L.T("Pausiert · PC in Benutzung", "Paused · PC in use") : L.T("Pausiert", "Paused"),
-        TrayPhase.Starting => L.T("Startet", "Starting"),
         TrayPhase.Waiting => L.T("Wartet", "Waiting"),
         TrayPhase.Running => (Stage.Length > 0 ? Stage : L.T("Läuft", "Running")) + (Profile.Length > 0 ? " · " + Profile : ""),
         _ => L.T("Bereit", "Ready"),
@@ -114,7 +99,7 @@ public sealed record TrayState
     {
         if (RemainingSeconds is not { } left || left <= 0 || double.IsNaN(left) || Phase == TrayPhase.Paused) return "";
         // Riesige Werte (Schätzung ganz am Anfang) ließen AddSeconds werfen: auf 99 Tage begrenzen.
-        left = Math.Min(left, TrayEstimate.MaxSeconds);
+        left = Math.Min(left, MaxRemainingSeconds);
         var end = now.AddSeconds(left);
         var at = Fmt.EndAt(now, end);
         return L.T($"noch ca. {Fmt.Time(left)} · fertig gegen {at}", $"about {Fmt.Time(left)} left · done around {at}");
@@ -124,10 +109,11 @@ public sealed record TrayState
     {
         TrayPhase.Ready => L.T("Bereit", "Ready") + (Profile.Length > 0 ? " · " + Profile : ""),
         TrayPhase.Paused => L.T("Pausiert", "Paused"),
-        TrayPhase.Starting => L.T("Startet …", "Starting …"),
         TrayPhase.Waiting => L.T("Wartet", "Waiting"),
         _ => (Stage.Length > 0 ? Stage : L.T("Läuft", "Running")) + (Total > 1 ? L.T($" · {N(Total)} Aufgaben", $" · {N(Total)} tasks") : ""),
     };
+
+    private const double MaxRemainingSeconds = 99 * 24 * 3600d;
 
     private static string N(int n) => n.ToString("N0", Fmt.De);
 }
@@ -140,14 +126,11 @@ public interface ITrayHost
     void Open();
     void Start();
     void PauseResume();
-    void StopAfterCurrent();
     void Cancel();
     void SetPauseOnUse(bool on);
     void SetAfterRun(AfterRunAction action);
-    void SelectProfile(string name);
     void OpenTargetFolder();
     void OpenLog();
-    void OpenConvert();
     void Exit();
 }
 

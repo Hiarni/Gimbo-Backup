@@ -127,20 +127,6 @@ public static partial class TrayNative
         return 1;
     }
 
-    /// <summary>Ob Windows (nicht das Programm) hell eingestellt ist: Hinweise von Windows folgen dieser Einstellung.</summary>
-    public static bool SystemUsesLightTheme()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue("SystemUsesLightTheme") is int v && v != 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct AppBarData
     {
