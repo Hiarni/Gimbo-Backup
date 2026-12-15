@@ -37,9 +37,11 @@ public static class BootRepair
             }
             // bcdboot des wiederhergestellten Windows passt zu dessen Startdateien; sonst das des laufenden Systems
             string own = Path.Combine(winRoot, @"Windows\System32\bcdboot.exe");
-            string bcdboot = File.Exists(own) ? own : SystemTools.Path("bcdboot.exe");
-            var r = SystemTools.RunAsync(bcdboot, [Path.Combine(winRoot, "Windows"), "/s", sysRoot.TrimEnd('\\'), "/f", gpt ? "UEFI" : "BIOS"], TimeSpan.FromMinutes(2))
-                .GetAwaiter().GetResult();
+            string host = SystemTools.Path("bcdboot.exe");
+            string[] args = [Path.Combine(winRoot, "Windows"), "/s", sysRoot.TrimEnd('\\'), "/f", gpt ? "UEFI" : "BIOS"];
+            var r = SystemTools.RunAsync(File.Exists(own) ? own : host, args, TimeSpan.FromMinutes(2)).GetAwaiter().GetResult();
+            // anderes Prozessor-Format (etwa ARM64-Windows in der x64-Rettung): dann das bcdboot des laufenden Systems
+            if (!r.Ok && File.Exists(own)) r = SystemTools.RunAsync(host, args, TimeSpan.FromMinutes(2)).GetAwaiter().GetResult();
             if (r.Ok) log.Info(L.T("Windows-Start (BCD) für die neuen IDs eingerichtet.", "Windows boot (BCD) set up for the new IDs."));
             else log.Warn(L.T($"Startreparatur mit bcdboot fehlgeschlagen: {r.Output.Trim()}", $"Boot repair with bcdboot failed: {r.Output.Trim()}"));
             return r.Ok ? BootRepairOutcome.Repaired : BootRepairOutcome.Failed;
