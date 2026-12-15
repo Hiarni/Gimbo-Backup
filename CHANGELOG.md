@@ -12,6 +12,38 @@
 
 </div>
 
+## 1.1.13
+
+- Mehr Sicherheit: Stände anderer PCs werden nie mehr automatisch ausgedünnt, die Rückfrage vor großen Löschungen nennt alle Gründe, Befehle vor und nach einer Aufgabe hängen nicht mehr und laufen nur aus dem geschützten Datenordner, und im Rettungsstick wählt keine Zifferntaste mehr versehentlich eine Platte. Dazu weitere Fehler beim Abgleich, im Speicher und in der Rettung behoben (Liste unten)
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-18.svg" alt="18 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Die Aufbewahrung dünnt nur noch Stände dieses PCs aus. Stände anderer PCs bleiben, bis man sie in der Speicherliste löscht (1.1.12 konnte einen aktiven Laptop als verlassen werten) |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Die Rückfrage vor großen Löschungen nennt alle Gründe, auch eine leere Quelle in einem anderen Paar |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ein Befehl davor oder danach, der ein Programm im Hintergrund startet, lässt die Aufgabe nicht mehr ewig laufen |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Befehle davor und danach laufen nur, wenn Datenordner und Aufgabenliste den Administratoren gehören. Sie laufen im Programmordner und kommen nur gekürzt ins Protokoll, ohne Kennwörter aus der Befehlszeile |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Scheitert der Befehl danach bei einem Lauf ohne Änderungen, wird der Lauf als Warnung gezeigt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Der Knopf „Bericht“ in einer Benachrichtigung öffnet nur noch Berichte aus dem Berichtsordner |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Zifferntasten wählen bei der Zielplatte nichts mehr aus, „1“ griff sonst Platte 0 |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Der Rettungsstick selbst ist als Ziel gesperrt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Liegt der Versionsordner auf einem anderen Laufwerk, gilt eine Datei, die gerade benutzt wird, nicht mehr als gelöscht |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Bei Ketten zählt das Umbenennen eines Ordners nicht mehr als Löschen, und wenige Löschungen bremsen nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ist die gemerkte Liste des Zwei-Wege-Abgleichs beschädigt, wird nur zusammengeführt und nichts gelöscht |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Dateien mit sehr langem Namen lassen sich wieder in den Versionsordner legen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein vorhandener Ordner mit eigenen Dateien wird nicht mehr als Speicher übernommen, und das Aufräumen löscht nur Gimbos eigene Zwischendateien |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Nach einem Stromausfall legt Gimbo keinen zweiten Speicher mehr an, und das Anzeigen der Stände benennt keinen Ordner mehr um |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Läuft auf einem anderen PC gerade eine Wiederherstellung aus demselben Speicher im Netz, räumt dieser PC nicht auf |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Eine Abbild-Aufgabe und ein Spiegel auf dasselbe Laufwerk lassen sich wieder bearbeiten |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Eine kopierte Aufgabe verschwindet wieder, wenn man den Editor abbricht, und reparierte Aufgaben-IDs werden gespeichert |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Berichte sind kleiner, und die Berichtsliste lädt im Hintergrund |
+
+</details>
+
 ## 1.1.12
 
 - Mehr Schutz vor Datenverlust: Ganze Laufwerke als Ordner werden richtig gespeichert, „Alle Stände behalten“ bleibt erhalten, zwei Aufgaben dürfen nicht mehr in dieselben Ordner schreiben, und die Aufbewahrung gilt je PC. Dazu weitere Fehler beim Zurückschreiben, im Speicher und beim Abgleich behoben (Liste unten). Einstellungsdateien lassen sich ab jetzt nur noch mit Administratorrechten von Hand bearbeiten

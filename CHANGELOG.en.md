@@ -12,6 +12,38 @@
 
 </div>
 
+## 1.1.13
+
+- Safer: backups of other PCs are never thinned out automatically, the prompt before large deletions names every reason, commands before and after a task no longer hang and only run from the protected data folder, and on the rescue stick no number key picks a disk by accident anymore. Also further issues in sync, the backup store and rescue are fixed (list below)
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-18.svg" alt="18 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Retention only thins out backups of this PC. Backups of other PCs stay until you delete them in the store list (1.1.12 could treat an active laptop as abandoned) |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | The prompt before large deletions names every reason, including an empty source in another pair |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A before or after command that starts a program in the background no longer leaves the task running forever |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Before and after commands only run if the data folder and task list belong to the administrators. They run in the program folder and are logged only shortened, without passwords from the command line |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | If the after command fails on a run with no changes, the run is shown as a warning |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The Report button in a notification only opens reports from the report folder |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Number keys no longer pick the target disk, "1" used to pick disk 0 |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue stick itself is locked as a target |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | With the version folder on another drive, a file that is in use no longer counts as deleted |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | In chains, renaming a folder no longer counts as deleting, and a few deletions no longer trigger the brake |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If the two-way sync's saved list is damaged, it only merges and deletes nothing |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Files with very long names can be moved into the version folder again |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | An existing folder with your own files is no longer taken as the store, and cleanup only deletes Gimbo's own temporary files |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | After a power cut Gimbo no longer creates a second store, and listing backups no longer renames a folder |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | While another PC restores from the same network store, this PC does not clean up |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | An image task and a mirror on the same drive can be edited again |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | A copied task disappears again if you cancel the editor, and repaired task IDs are saved |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Reports are smaller, and the report list loads in the background |
+
+</details>
+
 ## 1.1.12
 
 - Better protection against data loss: whole drives as folders are saved correctly, "Keep all backups" stays, two tasks may no longer write into the same folders, and retention applies per PC. Also further issues in restoring, the backup store and sync are fixed (list below). Settings files can now only be edited by hand with administrator rights
