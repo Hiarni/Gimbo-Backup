@@ -219,6 +219,16 @@ public static class SecureFolder
         }
     }
 
+    /// <summary>
+    /// Gehört der Ordner bzw. die Datei Administratoren oder SYSTEM? Nur dann führt die erhöhte App aus, was darin steht (Befehle
+    /// vor und nach einer Aufgabe): ein normales Konto kann diesen Besitzer nicht setzen. Fehlt der Pfad: false.
+    /// </summary>
+    public static bool OwnedByAdmins(string path)
+    {
+        var owner = OwnerOf(Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path));
+        return owner == Admins || owner == SystemSid;
+    }
+
     private static SecurityIdentifier? OwnerOf(FileSystemInfo e)
     {
         try

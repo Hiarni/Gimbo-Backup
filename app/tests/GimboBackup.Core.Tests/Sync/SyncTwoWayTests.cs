@@ -311,7 +311,27 @@ public class SyncTwoWayTests : SyncTestBase
         Assert.Equal(5, back.Tree[back.Tree.Find("a\\b.txt")].Size);
         Assert.Null(SyncState.Load(path, "andere", "rechts", Log, out _));
         File.WriteAllText(path, "kaputt");
-        Assert.NotNull(SyncState.Load(path, "LINKS", "RECHTS", Log, out _)); // .bak greift
+        Assert.Null(SyncState.Load(path, "LINKS", "RECHTS", Log, out damaged)); // .bak ist einen Lauf älter: nie verwenden
+        Assert.True(damaged);
+    }
+
+    [Fact]
+    public async Task DamagedState_WithValidBak_DeletesNothing()
+    {
+        // Benutzer holt eine gelöschte Datei zurück, dann ist der Stand kaputt: die ältere .bak kennt die Datei noch und hielte
+        // sie für „rechts gelöscht“
+        Write(Src, "a.txt", "a");
+        var job = TwoWay();
+        await RunAsync(job);
+        string state = SyncState.PathFor(StateDir, job.Id, 0);
+        File.Copy(state, state + ".bak", true);
+        File.Delete(P(Dst, "a.txt"));
+        File.WriteAllBytes(state, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.DoesNotContain(plan.Pairs[0].Describe(), a => a.Kind == SyncActionKind.Delete);
+        await Engine().RunAsync(job, plan, new SyncRunOptions { Log = Log });
+        Assert.True(Exists(Src, "a.txt"));
+        Assert.True(Exists(Dst, "a.txt"));
     }
 
     [Fact]

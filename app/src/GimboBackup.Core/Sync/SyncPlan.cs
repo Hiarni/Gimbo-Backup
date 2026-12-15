@@ -268,6 +268,23 @@ public sealed class SyncJobPlan
     public bool NeedsConfirmation => Pairs.Any(p => p.NeedsConfirmation);
 
     public double DeletePercent => Pairs.Count == 0 ? 0 : Pairs.Max(p => p.DeletePercent);
+
+    /// <summary>Text der Rückfrage: alle Gründe aller Paare, denn „Ja“ gibt den ganzen Plan frei.</summary>
+    public string ConfirmText(int maxDeletePercent)
+    {
+        var reasons = Pairs.Where(p => p.SuspiciousEmptySource)
+            .Select(p => L.T($"Die Quelle {p.Source.Root} ist leer. Im Ziel würde dadurch alles gelöscht.",
+                             $"The source {p.Source.Root} is empty. This would delete everything in the target.")).ToList();
+        var many = Pairs.Where(p => p.TooManyDeletions && !p.SuspiciousEmptySource).ToList();
+        if (many.Count > 0)
+        {
+            double pct = many.Max(p => p.DeletePercent);
+            reasons.Add(L.T($"{Fmt.Percent(pct / 100)} des Ziels würden gelöscht oder endgültig überschrieben. Das ist mehr als die eingestellte Grenze von {maxDeletePercent} %.",
+                            $"{Fmt.Percent(pct / 100)} of the target would be deleted or permanently overwritten. That is more than the set limit of {maxDeletePercent} %."));
+        }
+        reasons.AddRange(Pairs.Where(p => p.ChainBrake != null).Select(p => p.ChainBrake!));
+        return string.Join("\n\n", reasons) + L.T("\n\nTrotzdem abgleichen?", "\n\nSync anyway?");
+    }
 }
 
 /// <summary>Zwei-Wege: wie ein Schlüssel nach dem Lauf im Stand steht – bei Erfolg „New“, bei Fehler „Old“.</summary>

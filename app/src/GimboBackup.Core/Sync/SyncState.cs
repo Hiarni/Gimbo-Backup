@@ -57,31 +57,29 @@ public sealed class SyncState
     /// aber unlesbar).</summary>
     public static SyncState? Load(string path, string leftKey, string rightKey, IRunLog? log, out bool damaged)
     {
-        damaged = false;
-        bool any = false;
-        foreach (var f in new[] { path, path + ".bak" })
+        // Nur die Hauptdatei: die .bak ist einen Lauf älter, was der Benutzer seither zurückgeholt hat, sähe darin wie gelöscht aus
+        // und würde wieder gelöscht. Fehlt die Hauptdatei neben einer .bak oder ist sie kaputt, wird wie beschädigt nur vereinigt
+        damaged = File.Exists(path + ".bak");
+        if (!File.Exists(path)) return null;
+        try
         {
-            if (!File.Exists(f)) continue;
-            any = true;
-            try
+            var s = Read(path);
+            damaged = false;
+            if (!s.LeftKey.Equals(leftKey, StringComparison.OrdinalIgnoreCase) || !s.RightKey.Equals(rightKey, StringComparison.OrdinalIgnoreCase))
             {
-                var s = Read(f);
-                if (!s.LeftKey.Equals(leftKey, StringComparison.OrdinalIgnoreCase) || !s.RightKey.Equals(rightKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    log.Info(L.T("Gespeicherter Abgleich-Stand gehört zu anderen Ordnern und wird nicht verwendet (es wird nur vereinigt, nichts gelöscht).",
-                                 "Saved sync state belongs to different folders and is not used (folders are merged, nothing is deleted)."));
-                    return null;
-                }
-                return s;
+                log.Info(L.T("Gespeicherter Abgleich-Stand gehört zu anderen Ordnern und wird nicht verwendet (es wird nur vereinigt, nichts gelöscht).",
+                             "Saved sync state belongs to different folders and is not used (folders are merged, nothing is deleted)."));
+                return null;
             }
-            // FormatException: kaputtes Längenpräfix eines Namens; OverflowException: unsinnige Zahlen – beschädigt wie die anderen
-            catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or ArgumentException
-                                          or FormatException or OverflowException)
-            {
-                log.Warn(L.T($"Abgleich-Stand nicht lesbar ({ex.Message}): {f}", $"Sync state not readable ({ex.Message}): {f}"));
-            }
+            return s;
         }
-        damaged = any;
+        // FormatException: kaputtes Längenpräfix eines Namens; OverflowException: unsinnige Zahlen – beschädigt wie die anderen
+        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or ArgumentException
+                                      or FormatException or OverflowException)
+        {
+            log.Warn(L.T($"Abgleich-Stand nicht lesbar ({ex.Message}): {path}", $"Sync state not readable ({ex.Message}): {path}"));
+        }
+        damaged = true;
         return null;
     }
 

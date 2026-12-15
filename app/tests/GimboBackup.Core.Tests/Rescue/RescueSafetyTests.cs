@@ -135,6 +135,25 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void OwnedByAdminsOnlyForAdministratorsOrSystem()
+    {
+        // Befehle vor/nach einer Aufgabe laufen nur, wenn der Datenordner so einen Besitzer hat (erhöht angelegt: Administratoren)
+        string dir = Path.Combine(Path.GetTempPath(), "gimbo-owner-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var owner = new DirectoryInfo(dir).GetAccessControl(System.Security.AccessControl.AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+            bool expected = owner == new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) || owner == new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            Assert.Equal(expected, SecureFolder.OwnedByAdmins(dir));
+            Assert.False(SecureFolder.OwnedByAdmins(Path.Combine(dir, "fehlt.json")));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void LinksAreRefusedAndOnlyTheLinkIsDeleted()
     {
         string root = Path.Combine(Path.GetTempPath(), "gimbo-link-" + Guid.NewGuid().ToString("N"));

@@ -38,13 +38,14 @@ public static class ConsoleTool
     /// das Programm sonst an), und die Zeitgrenze gilt wirklich: hängt das Programm, wird es beendet. Ein Abbruch über
     /// <paramref name="ct"/> beendet das Programm samt Unterprozessen und wirft <see cref="OperationCanceledException"/>.
     /// </summary>
-    public static (int Code, string Output) Run(string exe, string args, int timeoutMs = 30000, CancellationToken ct = default)
+    public static (int Code, string Output) Run(string exe, string args, int timeoutMs = 30000, CancellationToken ct = default, string? workingDir = null)
     {
         ct.ThrowIfCancellationRequested();
         try
         {
             var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args)
             {
+                WorkingDirectory = workingDir ?? "",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -68,8 +69,11 @@ public static class ConsoleTool
                 try { p.Kill(true); } catch { }
                 return (-1, TimeoutText(exe, timeoutMs));
             }
-            p.WaitForExit(); // erst jetzt sind beide Ausgaben vollständig
-            return (p.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
+            // Ein im Hintergrund gestartetes Kind (start "" app.exe) erbt die Ausgabe und hielte sie offen: darum nur begrenzt
+            // auf das Ende der Ausgabe warten und nehmen, was da ist
+            Task.WhenAny(Task.WhenAll(stdout, stderr), Task.Delay(10_000)).GetAwaiter().GetResult();
+            static string Done(Task<string> t) => t.IsCompletedSuccessfully ? t.Result : "";
+            return (p.ExitCode, Done(stdout) + Done(stderr));
         }
         catch (OperationCanceledException)
         {

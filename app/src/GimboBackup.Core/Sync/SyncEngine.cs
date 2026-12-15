@@ -273,10 +273,12 @@ public sealed class SyncEngine
             {
                 int at = plan.Target.Find(rel);
                 long files = at > 0 ? FilesUnder(plan.Target, at) : 0;
+                // Umbenennen innerhalb des Unterordners (Fotos\2024 → Fotos\2024 Urlaub) nimmt dort nichts weg
                 int gone = plan.Actions.Count(a => a.Kind is SyncActionKind.Delete or SyncActionKind.Move && (a.Flags & SyncActionFlags.Dropped) == 0
-                                                   && SyncPaths.TryGetRelative(rel, plan.PathOf(a), out _));
+                                                   && SyncPaths.TryGetRelative(rel, plan.PathOf(a), out _)
+                                                   && !(a.Kind == SyncActionKind.Move && SyncPaths.TryGetRelative(rel, plan.NewPathOf(a)!, out _)));
                 double pct = files > 0 ? gone * 100.0 / files : 0;
-                if (pct <= s.MaxDeletePercent) continue;
+                if (pct <= s.MaxDeletePercent || (gone < SyncPlan.MinDeletionsForBrake && gone < files)) continue;
                 plan.ChainBrake = L.T($"Sicherheitsbremse: Der Abgleich würde {Fmt.Percent(pct / 100)} von „{rel}“ im Ziel löschen, das die Quelle von Paar {other} ist (erlaubt: {s.MaxDeletePercent} %).",
                                       $"Safety brake: the sync would delete {Fmt.Percent(pct / 100)} of “{rel}” in the target, which is the source of pair {other} (allowed: {s.MaxDeletePercent} %).");
                 break;

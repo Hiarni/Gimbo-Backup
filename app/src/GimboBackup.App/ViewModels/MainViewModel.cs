@@ -430,7 +430,7 @@ public sealed partial class MainViewModel : ObservableObject
             string? after;
             try { after = await RunHookAsync(job.AfterCommand, runLog, CancellationToken.None); }
             catch (Exception ex) { after = ex.Message; }
-            if (after != null && result.Outcome == RunOutcome.Success)
+            if (after != null && result.Outcome is RunOutcome.Success or RunOutcome.Skipped)
                 result = result with { Outcome = RunOutcome.Warning, Summary = result.Summary + " · " + after };
         }
         if (log is { Errors: > 0 } && result.Outcome == RunOutcome.Success)
@@ -495,10 +495,23 @@ public sealed partial class MainViewModel : ObservableObject
     private static async Task<string?> RunHookAsync(string command, IRunLog log, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
-        log.Info(L.T("Befehl: ", "Command: ") + command);
+        // Die App läuft erhöht: was ein normales Konto in den Datenordner schreiben konnte, wird nicht ausgeführt
+        if (!GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(AppSettings.Folder) || !GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(JobStore.FilePath))
+        {
+            string denied = L.T($"Befehl nicht ausgeführt: Datenordner {AppSettings.Folder} oder die Aufgaben darin gehören nicht den Administratoren. Gimbo Backup neu starten, dann wird er abgesichert.",
+                                $"Command not run: the data folder {AppSettings.Folder} or the tasks in it are not owned by the administrators. Restart Gimbo Backup to secure it.");
+            log.Error(denied);
+            return denied;
+        }
+        // Nur das Programm ins Protokoll: Argumente können Kennwörter enthalten (net use /user:…)
+        string cmd = command.Trim();
+        string exe = cmd.StartsWith('"') ? cmd.Split('"', 3)[1] : cmd.Split(' ', 2)[0];
+        log.Info(L.T("Befehl: ", "Command: ") + exe + (cmd.Length > exe.Length + (cmd.StartsWith('"') ? 2 : 0) ? " …" : ""));
         // Abbrechen beendet auch einen hängenden Befehl (samt Unterprozessen), statt bis zu 30 Minuten zu warten
-        var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /s /c \"" + command + "\"", 30 * 60 * 1000, ct), CancellationToken.None);
-        if (output.Trim().Length > 0) log.Info(output.Trim());
+        var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /s /c \"" + command + "\"", 30 * 60 * 1000, ct, AppContext.BaseDirectory), CancellationToken.None);
+        output = output.Trim();
+        if (output.Length > 2000) output = output[..2000] + " …";
+        if (output.Length > 0) log.Info(output);
         if (code == 0) return null;
         string err = L.T($"Befehl endete mit Code {code}", $"Command ended with code {code}");
         log.Error(err);

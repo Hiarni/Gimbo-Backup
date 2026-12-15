@@ -48,7 +48,11 @@ public static partial class SyncVersions
         string baseName = Path.GetFileNameWithoutExtension(name);
         if (baseName.Length == 0 || ext.Contains(' ')) { baseName = name; ext = ""; } // „.bashrc“ bzw. Endung mit Leerzeichen: ganzer Name
         string stamp = stampLocal.ToString(StampFormat, CultureInfo.InvariantCulture);
-        string file = counter > 1 ? $"{baseName} {stamp} ({counter}){ext}" : $"{baseName} {stamp}{ext}";
+        string suffix = counter > 1 ? $" {stamp} ({counter}){ext}" : $" {stamp}{ext}";
+        // Namen dürfen höchstens 255 Zeichen haben: sonst scheitert bei langen Namen jedes Löschen und Ersetzen mit Versionen
+        int keep = Math.Max(1, 255 - suffix.Length);
+        if (baseName.Length > keep) baseName = baseName[..(char.IsHighSurrogate(baseName[keep - 1]) ? keep - 1 : keep)];
+        string file = baseName + suffix;
         return SyncPaths.Combine(SyncPaths.Combine(versionRoot, dir), file);
     }
 

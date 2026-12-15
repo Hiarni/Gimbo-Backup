@@ -697,17 +697,34 @@ public static class SyncExecutor
             lock (_lock) vp = SyncVersions.UniqueVersionPath(root, rel, _stamp); // Sperre: zwei Threads dürfen nicht denselben Namen wählen
             EnsureDir(ParentOf(vp));
             string from = SyncPaths.Long(full), to = SyncPaths.Long(vp);
-            if (SyncNative.MoveFileEx(from, to, SyncNative.MOVEFILE_COPY_ALLOWED)) return vp;
-            int err = SyncPaths.LastError();
-            // schreibgeschützt über Laufwerksgrenzen: Kopie liegt evtl. schon dort, Original ließ sich nicht löschen
+            if (MoveAway(from, to, SyncNative.MOVEFILE_COPY_ALLOWED, out int err)) return vp;
+            // schreibgeschützt über Laufwerksgrenzen: Original ließ sich nach dem Kopieren nicht löschen
             if (SyncNative.TryStat(from, out var d, out _) && (d.Attributes & (uint)FileAttributes.ReadOnly) != 0)
             {
                 SyncNative.SetFileAttributes(from, d.Attributes & ~(uint)FileAttributes.ReadOnly);
-                if (SyncNative.MoveFileEx(from, to, SyncNative.MOVEFILE_COPY_ALLOWED | SyncNative.MOVEFILE_REPLACE_EXISTING)) return vp;
-                err = SyncPaths.LastError();
+                if (MoveAway(from, to, SyncNative.MOVEFILE_COPY_ALLOWED | SyncNative.MOVEFILE_REPLACE_EXISTING, out err)) return vp;
                 SyncNative.SetFileAttributes(from, d.Attributes);
             }
             throw Win32(err, L.T("In den Versionsordner verschieben", "Move to version folder"));
+        }
+
+        /// <summary>
+        /// Verschieben mit Kopieren über Laufwerksgrenzen. MoveFileEx meldet dabei auch Erfolg, wenn sich das Original nach dem
+        /// Kopieren nicht löschen ließ (offen): dann gälte es als gelöscht und käme beim nächsten Lauf wieder. Darum die Kopie
+        /// zurücknehmen und wie „in Benutzung“ scheitern.
+        /// </summary>
+        private static bool MoveAway(string from, string to, uint flags, out int err)
+        {
+            err = 0;
+            if (!SyncNative.MoveFileEx(from, to, flags))
+            {
+                err = SyncPaths.LastError();
+                return false;
+            }
+            if (!SyncNative.TryStat(from, out _, out _)) return true;
+            SyncVersions.DeleteFile(to);
+            err = SyncNative.ERROR_SHARING_VIOLATION;
+            return false;
         }
 
         // ------------------------------------------------------------ Ordner
@@ -1197,8 +1214,8 @@ public static class SyncExecutor
                 else
                 {
                     // ohne feste Links (FAT, anderes Laufwerk): erst verschieben, dann einsetzen, bei Fehler zurück
-                    if (!SyncNative.MoveFileEx(toLong, vLong, SyncNative.MOVEFILE_COPY_ALLOWED))
-                        throw Win32(SyncPaths.LastError(), L.T("In den Versionsordner verschieben", "Move to version folder"));
+                    if (!MoveAway(toLong, vLong, SyncNative.MOVEFILE_COPY_ALLOWED, out int me))
+                        throw Win32(me, L.T("In den Versionsordner verschieben", "Move to version folder"));
                     if (!SyncNative.MoveFileEx(tmpLong, toLong, 0))
                     {
                         int e = SyncPaths.LastError();

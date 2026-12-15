@@ -549,6 +549,115 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task ChainedMirror_RenameInsideManagedSubfolder_NoBrake()
+    {
+        // Fotos\2024 → Fotos\2024 Urlaub: alles bleibt unter „Fotos“, es geht nichts weg
+        for (int n = 1; n <= 3; n++) WriteBytes(Src, $"Fotos\\2024\\{n}.jpg", 1000 * n, n);
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        Directory.CreateDirectory(P(Dst, "Fotos"));
+        Assert.Equal(RunOutcome.Success, (await RunAsync(job)).Outcome);
+        Directory.Move(P(Src, "Fotos\\2024"), P(Src, "Fotos\\2024 Urlaub"));
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.Contains(plan.Pairs[0].Describe(), a => a.Kind == SyncActionKind.Move);
+        Assert.Null(plan.Pairs[0].ChainBrake);
+        Assert.False(plan.NeedsConfirmation);
+    }
+
+    [Fact]
+    public async Task ChainedMirror_FewDeletionsButNotAll_NoBrake()
+    {
+        // 2 von 3 liegen über der Grenze, aber unter der Mindestzahl der normalen Bremse
+        foreach (var n in new[] { "1", "2", "3" }) Write(Src, $"Fotos\\{n}.jpg", n);
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        Directory.CreateDirectory(P(Dst, "Fotos"));
+        Assert.Equal(RunOutcome.Success, (await RunAsync(job)).Outcome);
+        File.Delete(P(Src, "Fotos\\1.jpg"));
+        File.Delete(P(Src, "Fotos\\2.jpg"));
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.Null(plan.Pairs[0].ChainBrake);
+    }
+
+    [Fact]
+    public async Task ConfirmText_ListsEveryReason()
+    {
+        // „Ja“ gibt den ganzen Plan frei: die Rückfrage muss die leere Quelle eines Paars und die Ketten-Bremse eines anderen nennen
+        Write(Src, "a.txt", "a");
+        Directory.CreateDirectory(P(Src, "Fotos"));
+        Write(Dst, "a.txt", "a");
+        Write(Dst, "Fotos\\original.jpg", "o");
+        string empty = P(Base, "leer"), full = P(Base, "voll");
+        Directory.CreateDirectory(empty);
+        Write(full, "x.txt", "x");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        job.Sync.Pairs.Add(new FolderPair { Source = empty, Target = full });
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.NotNull(plan.Pairs[0].ChainBrake);
+        Assert.True(plan.Pairs[2].SuspiciousEmptySource);
+        string text = plan.ConfirmText(50);
+        Assert.Contains(empty, text);
+        Assert.Contains(plan.Pairs[0].ChainBrake!, text);
+    }
+
+    [Fact]
+    public async Task Versions_LongName_IsShortenedTo255()
+    {
+        string name = new string('x', 246) + ".txt";
+        Write(Src, "a.txt", "a");
+        Write(Dst, name, "lang");
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.False(Exists(Dst, name));
+        var v = Assert.Single(VersionFiles(Dst));
+        Assert.True(v.Length <= 255);
+        Assert.EndsWith(".txt", v);
+    }
+
+    [Fact]
+    public async Task Versions_OnOtherVolume_FileInUse_StaysAndIsNotReportedDeleted()
+    {
+        // MoveFileEx kopiert über Laufwerksgrenzen und meldet Erfolg, auch wenn sich das Original danach nicht löschen lässt
+        // (laufendes Programm)
+        string? other = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
+            .Select(d => d.RootDirectory.FullName).FirstOrDefault(d => !d.Equals(Path.GetPathRoot(Base), StringComparison.OrdinalIgnoreCase));
+        if (other == null) return; // nur ein Laufwerk: nicht prüfbar
+        string vdir = Path.Combine(other, "gimbo-sync-tests-" + Guid.NewGuid().ToString("N")[..10]);
+        try { Directory.CreateDirectory(vdir); } catch { return; }
+        var running = new List<System.Diagnostics.Process>();
+        try
+        {
+            string ping = Path.Combine(Environment.SystemDirectory, "PING.EXE");
+            Write(Src, "b.exe", "neu", T0.AddHours(1));
+            File.Copy(ping, P(Dst, "b.exe"));
+            File.Copy(ping, P(Dst, "weg.exe"));
+            foreach (var exe in new[] { "b.exe", "weg.exe" })
+                running.Add(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(P(Dst, exe), "-n 60 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!);
+            var job = Job(SyncMode.Mirror, s => s.VersionFolder = vdir);
+            List<string> Versions() => Directory.EnumerateFiles(vdir, "*", SearchOption.AllDirectories)
+                .Where(f => Path.GetFileName(f) != SyncVersions.MarkerName).ToList();
+            var r = await RunAsync(job);
+            Assert.Equal(0, r.Deleted);
+            Assert.Equal(0, r.Updated);
+            Assert.True(Exists(Dst, "weg.exe"));
+            Assert.NotEqual("neu", Read(Dst, "b.exe"));
+            Assert.Empty(Versions());
+
+            foreach (var p in running) { p.Kill(); p.WaitForExit(); }
+            var r2 = await RunAsync(job);
+            Assert.Equal(1, r2.Deleted);
+            Assert.Equal("neu", Read(Dst, "b.exe"));
+            Assert.Equal(2, Versions().Count);
+        }
+        finally
+        {
+            foreach (var p in running) { try { p.Kill(); p.WaitForExit(); } catch { } p.Dispose(); }
+            ForceDelete(vdir);
+        }
+    }
+
+    [Fact]
     public async Task ChainedMirror_SubfolderWithoutCounterpart_IsReportedAsExcluded()
     {
         // Gegenstück in der Quelle gelöscht: der Ordner im Ziel bleibt stehen, das Protokoll sagt warum
