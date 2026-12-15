@@ -18,7 +18,7 @@
 - Termine mit „Nicht im Akkubetrieb“ werden nachgeholt, sobald der Laptop wieder am Netz hängt, statt bis zum nächsten Termin auszufallen. Dazu weitere Fehler aus 1.1.16 behoben (Liste unten)
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-33.svg" alt="33 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-45.svg" alt="45 Fehlerbehebungen – Liste anzeigen"></picture></summary>
 
 <br>
 
@@ -57,6 +57,18 @@
 | <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | „Durchsuchen“ eines Abbilds lässt immer 5 GB auf C: frei |
 | <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | DISM arbeitet beim Bau des Rettungssticks in einem eigenen Ordner |
 | <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Deinstallieren wartet nicht mehr unnötig, und ein Update von 1.1.16 wird auch bei langsamem Start nicht zurückgenommen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein Pfad, der nach „Durchsuchen“ wieder von Hand eingetippt wird, bindet die Aufgabe nicht mehr an das Laufwerk, das gerade dort steckt |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein vom Neuaufbau des Index verworfenes Pack wird auch beim nächsten Aufräumen nicht gelöscht, solange Blöcke als verloren gelten |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Wenn Ziel angeschlossen“ startet auch, wenn die Platte schon beim Start steckt oder während einer Pause angesteckt wurde |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Echtzeit-Abgleich mit abgezogenem Ziel wartet still, statt alle 5 Minuten fehlzuschlagen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Aufgaben aus einer eingespielten Einstellungs-Sicherung sind danach ausgeschaltet, bis man sie prüft und einschaltet |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Versionsordner ohne Merkdatei von Gimbo werden nie aufgeräumt (z. B. ein Screenshot-Ordner), nur eine Warnung im Protokoll |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Liefert die Platte nur noch Lesefehler (z. B. USB-Adapter nach einem Reset), bricht die Sicherung ab, statt einen Stand voller Nullen zu speichern |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Hinweis im Editor, wenn ein BitLocker-Laufwerk ohne Verschlüsselung der Sicherung abgebildet wird |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Das Update von 1.1.16 wird beim Bau mit der EXE allein geprüft, und die Rückmeldung an 1.1.16 kommt auch bei nicht abgesichertem Ordner an |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Das Update versucht es erneut, wenn der Virenscanner eine neue Datei kurz festhält |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Die Deinstallation entfernt nur noch Gimbos eigene Dateien, keine fremden DLLs im selben Ordner |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Der Installer erkennt Gimbo auch in einer anderen angemeldeten Sitzung und beendet es dort nicht hart |
 
 </details>
 

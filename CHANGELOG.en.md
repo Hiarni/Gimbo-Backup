@@ -18,7 +18,7 @@
 - Schedules with "Not on battery" are caught up as soon as the laptop is plugged in again, instead of being skipped until the next date. Also further issues from 1.1.16 are fixed (list below)
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-33.svg" alt="33 bug fixes – Show list"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-45.svg" alt="45 bug fixes – Show list"></picture></summary>
 
 <br>
 
@@ -57,6 +57,18 @@
 | <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Browsing an image always leaves 5 GB free on C: |
 | <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | DISM works in its own folder when building the rescue stick |
 | <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Uninstalling no longer waits needlessly, and an update from 1.1.16 is not rolled back on a slow start |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A path typed back in by hand after “Browse” no longer binds the task to whatever drive is plugged in there |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A pack rejected by the index rebuild is no longer deleted by the next cleanup either while chunks count as lost |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | “When target is connected” also runs if the drive is already plugged in at startup or was plugged in during a pause |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Real-time sync with an unplugged target waits quietly instead of failing every 5 minutes |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Tasks from an imported settings backup are switched off until you check them and switch them on |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Version folders without Gimbo's marker file are never cleaned up (e.g. a screenshots folder), only a warning in the log |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | If the disk returns nothing but read errors (e.g. a USB adapter after a reset), the backup aborts instead of saving a snapshot full of zeros |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Editor hint when a BitLocker drive is imaged without backup encryption |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The update from 1.1.16 is tested in the build with the EXE alone, and the confirmation to 1.1.16 also arrives in an unsecured folder |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The update retries if the virus scanner briefly holds a new file |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Uninstalling now removes only Gimbo's own files, no foreign DLLs in the same folder |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The installer also detects Gimbo in another signed-in session and does not kill it there |
 
 </details>
 
