@@ -460,7 +460,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             runLog.Error(ex.ToString());
-            result = RunResult.Failed(ex.Message);
+            result = RunResult.Failed(GimboBackup.Core.Runs.Problems.Explain(ex));
         }
         // Der Befehl danach läuft auch nach Fehler oder Abbruch, sobald der Befehl davor gelungen ist: er startet z. B. einen
         // Dienst wieder, den der Befehl davor angehalten hat

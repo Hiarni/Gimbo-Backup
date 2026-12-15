@@ -219,8 +219,9 @@ public sealed class AppSettings
     {
         try
         {
-            if (File.Exists(Path.Combine(newFolder, "settings.json")) || !Directory.Exists(oldFolder)
-                || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return;
+            // GetAttributes statt Directory.Exists: ein Fehler (etwa 448, Junction eines normalen Kontos) landet so in der Debug-Ausgabe
+            if (File.Exists(Path.Combine(newFolder, "settings.json"))
+                || (File.GetAttributes(oldFolder) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != FileAttributes.Directory) return;
             // settings.json zuletzt: scheitert vorher etwas, versucht es der nächste Start noch einmal
             foreach (var name in new[] { "history.json", "history.json.bak", "settings.json.bak", "settings.json" })
             {

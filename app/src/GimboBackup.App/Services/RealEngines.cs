@@ -356,8 +356,8 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
 
         // Fehlt die gemerkte Platte, kann unter dem alten Buchstaben ein anderes Laufwerk stecken: dort nicht sichern
         if (!JobPaths.OnExpectedVolume(target, img.TargetVolumeId))
-            return RunResult.Failed(L.T($"Das Ziel-Laufwerk ist nicht angeschlossen ({root} ist ein anderes Laufwerk). Wurde es neu formatiert, die Aufgabe einmal öffnen und speichern.",
-                                        $"The target drive is not connected ({root} is a different drive). If it was reformatted, open and save the task once."));
+            return RunResult.Failed(L.T($"Das Ziel-Laufwerk ist nicht angeschlossen ({root} ist ein anderes Laufwerk). Wurde es neu formatiert, den Ordner in der Aufgabe über „Durchsuchen“ neu wählen und speichern.",
+                                        $"The target drive is not connected ({root} is a different drive). If it was reformatted, choose the folder again via “Browse” in the task and save."));
 
         string folder = JobPaths.StoreFolder(job, target);
         // Die Verschlüsselung gehört dem vorhandenen Speicher; passt die Aufgabe nicht dazu (Datei von Hand geändert), nicht
@@ -724,6 +724,9 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             : new RunResult(RunOutcome.Failed, L.T($"{v.Problems.Count} Probleme: ", $"{v.Problems.Count} problems: ") + string.Join(" · ", v.Problems.Take(3).Select(p => p.Message)));
     }
 
+    // SpaceNeeded ist nur geschätzt und die Ansicht liegt meist auf C:: ein volles Systemlaufwerk legt Windows lahm
+    private const long BrowseReserve = 5L << 30;
+
     public async Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) throw new InvalidOperationException(L.T("Zum Einbinden braucht Gimbo Backup Administratorrechte.", "Mounting needs administrator rights."));
@@ -746,9 +749,9 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             if (File.Exists(partial)) File.Delete(partial);
             long need = VhdxImaging.SpaceNeeded(d);
             long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(partial))!).AvailableFreeSpace;
-            if (free < need)
-                throw new IOException(L.T($"Zum Durchsuchen ist zu wenig Platz auf {Path.GetPathRoot(partial)}: nötig etwa {Fmt.Bytes(need)}, frei {Fmt.Bytes(free)}.",
-                                          $"Not enough space on {Path.GetPathRoot(partial)} to browse: about {Fmt.Bytes(need)} needed, {Fmt.Bytes(free)} free."));
+            if (free < need + BrowseReserve)
+                throw new IOException(L.T($"Zum Durchsuchen ist zu wenig Platz auf {Path.GetPathRoot(partial)}: nötig etwa {Fmt.Bytes(need)} plus {Fmt.Bytes(BrowseReserve)} Reserve, frei {Fmt.Bytes(free)}.",
+                                          $"Not enough space on {Path.GetPathRoot(partial)} to browse: about {Fmt.Bytes(need)} plus a {Fmt.Bytes(BrowseReserve)} reserve needed, {Fmt.Bytes(free)} free."));
             // neue IDs: die Kopie darf neben der Originalplatte eingebunden sein
             var r = await VhdxImaging.RestoreToNewVhdxAsync(partial, new SnapshotManifestRef(m, d), reader,
                 new RestoreOptions { NewIds = true, Verify = false, RepairBoot = false, ForceDismount = false }, progress, null, null, ct);
@@ -812,7 +815,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         }
         catch (Exception ex) when (ex is RepoException or IOException or InvalidOperationException or ArgumentException)
         {
-            return ["!" + ex.Message];
+            return ["!" + Problems.Explain(ex)];
         }
     }
 

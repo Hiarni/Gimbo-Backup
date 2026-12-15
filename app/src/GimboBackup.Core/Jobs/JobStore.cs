@@ -63,13 +63,26 @@ public static class JobStore
     /// Rückgabe: ihr Pfad, sonst null. Gibt es noch keine eigene Aufgabe, gilt die Liste bis zum nächsten Speichern als beschädigt,
     /// damit die Einträge der Aufgabenplanung nicht als verwaist gelöscht werden.
     /// </summary>
-    public static string? MigrateFrom(string oldFolder)
+    public static string? MigrateFrom(string oldFolder) => MigrateFrom(oldFolder, File.GetAttributes);
+
+    internal static string? MigrateFrom(string oldFolder, Func<string, FileAttributes> attributes)
     {
         string old = Path.Combine(oldFolder, "jobs.json");
+        FileAttributes attr;
+        try { attr = attributes(oldFolder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Directory.Exists hieße bei jedem Fehler nur „fehlt“: hinter einer Junction eines normalen Kontos (Fehler 448)
+            // liegt die alte Liste aber womöglich noch, dann die Einträge der Aufgabenplanung nicht als verwaist löschen
+            if (Runs.Problems.CodeOf(ex) == Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT)
+                lock (Lock)
+                    if (SafeFile.Load(FilePath, Parse, out _) is not { Count: > 0 }) MigrationFailed = old;
+            return null;
+        }
         string? text = null;
         try
         {
-            if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0
+            if ((attr & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != FileAttributes.Directory
                 || (!File.Exists(old) && !File.Exists(SafeFile.BackupOf(old)))) return null;
             text = ReadIfTrusted(oldFolder, old);
         }

@@ -99,9 +99,7 @@ public static class SyncPlanner
         string what = isSource ? L.T("Quelle", "Source") : L.T("Ziel", "Target");
         return t.RootState == ScanRootState.Unreadable
             ? L.T($"{what} nicht lesbar (Fehler {t.RootError}): {t.Root}", $"{what} not readable (error {t.RootError}): {t.Root}")
-              + (t.RootError == Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT
-                  ? L.T(" – Ordner-Verknüpfung (Junction) eines normalen Kontos, bitte den echten Ordner angeben", " – folder link (junction) created by a standard account, please enter the real folder")
-                  : "")
+              + (t.RootError == Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT ? Runs.Problems.UntrustedMountHint : "")
             : L.T($"{what} nicht gefunden: {t.Root}", $"{what} not found: {t.Root}");
     }
 

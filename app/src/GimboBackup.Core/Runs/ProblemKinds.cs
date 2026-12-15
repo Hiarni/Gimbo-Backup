@@ -36,8 +36,19 @@ public static class Problems
         UnauthorizedAccessException => 5,
         FileNotFoundException => 2,
         DirectoryNotFoundException => 3,
+        // .NET kennt nicht jeden Win32-Fehler (etwa 448) und liefert dann nur ein IOException mit HRESULT 0x8007xxxx
+        IOException { HResult: var h } when (h & 0xFFFF0000) == 0x80070000 => h & 0xFFFF,
         _ => 0,
     };
+
+    /// <summary>Anhang an Meldungen zu <see cref="RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT"/> (Junction eines normalen Kontos).</summary>
+    public static string UntrustedMountHint => L.T(
+        " – Ordner-Verknüpfung (Junction) eines normalen Kontos: bitte den echten Ordner angeben oder die Junction in einer Eingabeaufforderung als Administrator neu anlegen",
+        " – folder link (junction) created by a standard account: please enter the real folder or recreate the junction in a command prompt run as administrator");
+
+    /// <summary>Meldung einer Ausnahme, bei Fehler 448 mit Erklärung.</summary>
+    public static string Explain(Exception ex) =>
+        ex.Message + (CodeOf(ex) == RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT ? UntrustedMountHint : "");
 
     /// <summary>Art eines Fehlers; None = gewöhnlicher Fehler (zählt immer).</summary>
     public static ProblemKinds Classify(Exception ex) => CodeOf(ex) switch

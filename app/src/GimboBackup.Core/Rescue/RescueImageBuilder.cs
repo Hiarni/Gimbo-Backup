@@ -26,6 +26,16 @@ public sealed class RescueImageBuilder(string workDir)
 
     private static readonly TimeSpan DismTimeout = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// DISM-Aufruf mit eigenem Arbeitsordner: sonst kopiert DISM seine Hilfsprogramme nach %TEMP%, und liegt das hinter einer
+    /// Junction eines normalen Kontos (RAM-Disk), scheitert es am geerbten Junction-Schutz (Fehler 448).
+    /// </summary>
+    private string[] Dism(params string[] args)
+    {
+        string scratch = Directory.CreateDirectory(Path.Combine(WorkDir, "scratch")).FullName;
+        return ["/English", .. args, "/ScratchDir:" + scratch];
+    }
+
     /// <summary>Standard-Arbeitsordner (ohne Leerzeichen, für DISM und den Starteintrag unproblematisch).</summary>
     public static string DefaultWorkDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GimboBackup", "Rettung");
@@ -91,7 +101,7 @@ public sealed class RescueImageBuilder(string workDir)
         try
         {
             // Auch ein abgebrochenes Einhängen (Zeitüberschreitung, Abbrechen) wird unten wieder verworfen
-            await SystemTools.RunCheckedAsync("dism.exe", ["/English", "/Mount-Image", "/ImageFile:" + TempWim, "/Index:1", "/MountDir:" + MountDir, "/LogPath:" + dismLog],
+            await SystemTools.RunCheckedAsync("dism.exe", Dism("/Mount-Image", "/ImageFile:" + TempWim, "/Index:1", "/MountDir:" + MountDir, "/LogPath:" + dismLog),
                 DismTimeout, log, ct).ConfigureAwait(false);
 
             // 3. Werkzeug und Start einbauen (45–50 %)
@@ -111,7 +121,7 @@ public sealed class RescueImageBuilder(string workDir)
             // 4. Übernehmen (50–100 %)
             progress?.Report(new RunProgress(RunPhase.Commit, 50, 100));
             log.Info(L.T("Rettungs-Abbild schreiben", "Writing rescue image"));
-            await SystemTools.RunCheckedAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Commit", "/LogPath:" + dismLog],
+            await SystemTools.RunCheckedAsync("dism.exe", Dism("/Unmount-Image", "/MountDir:" + MountDir, "/Commit", "/LogPath:" + dismLog),
                 DismTimeout, log, ct).ConfigureAwait(false);
             committed = true;
         }
@@ -119,11 +129,11 @@ public sealed class RescueImageBuilder(string workDir)
         {
             if (!committed)
             {
-                var discard = await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, CancellationToken.None).ConfigureAwait(false);
+                var discard = await SystemTools.RunAsync("dism.exe", Dism("/Unmount-Image", "/MountDir:" + MountDir, "/Discard"), DismTimeout, CancellationToken.None).ConfigureAwait(false);
                 // Gescheiterter Bau: die Kopie (0,5–1 GB) und den Einhängeordner nicht liegen lassen. Nur wenn sicher nichts mehr
                 // eingehängt ist (Verwerfen geklappt oder Ordner leer), sonst räumt der nächste Lauf über DiscardStaleMountAsync auf.
                 if (!discard.Ok && MountDirEmpty())
-                    await SystemTools.RunAsync("dism.exe", ["/English", "/Cleanup-Mountpoints"], DismTimeout, CancellationToken.None).ConfigureAwait(false);
+                    await SystemTools.RunAsync("dism.exe", Dism("/Cleanup-Mountpoints"), DismTimeout, CancellationToken.None).ConfigureAwait(false);
                 if (discard.Ok || MountDirEmpty())
                 {
                     TryDeleteDir(MountDir);
@@ -153,8 +163,8 @@ public sealed class RescueImageBuilder(string workDir)
     {
         if (!Directory.Exists(MountDir)) return;
         log.Info(L.T("Altes eingehängtes Rettungs-Abbild verwerfen", "Discarding old mounted rescue image"));
-        await SystemTools.RunAsync("dism.exe", ["/English", "/Unmount-Image", "/MountDir:" + MountDir, "/Discard"], DismTimeout, ct).ConfigureAwait(false);
-        await SystemTools.RunAsync("dism.exe", ["/English", "/Cleanup-Mountpoints"], DismTimeout, ct).ConfigureAwait(false);
+        await SystemTools.RunAsync("dism.exe", Dism("/Unmount-Image", "/MountDir:" + MountDir, "/Discard"), DismTimeout, ct).ConfigureAwait(false);
+        await SystemTools.RunAsync("dism.exe", Dism("/Cleanup-Mountpoints"), DismTimeout, ct).ConfigureAwait(false);
         if (Directory.EnumerateFileSystemEntries(MountDir).Any())
             throw new IOException(L.T("Ein altes Rettungs-Abbild ist noch eingehängt. Bitte den PC neu starten und es dann noch einmal versuchen.",
                                       "An old rescue image is still mounted. Please restart the PC and try again."));

@@ -174,6 +174,27 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
+    public void OldFolderBehindUntrustedJunctionKeepsScheduledTasks()
+    {
+        // Fehler 448: Directory.Exists sagte nur „fehlt“, die Liste gälte als leer und die Aufgabenplanung würde aufgeräumt
+        string folder = Path.Combine(_dir, "alt");
+        try
+        {
+            Assert.Null(JobStore.MigrateFrom(folder, _ => throw new IOException("", unchecked((int)0x800701C0))));
+            Assert.Equal(Path.Combine(folder, "jobs.json"), JobStore.MigrationFailed);
+
+            // gewöhnlich fehlend: nichts zu melden
+            JobStore.MigrationFailed = null;
+            Assert.Null(JobStore.MigrateFrom(folder));
+            Assert.Null(JobStore.MigrationFailed);
+        }
+        finally
+        {
+            JobStore.MigrationFailed = null;
+        }
+    }
+
+    [Fact]
     public void SettingsAndHistoryAreCopiedOnceFromTheOldFolder()
     {
         string oldDir = Path.Combine(_dir, "appdata"), newDir = Path.Combine(_dir, "programdata");
