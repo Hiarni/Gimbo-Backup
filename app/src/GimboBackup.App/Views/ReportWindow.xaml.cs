@@ -247,6 +247,15 @@ public partial class ReportWindow : FluentWindow
                 e.Handled = true;
                 OpenExternal(e.Uri);
             };
+            // Der Bericht ist in sich geschlossen (Bilder als data:): jedes Nachladen (Bilder, Skripte, fremde Dateien) und
+            // jeder Rahmen ist fremd und wird abgewiesen, damit ein untergeschobener Bericht nichts holen oder melden kann
+            core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, e) =>
+            {
+                if (!IsOwn(e.Request.Uri) && !e.Request.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                    e.Response = core.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+            };
             core.NavigationCompleted += (_, e) =>
             {
                 if (_shown) return;
@@ -278,6 +287,7 @@ public partial class ReportWindow : FluentWindow
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
+            _environment = null; // sonst bliebe ein gescheiterter Start bis zum Neustart der App gemerkt
             LoadingText.Text = L.T("Der Bericht lässt sich hier nicht anzeigen. Er wird im Browser geöffnet.", "The report cannot be shown here. It is opened in the browser.");
             OpenInBrowser();
             Close();

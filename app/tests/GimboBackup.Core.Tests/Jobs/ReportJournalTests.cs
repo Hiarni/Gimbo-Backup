@@ -141,6 +141,20 @@ public class ReportJournalTests : IDisposable
     }
 
     [Fact]
+    public void FinalDirectory_FindsPathsLongerThanTheFirstBuffer()
+    {
+        // über 1024 Zeichen: der erste Puffer ist zu klein, mit der genannten Größe klappt es
+        string deep = Path.Combine([_dir, .. Enumerable.Repeat(new string('x', 100), 11)]);
+        Directory.CreateDirectory(deep);
+        string? real = Util.RedirectionGuard.FinalDirectory(@"\\?\" + deep);
+        Assert.NotNull(real);
+        Assert.True(real.Length > 1024);
+        Assert.EndsWith(new string('x', 100), real);
+        Assert.Equal(0, ReportFiles.Prune(@"\\?\" + deep, 30, DateTime.Now));
+        Assert.Equal(0, ReportFiles.Prune(Path.Combine(_dir, "gibt-es-nicht"), 30, DateTime.Now));
+    }
+
+    [Fact]
     public void List_MissingFolder_IsEmpty() =>
         Assert.Empty(ReportFiles.List(Path.Combine(_dir, "gibt-es-nicht")));
 

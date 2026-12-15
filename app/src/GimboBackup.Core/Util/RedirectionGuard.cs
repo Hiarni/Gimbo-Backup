@@ -37,9 +37,18 @@ public static unsafe partial class RedirectionGuard
     /// <summary>Wirklicher Ort hinter einem Griff (alle Verknüpfungen aufgelöst, mit \\?\ davor); null, wenn nicht ermittelbar.</summary>
     internal static string? FinalPath(SafeFileHandle h)
     {
-        char* buf = stackalloc char[1024];
-        uint n = Sync.SyncNative.GetFinalPathNameByHandle(h, buf, 1024, 0);
-        return n is > 0 and < 1024 ? new string(buf, 0, (int)n) : null;
+        // Ist der Puffer zu klein, nennt Windows die nötige Größe: einmal damit nachfassen (lange Pfade, manche NAS)
+        uint size = 1024;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var buf = new char[size];
+            uint n;
+            fixed (char* p = buf) n = Sync.SyncNative.GetFinalPathNameByHandle(h, p, size, 0);
+            if (n == 0) return null;
+            if (n < size) return new string(buf, 0, (int)n);
+            size = n;
+        }
+        return null;
     }
 
     /// <summary>Wirklicher Ort eines Ordners (folgt Verknüpfungen); null, wenn er fehlt oder nicht lesbar ist.</summary>

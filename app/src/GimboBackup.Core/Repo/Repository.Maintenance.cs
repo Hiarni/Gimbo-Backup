@@ -727,27 +727,18 @@ public sealed partial class Repository
             result.Problems.AddRange(result.IndexRebuild.Problems);
         }
 
-        // 2. Packs bewerten (nur kanonische Einträge zählen; Doppel sind tot).
+        // 2. Packs bewerten (nur kanonische Einträge zählen; Doppel sind tot, außer ihr Pack ersetzt ein fehlendes).
         var packs = idx.GetPacks();
-        var perPack = new List<IndexEntry>[packs.Count];
-        for (int i = 0; i < perPack.Length; i++) perPack[i] = new List<IndexEntry>();
+        var (perPack, rescued) = CanonicalEntries(idx, packs);
         var liveBytes = new long[packs.Count];
         var liveCount = new int[packs.Count];
-        long deadInIndex = 0;
-        idx.ForEach((id, loc, canonical) =>
-        {
-            if (!canonical)
-            {
-                deadInIndex++;
-                return;
-            }
-            perPack[loc.Pack].Add(new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength));
-            if (live.Contains(id))
-            {
-                liveBytes[loc.Pack] += RepoFormat.EntryHeaderSize + loc.StoredLength;
-                liveCount[loc.Pack]++;
-            }
-        });
+        for (int p = 0; p < packs.Count; p++)
+            foreach (var e in perPack[p])
+                if (live.Contains(e.Id))
+                {
+                    liveBytes[p] += RepoFormat.EntryHeaderSize + e.StoredLength;
+                    liveCount[p]++;
+                }
 
         // Packs abgebrochener Läufe: weder löschen noch umpacken (der nächste Versuch entdoppelt dagegen)
         var unfinished = UnfinishedPacks(options.KeepUnfinishedFor, options.DryRun);
@@ -767,7 +758,9 @@ public sealed partial class Repository
         // Unvollständige Packs (ohne Index) und Temp-Dateien
         var cutoff = DateTime.UtcNow - options.OrphanMinAge;
         var orphans = new List<string>();
-        foreach (var f in AllPackFiles())
+        // Nach einem Neuaufbau in diesem Lauf sind Packs außerhalb des Index die, die der Scan verworfen hat (auch nach erneutem
+        // Lesen falsch, vielleicht nur ein Aussetzer des NAS): nicht gleich löschen, sondern beim nächsten Lauf neu bewerten
+        foreach (var f in result.IndexRebuild == null ? AllPackFiles() : [])
         {
             if (idx.TryGetPack(Path.GetFileNameWithoutExtension(f), out _)) continue;
             try
@@ -844,7 +837,8 @@ public sealed partial class Repository
         {
             // 3. Packs ohne Lebendes: erst Index ohne sie, dann Dateien löschen (gibt vor dem Umpacken Platz frei).
             var deleteSet = new HashSet<int>(delete);
-            if (delete.Count > 0)
+            // Auch ohne Löschen neu schreiben, wenn Doppel für fehlende Packs maßgeblich wurden: erst dann sind die Blöcke lesbar
+            if (delete.Count > 0 || rescued > 0)
             {
                 Report(L.T("Leere Packs löschen", "Deleting empty packs"));
                 // Leser direkt vor dem Löschen erneut prüfen: einer kann seit der ersten Prüfung begonnen haben
@@ -1015,16 +1009,38 @@ public sealed partial class Repository
     }
 
     /// <summary>Je Pack die maßgeblichen Einträge (ohne Doppel); Packs ohne solche fallen weg.</summary>
-    private static List<IndexPack> CanonicalPacks(ChunkIndex idx)
+    private List<IndexPack> CanonicalPacks(ChunkIndex idx)
     {
         var packs = idx.GetPacks();
+        var lists = CanonicalEntries(idx, packs).Lists;
+        return packs.Select((p, i) => new IndexPack(p.Name, p.Length, lists[i])).Where(p => p.Entries.Count > 0).ToList();
+    }
+
+    /// <summary>
+    /// Je Pack (Nummer wie in <paramref name="packs"/>) die maßgeblichen Einträge. Fehlt die Datei des maßgeblichen Packs
+    /// (Virenscanner, gelöscht), wird ein Doppel in einem vorhandenen Pack maßgeblich: sonst fiele dessen Pack als „nur Doppel“
+    /// weg und der Block wäre ganz verloren. Rescued = so umgesetzte Blöcke.
+    /// </summary>
+    private (List<IndexEntry>[] Lists, int Rescued) CanonicalEntries(ChunkIndex idx, List<PackInfo> packs)
+    {
         var lists = new List<IndexEntry>[packs.Count];
         for (int i = 0; i < lists.Length; i++) lists[i] = new List<IndexEntry>();
+        // Existenz je Pack nur einmal prüfen und nur für Packs mit Doppeln (auf dem NAS kostet jede Abfrage)
+        var exists = new bool?[packs.Count];
+        bool Exists(int p) => exists[p] ??= File.Exists(RepoFormat.PackPath(Folder, packs[p].Name));
+        var spare = new Dictionary<ChunkId, (int Pack, IndexEntry Entry)>();
         idx.ForEach((id, loc, canonical) =>
         {
-            if (canonical) lists[loc.Pack].Add(new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength));
+            var e = new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength);
+            if (canonical) lists[loc.Pack].Add(e);
+            else if (!spare.ContainsKey(id) && idx.TryGet(id, out var c) && c.Pack != loc.Pack && !Exists(c.Pack) && Exists(loc.Pack))
+                spare[id] = (loc.Pack, e);
         });
-        return packs.Select((p, i) => new IndexPack(p.Name, p.Length, lists[i])).Where(p => p.Entries.Count > 0).ToList();
+        if (spare.Count == 0) return (lists, 0);
+        foreach (int p in spare.Keys.Select(id => idx.TryGet(id, out var c) ? c.Pack : -1).Where(p => p >= 0).Distinct())
+            lists[p].RemoveAll(e => spare.ContainsKey(e.Id));
+        foreach (var (pack, e) in spare.Values) lists[pack].Add(e);
+        return (lists, spare.Count);
     }
 
     private static long SafeLength(string path)

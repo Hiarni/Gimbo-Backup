@@ -20,6 +20,11 @@ public sealed partial class PairRow : ObservableObject
 
     /// <summary>Das Paar wie geladen (null bei neuen): bei unverändertem Pfad bleibt seine Volume-Kennung.</summary>
     public FolderPair? Loaded { get; init; }
+
+    /// <summary>In diesem Editor per „Durchsuchen“ gewählt: dann zählt das Laufwerk, das jetzt dort steckt.</summary>
+    public bool SourcePicked { get; set; }
+
+    public bool TargetPicked { get; set; }
 }
 
 /// <summary>Ein Laufwerk zum Ankreuzen als Abbild-Quelle.</summary>
@@ -323,26 +328,29 @@ public sealed partial class JobEditorViewModel : ObservableObject
     [RelayCommand]
     private static void BrowseSource(PairRow? p)
     {
-        if (p != null && PickFolder(p.Source) is { } f) p.Source = f;
+        if (p != null && PickFolder(p.Source) is { } f) (p.Source, p.SourcePicked) = (f, true);
     }
 
     [RelayCommand]
     private static void BrowseTarget(PairRow? p)
     {
-        if (p != null && PickFolder(p.Target) is { } f) p.Target = f;
+        if (p != null && PickFolder(p.Target) is { } f) (p.Target, p.TargetPicked) = (f, true);
     }
 
     [RelayCommand]
     private void BrowseImageTarget()
     {
-        if (PickFolder(ImageTarget) is { } f) ImageTarget = f;
+        if (PickFolder(ImageTarget) is { } f) (ImageTarget, _imageTargetPicked) = (f, true);
     }
 
     [RelayCommand]
     private void PickTargetVolume(VolumeChoice? v)
     {
-        if (v != null) ImageTarget = Path.Combine(v.Root, "Gimbo Backup");
+        if (v != null) (ImageTarget, _imageTargetPicked) = (Path.Combine(v.Root, "Gimbo Backup"), true);
     }
+
+    // Ziel des Abbilds in diesem Editor ausdrücklich gewählt (Durchsuchen oder Laufwerk): dann zählt das jetzt gesteckte Laufwerk
+    private bool _imageTargetPicked;
 
     private static string? PickFolder(string current)
     {
@@ -686,7 +694,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                 : ImageSources.Where(s => s.IsChecked).Select(s => new ImageSource { Kind = ImageSourceKind.Volume, Id = s.Volume.Id, Label = s.Volume.Display }).ToList();
             string oldTarget = i.Target;
             i.Target = Full(ImageTarget);
-            i.TargetVolumeId = RunOverlap.KeepVolumeId(oldTarget, i.TargetVolumeId, i.Target, VolumeIdFor(i.Target));
+            i.TargetVolumeId = RunOverlap.KeepVolumeId(oldTarget, i.TargetVolumeId, i.Target, VolumeIdFor(i.Target), _imageTargetPicked);
             i.Compression = Math.Clamp(CompressionIndex, 0, 2);
             i.Encrypt = Encrypt;
             if (!Encrypt) i.ProtectedPassword = null;
@@ -711,8 +719,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
                 return new FolderPair
                 {
                     Source = source, Target = target,
-                    TargetVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Target, p.Loaded?.TargetVolumeId, target, VolumeIdFor(target)),
-                    SourceVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Source, p.Loaded?.SourceVolumeId, source, VolumeIdFor(source)),
+                    TargetVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Target, p.Loaded?.TargetVolumeId, target, VolumeIdFor(target), p.TargetPicked),
+                    SourceVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Source, p.Loaded?.SourceVolumeId, source, VolumeIdFor(source), p.SourcePicked),
                 };
             }).ToList();
             s.Mode = (SyncMode)Math.Clamp(ModeIndex, 0, 2);

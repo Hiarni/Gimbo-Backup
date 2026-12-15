@@ -89,8 +89,8 @@ public sealed class SyncEngine
     private static string DriveNotConnected(string path, bool isSource)
     {
         string what = isSource ? L.T("der Quelle", "of the source") : L.T("des Ziels", "of the target");
-        return L.T($"Laufwerk {what} nicht angeschlossen: {path} – unter diesem Buchstaben ist ein anderes oder kein Laufwerk. Ist es doch das richtige, die Aufgabe einmal öffnen und speichern.",
-                   $"Drive {what} not connected: {path} – this letter belongs to a different drive or none. If it is the right drive, open and save the job once.");
+        return L.T($"Laufwerk {what} nicht angeschlossen: {path} – unter diesem Buchstaben ist ein anderes oder kein Laufwerk. Ist es doch das richtige, den Ordner in der Aufgabe über „Durchsuchen“ neu wählen und speichern.",
+                   $"Drive {what} not connected: {path} – this letter belongs to a different drive or none. If it is the right drive, choose the folder again via “Browse” in the task and save.");
     }
 
     /// <summary>Alle Paare einer Aufgabe scannen und vergleichen (ändert nichts).</summary>
@@ -120,7 +120,7 @@ public sealed class SyncEngine
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException)
         {
-            return Invalid(pairIndex, s.Mode, pair.Source, pair.Target, L.T($"Ungültiger Ordner: {ex.Message}", $"Invalid folder: {ex.Message}"));
+            return Invalid(pairIndex, s.Mode, pair.Source, pair.Target, L.T("Ungültiger Ordner: ", "Invalid folder: ") + Problems.Explain(ex));
         }
 
         // gemerktes Laufwerk (USB) nicht da, Buchstabe gehört einem anderen: Fehler, nie das falsche Laufwerk abgleichen

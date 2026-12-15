@@ -259,12 +259,13 @@ public sealed partial class MainViewModel
         {
             Debug.WriteLine(ex);
             Raise(new Notice(NoticeKind.Warning, L.T("Bericht nicht gespeichert", "Report not saved"),
-                L.T($"Der Bericht konnte nicht in {ReportFolderDisplay} gespeichert werden: {ex.Message}", $"The report could not be saved to {ReportFolderDisplay}: {ex.Message}")));
+                L.T($"Der Bericht konnte nicht in {ReportFolderDisplay} gespeichert werden: {Problems.Explain(ex)}", $"The report could not be saved to {ReportFolderDisplay}: {Problems.Explain(ex)}")));
             return null;
         }
     }
 
     private DateTime _reportsPruned;
+    private bool _reportPruneWarned;
 
     /// <summary>Alte Berichte löschen (höchstens einmal am Tag, außer beim Ändern der Einstellung).</summary>
     private void PruneReports(bool force)
@@ -277,8 +278,16 @@ public sealed partial class MainViewModel
         {
             try
             {
-                if (ReportFiles.Prune(folder, days, DateTime.Now) > 0)
-                    App.Current?.Dispatcher.BeginInvoke(LoadReports);
+                int n = ReportFiles.Prune(folder, days, DateTime.Now);
+                if (n > 0) App.Current?.Dispatcher.BeginInvoke(LoadReports);
+                // einmal je Sitzung melden, sonst wüchse der Ordner unbemerkt
+                else if (n < 0 && !_reportPruneWarned)
+                {
+                    _reportPruneWarned = true;
+                    App.Current?.Dispatcher.BeginInvoke(() => Raise(new Notice(NoticeKind.Warning, L.T("Alte Berichte bleiben", "Old reports are kept"),
+                        L.T($"Der wirkliche Ort von {folder} ließ sich nicht bestimmen (manche NAS), darum löscht Gimbo Backup dort keine alten Berichte. Bitte bei Bedarf selbst aufräumen oder einen anderen Berichtsordner wählen.",
+                            $"The real location of {folder} could not be determined (some NAS), so Gimbo Backup does not delete old reports there. Please clean up yourself if needed or choose another report folder."))));
+                }
             }
             catch (Exception ex) { Debug.WriteLine(ex); }
         });
@@ -372,15 +381,11 @@ public sealed partial class MainViewModel
                 : L.T("Der Bericht zu diesem Lauf ist nicht mehr da (gelöscht oder verschoben).", "The report for this run is gone (deleted or moved)."));
             return;
         }
-        // geöffnet wird mit Adminrechten: nur aus dem Berichtsordner (wie aus einer Benachrichtigung), nicht von einem Ort im Verlauf,
-        // den ein anderes Programm umlenken kann (etwa Berichte älterer Versionen unter %APPDATA%)
-        if (!ReportFiles.IsInFolder(ReportFolder, f))
-        {
-            Dialog.Info(L.T($"Der Bericht liegt nicht im Berichtsordner und wird darum hier nicht geöffnet: {f}",
-                            $"The report is not in the report folder and is therefore not opened here: {f}"));
-            return;
-        }
-        ShowReport(f);
+        // Das Fenster der App läuft mit Adminrechten: darin nur Berichte aus dem Berichtsordner. Andere (etwa älterer Versionen
+        // unter %APPDATA%, die ein anderes Programm umlenken kann) öffnet der Explorer im Browser ohne Adminrechte.
+        if (ReportFiles.IsInFolder(ReportFolder, f)) ShowReport(f);
+        else if (f.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && File.Exists(f)) OpenPath(f);
+        else Dialog.Info(L.T("Der Bericht zu diesem Lauf ist nicht mehr da (gelöscht oder verschoben).", "The report for this run is gone (deleted or moved)."));
     }
 
     private static void OpenPath(string path)

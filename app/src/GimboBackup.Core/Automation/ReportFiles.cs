@@ -99,12 +99,15 @@ public static partial class ReportFiles
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Eigene Berichte (mit Meta-Angabe) älter als <paramref name="days"/> Tage löschen; fremde Dateien bleiben.</summary>
+    /// <summary>
+    /// Eigene Berichte (mit Meta-Angabe) älter als <paramref name="days"/> Tage löschen; fremde Dateien bleiben. -1: der wirkliche
+    /// Ort des Ordners ließ sich nicht bestimmen (manche NAS), es wird nichts gelöscht.
+    /// </summary>
     public static int Prune(string folder, int days, DateTime now)
     {
-        if (days <= 0) return 0;
+        if (days <= 0 || !Directory.Exists(folder)) return 0;
         // wirklicher Ort vor dem Lesen: tauscht jemand den Ordner danach gegen eine Verknüpfung, liegen die Dateien woanders und bleiben
-        if (Util.RedirectionGuard.FinalDirectory(folder) is not { } real) return 0;
+        if (Util.RedirectionGuard.FinalDirectory(folder) is not { } real) return -1;
         int n = 0;
         foreach (var r in List(folder))
             if (r.Kind != ReportKind.Unknown && r.Created < now.AddDays(-days) && DeleteInside(real, r.Path)) n++;

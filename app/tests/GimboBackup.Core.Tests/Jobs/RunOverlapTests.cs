@@ -116,18 +116,20 @@ public class RunOverlapTests
     }
 
     [Fact]
-    public void KeepVolumeId_KeepsTheStoredDriveOnlyWhileItIsAbsent()
+    public void KeepVolumeId_KeepsTheStoredDriveUnlessTheFolderWasPickedAgain()
     {
         const string stick = @"\\?\Volume{1}\", other = @"\\?\Volume{2}\";
-        // Stick abgesteckt (aktuell keine Kennung): gemerkte bleibt
-        Assert.Equal(stick, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"e:\backup\", null));
-        // gleicher Pfad, jetzt ein anderes Laufwerk (neu formatiert, neuer PC): neu binden
-        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"E:\Backup", other));
+        // gleicher Pfad, ein anderer Stick steckt: gemerkte bleibt (nur die Uhrzeit geändert)
+        Assert.Equal(stick, RunOverlap.KeepVolumeId(@"E:\Fotos", stick, @"e:\fotos\", other, repicked: false));
+        // gleicher Pfad, per Durchsuchen neu gewählt: das jetzt gesteckte Laufwerk
+        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Fotos", stick, @"E:\Fotos", other, repicked: true));
+        // gleicher Pfad, Stick abgesteckt: gemerkte bleibt
+        Assert.Equal(stick, RunOverlap.KeepVolumeId(@"E:\Fotos", stick, @"E:\Fotos", null, repicked: false));
         // neuer Pfad oder bisher keine Kennung: die aktuelle
-        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"F:\Backup", other));
-        Assert.Null(RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"F:\Backup", null));
-        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Backup", null, @"E:\Backup", other));
-        Assert.Equal(other, RunOverlap.KeepVolumeId(null, null, @"E:\Backup", other));
+        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Fotos", stick, @"F:\Fotos", other, repicked: false));
+        Assert.Null(RunOverlap.KeepVolumeId(@"E:\Fotos", stick, @"F:\Fotos", null, repicked: false));
+        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Fotos", null, @"E:\Fotos", other, repicked: false));
+        Assert.Equal(other, RunOverlap.KeepVolumeId(null, null, @"E:\Fotos", other, repicked: false));
     }
 
     [Fact]

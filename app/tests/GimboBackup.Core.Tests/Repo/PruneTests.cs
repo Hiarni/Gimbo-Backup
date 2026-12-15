@@ -299,4 +299,61 @@ public class PruneTests
             Assert.True(File.Exists(RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(l.Pack).Name)));
         }
     }
+
+    [Fact]
+    public async Task DuplicateSurvivesWhenTheMainPackFileIsMissing()
+    {
+        using var tmp = new TempDir();
+        var blocks = Enumerable.Range(0, 3).Select(i => Kit.RandomBytes(64 * 1024, 70 + i)).ToList();
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var id = await Kit.BackupAsync(repo, blocks, parallel: 1);
+
+        // Packs der Datenblöcke als Doppel kopieren (eigene Indexdatei, sortiert hinter die alte: das Original bleibt maßgeblich)
+        var dataPacks = blocks.Select(b => repo.Index.TryGet(repo.Codec.Hash(b), out var l) ? repo.Index.GetPack(l.Pack).Name : "").Distinct().ToList();
+        var listPack = repo.Index.TryGet(repo.LoadSnapshot(id).Disks[0].Partitions[0].BlockList[0].Id, out var ll) ? repo.Index.GetPack(ll.Pack).Name : "";
+        Assert.DoesNotContain(listPack, dataPacks);
+        var copies = new List<IndexPack>();
+        foreach (var f in Kit.IndexFiles(tmp.Path))
+            foreach (var p in IndexFile.Parse(File.ReadAllBytes(f), repo.Keys).Where(p => dataPacks.Contains(p.Name)))
+            {
+                var copy = p with { Name = "ee" + p.Name[2..] };
+                Directory.CreateDirectory(Path.GetDirectoryName(RepoFormat.PackPath(tmp.Path, copy.Name))!);
+                File.Copy(RepoFormat.PackPath(tmp.Path, p.Name), RepoFormat.PackPath(tmp.Path, copy.Name));
+                copies.Add(copy);
+            }
+        File.WriteAllBytes(RepoFormat.IndexPath(tmp.Path, new string('f', 32)), IndexFile.Build(copies, repo.Keys));
+        // Originale weg (Virenscanner): das Aufräumen darf die Doppel nicht als tot löschen
+        foreach (var n in dataPacks) File.Delete(RepoFormat.PackPath(tmp.Path, n));
+
+        await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+        foreach (var c in copies) Assert.True(File.Exists(RepoFormat.PackPath(tmp.Path, c.Name)), c.Name);
+        await Kit.AssertRestoresAsync(repo, id, blocks);
+        using var fresh = Kit.Open(tmp.Path);
+        await Kit.AssertRestoresAsync(fresh, id, blocks);
+    }
+
+    [Fact]
+    public async Task PackRejectedByTheRebuildSurvivesTheSamePrune()
+    {
+        using var tmp = new TempDir();
+        var blocks = Enumerable.Range(0, 3).Select(i => Kit.RandomBytes(64 * 1024, 80 + i)).ToList();
+        string bad;
+        using (var repo = Kit.Create(tmp.Path, packSize: 64 * 1024))
+        {
+            await Kit.BackupAsync(repo, blocks, parallel: 1);
+            // ein Pack mit nur einem Datenblock, dessen Inhalt falsch ist: der Neuaufbau verwirft es ganz
+            Assert.True(repo.Index.TryGet(repo.Codec.Hash(blocks[1]), out var l));
+            bad = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(l.Pack).Name);
+            var bytes = File.ReadAllBytes(bad);
+            bytes[l.Offset + RepoFormat.EntryHeaderSize + 100] ^= 0x5A;
+            File.WriteAllBytes(bad, bytes);
+        }
+        foreach (var f in Kit.IndexFiles(tmp.Path)) File.Delete(f);
+
+        using var again = Kit.Open(tmp.Path);
+        var res = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.NotNull(res.IndexRebuild);
+        Assert.Equal(0, res.OrphanPacksDeleted);
+        Assert.True(File.Exists(bad));
+    }
 }
