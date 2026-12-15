@@ -363,21 +363,31 @@ public class PruneTests
         Assert.Equal(0, res.OrphanPacksDeleted);
         Assert.True(File.Exists(bad));
 
-        // Ein jüngeres Pack ohne Index (abgebrochene Sicherung) hat der Neuaufbau nie gesehen → darf trotzdem weg
+        // Ein mehr als einen Tag jüngeres Pack ohne Index (abgebrochene Sicherung) hat der Neuaufbau nie gesehen → darf trotzdem
+        // weg; eines innerhalb des Spielraums (NAS-Uhr vor, Sommerzeit auf FAT32) könnte das verworfene sein → bleibt
+        var now = DateTime.UtcNow;
+        File.WriteAllText(Path.Combine(tmp.Path, RepoFormat.RebuildStateFile), now.AddDays(-2).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        File.SetLastWriteTimeUtc(bad, now.AddDays(-3));
         string name = Path.GetFileNameWithoutExtension(bad);
-        string late = RepoFormat.PackPath(tmp.Path, (name[0] == 'd' ? "e" : "d") + name[1..]);
-        Directory.CreateDirectory(Path.GetDirectoryName(late)!);
-        File.Copy(bad, late);
-        File.SetLastWriteTimeUtc(late, DateTime.UtcNow);
+        string Copy(string first, DateTime time)
+        {
+            string p = RepoFormat.PackPath(tmp.Path, first + name[1..]);
+            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            File.Copy(bad, p);
+            File.SetLastWriteTimeUtc(p, time);
+            return p;
+        }
+        string near = Copy(name[0] == 'd' ? "e" : "d", now.AddDays(-1.5)), late = Copy(name[0] == 'f' ? "e" : "f", now.AddDays(-0.5));
         res = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
         Assert.Equal(1, res.OrphanPacksDeleted);
         Assert.False(File.Exists(late));
+        Assert.True(File.Exists(near));
         Assert.True(File.Exists(bad));
 
         // Wird der Block nicht mehr gebraucht, gilt er nicht mehr als verloren, und das Pack darf weg
         await again.DeleteSnapshotsAsync([id]);
         res = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
-        Assert.Equal(1, res.OrphanPacksDeleted);
-        Assert.False(File.Exists(bad));
+        Assert.Equal(2, res.OrphanPacksDeleted);
+        Assert.False(File.Exists(bad) || File.Exists(near));
     }
 }

@@ -145,9 +145,12 @@ public class ScheduleMathTests
         Assert.Equal(before, ScheduleMath.DriveTarget(job)); // nur bearbeitet: kein Lauf nach jedem Speichern
         job.Sync.Pairs[0].Target = @"F:\Sicherung";
         Assert.NotEqual(before, ScheduleMath.DriveTarget(job));
-        (p, run) = ScheduleMath.DriveConnectedStep(false, wasPresent: false, present: true, canRun: false);
+        (p, run) = ScheduleMath.DriveConnectedStep(false, ScheduleMath.StillPresent(true, before, ScheduleMath.DriveTarget(job)), present: true, canRun: false);
         Assert.True(p);
         Assert.False(run);
+        // gleiches Ziel, steckt weiter: kein neuer Lauf
+        (p, run) = ScheduleMath.DriveConnectedStep(false, ScheduleMath.StillPresent(true, before, before), present: true, canRun: true);
+        Assert.False(p || run);
         // Ein ganzes Abbild hängt am Abbildziel
         var image = new BackupJob { Kind = JobKind.Image, Image = new() { Target = @"G:\Abbilder", TargetVolumeId = @"\\?\Volume{1}\" } };
         Assert.Equal((@"G:\Abbilder", @"\\?\Volume{1}\"), ScheduleMath.DriveTarget(image));

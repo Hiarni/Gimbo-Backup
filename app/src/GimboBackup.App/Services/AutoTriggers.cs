@@ -22,7 +22,7 @@ public sealed class AutoTriggers : IDisposable
     private readonly Dictionary<Guid, bool> _targetPresent = new();
     private readonly Dictionary<Guid, (string, string?)> _targetOf = new();
 
-    /// <summary>Netzfreigaben („\\server\freigabe“) und ob sie beim letzten Takt erreichbar waren.</summary>
+    /// <summary>Netzfreigaben („\\server\freigabe“, Netzlaufwerke) und ob sie bei der letzten fertigen Prüfung erreichbar waren.</summary>
     private static readonly ConcurrentDictionary<string, bool> _shares = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>„Ziel angeschlossen“: Ziel steckt, Lauf steht noch aus (siehe <see cref="ScheduleMath.DriveConnectedStep"/>).</summary>
@@ -45,12 +45,11 @@ public sealed class AutoTriggers : IDisposable
     public void Reset(BackupJob job)
     {
         if (_watches.Remove(job.Id, out var old)) old.Dispose();
-        // beim Start (vorher unbekannt) gilt ein steckendes Ziel als gerade angeschlossen; der Takt startet den Lauf. Ebenso ein
-        // auf ein anderes, schon steckendes Laufwerk geändertes Ziel (es käme sonst erst nach Abziehen und Anstecken dran).
+        // beim Start (vorher unbekannt) gilt ein steckendes Ziel als gerade angeschlossen; der Takt startet den Lauf
         var target = ScheduleMath.DriveTarget(job);
-        bool moved = _targetOf.TryGetValue(job.Id, out var before) && before != target;
+        bool wasPresent = _targetOf.TryGetValue(job.Id, out var before) && ScheduleMath.StillPresent(_targetPresent.GetValueOrDefault(job.Id), before, target);
         _targetOf[job.Id] = target;
-        DriveDue(job.Id, !moved && _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), canRun: false);
+        DriveDue(job.Id, wasPresent, TargetPresent(job), canRun: false);
         if (job.Enabled && job.Kind == JobKind.Sync && job.Schedule.Kind == TriggerKind.RealTime)
             _watches[job.Id] = new Watch(this, job);
     }
@@ -76,6 +75,12 @@ public sealed class AutoTriggers : IDisposable
     // während einer Wiederherstellung startet RunJobAsync nichts; der Merker muss bis danach stehen bleiben
     private bool CanDriveRun(JobViewModel j) => j.Job.Enabled && !j.IsBusy && !_vm.RestoreWriting && j.Job.Schedule.Kind == TriggerKind.DriveConnected
         && ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun);
+
+    private async Task RunDriveAsync(JobViewModel j)
+    {
+        // Wiederherstellung begann, während der Lauf in der Schlange wartete: Merker wieder setzen, sonst erst beim nächsten Anstecken
+        if (await _vm.RunJobAsync(j, "drive") == null && _vm.RestoreWriting && _targetOf.ContainsKey(j.Id)) _drivePending.Add(j.Id);
+    }
 
     private JobViewModel? Find(Guid id) => _vm.Jobs.FirstOrDefault(j => j.Id == id);
 
@@ -117,7 +122,7 @@ public sealed class AutoTriggers : IDisposable
             {
                 // neu prüfen: ein BitLocker-Stick ist beim Anstecken noch gesperrt, sein Entsperren meldet Windows nicht als
                 // Laufwerksänderung. Dazu nachholen, was Mindestabstand oder laufende Aufgabe beim Anschließen verhinderten
-                if (DriveDue(job.Id, _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), CanDriveRun(j))) _ = _vm.RunJobAsync(j, "drive");
+                if (DriveDue(job.Id, _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), CanDriveRun(j))) _ = RunDriveAsync(j);
             }
         }
     }
@@ -129,7 +134,7 @@ public sealed class AutoTriggers : IDisposable
         {
             // Echtzeit: steckt ein Laufwerk jetzt unter einem anderen Buchstaben, dort neu beobachten (dann einmal alles vergleichen)
             if (_watches.TryGetValue(j.Id, out var w)) _ = ResetIfMovedAsync(j.Job, w);
-            if (DriveDue(j.Id, _targetPresent.GetValueOrDefault(j.Id), TargetPresent(j.Job), CanDriveRun(j))) _ = _vm.RunJobAsync(j, "drive");
+            if (DriveDue(j.Id, _targetPresent.GetValueOrDefault(j.Id), TargetPresent(j.Job), CanDriveRun(j))) _ = RunDriveAsync(j);
         }
     }
 
@@ -161,11 +166,18 @@ public sealed class AutoTriggers : IDisposable
         }
     }
 
-    private static bool IsShare(string root) => root.StartsWith(@"\\", StringComparison.Ordinal) && !root.StartsWith(@"\\?\", StringComparison.Ordinal);
+    /// <summary>Netzfreigabe „\\server\freigabe“ oder verbundenes Netzlaufwerk („Z:\“, sein Ordner hinge wie die Freigabe).</summary>
+    private static bool IsShare(string root) => root.StartsWith(@"\\", StringComparison.Ordinal)
+        ? !root.StartsWith(@"\\?\", StringComparison.Ordinal)
+        : root.Length == 3 && root[1] == ':' && new DriveInfo(root).DriveType == DriveType.Network;
+
+    /// <summary>Laufende Prüfung je Netzfreigabe (nur im Oberflächen-Thread): ein hängendes NAS bindet so höchstens einen Thread.</summary>
+    private readonly Dictionary<string, Task> _checking = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Netzfreigaben der Aufgaben mit Echtzeit oder „Ziel angeschlossen“ prüfen. Nicht im Oberflächen-Thread und höchstens 2 s:
-    /// ein ausgeschaltetes NAS hielte die Oberfläche sonst bei jedem Takt an.
+    /// Netzfreigaben der Aufgaben mit Echtzeit oder „Ziel angeschlossen“ prüfen. Nicht im Oberflächen-Thread und höchstens 2 s
+    /// warten: ein ausgeschaltetes NAS hielte die Oberfläche sonst bei jedem Takt an. Dauert es länger (WLAN, Platten laufen an),
+    /// gilt bis zum Ergebnis der alte Zustand; als „weg“ zählte es sonst beim nächsten Erfolg als neu angeschlossen.
     /// </summary>
     private async Task RefreshSharesAsync()
     {
@@ -184,9 +196,13 @@ public sealed class AutoTriggers : IDisposable
                 {
                 }
         }
-        var list = roots.ToList();
-        var found = await Task.WhenAll(list.Select(r => ExistsAsync(r)));
-        for (int i = 0; i < list.Count; i++) _shares[list[i]] = found[i];
+        var checks = new List<Task>();
+        foreach (var r in roots)
+        {
+            if (!_checking.TryGetValue(r, out var t) || t.IsCompleted) _checking[r] = t = Task.Run(() => _shares[r] = Directory.Exists(r));
+            checks.Add(t);
+        }
+        await Task.WhenAny(Task.WhenAll(checks), Task.Delay(TimeSpan.FromSeconds(2)));
     }
 
     /// <summary>Gibt es den Ordner? Nicht im Oberflächen-Thread geprüft und nach 2 s als fehlend gewertet (ausgeschaltetes NAS).</summary>

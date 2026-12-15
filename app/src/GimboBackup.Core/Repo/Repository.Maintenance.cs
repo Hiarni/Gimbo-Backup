@@ -770,7 +770,8 @@ public sealed partial class Repository
             try
             {
                 var t = File.GetLastWriteTimeUtc(f);
-                if (t <= cutoff && (keepUpTo == null || t > keepUpTo)) orphans.Add(f);
+                // ein Tag Spielraum: NAS-Uhr vor, FAT32 mit Ortszeit (Sommerzeit +1 h) ließe ein verworfenes Pack jünger aussehen
+                if (t <= cutoff && (keepUpTo == null || t - keepUpTo.Value > TimeSpan.FromDays(1))) orphans.Add(f);
             }
             catch (IOException)
             {

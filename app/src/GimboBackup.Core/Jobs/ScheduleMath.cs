@@ -158,6 +158,13 @@ public static class ScheduleMath
         return pending && canRun ? (false, true) : (pending, false);
     }
 
+    /// <summary>
+    /// Nach dem Bearbeiten: galt das Ziel schon als angeschlossen? Nur, wenn es dasselbe Ziel ist; ein auf ein anderes, schon
+    /// steckendes Laufwerk geändertes Ziel gilt als gerade angeschlossen (es käme sonst erst nach Abziehen und Anstecken dran).
+    /// </summary>
+    public static bool StillPresent(bool wasPresent, (string Path, string? VolumeId) before, (string Path, string? VolumeId) target) =>
+        wasPresent && before == target;
+
     /// <summary>Ziel, an dem „Ziel angeschlossen“ hängt: Abbildziel bzw. Ziel des ersten Paares, mit Volume-Kennung.</summary>
     public static (string Path, string? VolumeId) DriveTarget(BackupJob job) => job.Kind == JobKind.Image
         ? (job.Image.Target, job.Image.TargetVolumeId)
