@@ -14,7 +14,6 @@
     <c:ReadableConverter x:Key="Readable" />
     <c:PositiveVisibilityConverter x:Key="PosVis" />
     <l:PercentWidthConverter x:Key="VPercentWidth" />
-    <l:TextVisibilityConverter x:Key="VTextVis" />
 
     <Style TargetType="c:KpiCard">
         <Setter Property="Focusable" Value="False" />
@@ -74,7 +73,7 @@
                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                 Text="{TemplateBinding Detail}"
                                 TextWrapping="Wrap"
-                                Visibility="{Binding Detail, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource VTextVis}}" />
+                                Visibility="{Binding Detail, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
                             <Grid
                                 x:Name="ShareBar"
                                 Grid.Row="4"
@@ -98,41 +97,6 @@
         </Setter>
     </Style>
 
-    <Style TargetType="c:Chip">
-        <Setter Property="Focusable" Value="False" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Padding" Value="8,2,9,3" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="c:Chip">
-                    <Border
-                        Padding="{TemplateBinding Padding}"
-                        Background="{Binding Tone, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Tint}, ConverterParameter=0.16}"
-                        CornerRadius="10">
-                        <StackPanel Orientation="Horizontal">
-                            <ui:SymbolIcon
-                                x:Name="Icon"
-                                Margin="0,0,5,0"
-                                VerticalAlignment="Center"
-                                FontSize="13"
-                                Foreground="{Binding Tone, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Readable}, ConverterParameter=0.16}"
-                                Symbol="{TemplateBinding Symbol}" />
-                            <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{Binding Tone, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Readable}, ConverterParameter=0.16}" />
-                        </StackPanel>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="Symbol" Value="Empty">
-                            <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <!-- Legende neben einem Ringdiagramm (LegendRow: Farbe, Name, Wert, Anteil) -->
     <DataTemplate x:Key="LegendTemplate">
         <Grid Margin="0,4" Background="Transparent" ToolTip="{Binding Tooltip}">
@@ -149,12 +113,7 @@
         </Grid>
     </DataTemplate>
 
-    <!-- Leerzustand: großes Symbol im getönten Kreis, Überschrift, Erklärung -->
-    <Style x:Key="EmptyIcon" TargetType="Grid">
-        <Setter Property="Width" Value="64" />
-        <Setter Property="Height" Value="64" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-    </Style>
+    <!-- Leerzustand: Überschrift, Erklärung -->
     <Style x:Key="EmptyTitle" TargetType="TextBlock">
         <Setter Property="Margin" Value="0,14,0,4" />
         <Setter Property="HorizontalAlignment" Value="Center" />
@@ -178,12 +137,6 @@
         <Setter Property="Padding" Value="10,4,10,5" />
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-    </Style>
-    <Style x:Key="MetricCaption" TargetType="TextBlock">
-        <Setter Property="Margin" Value="0,0,6,0" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
     </Style>
     <Style x:Key="MetricValue" TargetType="TextBlock">
         <Setter Property="FontSize" Value="12" />
@@ -229,7 +182,7 @@
                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                 Text="{TemplateBinding Subtitle}"
                                 TextWrapping="Wrap"
-                                Visibility="{Binding Subtitle, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource VTextVis}}" />
+                                Visibility="{Binding Subtitle, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
                         </StackPanel>
                     </DockPanel>
                 </ControlTemplate>

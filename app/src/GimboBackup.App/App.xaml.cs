@@ -819,7 +819,10 @@ public partial class App
                 if (!Power.Hibernate()) WarnPower(L.T("Ruhezustand nicht möglich", "Hibernate not possible"), hibernate: true);
                 break;
             case AfterRunAction.Shutdown:
-                if (!Power.Shutdown()) WarnPower(L.T("Herunterfahren nicht möglich", "Shutdown not possible"), hibernate: false);
+                uint err = Power.Shutdown();
+                if (err != 0)
+                    WarnPower(L.T("Herunterfahren nicht möglich", "Shutdown not possible"), hibernate: false, err != Power.UsersLoggedOn ? null
+                        : L.T("Ein anderer Benutzer ist angemeldet, der PC wurde nicht heruntergefahren.", "Another user is signed in, the PC was not shut down."));
                 break;
         }
         // von der Aufgabenplanung gestartet, Fenster nie geöffnet: nach dem letzten Lauf beenden
@@ -833,18 +836,18 @@ public partial class App
         if (_vm is { ExclusiveWork: true }) return _vm.ExclusiveWorkText;
         var since = started == default ? TimeSpan.Zero : DateTime.Now - started;
         var need = TimeSpan.FromMinutes(Math.Clamp(since.TotalMinutes, 2, 10));
-        if (UserPresence.FullscreenApp(null) != null)
+        if (UserPresence.FullscreenApp() != null)
             return L.T("Ein Programm läuft im Vollbild.", "A program is running full screen.");
         if (UserPresence.IdleTime() < need)
             return L.T("Der PC wurde während des Laufs benutzt.", "The PC was in use during the run.");
         return null;
     }
 
-    private void WarnPower(string title, bool hibernate) =>
-        ShowNotice(new Notice(NoticeKind.Warning, title, hibernate
+    private void WarnPower(string title, bool hibernate, string? reason = null) =>
+        ShowNotice(new Notice(NoticeKind.Warning, title, reason ?? (hibernate
             ? L.T("Windows hat den Wunsch abgelehnt, z. B. weil der Ruhezustand abgeschaltet ist (powercfg /h on).",
                   "Windows refused the request, e.g. because hibernation is disabled (powercfg /h on).")
-            : L.T("Windows hat den Wunsch abgelehnt.", "Windows refused the request.")));
+            : L.T("Windows hat den Wunsch abgelehnt.", "Windows refused the request."))));
 
     // ================= Update =================
 

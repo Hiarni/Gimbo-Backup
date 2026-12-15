@@ -6,6 +6,21 @@ namespace GimboBackup.Core.Tests;
 public class SmokeTests
 {
     [Fact]
+    public void CommandLineRoundTripsToRunningInstance()
+    {
+        var cmd = Util.CommandLine.Parse(["--run", "A", "B", "--trigger", "schedule"]);
+        Assert.Null(cmd.Error);
+        Assert.Equal(["--run", "A", "B", "--trigger", "schedule"], Util.CommandLine.ForwardArgs(cmd));
+        var back = Util.CommandLine.Parse(Util.CommandLine.ForwardArgs(cmd));
+        Assert.Equal(Util.CliAction.Run, back.Action);
+        Assert.Equal(["A", "B"], back.Jobs);
+        Assert.Equal("schedule", back.Trigger);
+        // „--exit“ ist kein Aufgabenname
+        var bad = Util.CommandLine.Parse(["--run", "--exit"]);
+        Assert.Equal(Util.CliAction.Help, bad.Action);
+        Assert.NotNull(bad.Error);
+    }
+    [Fact]
     public void ChunkIdRoundTrip()
     {
         var id = new ChunkId(0x0123456789abcdef, 0xfedcba9876543210);

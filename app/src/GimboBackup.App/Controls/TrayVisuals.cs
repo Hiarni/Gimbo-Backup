@@ -235,12 +235,7 @@ internal static class TrayCard
             root.Children.Add(idle);
         }
 
-        if (s.OtherWork.Length > 0)
-        {
-            var o = TrayUi.Text(s.OtherWork, 12, "TextFillColorSecondaryBrush");
-            o.Margin = new Thickness(0, 10, 0, 0);
-            root.Children.Add(o);
-        }
+
 
         if (s.Update.Length > 0)
         {

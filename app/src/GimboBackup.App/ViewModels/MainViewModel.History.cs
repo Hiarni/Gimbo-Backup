@@ -91,19 +91,33 @@ public sealed partial class MainViewModel
     /// <summary>Kurzfassung über der Liste: Läufe, Erfolgsquote, übertragene Daten im gewählten Zeitraum.</summary>
     [ObservableProperty] private string _historySummary = "";
 
-    private void OnHistoryChanged() => LoadHistory();
+    private int _historyLoads;
 
-    public void LoadHistory()
+    /// <summary>
+    /// Nach jedem Lauf: Verlauf im Hintergrund lesen. Die ganze Liste nur bei offener Seite neu aufbauen (sonst beim Öffnen über
+    /// MainWindow.ShowPage), die letzten Läufe für Übersicht und Infobereich immer.
+    /// </summary>
+    private async void OnHistoryChanged()
     {
-        _allRuns = Demo && _demoHistory != null ? _demoHistory : RunHistory.Load();
-        if (Demo && _demoHistory == null)
+        if (Demo)
         {
-            _demoHistory = Services.Demo.History();
-            _allRuns = _demoHistory;
+            LoadHistory();
+            return;
         }
-        OnPropertyChanged(nameof(HistoryJobOptions));
+        int n = ++_historyLoads;
+        var runs = await Task.Run(RunHistory.Load);
+        if (n == _historyLoads) ShowHistory(runs, full: Page == "history"); // ein späterer Aufruf hat neuere Daten
+    }
+
+    public void LoadHistory() => ShowHistory(Demo ? _demoHistory ??= Services.Demo.History() : RunHistory.Load(), full: true);
+
+    private void ShowHistory(List<RunRecord> runs, bool full)
+    {
+        _allRuns = runs;
         RecentRuns.Clear();
         foreach (var r in _allRuns.Take(6)) RecentRuns.Add(new HistoryRow(r));
+        if (!full) return;
+        OnPropertyChanged(nameof(HistoryJobOptions));
         FilterHistory();
     }
 
@@ -124,11 +138,12 @@ public sealed partial class MainViewModel
         LoadHistory();
     }
 
-    private void AddHistory(RunRecord r)
+    /// <summary>Im Hintergrund eintragen (die Datei hat bis zu 2000 Einträge); der Lauf gilt erst danach als beendet.</summary>
+    private async Task AddHistoryAsync(RunRecord r)
     {
         if (!Demo)
         {
-            RunHistory.Add(r);
+            await Task.Run(() => RunHistory.Add(r));
             return;
         }
         (_demoHistory ??= Services.Demo.History()).Insert(0, r);

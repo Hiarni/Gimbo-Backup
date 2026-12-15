@@ -57,14 +57,7 @@ public sealed class NotConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => !(value is bool b && b);
 }
 
-/// <summary>Text vorhanden → sichtbar (für die übernommenen Ui-Vorlagen).</summary>
-public sealed class TextVisibilityConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
-        value is string s && s.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
-}
 
 /// <summary>Prozent (0–100) mal Breite des Elternelements.</summary>
 public sealed class PercentWidthConverter : IMultiValueConverter
@@ -79,17 +72,7 @@ public sealed class PercentWidthConverter : IMultiValueConverter
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
-/// <summary>Anteil 0…1 mal Breite des Elternelements (Balken).</summary>
-public sealed class FractionWidthConverter : IMultiValueConverter
-{
-    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
-    {
-        if (values.Length < 2 || values[0] is not double f || values[1] is not double w) return 0.0;
-        return Math.Max(0, Math.Min(1, double.IsNaN(f) ? 0 : f)) * w;
-    }
 
-    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
-}
 
 /// <summary>Auswahlknöpfe an eine Zahl binden (z. B. Kästchengröße 7, 10, 15).</summary>
 public sealed class EqualsConverter : IValueConverter
@@ -109,31 +92,5 @@ public sealed class EqualsConverter : IValueConverter
         if (targetType == typeof(int) && int.TryParse(p, out int i)) return i;
         if (targetType.IsEnum) return Enum.Parse(targetType, p);
         return p;
-    }
-}
-
-/// <summary>Sichtbar, wenn eine Aufzählung leer ist (Hinweis über einer leeren, gefilterten Liste).</summary>
-public static class EmptyConverters
-{
-    public static readonly IValueConverter EmptyVisible = new Fn(v => v is System.Collections.IEnumerable e && !e.GetEnumerator().MoveNext() ? Visibility.Visible : Visibility.Collapsed);
-
-    private sealed class Fn(Func<object?, object> f) : IValueConverter
-    {
-        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => f(value);
-
-        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
-    }
-}
-
-/// <summary>Wahr bei 0 (z. B. Fortschritt noch unbekannt: Balken läuft unbestimmt).</summary>
-public static class ZeroConverters
-{
-    public static readonly IValueConverter IsZero = new Fn(v => v switch { double d => d <= 0, int i => i == 0, _ => true });
-
-    private sealed class Fn(Func<object?, object> f) : IValueConverter
-    {
-        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => f(value);
-
-        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
     }
 }

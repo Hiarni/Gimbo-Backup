@@ -19,7 +19,6 @@ public sealed class TrayIcon : IDisposable
     private const int AwayMs = 6000;
 
     private readonly ITrayHost _host;
-    private readonly Notifier _notices;
     private System.Drawing.Icon _iconImage;
     private int _iconPx;
     private readonly DispatcherTimer _iconCheck;
@@ -41,10 +40,9 @@ public sealed class TrayIcon : IDisposable
     public TrayIcon(ITrayHost host, Notifier notices)
     {
         _host = host;
-        _notices = notices;
         _iconPx = Forms.SystemInformation.SmallIconSize.Width;
         _iconImage = LoadIcon(_iconPx);
-        _shell = new ShellIcon(_iconImage.Handle, App.Title, text => LogSink?.Invoke(text));
+        _shell = new ShellIcon(_iconImage.Handle, App.Title, Log);
         _shell.Message += OnMessage;
         _shell.AddedChanged += _ => RaiseAvailable();
         // Skalierung geändert (ohne Abmelden): Symbol in passender Größe neu laden, sonst bleibt es unscharf.
@@ -60,7 +58,7 @@ public sealed class TrayIcon : IDisposable
         _watch.Tick += (_, _) => Watch();
         _tip = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _tip.Tick += (_, _) => UpdateTip();
-        _notices.Anchor = () => _visible ? _shell.Bounds() : null;
+        notices.Anchor = () => _visible ? _shell.Bounds() : null;
     }
 
     /// <summary>Ob das Symbol nach Wunsch des Nutzers sichtbar ist. Ob es wirklich da ist: <see cref="Available"/>.</summary>
@@ -95,8 +93,7 @@ public sealed class TrayIcon : IDisposable
         AvailableChanged?.Invoke(now);
     }
 
-    /// <summary>Lage des Symbols in Bildschirmpixeln (für Hinweisfenster), null wenn nicht sichtbar.</summary>
-    public TrayNative.Rect? Bounds() => _visible ? _shell.Bounds() : null;
+
 
     private static System.Drawing.Icon LoadIcon(int px)
     {
@@ -113,7 +110,7 @@ public sealed class TrayIcon : IDisposable
         if (px <= 0 || px == _iconPx) return;
         System.Drawing.Icon fresh;
         try { fresh = LoadIcon(px); }
-        catch (Exception ex) { LogSink?.Invoke("Symbol im Infobereich: " + ex.Message); return; }
+        catch (Exception ex) { Log("Symbol im Infobereich: " + ex.Message); return; }
         var old = _iconImage;
         _iconImage = fresh;
         _iconPx = px;
@@ -196,7 +193,7 @@ public sealed class TrayIcon : IDisposable
         }
         catch (Exception ex)
         {
-            LogSink?.Invoke("Karte am Infobereich: " + ex.Message);
+            Log("Karte am Infobereich: " + ex.Message);
             HideCard();
         }
     }
@@ -277,20 +274,8 @@ public sealed class TrayIcon : IDisposable
         }
     }
 
-    /// <summary>Hinweis wie bisher (Titel, Text, Warnung); erscheint als Windows-Benachrichtigung.</summary>
-    public void Notify(string title, string text, bool warning = false) => Notify(Notice.From(title, text, warning));
-
-    public void Notify(Notice notice)
-    {
-        if (_disposed) return;
-        _notices.Show(Enrich?.Invoke(notice) ?? notice);
-    }
-
-    /// <summary>Protokoll für Fehler von Karte und Menü (das Programm setzt AppState.WriteLog).</summary>
-    public Action<string>? LogSink { get; set; }
-
-    /// <summary>Ergänzt Hinweise um Programmwissen (z. B. ob „Jetzt aktualisieren“ geht).</summary>
-    public Func<Notice, Notice>? Enrich { get; set; }
+    /// <summary>Fehler von Symbol, Karte und Menü: nur für den Debugger (sie sind nicht kritisch, eine Protokolldatei gibt es nicht).</summary>
+    private static void Log(string text) => System.Diagnostics.Debug.WriteLine(text);
 
     public void Dispose()
     {

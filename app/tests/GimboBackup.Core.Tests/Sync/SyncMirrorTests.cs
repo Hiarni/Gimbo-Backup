@@ -706,9 +706,11 @@ public class SyncMirrorTests : SyncTestBase
     [Fact]
     public async Task Mirror_NeverDeletesGimboStoreInTarget()
     {
-        // Spiegeln nach E:\, dort liegt der Abbild-Speicher eines anderen PCs: er bleibt, alles andere wird gespiegelt
+        // Spiegeln nach E:\, dort liegt der Abbild-Speicher eines anderen PCs: er bleibt, alles andere wird gespiegelt.
+        // Der eigene Speicher liegt auch in der Quelle: er wird normal gespiegelt (alte Blöcke verschwinden).
         Write(Src, "a.txt", "A");
         Write(Src, "Gimbo Backup\\eigen\\gimbo-repo.json", "neu", T0.AddHours(1));
+        Write(Src, "Gimbo Backup\\PC-B\\notiz.txt", "notiz");
         Write(Dst, "Gimbo Backup\\PC-B\\gimbo-repo.json", "{}");
         Write(Dst, "Gimbo Backup\\PC-B\\packs\\00\\x.pack", "pack");
         Write(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json", "alt");
@@ -716,9 +718,24 @@ public class SyncMirrorTests : SyncTestBase
         Write(Dst, "weg.txt", "weg");
         var r = await RunAsync(Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0));
         Assert.NotEqual(RunOutcome.Failed, r.Outcome);
-        Assert.Equal(["a.txt", "Gimbo Backup\\eigen\\alt.pack", "Gimbo Backup\\eigen\\gimbo-repo.json", "Gimbo Backup\\PC-B\\gimbo-repo.json",
+        Assert.Equal(["a.txt", "Gimbo Backup\\eigen\\gimbo-repo.json", "Gimbo Backup\\PC-B\\gimbo-repo.json", "Gimbo Backup\\PC-B\\notiz.txt",
             "Gimbo Backup\\PC-B\\packs\\00\\x.pack"], Files(Dst));
-        Assert.Equal("neu", Read(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json")); // hineinkopieren bleibt erlaubt
+        Assert.Equal("neu", Read(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json"));
+        Assert.Equal("notiz", Read(Dst, "Gimbo Backup\\PC-B\\notiz.txt")); // in den fremden Speicher hineinkopieren bleibt erlaubt
         Assert.Contains(Log.Lines, l => l.Text.Contains(Util.L.T("Gimbo-Speicher im Ziel", "Gimbo store in the target")));
+    }
+
+    [Fact]
+    public async Task Mirror_OwnStoreToSecondCopy_DeletesInside()
+    {
+        // E:\Speicher → F:\Speicher als zweite Kopie: sonst wüchse die Kopie mit jedem Aufräumen der Quelle weiter
+        Write(Src, "gimbo-repo.json", "neu", T0.AddHours(1));
+        Write(Src, "packs\\00\\neu.pack", "neu");
+        Write(Dst, "gimbo-repo.json", "alt");
+        Write(Dst, "packs\\00\\alt.pack", "alt");
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0));
+        Assert.NotEqual(RunOutcome.Failed, r.Outcome);
+        Assert.Equal(["gimbo-repo.json", "packs\\00\\neu.pack"], Files(Dst));
+        Assert.DoesNotContain(Log.Lines, l => l.Text.Contains(Util.L.T("Gimbo-Speicher im Ziel", "Gimbo store in the target")));
     }
 }

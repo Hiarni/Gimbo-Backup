@@ -75,6 +75,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] private bool _windowVisible;
 
+    /// <summary>Angezeigte Seite des Hauptfensters (overview, jobs, history, reports …); setzt MainWindow.ShowPage.</summary>
+    public string Page { get; set; } = "overview";
+
     // ---------------- Verbindungen zur App ----------------
 
     public event Action<string>? NavigateRequested;
@@ -181,10 +184,32 @@ public sealed partial class MainViewModel : ObservableObject
         Jobs.Remove(j);
         SaveJobs();
         Triggers?.Remove(j.Id);
-        if (!Demo) RunOnTasks(() => WindowsTasks.RemoveJob(j.Id));
+        if (!Demo)
+        {
+            RunOnTasks(() => WindowsTasks.RemoveJob(j.Id));
+            DeleteJobFiles(j.Id);
+        }
         if (SelectedJob == j) SelectedJob = Jobs.Count == 0 ? null : Jobs[Math.Clamp(i, 0, Jobs.Count - 1)];
         OnPropertyChanged(nameof(HasJobs));
         RefreshOverview();
+    }
+
+    /// <summary>Zwei-Wege-Stände („id-Paar.state“ samt .bak) und Protokollordner der gelöschten Aufgabe entfernen (blieben sonst für immer).</summary>
+    private void DeleteJobFiles(Guid id)
+    {
+        string logs = Path.Combine(RunLogFile.Folder, id.ToString("N")[..8]);
+        // der Protokollordner heißt nur nach den ersten 8 Zeichen: teilt eine andere Aufgabe sie, bleibt er
+        bool shared = Jobs.Any(o => o.Id.ToString("N")[..8] == id.ToString("N")[..8]);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (Directory.Exists(GimboBackup.Core.Sync.SyncState.DefaultFolder))
+                    foreach (var f in Directory.EnumerateFiles(GimboBackup.Core.Sync.SyncState.DefaultFolder, $"{id:N}-*.state*")) File.Delete(f);
+                if (!shared && Directory.Exists(logs)) Directory.Delete(logs, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { System.Diagnostics.Debug.WriteLine(ex); }
+        });
     }
 
     public void ShowJob(JobViewModel j)
@@ -478,8 +503,7 @@ public sealed partial class MainViewModel : ObservableObject
             };
             if (journal != null && WantsReport(trigger, result.Outcome, journal, problems))
             {
-
-                string? file = SaveRunReport(current, record, journal);
+                string? file = await SaveRunReportAsync(current, record, journal);
                 if (file != null)
                 {
                     reportFile = file;
@@ -489,7 +513,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             try
             {
-                AddHistory(record);
+                await AddHistoryAsync(record);
             }
             catch
             {
@@ -593,10 +617,12 @@ public sealed partial class MainViewModel : ObservableObject
             RunOutcome.Failed => L.T($"{j.Name}: fehlgeschlagen", $"{j.Name}: failed"),
             _ => L.T($"{j.Name}: abgebrochen", $"{j.Name}: cancelled"),
         };
-        string text = $"{r.Summary} · {Fmt.Duration(DateTime.Now - start)}" + (problems.Count > 0 ? "\n" + problems[0] : "");
+        string summary = $"{r.Summary} · {Fmt.Duration(DateTime.Now - start)}";
+        string text = summary + (problems.Count > 0 ? "\n" + problems[0] : "");
         if (!quiet) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target, Report = reportFile ?? "" });
+        // ans Handy nur die Kurzfassung: die erste Meldung enthält meist einen vollständigen Pfad
         if (!Demo && Settings.PushUrl.Length > 0 && (problem || !Settings.NotifyOnlyProblems) && j.Trigger != "realtime")
-            _ = Push.SendAsync(Settings.PushUrl, title, text, problem);
+            _ = Push.SendAsync(Settings.PushUrl, title, summary, problem);
     }
 
     public void StopJob(JobViewModel j)

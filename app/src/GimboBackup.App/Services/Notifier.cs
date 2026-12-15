@@ -30,20 +30,6 @@ public sealed record Notice(NoticeKind Kind, string Title, string Text)
     public string ReplaceKey { get; init; } = "";
 
     public const string ReplaceUpdate = "update";
-
-    /// <summary>Aus den bisherigen Meldungen (Titel „Gimbo Backup – fertig“, Text, Warnung) einen Hinweis machen.</summary>
-    public static Notice From(string title, string text, bool warning)
-    {
-        var prefix = App.Title + " – ";
-        var t = title.StartsWith(prefix, StringComparison.Ordinal) ? title[prefix.Length..] : title;
-        if (t.Length > 0) t = char.ToUpper(t[0], L.Culture) + t[1..];
-        var update = L.T("Neue Version verfügbar: ", "New version available: ");
-        if (text.StartsWith(update, StringComparison.Ordinal))
-            return new Notice(NoticeKind.Update, update.TrimEnd(' ', ':'), text[update.Length..]) { ReplaceKey = ReplaceUpdate };
-        if (!warning) return new Notice(NoticeKind.Info, t, text);
-        var error = title.Contains(L.T("Fehler", "error"), StringComparison.OrdinalIgnoreCase);
-        return new Notice(error ? NoticeKind.Error : NoticeKind.Warning, t, text);
-    }
 }
 
 /// <summary>
@@ -289,13 +275,8 @@ public sealed class Notifier : IDisposable
         }
     }
 
-    /// <summary>Protokoll (das Programm setzt AppState.WriteLog).</summary>
-    public Action<string>? LogSink { get; set; }
-
-    private void Log(string text)
-    {
-        try { LogSink?.Invoke(text); } catch { }
-    }
+    /// <summary>Fehler beim Anzeigen: nur für den Debugger (Hinweise sind nicht kritisch, eine Protokolldatei gibt es nicht).</summary>
+    private static void Log(string text) => System.Diagnostics.Debug.WriteLine(text);
 
     public void Dispose()
     {

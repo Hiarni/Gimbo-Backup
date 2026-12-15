@@ -243,7 +243,8 @@ public static class SecureFolder
         var file = new FileInfo(Path.GetFullPath(exe));
         if (Writable(file.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), Change)) return true;
         for (var d = file.Directory; d != null; d = d.Parent)
-            if (Writable(d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), d.FullName == file.DirectoryName ? Change : Rename))
+            if (Writable(d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access),
+                    d.FullName == file.DirectoryName ? Change : d.Parent == null ? RootRename : Rename))
                 return true;
         return false;
     }
@@ -259,6 +260,9 @@ public static class SecureFolder
     /// <summary>Für Ordner darüber: was ein Umbenennen oder Ersetzen darin erlaubt (Ordner anlegen wie in C:\ reicht dafür nicht).</summary>
     internal const FileSystemRights Rename = FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
         | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership | GenericAll;
+
+    /// <summary>Für die Laufwerkswurzel: sie selbst lässt sich nicht umbenennen oder löschen („Ändern“ auf C:\ zählt nicht).</summary>
+    internal const FileSystemRights RootRename = Rename & ~FileSystemRights.Delete;
 
     internal static bool Writable(FileSystemSecurity sec, FileSystemRights rights)
     {

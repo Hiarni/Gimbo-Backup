@@ -28,7 +28,7 @@ public static class UserPresence
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
-    public static string? FullscreenApp(string? ignore)
+    public static string? FullscreenApp()
     {
         try
         {
@@ -36,7 +36,7 @@ public static class UserPresence
             if (s == QunsPresentationMode) return "";
             if (s is not (QunsBusy or QunsRunningD3DFullScreen)) return null;
             var name = ForegroundProcess();
-            return FullscreenRules.IsIgnored(name, ignore) ? null : name;
+            return FullscreenRules.IsIgnored(name) ? null : name;
         }
         catch
         {
@@ -76,9 +76,9 @@ public static class UserPresence
         }
     }
 
-    public static string? BusyReason(bool fullscreen, bool userActive, int idleMinutes, string? fullscreenIgnore = null)
+    public static string? BusyReason(bool fullscreen, bool userActive, int idleMinutes)
     {
-        if (fullscreen && FullscreenApp(fullscreenIgnore) is { } app)
+        if (fullscreen && FullscreenApp() is { } app)
             return app.Length > 0 ? L.T($"Vollbild-Anwendung läuft ({app})", $"full-screen application running ({app})") : L.T("Vollbild-Anwendung läuft", "full-screen application running");
         if (userActive && IdleTime() < TimeSpan.FromMinutes(Math.Max(1, idleMinutes))) return L.T("PC wird benutzt", "PC is in use");
         return null;

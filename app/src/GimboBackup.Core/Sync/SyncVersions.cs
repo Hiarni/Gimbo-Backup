@@ -49,8 +49,9 @@ public static partial class SyncVersions
         if (baseName.Length == 0 || ext.Contains(' ')) { baseName = name; ext = ""; } // „.bashrc“ bzw. Endung mit Leerzeichen: ganzer Name
         string stamp = stampLocal.ToString(StampFormat, CultureInfo.InvariantCulture);
         string suffix = counter > 1 ? $" {stamp} ({counter}){ext}" : $" {stamp}{ext}";
-        // Namen dürfen höchstens 255 Zeichen haben: sonst scheitert bei langen Namen jedes Löschen und Ersetzen mit Versionen
-        int keep = Math.Max(1, 255 - suffix.Length);
+        // Namen dürfen höchstens 255 Zeichen haben: sonst scheitert bei langen Namen jedes Löschen und Ersetzen mit Versionen.
+        // Platz für den längsten Zähler „ (10001)“ immer frei: sonst kürzte erst „(2)“, und die Versionen einer Datei hießen verschieden.
+        int keep = Math.Max(1, 255 - $" {stamp}{ext}".Length - 8);
         if (baseName.Length > keep)
         {
             // Kennung des ganzen Namens anhängen: sonst teilten sich lange Namen mit gleichem Anfang eine Gruppe beim Aufräumen

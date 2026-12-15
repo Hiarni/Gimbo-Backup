@@ -177,7 +177,7 @@
                                 <StackPanel>
                                     <DockPanel>
                                         <ui:Button Margin="10,0,0,0" Command="{Binding TestPushCommand}" Content="{l:T 'Testen', 'Test'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Send24}" />
-                                        <ui:TextBox PlaceholderText="https://ntfy.sh/…" Text="{Binding Settings.PushUrl, UpdateSourceTrigger=LostFocus}" />
+                                        <ui:TextBox PlaceholderText="https://ntfy.sh/…" Text="{Binding PushUrl, UpdateSourceTrigger=LostFocus}" />
                                     </DockPanel>
                                     <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{Binding PushStatus}" Visibility="{Binding PushStatus, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
                                 </StackPanel>

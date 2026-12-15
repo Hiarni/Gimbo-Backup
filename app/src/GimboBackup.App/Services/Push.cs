@@ -4,16 +4,19 @@ using System.Text;
 namespace GimboBackup.App.Services;
 
 /// <summary>
-/// Meldung aufs Handy: schickt Titel und Text als einfache HTTP-Nachricht an eine eigene Adresse, z. B. ein ntfy-Thema
+/// Meldung aufs Handy: schickt Titel und Text als einfache HTTPS-Nachricht an eine eigene Adresse, z. B. ein ntfy-Thema
 /// („https://ntfy.sh/mein-geheimes-thema“) oder einen eigenen Dienst. Fehler werden still verworfen, der Lauf zählt.
 /// </summary>
 public static class Push
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
+    /// <summary>Nur https: über http gingen Thema und Text lesbar durchs Netz.</summary>
+    public static bool Valid(string url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) => Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri) && uri.Scheme == Uri.UriSchemeHttps;
+
     public static async Task<string?> SendAsync(string url, string title, string text, bool problem)
     {
-        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return "URL";
+        if (!Valid(url, out var uri)) return "URL";
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new StringContent(text, Encoding.UTF8, "text/plain") };

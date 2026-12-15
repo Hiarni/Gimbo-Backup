@@ -190,13 +190,20 @@ public sealed partial class MainViewModel
             Settings.HistoryKeepDays = KeepDays[Math.Clamp(value, 0, KeepDays.Length - 1)];
             Settings.Save();
             OnPropertyChanged();
-            // Demo: die Protokolle liegen im echten Ordner
-            if (!Demo) _ = Task.Run(() =>
-            {
-                RunHistory.Prune();
-                RunLogFile.Prune(Settings.HistoryKeepDays);
-            });
+            PruneHistory();
         }
+    }
+
+    /// <summary>Verlauf und Protokolle im Hintergrund kürzen: beim Ändern der Einstellung und einmal am Tag (AutoTriggers).</summary>
+    public void PruneHistory()
+    {
+        if (Demo) return; // die Protokolle liegen im echten Ordner
+        int days = Settings.HistoryKeepDays;
+        _ = Task.Run(() =>
+        {
+            try { RunHistory.Prune(days); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { RunLogFile.Prune(days); } catch (Exception ex) { Debug.WriteLine(ex); }
+        });
     }
 
     [RelayCommand]
@@ -285,6 +292,20 @@ public sealed partial class MainViewModel
 
     // ---------------- Hinweise ----------------
 
+    private static string PushUrlError => L.T("Das ist keine gültige https-Adresse (http geht unverschlüsselt durchs Netz).",
+                                              "That is not a valid https address (http travels unencrypted).");
+
+    public string PushUrl
+    {
+        get => Settings.PushUrl;
+        set
+        {
+            Settings.PushUrl = value.Trim();
+            Settings.Save();
+            PushStatus = Settings.PushUrl.Length == 0 || Push.Valid(Settings.PushUrl, out _) ? "" : PushUrlError;
+        }
+    }
+
     [RelayCommand]
     private async Task TestPushAsync()
     {
@@ -296,7 +317,7 @@ public sealed partial class MainViewModel
         PushStatus = L.T("Sende …", "Sending …");
         string? err = await Push.SendAsync(Settings.PushUrl, "Gimbo Backup", L.T("Testnachricht: Meldungen kommen an.", "Test message: notifications arrive."), false);
         PushStatus = err == null ? L.T("Gesendet. Kam die Nachricht an?", "Sent. Did the message arrive?")
-            : err == "URL" ? L.T("Das ist keine gültige http(s)-Adresse.", "That is not a valid http(s) address.")
+            : err == "URL" ? PushUrlError
             : L.T("Senden fehlgeschlagen: ", "Sending failed: ") + err;
     }
 

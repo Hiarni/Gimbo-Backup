@@ -30,15 +30,7 @@ public sealed class KpiCard : Control
     public double Share { get => (double)GetValue(ShareProperty); set => SetValue(ShareProperty, value); }
 }
 
-/// <summary>Kleines getöntes Abzeichen („Chip“) mit Text in der Tonfarbe.</summary>
-public sealed class Chip : ContentControl
-{
-    public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(Brush), typeof(Chip), new PropertyMetadata(null));
-    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(Chip), new PropertyMetadata(SymbolRegular.Empty));
 
-    public Brush? Tone { get => (Brush?)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
-    public SymbolRegular Symbol { get => (SymbolRegular)GetValue(SymbolProperty); set => SetValue(SymbolProperty, value); }
-}
 
 /// <summary>Kopf einer Karte: Symbol im getönten Kreis, Titel, optional Untertitel; Content steht rechts (z. B. Knöpfe).</summary>
 public sealed class PanelHeader : ContentControl

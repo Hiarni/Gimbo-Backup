@@ -35,11 +35,11 @@ public partial class MainWindow
 
     public bool ReallyClose { get; set; }
 
-    public string CurrentPage { get; private set; } = "overview";
+    public string CurrentPage => Vm.Page;
 
     public void ShowPage(string page)
     {
-        CurrentPage = page;
+        Vm.Page = page;
         OverviewPage.Visibility = page == "overview" ? Visibility.Visible : Visibility.Collapsed;
         JobsPage.Visibility = page == "jobs" ? Visibility.Visible : Visibility.Collapsed;
         RestorePage.Visibility = page == "restore" ? Visibility.Visible : Visibility.Collapsed;

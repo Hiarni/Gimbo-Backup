@@ -187,6 +187,14 @@ public class RescueSafetyTests
         sec.AddAccessRule(new FileSystemAccessRule(auth, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.InheritOnly, AccessControlType.Allow));
         Assert.False(SecureFolder.Writable(sec, SecureFolder.Rename));
         Assert.True(SecureFolder.Writable(sec, SecureFolder.Change));
+        // „Ändern“ für alle direkt auf C:\ erlaubt nur das Löschen der Wurzel selbst – das geht nicht, „Programme“ bleibt sicher
+        var root = SecureFolder.Build();
+        root.SetOwner(admins);
+        root.AddAccessRule(new FileSystemAccessRule(auth, FileSystemRights.Modify, AccessControlType.Allow));
+        Assert.False(SecureFolder.Writable(root, SecureFolder.RootRename));
+        Assert.True(SecureFolder.Writable(root, SecureFolder.Rename));
+        root.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Allow));
+        Assert.True(SecureFolder.Writable(root, SecureFolder.RootRename));
         sec.SetOwner(new SecurityIdentifier("S-1-5-21-1-2-3-1002")); // Besitzer darf Rechte ändern
         Assert.True(SecureFolder.Writable(sec, SecureFolder.Rename));
 

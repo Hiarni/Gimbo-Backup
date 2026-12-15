@@ -47,7 +47,7 @@
             <Border Style="{StaticResource Panel}" Visibility="{Binding RescueBusy, Converter={StaticResource Vis}}">
                 <StackPanel>
                     <TextBlock Style="{StaticResource H2}" Text="{Binding RescueBusyText}" />
-                    <ProgressBar Height="6" Margin="0,10,0,0" IsIndeterminate="{Binding RescueProgress, Converter={x:Static l:ZeroConverters.IsZero}}" Maximum="1" Value="{Binding RescueProgress}" />
+                    <ProgressBar Height="6" Margin="0,10,0,0" IsIndeterminate="{Binding RescueProgress, Converter={x:Static c:UiConverters.IsZero}}" Maximum="1" Value="{Binding RescueProgress}" />
                 </StackPanel>
             </Border>
             <c:UiInfoBar Margin="0,0,0,12" Symbol="{Binding RescueStatusSymbol}" Text="{Binding RescueStatus}" Tone="{Binding RescueStatusTone}" Visibility="{Binding RescueBusy, Converter={StaticResource NotVis}}" />

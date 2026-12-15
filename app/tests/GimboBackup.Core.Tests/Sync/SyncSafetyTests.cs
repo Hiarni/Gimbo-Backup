@@ -336,6 +336,18 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
+    public void VersionNames_LongName_SameShortBaseForEveryCounter()
+    {
+        // knapp unter der Grenze: ohne festen Platz für den Zähler kürzte erst „(2)“ den Namen, die Versionen fielen auseinander
+        var t = new DateTime(2026, 12, 7, 14, 30, 5);
+        string name = new string('x', 233) + ".txt";
+        var names = new[] { 0, 2, 10001 }.Select(n => Path.GetFileName(SyncVersions.VersionPath("V", name, t, n))).ToList();
+        Assert.All(names, n => Assert.True(n.Length <= 255));
+        Assert.Single(names.Select(n => n[..n.IndexOf(" 2026-", StringComparison.Ordinal)]).Distinct());
+        Assert.All(names, n => Assert.True(SyncVersions.TryParse(n, out _, out _, out _)));
+    }
+
+    [Fact]
     public void VersionNames_LongNamesDifferingAtTheEnd_StayApart()
     {
         // gekürzte lange Namen mit gleichem Anfang: getrennte Versionen und getrennte Gruppen beim Aufräumen

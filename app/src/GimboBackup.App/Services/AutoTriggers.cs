@@ -21,6 +21,9 @@ public sealed class AutoTriggers : IDisposable
     private readonly Dictionary<Guid, bool> _targetPresent = new();
     private readonly DateTime _started = DateTime.Now;
 
+    /// <summary>Verlauf und Protokolle kürzt die App beim Start, danach hier einmal am Tag (Gimbo läuft oft wochenlang).</summary>
+    private DateTime _pruned = DateTime.Now;
+
     public AutoTriggers(MainViewModel vm, Func<bool> onBattery)
     {
         _vm = vm;
@@ -51,6 +54,11 @@ public sealed class AutoTriggers : IDisposable
     {
         if (_vm.ShuttingDown) return;
         var now = DateTime.Now;
+        if (now - _pruned > TimeSpan.FromDays(1))
+        {
+            _pruned = now;
+            _vm.PruneHistory();
+        }
         foreach (var j in _vm.Jobs.ToList())
         {
             var job = j.Job;
@@ -67,7 +75,7 @@ public sealed class AutoTriggers : IDisposable
             else if (s.Kind == TriggerKind.Idle)
             {
                 if (ScheduleMath.IdleDue(s, now, UserPresence.IdleTime(), job.LastRun)
-                    && UserPresence.FullscreenApp(null) == null && !(s.NotOnBattery && _onBattery()))
+                    && UserPresence.FullscreenApp() == null && !(s.NotOnBattery && _onBattery()))
                     _ = _vm.RunJobAsync(j, "idle");
             }
             else if (s.Kind == TriggerKind.RealTime && _watches.TryGetValue(job.Id, out var w))
@@ -83,7 +91,7 @@ public sealed class AutoTriggers : IDisposable
         foreach (var j in _vm.Jobs.ToList())
         {
             // Echtzeit: steckt ein Laufwerk jetzt unter einem anderen Buchstaben, dort neu beobachten (dann einmal alles vergleichen)
-            if (_watches.TryGetValue(j.Id, out var w) && !w.SameRoots(j.Job)) Reset(j.Job);
+            if (_watches.TryGetValue(j.Id, out var w) && w.Moved(j.Job)) Reset(j.Job);
             bool now = TargetPresent(j.Job);
             bool before = _targetPresent.TryGetValue(j.Id, out var b) && b;
             _targetPresent[j.Id] = now;
@@ -212,20 +220,34 @@ public sealed class AutoTriggers : IDisposable
             ? new[] { JobPaths.Resolve(p.Source, p.SourceVolumeId), JobPaths.Resolve(p.Target, p.TargetVolumeId) }
             : [JobPaths.Resolve(p.Source, p.SourceVolumeId)]).Select(r => r.TrimEnd('\\'));
 
-        /// <summary>Beobachtet dieser Wächter noch dieselben Ordner? Nein, wenn ein USB-Laufwerk einen anderen Buchstaben bekam.</summary>
-        public bool SameRoots(BackupJob job) => Roots(job).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_watchers.Keys);
+        /// <summary>
+        /// Bekam ein USB-Laufwerk einen anderen Buchstaben, und sind die neuen Ordner da? Nur dann neu beobachten: beim Abziehen
+        /// fällt die Auflösung auf den alten Pfad zurück, der Beobachter spränge sonst hin und her und liefe gegen eine fehlende Quelle.
+        /// </summary>
+        public bool Moved(BackupJob job)
+        {
+            var roots = Roots(job).ToList();
+            return !roots.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_watchers.Keys)
+                && roots.Where(r => !_watchers.ContainsKey(r)).All(r => Directory.Exists(r.Length == 2 ? r + "\\" : r));
+        }
+
+        private bool _connecting;
 
         /// <summary>Fehlende oder ausgefallene Beobachter anlegen, sobald ihr Ordner (wieder) da ist.</summary>
-        private void Connect(bool initial)
+        private async void Connect(bool initial)
         {
+            if (_connecting) return; // der nächste Takt holt Übersprungenes nach
+            _connecting = true;
             bool reconnected = false;
             foreach (var root in _watchers.Keys.ToList())
             {
-                if (_watchers[root] != null) continue;
+                if (_disposed) break;
+                if (!_watchers.TryGetValue(root, out var old) || old != null) continue;
+                string dir = root.Length == 2 ? root + "\\" : root;
+                if (!await ExistsAsync(dir) || _disposed || !_watchers.TryGetValue(root, out old) || old != null) continue;
                 try
                 {
-                    if (!Directory.Exists(root)) continue;
-                    var w = new FileSystemWatcher(root.Length == 2 ? root + "\\" : root)
+                    var w = new FileSystemWatcher(dir)
                     {
                         IncludeSubdirectories = true,
                         InternalBufferSize = 64 * 1024,
@@ -261,11 +283,22 @@ public sealed class AutoTriggers : IDisposable
                     // Ordner nicht beobachtbar (z. B. Netzwerk ohne Rechte): beim nächsten Takt erneut versuchen
                 }
             }
-            if (reconnected && !initial)
+            _connecting = false;
+            if (reconnected && !initial && !_disposed)
             {
                 lock (_lock) _full = true;
                 Kick();
             }
+        }
+
+        /// <summary>
+        /// Gibt es den Ordner? Nicht im Oberflächen-Thread geprüft und nach 2 s als fehlend gewertet: ein ausgeschaltetes NAS hielte
+        /// die Oberfläche sonst bei jedem Takt Sekunden lang an.
+        /// </summary>
+        private static async Task<bool> ExistsAsync(string dir)
+        {
+            try { return await Task.Run(() => Directory.Exists(dir)).WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (TimeoutException) { return false; }
         }
 
         private bool Ignored(string root, string path) => IsOwn(path) ||

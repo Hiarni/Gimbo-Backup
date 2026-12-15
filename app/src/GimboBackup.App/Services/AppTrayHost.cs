@@ -25,7 +25,6 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
             BatteryPaused = paused && vm.AutoPauseReason == L.T("Akkubetrieb", "On battery"),
             Profile = busy.Count == 0 ? L.T($"{vm.Jobs.Count(j => j.Enabled)} Aufgaben aktiv", $"{vm.Jobs.Count(j => j.Enabled)} tasks active") : "",
             ListPercent = percent,
-            Done = 0,
             Total = busy.Count,
             Waiting = busy.Count - running.Count,
             // Wartende Aufgaben haben noch nicht begonnen: keine Werte aus ihrem vorigen Lauf zeigen

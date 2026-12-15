@@ -48,7 +48,6 @@ public sealed record TrayState
     public bool BatteryPaused { get; init; }
     public string Profile { get; init; } = "";
     public double ListPercent { get; init; }
-    public int Done { get; init; }
     public int Total { get; init; }
 
     /// <summary>Davon in der Warteschlange.</summary>
@@ -59,7 +58,6 @@ public sealed record TrayState
     public string Status { get; init; } = "";
     public string LastRun { get; init; } = "";
     public string Update { get; init; } = "";
-    public string OtherWork { get; init; } = "";
 
     // Menü
     public bool CanStart { get; init; }
@@ -70,7 +68,6 @@ public sealed record TrayState
     public bool CanCancel { get; init; }
     public bool PauseOnUse { get; init; }
     public AfterRunAction AfterRun { get; init; }
-    public bool HasTarget { get; init; }
 
     public bool Active => Phase is not TrayPhase.Ready;
 

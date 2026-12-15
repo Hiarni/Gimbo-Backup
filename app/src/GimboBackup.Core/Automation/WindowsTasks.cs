@@ -56,8 +56,8 @@ public static class WindowsTasks
         try { writable = Rescue.SecureFolder.UserWritable(exe); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException) { writable = true; }
         return writable
-            ? L.T($"Gimbo Backup liegt in {Path.GetDirectoryName(exe)}, wo auch Konten ohne Administratorrechte Dateien ändern können. Die Aufgabenplanung würde es von dort mit vollen Rechten starten, darum wird kein Eintrag angelegt. Bitte Gimbo Backup installieren oder in einen Ordner unter „Programme“ legen.",
-                  $"Gimbo Backup is located in {Path.GetDirectoryName(exe)}, where accounts without administrator rights can change files. Task Scheduler would start it from there with full rights, so no entry is created. Please install Gimbo Backup or put it in a folder under “Program Files”.")
+            ? L.T($"Gimbo Backup liegt in {Path.GetDirectoryName(exe)}, wo auch Konten ohne Administratorrechte Dateien ändern können. Die Aufgabenplanung würde es von dort mit vollen Rechten starten, darum wurden feste Termine und Autostart entfernt: sie laufen nicht mehr. Abhilfe: Gimbo Backup installieren oder in einen geschützten Ordner unter „Programme“ verschieben und von dort starten – dann werden sie wieder eingerichtet.",
+                  $"Gimbo Backup is located in {Path.GetDirectoryName(exe)}, where accounts without administrator rights can change files. Task Scheduler would start it from there with full rights, so fixed schedules and autostart were removed: they no longer run. To fix this, install Gimbo Backup or move it to a protected folder under “Program Files” and start it from there – they are then set up again.")
             : null;
     }
 

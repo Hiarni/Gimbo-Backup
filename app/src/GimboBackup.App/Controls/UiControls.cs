@@ -143,27 +143,7 @@ public sealed class UiPageHeader : ContentControl
     public UiTone Tone { get => (UiTone)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
 }
 
-/// <summary>Karte mit Kopf (Symbol im farbigen Kreis, Titel, optional Beschreibung und Inhalt rechts im Kopf).</summary>
-public sealed class UiSection : ContentControl
-{
-    public static readonly DependencyProperty HeaderProperty = DependencyProperty.Register(nameof(Header), typeof(string), typeof(UiSection), new PropertyMetadata(""));
-    public static readonly DependencyProperty DescriptionProperty = DependencyProperty.Register(nameof(Description), typeof(string), typeof(UiSection), new PropertyMetadata(""));
-    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(UiSection), new PropertyMetadata(SymbolRegular.Empty));
-    public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(UiTone), typeof(UiSection), new PropertyMetadata(UiTone.Accent));
-    public static readonly DependencyProperty HeaderContentProperty = DependencyProperty.Register(nameof(HeaderContent), typeof(object), typeof(UiSection), new PropertyMetadata(null));
 
-    public UiSection()
-    {
-        UiTheme.Ensure();
-        Focusable = false;
-    }
-
-    public string Header { get => (string)GetValue(HeaderProperty); set => SetValue(HeaderProperty, value); }
-    public string Description { get => (string)GetValue(DescriptionProperty); set => SetValue(DescriptionProperty, value); }
-    public SymbolRegular Symbol { get => (SymbolRegular)GetValue(SymbolProperty); set => SetValue(SymbolProperty, value); }
-    public UiTone Tone { get => (UiTone)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
-    public object? HeaderContent { get => GetValue(HeaderContentProperty); set => SetValue(HeaderContentProperty, value); }
-}
 
 /// <summary>
 /// Hinweisband: getönter Grund, Symbol im Kreis, Text; rechts optional ein Knopf (Inhalt des Elements). Blendet beim Erscheinen sanft ein.
@@ -311,35 +291,4 @@ public sealed class UiDot : Border
     public UiTone Tone { get => (UiTone)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
 
     private void Update() => SetResourceReference(BackgroundProperty, UiTheme.Key(Tone));
-}
-
-/// <summary>Leerzustand zum Hineinziehen: gestrichelter Rahmen, großes Symbol, Titel, Untertitel; Content z. B. Knöpfe.
-/// <see cref="IsActive"/> hebt die Fläche hervor, solange etwas darübergezogen wird.</summary>
-public sealed class UiDropZone : ContentControl
-{
-    public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(nameof(Title), typeof(string), typeof(UiDropZone), new PropertyMetadata(""));
-    public static readonly DependencyProperty SubtitleProperty = DependencyProperty.Register(nameof(Subtitle), typeof(string), typeof(UiDropZone), new PropertyMetadata(""));
-    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(UiDropZone), new PropertyMetadata(SymbolRegular.ArrowDownload24));
-    public static readonly DependencyProperty IsActiveProperty = DependencyProperty.Register(nameof(IsActive), typeof(bool), typeof(UiDropZone), new PropertyMetadata(false));
-    public static readonly DependencyProperty CompactProperty = DependencyProperty.Register(nameof(Compact), typeof(bool), typeof(UiDropZone), new PropertyMetadata(false));
-
-    public UiDropZone()
-    {
-        UiTheme.Ensure();
-        Focusable = false;
-    }
-
-    public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
-    public string Subtitle { get => (string)GetValue(SubtitleProperty); set => SetValue(SubtitleProperty, value); }
-    public SymbolRegular Symbol { get => (SymbolRegular)GetValue(SymbolProperty); set => SetValue(SymbolProperty, value); }
-    public bool IsActive { get => (bool)GetValue(IsActiveProperty); set => SetValue(IsActiveProperty, value); }
-
-    /// <summary>Wenig Höhe (kleines Fenster): ohne großes Symbol und Untertitel, damit nichts abgeschnitten wird.</summary>
-    public bool Compact { get => (bool)GetValue(CompactProperty); private set => SetValue(CompactProperty, value); }
-
-    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
-    {
-        base.OnRenderSizeChanged(sizeInfo);
-        if (sizeInfo.HeightChanged) Compact = sizeInfo.NewSize.Height < 300;
-    }
 }

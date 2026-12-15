@@ -57,11 +57,14 @@ internal static partial class Power
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseHandle(nint h);
 
+    /// <summary>Windows fährt nicht herunter, solange ein anderer Benutzer angemeldet ist (ohne SHUTDOWN_FORCE_OTHERS).</summary>
+    public const uint UsersLoggedOn = 1190;
+
     /// <summary>
     /// In 15 s herunterfahren, ohne Programme zu zwingen: wer ungesicherte Daten hat (oder Windows-Sitzungsende ablehnt), darf
-    /// es aufhalten. shutdown.exe /t setzte immer /f und beendete auch Programme mit offenen Änderungen.
+    /// es aufhalten. shutdown.exe /t setzte immer /f und beendete auch Programme mit offenen Änderungen. Rückgabe: 0 oder Fehlercode.
     /// </summary>
-    public static bool Shutdown()
+    public static uint Shutdown()
     {
         try
         {
@@ -80,11 +83,11 @@ internal static partial class Power
                 finally { CloseHandle(token); }
             }
             return InitiateShutdown(null, L.T("Gimbo Backup: Pflege erledigt, der PC wird heruntergefahren.", "Gimbo Backup: maintenance done, shutting down the PC."),
-                                    15, ShutdownPoweroff, ReasonPlannedMaintenance) == 0;
+                                    15, ShutdownPoweroff, ReasonPlannedMaintenance);
         }
         catch
         {
-            return false;
+            return uint.MaxValue;
         }
     }
 }

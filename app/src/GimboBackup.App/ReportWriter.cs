@@ -435,7 +435,7 @@ public static class ReportWriter
 
     private static string? _icon;
 
-    private static string IconBase64()
+    internal static string IconBase64()
     {
         if (_icon != null) return _icon;
         try

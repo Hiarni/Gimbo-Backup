@@ -88,9 +88,13 @@ public static class RunHistory
             var list = LoadRaw(out bool damaged);
             if (damaged) SafeFile.KeepDamaged(FilePath);
             list.Insert(0, JsonSerializer.SerializeToElement(r, Json));
+            // zuerst die ältesten Echtzeit-Läufe: sie kommen oft und verdrängten sonst die wöchentlichen Abbild-Sicherungen
+            for (int i = list.Count - 1; i >= 0 && list.Count > Max; i--)
+                if (list[i].ValueKind == JsonValueKind.Object && list[i].TryGetProperty(nameof(RunRecord.Trigger), out var t) && t.ValueEquals("realtime"))
+                    list.RemoveAt(i);
             if (list.Count > Max) list.RemoveRange(Max, list.Count - Max);
             int days = KeepDays?.Invoke() ?? 0;
-            bool expired = list.RemoveAll(x => Expired(TimeOf(x), days)) > 0;
+            bool expired = days > 0 && list.RemoveAll(x => Expired(TimeOf(x), days)) > 0;
             Write(list, expired);
         }
         Changed?.Invoke();
@@ -142,7 +146,9 @@ public sealed class RunLogFile : IRunLog, IDisposable
     /// <summary>Die ersten 50 Warnungen und Fehler (für Verlauf und Hinweis).</summary>
     public IReadOnlyList<string> Problems { get { lock (_lock) return _problems.ToList(); } }
 
-    public static string Folder => System.IO.Path.Combine(AppSettings.Folder, "logs");
+    public static string Folder => FolderOverride ?? System.IO.Path.Combine(AppSettings.Folder, "logs");
+
+    internal static string? FolderOverride { get; set; }
 
     public RunLogFile(BackupJob job, DateTime start)
         : this(System.IO.Path.Combine(Folder, job.Id.ToString("N")[..8], start.ToString("yyyyMMdd-HHmmss") + ".log"),
@@ -218,11 +224,17 @@ public sealed class RunLogFile : IRunLog, IDisposable
         }
     }
 
-    /// <summary>Protokolle älter als <paramref name="days"/> Tage löschen.</summary>
+    /// <summary>
+    /// Protokolle älter als <paramref name="days"/> Tage löschen. Unbegrenzt (0): die, die älter sind als der älteste Lauf im
+    /// Verlauf (der hält höchstens 2000 Läufe, ältere Protokolle findet niemand mehr). Leerer oder unlesbarer Verlauf: keine.
+    /// </summary>
     public static void Prune(int days)
     {
-        if (days <= 0 || !Directory.Exists(Folder)) return;
-        var limit = DateTime.Now.AddDays(-days);
+        if (!Directory.Exists(Folder)) return;
+        DateTime limit;
+        if (days > 0) limit = DateTime.Now.AddDays(-days);
+        else if (RunHistory.Load() is { Count: > 0 } runs) limit = runs.Min(r => r.Start);
+        else return;
         try
         {
             foreach (var f in Directory.EnumerateFiles(Folder, "*.log", SearchOption.AllDirectories))

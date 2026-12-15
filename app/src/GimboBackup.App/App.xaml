@@ -28,7 +28,6 @@
             <local:BoolVisConverter x:Key="Vis" />
             <local:BoolVisConverter x:Key="NotVis" Invert="True" />
             <local:NotConverter x:Key="Not" />
-            <local:FractionWidthConverter x:Key="FractionWidth" />
             <local:EqualsConverter x:Key="Eq" />
             <local:EqualsConverter x:Key="EqVis" AsVisibility="True" />
 

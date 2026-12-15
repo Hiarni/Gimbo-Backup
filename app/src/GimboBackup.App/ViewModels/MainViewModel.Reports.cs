@@ -249,14 +249,19 @@ public sealed partial class MainViewModel
         return trouble || journal.HasChanges || journal.Image != null;
     }
 
-    /// <summary>Bericht schreiben; bei Fehler (z. B. Ordner auf abgezogenem Laufwerk) protokollieren und null.</summary>
-    private string? SaveRunReport(BackupJob job, RunRecord record, RunJournal journal)
+    /// <summary>
+    /// Bericht im Hintergrund schreiben (große Berichte, Netzlaufwerk); bei Fehler (z. B. Ordner auf abgezogenem Laufwerk)
+    /// protokollieren und null. Die Liste lädt nur auf offener Seite neu, sonst beim Öffnen (MainWindow.ShowPage).
+    /// </summary>
+    private async Task<string?> SaveRunReportAsync(BackupJob job, RunRecord record, RunJournal journal)
     {
         try
         {
-            string file = ReportWriter.Write(job, record, journal, Settings);
+            _ = ReportWriter.IconBase64(); // WPF-Bild nur im Oberflächen-Thread erzeugen, danach gemerkt
+            var settings = Settings;
+            string file = await Task.Run(() => ReportWriter.Write(job, record, journal, settings));
             PruneReports(force: false);
-            LoadReports();
+            if (Page == "reports") LoadReports();
             return file;
         }
         catch (Exception ex)

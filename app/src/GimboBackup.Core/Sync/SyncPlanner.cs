@@ -215,7 +215,7 @@ public static class SyncPlanner
             bool mirror = _settings.Mode == SyncMode.Mirror;
             if (Skipped(_src, si, hasD ? _dst : null, di)) return;
             // Löschen oder Ersetzen im Gimbo-Speicher des Ziels nie (nur Hineinkopieren und Aktualisieren)
-            if (hasD && (!hasS || _src[si].IsDirectory != _dst[di].IsDirectory) && InStore(_dst, di)) return;
+            if (hasD && (!hasS || _src[si].IsDirectory != _dst[di].IsDirectory) && InStore(_dst, di, _src)) return;
 
             if (hasS && hasD)
             {
@@ -362,7 +362,7 @@ public static class SyncPlanner
             }
             if (!hasL && !hasR) return; // auf beiden Seiten gelöscht: fällt aus dem Stand
             // nur noch auf einer Seite, aber im Stand: im Gimbo-Speicher nichts löschen (dann auch nichts zurückkopieren)
-            if (hasS && hasL != hasR && InStore(hasL ? _src : _dst, hasL ? li : ri))
+            if (hasS && hasL != hasR && InStore(hasL ? _src : _dst, hasL ? li : ri, hasL ? _dst : _src))
             {
                 KeepState(si, parentRec);
                 return;
@@ -676,12 +676,15 @@ public static class SyncPlanner
             return false;
         }
 
-        /// <summary>Liegt der Eintrag in einem Gimbo-Speicher (oder ist er einer)? Beim ersten Treffer ein Hinweis.</summary>
-        private bool InStore(ScanTree t, int i)
+        /// <summary>Liegt der Eintrag in einem fremden Gimbo-Speicher (oder ist er einer)? Beim ersten Treffer ein Hinweis.
+        /// Hat die Gegenseite an gleicher Stelle auch einen Speicher, wird er gespiegelt und darf wie jeder Ordner folgen.</summary>
+        private bool InStore(ScanTree t, int i, ScanTree other)
         {
             for (int p = i; p >= 0; p = t[p].Parent)
             {
                 if (!t[p].Has(ScanFlags.GimboStore)) continue;
+                int o = other.Find(t.RelativePath(p));
+                if (o >= 0 && other[o].Has(ScanFlags.GimboStore)) continue;
                 if (!_storeNoted)
                 {
                     _storeNoted = true;

@@ -30,7 +30,7 @@
                     <TextBlock Margin="2,0,0,8" Style="{StaticResource UiGroupTitle}" Text="{l:T 'Abbilder', 'Images'}" />
                     <Border Padding="6" Style="{StaticResource Card}">
                         <Grid>
-                            <TextBlock Margin="8" Style="{StaticResource Muted}" Text="{l:T 'Noch keine Abbild-Aufgabe.', 'No image task yet.'}" TextWrapping="Wrap" Visibility="{Binding ImageJobs, Converter={x:Static l:EmptyConverters.EmptyVisible}}" />
+                            <TextBlock Margin="8" Style="{StaticResource Muted}" Text="{l:T 'Noch keine Abbild-Aufgabe.', 'No image task yet.'}" TextWrapping="Wrap" Visibility="{Binding ImageJobs, Converter={x:Static c:UiConverters.EmptyVisible}}" />
                             <ListBox Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UiListItem}" ItemsSource="{Binding ImageJobs}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItem="{Binding RestoreJob}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:JobViewModel}">
@@ -58,7 +58,7 @@
                     <TextBlock Margin="2,18,0,8" Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ältere Fassungen von Ordnern', 'Older versions of folders'}" />
                     <Border Padding="12,8" Style="{StaticResource Card}">
                         <Grid>
-                            <TextBlock Margin="0,4" Style="{StaticResource Muted}" Text="{l:T 'Keine Ordner-Aufgabe mit Versionen.', 'No folder task with versions.'}" TextWrapping="Wrap" Visibility="{Binding VersionJobs, Converter={x:Static l:EmptyConverters.EmptyVisible}}" />
+                            <TextBlock Margin="0,4" Style="{StaticResource Muted}" Text="{l:T 'Keine Ordner-Aufgabe mit Versionen.', 'No folder task with versions.'}" TextWrapping="Wrap" Visibility="{Binding VersionJobs, Converter={x:Static c:UiConverters.EmptyVisible}}" />
                             <ItemsControl ItemsSource="{Binding VersionJobs}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:JobViewModel}">

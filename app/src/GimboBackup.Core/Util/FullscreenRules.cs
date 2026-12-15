@@ -19,30 +19,5 @@ public static class FullscreenRules
         return s.Trim();
     }
 
-    public static IEnumerable<string> Parse(string? list) =>
-        (list ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries).Select(Normalize).Where(x => x.Length > 0);
-
-    private static readonly char[] Separators = [',', ';', '\n', '\r'];
-
-    public static string Clean(string? list) => string.Join(", ", Parse(list).Distinct(StringComparer.OrdinalIgnoreCase));
-
-    public static bool IsIgnored(string? process, string? extra)
-    {
-        var name = Normalize(process);
-        if (name.Length == 0) return false;
-        return Harmless.Contains(name) || Parse(extra).Any(x => Matches(name, x));
-    }
-
-    private static bool Matches(string name, string pattern)
-    {
-        const StringComparison ic = StringComparison.OrdinalIgnoreCase;
-        var start = pattern.StartsWith('*');
-        var end = pattern.EndsWith('*');
-        var core = pattern.Trim('*');
-        if (core.Length == 0) return false;
-        if (start && end) return name.Contains(core, ic);
-        if (start) return name.EndsWith(core, ic);
-        if (end) return name.StartsWith(core, ic);
-        return name.Equals(core, ic);
-    }
+    public static bool IsIgnored(string? process) => Harmless.Contains(Normalize(process));
 }
