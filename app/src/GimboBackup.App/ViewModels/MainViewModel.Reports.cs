@@ -298,7 +298,7 @@ public sealed partial class MainViewModel
     private void ShowReportInFolder(ReportRow? row)
     {
         if (row == null || !File.Exists(row.File.Path)) return;
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{row.File.Path}\"") { UseShellExecute = true }); }
+        try { Services.Explorer.Select(row.File.Path); }
         catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
     }
 
@@ -381,7 +381,7 @@ public sealed partial class MainViewModel
 
     private static void OpenPath(string path)
     {
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        try { Services.Explorer.Open(path); }
         catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
     }
 }
