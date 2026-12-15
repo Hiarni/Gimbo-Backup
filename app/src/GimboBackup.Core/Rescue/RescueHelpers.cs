@@ -106,9 +106,25 @@ public static class SecureFolder
         want.SetOwner(Admins);
         // nur bei Abweichung setzen: Setzen verteilt die Rechte jedes Mal über den ganzen Inhalt (Protokolle, Verlauf)
         var sec = di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
-        if (sec.AreAccessRulesProtected && sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier == Admins && Rules(sec) == Rules(want)) return;
-        RejectLink(full);
-        di.SetAccessControl(want);
+        if (!(sec.AreAccessRulesProtected && sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier == Admins && Rules(sec) == Rules(want)))
+        {
+            RejectLink(full);
+            di.SetAccessControl(want);
+        }
+        // Dateien, die noch dem Konto gehören (vor 1.1.12 angelegt), behielten sonst das Recht, ihre Rechte selbst zu ändern;
+        // die Befehle vor und nach einer Aufgabe laufen nur bei Administratoren als Besitzer (OwnedByAdmins)
+        foreach (var f in di.EnumerateFiles())
+        {
+            try
+            {
+                if ((f.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var fs = f.GetAccessControl(AccessControlSections.Owner);
+                if (fs.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier != me.User) continue;
+                fs.SetOwner(Admins);
+                f.SetAccessControl(fs);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        }
     }
 
     private static string Rules(DirectorySecurity s) => string.Join(";", s.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
