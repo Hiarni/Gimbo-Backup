@@ -291,7 +291,7 @@ public class RoundTripTests
         using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
         // ab der NTFS-Partition antwortet der Adapter auf alles mit 1117: Abbruch, kein Stand aus Nullen mit Warnung
         var faulty = new FaultyDevice(disk.Device) { FailFrom = disk.Partitions[2].Offset };
-        await Assert.ThrowsAsync<IOException>(() => Backup(disk, provider: new TestSourceProvider(disk, faulty)));
+        await Assert.ThrowsAsync<IOException>(() => Backup(disk, new ImageBackupOptions { MaxDeadBytes = 1 }, provider: new TestSourceProvider(disk, faulty)));
     }
 
     [Fact]

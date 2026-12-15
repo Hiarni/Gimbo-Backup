@@ -29,6 +29,10 @@ public sealed class ImageBackupOptions
     /// <summary>So viele unlesbare Stellen werden einzeln protokolliert, danach nur noch gezählt.</summary>
     public int MaxLoggedReadErrors { get; set; } = 50;
 
+    /// <summary>So viel ganz unlesbare Anforderungen (Summe) brechen ab: eine sterbende Platte mit ein paar MB defekter Fläche
+    /// soll noch ein Teilabbild ergeben, ein USB-Adapter, der nach einem Reset auf alles mit Fehlern antwortet, nicht.</summary>
+    public long MaxDeadBytes { get; set; } = 64L << 20;
+
     public int EffectiveWorkers => Workers > 0 ? Workers : Math.Clamp(Environment.ProcessorCount, 1, 16);
 }
 
@@ -100,6 +104,8 @@ public sealed class ImageBackupEngine
         public long Bytes;
         /// <summary>Unlesbare Sektoren nur in freien/ausgelassenen Clustern (werden ohnehin genullt, zählen nicht).</summary>
         public int Ignored;
+        /// <summary>Summe der Anforderungen, die auch Stück für Stück ganz unlesbar waren.</summary>
+        public long Dead;
     }
 
     /// <summary>
@@ -492,9 +498,10 @@ public sealed class ImageBackupEngine
                                       $"{w.Planned.Display}: source no longer reachable (disconnected or shadow copy deleted by Windows). {ex.Message}"), ex);
         }
         int piece = Math.Max(w.Source.SectorSize, 64 * 1024);
-        // Einzelne defekte Sektoren füllen wir mit Nullen; ist aber eine ganze Anforderung unlesbar oder schon über 1 GiB, antwortet
+        // Einzelne defekte Sektoren füllen wir mit Nullen; sind aber schon viele ganze Anforderungen unlesbar oder über 1 GiB, antwortet
         // die Platte (oft ein USB-Adapter nach einem Reset) auf alles mit Fehlern: sonst liefe die Sicherung ewig oder ergäbe ein Abbild aus Nullen
-        if ((ReadPieces(w, cursor, offset, dest, piece, errors, log, ct) == dest.Length && dest.Length > piece)
+        if ((ReadPieces(w, cursor, offset, dest, piece, errors, log, ct) == dest.Length && dest.Length > piece
+             && Interlocked.Add(ref errors.Dead, dest.Length) >= _o.MaxDeadBytes)
             || Interlocked.Read(ref errors.Bytes) > MaxUnreadableBytes)
             throw new IOException(L.T($"{w.Planned.Display}: Platte liefert dauerhaft Lesefehler (ab Byte {offset:N0}) – Sicherung abgebrochen, Verbindung/Kabel prüfen.",
                                       $"{w.Planned.Display}: disk keeps returning read errors (from byte {offset:N0}) – backup aborted, check connection/cable."));
