@@ -326,16 +326,19 @@ internal sealed class RescueApp(RescueConfig? config)
             c.Catalog = catalog;
             // Ganze Platte: die mit der Sicherung ist gesperrt. Einzelne Partition: nur die Partition mit der Sicherung (nächster Schritt)
             var repoDisks = c.Partition == null ? DiskCatalog.DisksForPath(c.Repo!.Folder, catalog) : [];
+            // der Stick, von dem gerade gestartet wurde, ist nie ein Ziel (auch nicht für eine einzelne Partition)
+            var stickDisks = RescueLogFile.StickRoots().SelectMany(r => DiskCatalog.DisksForPath(r, catalog)).ToHashSet();
             var disks = catalog.Disks.OrderBy(d => d.Number).ToList();
             var img = c.Disk!;
-            int pre = disks.FindIndex(d => IsOriginal(img, d) && !repoDisks.Contains(d.Number));
+            int pre = disks.FindIndex(d => IsOriginal(img, d) && !repoDisks.Contains(d.Number) && !stickDisks.Contains(d.Number));
             var items = disks.Select(d =>
             {
-                bool holdsBackup = repoDisks.Contains(d.Number);
+                bool holdsBackup = repoDisks.Contains(d.Number), stick = stickDisks.Contains(d.Number);
                 string mark = IsOriginal(img, d) ? L.T("  * Originalplatte", "  * original disk") : "";
                 string detail = holdsBackup ? L.T("Hier liegt die Sicherung, darauf kann nicht zurückgeschrieben werden", "The backup is stored here, it cannot be the target")
-                                            : CurrentText(d);
-                return new Tui.Item($"{L.T("Platte", "Disk")} {d.Number}: {d.Display}{mark}", detail, Enabled: !holdsBackup && d.Unsupported == null);
+                                : stick ? L.T("Rettungsstick, darauf kann nicht zurückgeschrieben werden", "Rescue stick, it cannot be the target")
+                                : CurrentText(d);
+                return new Tui.Item($"{L.T("Platte", "Disk")} {d.Number}: {d.Display}{mark}", detail, Enabled: !holdsBackup && !stick && d.Unsupported == null);
             }).ToList();
             items.Add(new(L.T("Liste aktualisieren", "Refresh list"), L.T("Nachdem eine Platte angeschlossen wurde", "After connecting a disk")));
             int i = Tui.Menu(() =>
@@ -344,7 +347,7 @@ internal sealed class RescueApp(RescueConfig? config)
                 Tui.Title(L.T("Auf welche Platte?", "To which disk?"));
                 Tui.Muted(L.T($"Aus der Sicherung: {ImageDiskText(img)}", $"From the backup: {ImageDiskText(img)}"));
                 Console.WriteLine();
-            }, items, pre >= 0 ? pre : 0);
+            }, items, pre >= 0 ? pre : 0, digits: false); // Platten zählen ab 0: Taste „1“ wählte sonst Platte 0
             if (i < 0) return false;
             if (i == disks.Count) continue;
             c.Target = disks[i];
@@ -377,7 +380,7 @@ internal sealed class RescueApp(RescueConfig? config)
         {
             Tui.Header(Step(4, L.T("Zielpartition wählen", "Choose target partition")));
             Tui.Title(L.T($"In welche Partition soll {PartText(src)}?", $"Into which partition should {PartText(src)} go?"));
-        }, items, pre >= 0 ? pre : items.FindIndex(x => x.Enabled));
+        }, items, pre >= 0 ? pre : items.FindIndex(x => x.Enabled), digits: false);
         if (i < 0) return false;
         c.TargetPartition = parts[i];
         return true;

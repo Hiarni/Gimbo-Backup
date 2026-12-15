@@ -77,6 +77,22 @@ public class PruneTests
     }
 
     [Fact]
+    public async Task PruneDeletesOnlyOwnTempFiles()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path);
+        await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 1));
+        string own = Durable.TempPath(Path.Combine(tmp.Path, "config.json"));
+        string foreign = Path.Combine(tmp.Path, "foo.tmp");
+        File.WriteAllText(own, "x");
+        File.WriteAllText(foreign, "x");
+        var res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+        Assert.Equal(1, res.TempFilesDeleted);
+        Assert.False(File.Exists(own));
+        Assert.True(File.Exists(foreign));
+    }
+
+    [Fact]
     public async Task RepackMovesLiveChunksAndDeletesOldPacks()
     {
         using var tmp = new TempDir();

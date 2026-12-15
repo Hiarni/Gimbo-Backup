@@ -177,9 +177,9 @@ internal sealed class RepoLock : IDisposable
         {
             File.Delete(path);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // jemand anderes war schneller: neuer Versuch klärt es
+            // jemand anderes war schneller oder das Löschen schwebt noch: neuer Versuch klärt es
         }
         return true;
     }

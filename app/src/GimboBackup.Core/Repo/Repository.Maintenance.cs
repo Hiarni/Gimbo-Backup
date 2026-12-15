@@ -27,7 +27,7 @@ public sealed partial class Repository
     // ---------------- Aufbewahrung ----------------
 
     /// <summary>
-    /// Wendet die Aufbewahrungsregeln auf die Stände dieses PCs (und verlassener PC-Namen) an (Auswahl: <see cref="Retention.Select"/>, Tage in der Zeitzone des Rechners) und löscht
+    /// Wendet die Aufbewahrungsregeln auf die Stände dieses PCs an (Auswahl: <see cref="Retention.Select"/>, Tage in der Zeitzone des Rechners) und löscht
     /// die übrigen Stände. Vor jedem Löschen wird der Stand erneut gelesen: inzwischen angeheftete bleiben. Platz gibt erst
     /// <see cref="PruneAsync"/> frei. Liest gerade ein anderer Vorgang, wird nichts gelöscht (<see cref="RetentionResult.SkippedForReaders"/>).
     /// </summary>
@@ -36,21 +36,13 @@ public sealed partial class Repository
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(policy);
-        // Nur Stände dieses PCs: sichern zwei PCs in denselben Speicher, darf einer nie den Verlauf des anderen ausdünnen (auch
-        // nicht, wenn er selten sichert). Ein PC-Name, dessen neuester Stand älter ist als der älteste dieses PCs, ist verlassen
-        // (neu installiert, umbenannt): der wird nach denselben Regeln für sich ausgedünnt, sonst füllt sich das Ziel.
-        var now = DateTime.UtcNow;
+        // Nur Stände dieses PCs (und namenlose): sichern zwei PCs in denselben Speicher, darf einer nie den Verlauf des anderen
+        // ausdünnen. Jede Regel „verlassener PC“ nach Alter kippt, weil die Aufbewahrung selbst die ältesten Stände verschiebt;
+        // Stände fremder PC-Namen bleiben darum, bis jemand sie in der Speicherliste löscht.
         var all = ListSnapshots();
-        static string Group(SnapshotInfo s) => s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? "" : s.Machine;
-        var firstMine = all.Where(s => Group(s).Length == 0).Select(s => Retention.ToUtc(s.Created)).DefaultIfEmpty(DateTime.MinValue).Min();
-        var plan = new RetentionPlan
-        {
-            Items = all.GroupBy(Group, StringComparer.OrdinalIgnoreCase)
-                .Where(g => g.Key.Length == 0 || g.Max(s => Retention.ToUtc(s.Created)) < firstMine)
-                .SelectMany(g => Retention.Select(g.ToList(), policy, now, zone ?? TimeZoneInfo.Local).Items)
-                .OrderByDescending(i => Retention.ToUtc(i.Snapshot.Created)).ToList(),
-        };
-        var result = new RetentionResult { Plan = plan, DryRun = dryRun };
+        var mine = all.Where(s => s.Machine.Length == 0 || s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).ToList();
+        var plan = Retention.Select(mine, policy, DateTime.UtcNow, zone ?? TimeZoneInfo.Local);
+        var result = new RetentionResult { Plan = plan, DryRun = dryRun, ForeignKept = all.Count - mine.Count };
         var remove = plan.Remove.ToList();
         if (dryRun || remove.Count == 0) return Task.FromResult(result);
 
@@ -782,7 +774,7 @@ public sealed partial class Repository
         {
             if (!Directory.Exists(dir)) continue;
             foreach (var f in Directory.EnumerateFiles(dir, "*" + RepoFormat.TmpExt))
-                if (f.EndsWith(RepoFormat.TmpExt, StringComparison.OrdinalIgnoreCase) && File.GetLastWriteTimeUtc(f) <= cutoff) temps.Add(f);
+                if (Durable.IsTempName(f) && File.GetLastWriteTimeUtc(f) <= cutoff) temps.Add(f);
         }
 
         if (options.DryRun)

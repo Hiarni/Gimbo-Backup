@@ -57,8 +57,8 @@ internal sealed class ReaderMarker : IDisposable
 
     /// <summary>
     /// Zahl der lebenden Lesemarken. Verwaiste (von niemandem mehr offen gehalten) werden dabei gelöscht. Eine Datei, deren
-    /// Löschen schon schwebt oder die sich mangels Rechten nicht löschen lässt, zählt nicht: sonst könnte ein einziger Rest das
-    /// Aufräumen für immer blockieren.
+    /// Löschen schon schwebt oder die sich mangels Rechten nicht löschen lässt, zählt nur, solange sie jünger ist als
+    /// <see cref="DeniedMaxAge"/>.
     /// </summary>
     public static int CountLive(string repoFolder)
     {
@@ -94,11 +94,24 @@ internal sealed class ReaderMarker : IDisposable
             }
             catch (UnauthorizedAccessException)
             {
-                // Löschen schwebt (Leser endet gerade) oder keine Rechte
+                // Keine Rechte (Marke eines anderen PCs auf der Freigabe) oder Löschen schwebt: als lebend zählen, sonst räumte
+                // das Aufräumen Packs weg, die dort gerade zurückgeschrieben werden. Marken werden nicht aufgefrischt, darum
+                // gilt erst eine sehr alte als Rest; ein einziger Rest blockiert so nicht für immer.
+                try
+                {
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < DeniedMaxAge) live++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // nicht einmal die Zeit lesbar: als Rest behandeln
+                }
             }
         }
         return live;
     }
+
+    /// <summary>Wie lange eine nicht löschbare Lesemarke als lebend gilt.</summary>
+    internal static readonly TimeSpan DeniedMaxAge = TimeSpan.FromDays(2);
 
     public void Dispose()
     {

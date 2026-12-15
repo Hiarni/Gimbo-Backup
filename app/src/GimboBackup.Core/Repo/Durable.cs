@@ -19,6 +19,15 @@ internal static partial class Durable
 
     public static string TempPath(string path) => path + "." + RepoFormat.NewName()[..8] + RepoFormat.TmpExt;
 
+    /// <summary>Name aus <see cref="TempPath"/> („Name.xxxxxxxx.tmp“)? Fremde *.tmp im Speicherordner räumt niemand weg.</summary>
+    public static bool IsTempName(string file)
+    {
+        string n = Path.GetFileName(file);
+        int end = n.Length - RepoFormat.TmpExt.Length;
+        return end > 9 && n.EndsWith(RepoFormat.TmpExt, StringComparison.OrdinalIgnoreCase) && n[end - 9] == '.'
+               && !n.AsSpan(end - 8, 8).ContainsAnyExcept("0123456789abcdef");
+    }
+
     /// <summary>Schreibt <paramref name="data"/> atomar nach <paramref name="path"/>. overwrite false: Ziel darf nicht existieren.</summary>
     public static void WriteAtomic(string path, ReadOnlySpan<byte> data, bool overwrite)
     {

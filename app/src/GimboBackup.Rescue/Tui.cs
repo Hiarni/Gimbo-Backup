@@ -103,10 +103,11 @@ internal static partial class Tui
     public sealed record Item(string Text, string? Detail = null, bool Enabled = true, ConsoleColor? Color = null);
 
     /// <summary>
-    /// Auswahlliste: Pfeiltasten/Bild auf/ab, Enter wählt, Esc zurück (-1), Ziffern 1–9 springen direkt.
+    /// Auswahlliste: Pfeiltasten/Bild auf/ab, Enter wählt, Esc zurück (-1), Ziffern 1–9 springen direkt (digits false: weder
+    /// Nummern noch Ziffertasten, für Ziele, die eigene Nummern tragen).
     /// <paramref name="draw"/> zeichnet den Teil über der Liste (wird bei jedem Neuzeichnen aufgerufen).
     /// </summary>
-    public static int Menu(Action draw, IReadOnlyList<Item> items, int selected = 0, string? hint = null)
+    public static int Menu(Action draw, IReadOnlyList<Item> items, int selected = 0, string? hint = null, bool digits = true)
     {
         if (items.Count == 0) return -1;
         selected = Math.Clamp(selected, 0, items.Count - 1);
@@ -124,7 +125,7 @@ internal static partial class Tui
             {
                 var it = items[i];
                 bool sel = i == selected;
-                string num = i < 9 ? (i + 1) + " " : "  ";
+                string num = digits && i < 9 ? (i + 1) + " " : "  ";
                 // Alle Zeilen gleich breit auffüllen: ohne Bildschirm-Löschen (Abschlussmenü) überschreibt so jede Zeile den
                 // blauen Balken der vorher gewählten vollständig
                 string text = Fit($" {num} {it.Text} ", Width - 6);
@@ -172,7 +173,7 @@ internal static partial class Tui
                 case ConsoleKey.Backspace:
                     return -1;
                 default:
-                    if (key.KeyChar is >= '1' and <= '9')
+                    if (digits && key.KeyChar is >= '1' and <= '9')
                     {
                         int n = key.KeyChar - '1';
                         if (n < items.Count && items[n].Enabled) return n;

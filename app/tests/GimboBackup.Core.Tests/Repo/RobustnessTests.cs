@@ -92,6 +92,30 @@ public class RobustnessTests
         await Kit.AssertRestoresAsync(repo, b, Distinct(8, 2));
     }
 
+    [Fact]
+    public void UndeletableReaderMarkerCountsAsLiveUntilVeryOld()
+    {
+        // Marke eines anderen PCs auf dem NAS: Löschen scheitert mit „Zugriff verweigert“ (hier über Schreibschutz nachgestellt)
+        using var tmp = new TempDir();
+        Directory.CreateDirectory(ReadersDir(tmp.Path));
+        string marker = Path.Combine(ReadersDir(tmp.Path), "0123456789abcdef0123456789abcdef.reader");
+        File.WriteAllText(marker, "{}");
+        File.SetAttributes(marker, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.Equal(1, ReaderMarker.CountLive(tmp.Path));
+            File.SetAttributes(marker, FileAttributes.Normal);
+            File.SetLastWriteTimeUtc(marker, DateTime.UtcNow - ReaderMarker.DeniedMaxAge - TimeSpan.FromHours(1));
+            File.SetAttributes(marker, FileAttributes.ReadOnly);
+            Assert.Equal(0, ReaderMarker.CountLive(tmp.Path));
+            Assert.True(File.Exists(marker));
+        }
+        finally
+        {
+            File.SetAttributes(marker, FileAttributes.Normal);
+        }
+    }
+
     // ---------------- Index neu aufbauen ----------------
 
     /// <summary>Lage aller Einträge eines Packs (Offset aufsteigend) laut Index.</summary>

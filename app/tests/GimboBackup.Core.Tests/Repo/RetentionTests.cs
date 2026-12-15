@@ -184,25 +184,9 @@ public class RetentionTests
     }
 
     [Fact]
-    public async Task RetentionThinsSnapshotsOfAbandonedPcName()
+    public async Task RetentionNeverRemovesForeignSnapshotsEvenWhenRunTwice()
     {
-        // nach Neuinstallation/Umbenennen sichert der alte PC-Name nie mehr: seine Stände werden für sich ausgedünnt
-        using var tmp = new TempDir();
-        using var repo = Kit.Create(tmp.Path);
-        var day0 = DateTime.UtcNow.Date;
-        var old = new List<string>();
-        for (int i = 0; i < 3; i++)
-            old.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 10 + i), created: day0.AddDays(-200 + i), machine: "ALTER-PC"));
-        var mine = await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 1), created: day0.AddDays(-1));
-        var res = await repo.ApplyRetentionAsync(P(last: 2), zone: TimeZoneInfo.Utc);
-        Assert.Equal(new[] { old[0] }, res.Deleted);
-        Assert.Equal(new[] { old[1], old[2], mine }.Order(), repo.ListSnapshots().Select(s => s.Id).Order());
-    }
-
-    [Fact]
-    public async Task RetentionKeepsSnapshotsOfRarelyBackingUpPc()
-    {
-        // ein zweiter PC sichert selten (letzter Stand über 90 Tage alt), war aber gleichzeitig mit diesem PC aktiv: nie ausdünnen
+        // der erste Lauf schiebt den ältesten eigenen Stand nach vorn: auch danach bleiben selten sichernde und alte PC-Namen
         using var tmp = new TempDir();
         using var repo = Kit.Create(tmp.Path);
         var day0 = DateTime.UtcNow.Date;
@@ -212,8 +196,14 @@ public class RetentionTests
         var other = new List<string>();
         foreach (int d in new[] { -120, -100, -91 })
             other.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 300 + d), created: day0.AddDays(d).AddHours(12), machine: "LAPTOP"));
+        other.Add(await Kit.BackupAsync(repo, Kit.MixedBlocks(2, 999), created: day0.AddDays(-200), machine: "ALTER-PC"));
+
         var res = await repo.ApplyRetentionAsync(P(last: 1), zone: TimeZoneInfo.Utc);
         Assert.Equal(mine.Take(3).Order(), res.Deleted.Order());
+        Assert.Equal(4, res.ForeignKept);
+        res = await repo.ApplyRetentionAsync(P(last: 1), zone: TimeZoneInfo.Utc);
+        Assert.Empty(res.Deleted);
+        Assert.Equal(4, res.ForeignKept);
         Assert.Equal(other.Append(mine[3]).Order(), repo.ListSnapshots().Select(s => s.Id).Order());
     }
 }

@@ -73,6 +73,9 @@ public sealed class RetentionResult
 
     public bool DryRun { get; init; }
 
+    /// <summary>Stände anderer PC-Namen, die die Aufbewahrung nie anfasst.</summary>
+    public int ForeignKept { get; init; }
+
     /// <summary>Tatsächlich gelöschte Stände (bei DryRun leer).</summary>
     public List<string> Deleted { get; } = new();
 

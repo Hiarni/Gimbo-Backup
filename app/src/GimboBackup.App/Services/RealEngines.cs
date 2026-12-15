@@ -95,7 +95,7 @@ internal static class JobPaths
         if (Directory.Exists(wanted))
         {
             string? owner = ReadMarker(wanted);
-            if (owner == null || owner == id) return wanted;
+            if (owner == id || owner == null && Adoptable(wanted)) return wanted;
         }
         try
         {
@@ -125,14 +125,31 @@ internal static class JobPaths
         {
             // Ziel nicht lesbar: der erwartete Ordner wird gemeldet, der Fehler kommt beim Öffnen
         }
-        if (Directory.Exists(wanted) && ReadMarker(wanted) is { } other && other != id)
+        // gehört einer anderen Aufgabe oder ist ein gewöhnlicher Ordner mit Dateien: eigener Ordner daneben
+        if (Directory.Exists(wanted))
             return Path.Combine(target, SafeName(job.Name) + " (" + id[..8] + ")");
         return wanted;
     }
 
+    /// <summary>Ordner ohne Merkdatei nur übernehmen, wenn er leer ist oder schon ein Sicherungsspeicher (ältere Fassung).</summary>
+    private static bool Adoptable(string dir)
+    {
+        try
+        {
+            return Repository.Exists(dir) || !Directory.EnumerateFileSystemEntries(dir).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // nicht lesbar: der Fehler kommt beim Öffnen
+        }
+    }
+
     public static void WriteMarker(string folder, BackupJob job)
     {
-        try { File.WriteAllText(Path.Combine(folder, Marker), job.Id.ToString("N")); }
+        string id = job.Id.ToString("N");
+        // nur einmal schreiben: ein Stromausfall mitten im Schreiben ließe sonst bei jedem Lauf eine leere Merkdatei zurück
+        if (ReadMarker(folder) == id) return;
+        try { File.WriteAllText(Path.Combine(folder, Marker), id); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
@@ -141,7 +158,10 @@ internal static class JobPaths
         try
         {
             string p = Path.Combine(folder, Marker);
-            return File.Exists(p) ? File.ReadAllText(p).Trim() : null;
+            if (!File.Exists(p)) return null;
+            string text = File.ReadAllText(p).Trim();
+            // leer oder voller Nullen (Stromausfall beim Schreiben): wie keine Merkdatei, sonst gälte der Ordner als fremd
+            return Guid.TryParseExact(text, "N", out _) ? text : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -441,6 +461,9 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 c.Log.Info(L.T("Aufbewahrung verschoben: Ein anderer Vorgang liest gerade aus der Sicherung.", "Retention postponed: another operation is currently reading from the backup."));
             if (ret.Deleted.Count > 0)
                 c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
+            if (ret.ForeignKept > 0)
+                c.Log.Info(L.T($"{ret.ForeignKept} Stände anderer PCs bleiben unberührt; bei Bedarf in der Speicherliste löschen.",
+                    $"{ret.ForeignKept} backups of other PCs are left untouched; delete them in the backup list if needed."));
             if (journal != null) journal.RetentionRemoved = ret.Deleted.Count;
             // auch ein wegen Lesern verschobenes Aufräumen nachholen und einen beschädigten Index reparieren
             if (ret.Deleted.Count > 0 || job.LastOutcome == RunOutcome.Failed || repo.PrunePending || repo.IndexProblems.Count > 0)
@@ -621,7 +644,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
     {
         string target = JobPaths.Resolve(job.Image.Target, job.Image.TargetVolumeId);
         if (target.Length == 0) return null;
-        string folder = JobPaths.StoreFolder(job, target);
+        string folder = JobPaths.StoreFolder(job, target, rename: false); // Auflisten benennt nie Ordner um
         return Repository.Exists(folder) ? folder : null;
     }
 
