@@ -86,6 +86,8 @@ public partial class App
             string tmp = Path.Combine(Path.GetTempPath(), ScreenshotFolder != null ? $"gimbo-backup-shots-{Environment.ProcessId}" : "gimbo-backup-demo");
             AppSettings.OverridePath = tmp + ".json";
             RunHistory.OverridePath = tmp + "-history.json";
+            // auch die Aufgaben: sonst sicherte die Demo die echten mit, und eine Wiederherstellung wartete im echten Ordner
+            JobStore.OverridePath = tmp + "-jobs.json";
             ReportWriter.FolderOverride = tmp + "-reports";
         }
 
@@ -124,7 +126,18 @@ public partial class App
                 Shutdown();
                 return;
             }
-            // Aufgaben (mit Befehlen davor/danach) und Aufträge laufen hier mit vollen Rechten: nur erhöht beschreibbar
+            // Aufgaben (mit Befehlen davor/danach) und Aufträge laufen hier mit vollen Rechten: nur unter ProgramData, das allein
+            // Administratoren ändern dürfen. Lässt es sich nicht absichern, nicht mit einer womöglich untergeschobenen Liste weiter
+            try { GimboBackup.Core.Rescue.SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), JobStore.Folder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Dialog.Info(ex.Message, DialogKind.Warning);
+                Shutdown(1);
+                return;
+            }
+            // vor AdminWriteUserRead: das setzt den Besitzer des alten Ordners, an dem die Übernahme die Befehle prüft
+            try { _commandsDropped = JobStore.MigrateFrom(AppSettings.Folder); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             try { GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(AppSettings.Folder); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             SingleInstance.DropStaleCommands();
@@ -334,16 +347,23 @@ public partial class App
     /// <summary>Die Einstellungsdatei war unlesbar: einmal sagen, dass sie zurückgesetzt oder aus der Sicherung geholt wurde.</summary>
     private bool? _configImported;
 
+    /// <summary>Beim Übernehmen der Aufgaben vom alten Ort wurden Befehle davor/danach entfernt (nicht nachweislich von Gimbo geschrieben).</summary>
+    private bool _commandsDropped;
+
     private void WarnBrokenSettings()
     {
         if (_configImported == true)
             ShowNotice(new Notice(NoticeKind.Done, L.T("Einstellungen wiederhergestellt", "Settings restored"),
-                L.T("Einstellungen und Aufgaben stammen jetzt aus der Sicherung. Die vorigen liegen als .bak im Datenordner.",
-                    "Settings and tasks now come from the backup. The previous ones are kept as .bak in the data folder.")));
+                L.T("Einstellungen und Aufgaben stammen jetzt aus der Sicherung. Die vorigen liegen als .bak daneben.",
+                    "Settings and tasks now come from the backup. The previous ones are kept next to them as .bak.")));
         else if (_configImported == false)
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen wiederherstellen", "Restore settings"),
                 L.T("Die Sicherung ließ sich nicht einspielen. Die bisherigen Einstellungen bleiben.",
                     "The backup could not be applied. The previous settings are kept.")));
+        if (_commandsDropped)
+            ShowNotice(new Notice(NoticeKind.Warning, L.T("Befehle vor/nach Aufgaben entfernt", "Commands before/after tasks removed"),
+                L.T("Die Aufgaben liegen jetzt in einem geschützten Ordner. Ihre Befehle vor/nach Aufgaben ließen sich dabei nicht als sicher erkennen und wurden entfernt. Bitte im Editor der Aufgabe neu eintragen.",
+                    "Tasks are now kept in a protected folder. Their commands before/after tasks could not be verified as safe and were removed. Please enter them again in the task editor.")));
         string? text = null;
         if (_settings.RestoredFromBackup)
             text = L.T("Die Einstellungen waren unlesbar und wurden aus der Sicherung geholt.", "The settings were unreadable and were restored from the backup.");

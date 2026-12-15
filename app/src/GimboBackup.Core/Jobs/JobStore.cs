@@ -9,8 +9,9 @@ using GimboBackup.Core.Settings;
 namespace GimboBackup.Core.Jobs;
 
 /// <summary>
-/// Die Aufgaben in %APPDATA%\GimboBackup\jobs.json. Sicher geschrieben (erst vollständig, dann ersetzen, vorige Fassung als .bak),
-/// damit ein Stromausfall nie alle Aufgaben kostet.
+/// Die Aufgaben in %ProgramData%\GimboBackup\jobs.json (nur Administratoren und SYSTEM: die Befehle davor und danach laufen mit
+/// vollen Rechten). Sicher geschrieben (erst vollständig, dann ersetzen, vorige Fassung als .bak), damit ein Stromausfall nie
+/// alle Aufgaben kostet.
 /// </summary>
 public static class JobStore
 {
@@ -28,7 +29,43 @@ public static class JobStore
 
     public static string? OverridePath { get; set; }
 
-    public static string FilePath => OverridePath ?? Path.Combine(AppSettings.Folder, "jobs.json");
+    /// <summary>Geschützter Ordner der App (beim Start mit <see cref="Rescue.SecureFolder.AdminOnlyBelow"/> abgesichert).</summary>
+    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GimboBackup");
+
+    public static string FilePath => OverridePath ?? Path.Combine(Folder, "jobs.json");
+
+    /// <summary>
+    /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen und dort löschen. Den Ordner kann ein Konto ohne
+    /// Adminrechte umbenennen und mit eigener Liste neu anlegen: Befehle davor/danach bleiben nur, wenn Ordner und Datei den
+    /// Administratoren gehören. Rückgabe: true, wenn Befehle entfernt wurden.
+    /// </summary>
+    public static bool MigrateFrom(string oldFolder)
+    {
+        if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return false;
+        string old = Path.Combine(oldFolder, "jobs.json");
+        return Migrate(old, Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old));
+    }
+
+    internal static bool Migrate(string oldFile, bool keepCommands)
+    {
+        lock (Lock)
+        {
+            if (File.Exists(FilePath) || !File.Exists(oldFile)) return false;
+            // unlesbar (auch die .bak): bleibt am alten Ort liegen, statt still verloren zu gehen
+            if (SafeFile.Load(oldFile, t => JsonSerializer.Deserialize<List<BackupJob>>(t, Json), out _) is not { } list) return false;
+            list.RemoveAll(j => j is null);
+            bool dropped = false;
+            if (!keepCommands)
+                foreach (var j in list.Where(j => !string.IsNullOrWhiteSpace(j.BeforeCommand) || !string.IsNullOrWhiteSpace(j.AfterCommand)))
+                {
+                    j.BeforeCommand = j.AfterCommand = "";
+                    dropped = true;
+                }
+            SafeFile.Write(FilePath, Serialize(list));
+            SafeFile.Delete(oldFile);
+            return dropped;
+        }
+    }
 
     /// <summary>Die Datei war da, aber unlesbar (dann beim Speichern beiseitelegen statt überschreiben).</summary>
     public static bool LoadDamaged { get; private set; }

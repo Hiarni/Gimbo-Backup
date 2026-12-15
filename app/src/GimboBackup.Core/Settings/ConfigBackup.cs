@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using GimboBackup.Core.Automation;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Util;
 
@@ -22,7 +23,8 @@ public static class ConfigBackup
         ("jobs.json", JobStore.FilePath),
     ];
 
-    public static string PendingPath => Path.Combine(Path.GetDirectoryName(Files[0].Path)!, "import-pending.zip");
+    /// <summary>Neben den Aufgaben im geschützten Ordner: was hier wartet, spielt der nächste Start samt Befehlen ein.</summary>
+    public static string PendingPath => Path.Combine(Path.GetDirectoryName(JobStore.FilePath)!, "import-pending.zip");
 
     public static void Export(string zipFile)
     {
@@ -32,9 +34,16 @@ public static class ConfigBackup
             foreach (var (entry, path) in Files)
             {
                 if (!File.Exists(path)) continue;
-                using var src = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var dst = zip.CreateEntry(entry).Open();
-                src.CopyTo(dst);
+                string text = SafeFile.ReadShared(path);
+                // gespeicherte Kennwörter verschlüsselter Abbilder nicht mitgeben: die ZIP liegt oft dort, wo andere sie lesen können
+                if (entry == "jobs.json" && JsonSerializer.Deserialize<List<BackupJob>>(text, JobStore.Json) is { } jobs)
+                {
+                    jobs.RemoveAll(j => j is null);
+                    foreach (var j in jobs.Where(j => j.Image != null)) j.Image.ProtectedPassword = null;
+                    text = JobStore.Serialize(jobs);
+                }
+                using var w = new StreamWriter(zip.CreateEntry(entry).Open());
+                w.Write(text);
             }
         }
         File.Move(tmp, zipFile, true);
@@ -70,33 +79,67 @@ public static class ConfigBackup
         return found;
     }
 
+    /// <summary>Befehle vor und nach Aufgaben in einer gelesenen Sicherung (laufen mit Administratorrechten), je Eintrag „Aufgabe – vorher: Befehl“.</summary>
+    public static List<string> Commands(Dictionary<string, string> found)
+    {
+        if (!found.TryGetValue("jobs.json", out var text)) return [];
+        var list = new List<string>();
+        foreach (var j in JsonSerializer.Deserialize<List<BackupJob>>(text, JobStore.Json)!.Where(j => j != null))
+        {
+            if (!string.IsNullOrWhiteSpace(j.BeforeCommand)) list.Add($"{j.Name} – {L.T("vorher", "before")}: {j.BeforeCommand.Trim()}");
+            if (!string.IsNullOrWhiteSpace(j.AfterCommand)) list.Add($"{j.Name} – {L.T("danach", "after")}: {j.AfterCommand.Trim()}");
+        }
+        return list;
+    }
+
     /// <summary>
-    /// Spielt eine wartende Sicherung ein (die bisherigen Dateien bleiben als .bak daneben) und löscht sie danach.
-    /// null = nichts wartete; sonst true/false für Erfolg.
+    /// Spielt eine wartende Sicherung ein (die bisherigen Dateien bleiben als .bak daneben) und löscht sie danach. Alles oder
+    /// nichts: scheitert eine Datei, kommen die schon ersetzten zurück. null = nichts wartete; sonst true/false für Erfolg.
     /// </summary>
     public static bool? ApplyPending()
     {
         string pending = PendingPath;
         if (!File.Exists(pending)) return null;
+        var todo = new List<string>();
+        var done = new List<(string Path, bool Existed)>();
         try
         {
             var found = Read(pending);
+            // erst alle vollständig schreiben, dann ersetzen: ein Fehler beim Schreiben ändert so noch nichts
             foreach (var (entry, path) in Files)
             {
                 if (!found.TryGetValue(entry, out var text)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if (File.Exists(path)) File.Copy(path, path + ".bak", true);
+                todo.Add(path);
                 File.WriteAllText(path + ".tmp", text);
+            }
+            foreach (var path in todo)
+            {
+                bool existed = File.Exists(path);
+                if (existed) File.Copy(path, path + ".bak", true);
                 File.Move(path + ".tmp", path, true);
+                done.Add((path, existed));
             }
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
+            // „die bisherigen Einstellungen bleiben“ soll stimmen: schon ersetzte Dateien zurückholen
+            foreach (var (path, existed) in done)
+            {
+                try
+                {
+                    if (existed) File.Copy(path + ".bak", path, true);
+                    else File.Delete(path);
+                }
+                catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { }
+            }
             return false;
         }
         finally
         {
+            foreach (var path in todo)
+                try { File.Delete(path + ".tmp"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             try { File.Delete(pending); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }

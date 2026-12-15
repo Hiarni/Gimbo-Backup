@@ -69,7 +69,7 @@ public partial class ReportWindow : FluentWindow
             if (inApp && Open(path)) return;
         }
         catch (Exception ex) { Debug.WriteLine(ex); }
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        try { Services.Explorer.Open(path); }
         catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
     }
 
@@ -292,7 +292,7 @@ public partial class ReportWindow : FluentWindow
     private static void OpenExternal(string uri)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https" or "mailto")) return;
-        try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); }
+        try { Services.Explorer.Open(u.AbsoluteUri); }
         catch (Exception ex) { Debug.WriteLine(ex); }
     }
 
@@ -486,13 +486,13 @@ public partial class ReportWindow : FluentWindow
     private void OnStatus(object sender, RoutedEventArgs e)
     {
         if (_pdf == null || !File.Exists(_pdf)) return;
-        try { Process.Start(new ProcessStartInfo(_pdf) { UseShellExecute = true }); }
+        try { Services.Explorer.Open(_pdf); }
         catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
     }
 
     private void OpenInBrowser()
     {
-        try { Process.Start(new ProcessStartInfo(_path) { UseShellExecute = true }); }
+        try { Services.Explorer.Open(_path); }
         catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
     }
 
@@ -500,7 +500,7 @@ public partial class ReportWindow : FluentWindow
 
     private void OnFolder(object sender, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_path}\"") { UseShellExecute = true }); }
+        try { Services.Explorer.Select(_path); }
         catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
     }
 }

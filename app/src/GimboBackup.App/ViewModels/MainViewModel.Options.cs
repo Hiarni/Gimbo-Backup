@@ -205,7 +205,7 @@ public sealed partial class MainViewModel
         try
         {
             Directory.CreateDirectory(RunLogFile.Folder);
-            Process.Start(new ProcessStartInfo(RunLogFile.Folder) { UseShellExecute = true });
+            Services.Explorer.Open(RunLogFile.Folder);
         }
         catch (Exception ex)
         {
@@ -219,7 +219,7 @@ public sealed partial class MainViewModel
         try
         {
             Directory.CreateDirectory(AppSettings.Folder);
-            Process.Start(new ProcessStartInfo(AppSettings.Folder) { UseShellExecute = true });
+            Services.Explorer.Open(AppSettings.Folder);
         }
         catch (Exception ex)
         {
@@ -242,7 +242,7 @@ public sealed partial class MainViewModel
             Settings.Save();
             SaveJobs();
             ConfigBackup.Export(dlg.FileName);
-            Dialog.Info(L.T("Einstellungen und Aufgaben sind gesichert:\n", "Settings and tasks have been backed up:\n") + dlg.FileName, DialogKind.Info);
+            Dialog.Info(L.T("Einstellungen und Aufgaben sind gesichert (ohne gespeicherte Kennwörter):\n", "Settings and tasks have been backed up (without saved passwords):\n") + dlg.FileName, DialogKind.Info);
         }
         catch (Exception ex)
         {
@@ -259,19 +259,27 @@ public sealed partial class MainViewModel
             Filter = L.T("ZIP-Datei (*.zip)|*.zip", "ZIP file (*.zip)|*.zip"),
         };
         if (dlg.ShowDialog() != true) return;
+        // erst in den geschützten Ordner kopieren, dann prüfen: sonst ließe sich die Datei nach der Rückfrage noch austauschen
+        string copy = ConfigBackup.PendingPath + ".tmp";
         try
         {
-            ConfigBackup.Read(dlg.FileName);
-            if (!Dialog.Ask(L.T("Die jetzigen Einstellungen und Aufgaben werden durch die aus der Datei ersetzt. Gimbo Backup startet dafür neu.\n\nGespeicherte Kennwörter verschlüsselter Aufgaben gelten nur am selben PC mit demselben Benutzer, sonst fragt Gimbo beim nächsten Lauf danach.",
-                                "The current settings and tasks are replaced by those from the file. Gimbo Backup restarts for this.\n\nSaved passwords of encrypted tasks only work on the same PC with the same user; otherwise Gimbo asks for them at the next run."),
+            File.Copy(dlg.FileName, copy, true);
+            var commands = ConfigBackup.Commands(ConfigBackup.Read(copy));
+            string list = commands.Count == 0 ? L.T("keine", "none") : "\n" + string.Join("\n", commands.Select(c => "• " + c));
+            if (!Dialog.Ask(L.T("Die jetzigen Einstellungen und Aufgaben werden durch die aus der Datei ersetzt. Gimbo Backup startet dafür neu.\n\nGespeicherte Kennwörter verschlüsselter Aufgaben sichert Gimbo nicht mit: fehlt eines, fragt Gimbo beim nächsten Lauf danach.\n\nBefehle vor/nach Aufgaben (laufen mit Administratorrechten): ",
+                                "The current settings and tasks are replaced by those from the file. Gimbo Backup restarts for this.\n\nGimbo does not back up saved passwords of encrypted tasks: if one is missing, Gimbo asks for it at the next run.\n\nCommands before/after tasks (run with administrator rights): ") + list,
                                 DialogKind.Question, defaultNo: true))
                 return;
-            File.Copy(dlg.FileName, ConfigBackup.PendingPath, true);
+            File.Move(copy, ConfigBackup.PendingPath, true);
             RestartApp?.Invoke();
         }
         catch (Exception ex)
         {
             Dialog.Info(ex.Message, DialogKind.Warning);
+        }
+        finally
+        {
+            try { File.Delete(copy); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
@@ -311,7 +319,7 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private static void OpenGitHub()
     {
-        try { Process.Start(new ProcessStartInfo("https://github.com/" + AppUpdate.Repo) { UseShellExecute = true }); } catch { }
+        try { Services.Explorer.Open("https://github.com/" + AppUpdate.Repo); } catch { }
     }
 
     [RelayCommand]

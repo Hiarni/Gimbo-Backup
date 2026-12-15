@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using GimboBackup.Core.Disks;
 using GimboBackup.Core.Repo;
@@ -151,6 +152,31 @@ public class RescueSafetyTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public void ExeForTaskSchedulerOnlyWhereUsersCannotChangeIt()
+    {
+        var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var auth = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+        var sec = SecureFolder.Build();
+        sec.SetOwner(admins);
+        sec.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+        Assert.False(SecureFolder.Writable(sec, SecureFolder.Change));
+        // wie C:\: Ordner anlegen dürfen alle, Ändern gilt nur darunter (InheritOnly)
+        sec.AddAccessRule(new FileSystemAccessRule(auth, FileSystemRights.AppendData, AccessControlType.Allow));
+        sec.AddAccessRule(new FileSystemAccessRule(auth, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.InheritOnly, AccessControlType.Allow));
+        Assert.False(SecureFolder.Writable(sec, SecureFolder.Rename));
+        Assert.True(SecureFolder.Writable(sec, SecureFolder.Change));
+        sec.SetOwner(new SecurityIdentifier("S-1-5-21-1-2-3-1002")); // Besitzer darf Rechte ändern
+        Assert.True(SecureFolder.Writable(sec, SecureFolder.Rename));
+
+        // echte Orte: Windows selbst ja, eine Datei unter Temp (im Benutzerprofil) nein
+        Assert.False(SecureFolder.UserWritable(Path.Combine(Environment.SystemDirectory, "cmd.exe")));
+        string tmp = Path.GetTempFileName();
+        try { Assert.True(SecureFolder.UserWritable(tmp)); }
+        finally { File.Delete(tmp); }
     }
 
     [Fact]

@@ -495,14 +495,6 @@ public sealed partial class MainViewModel : ObservableObject
     private static async Task<string?> RunHookAsync(string command, IRunLog log, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
-        // Die App läuft erhöht: was ein normales Konto in den Datenordner schreiben konnte, wird nicht ausgeführt
-        if (!GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(AppSettings.Folder) || !GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(JobStore.FilePath))
-        {
-            string denied = L.T($"Befehl nicht ausgeführt: Datenordner {AppSettings.Folder} oder die Aufgaben darin gehören nicht den Administratoren. Gimbo Backup neu starten, dann wird er abgesichert.",
-                                $"Command not run: the data folder {AppSettings.Folder} or the tasks in it are not owned by the administrators. Restart Gimbo Backup to secure it.");
-            log.Error(denied);
-            return denied;
-        }
         // Nur das Programm ins Protokoll: Argumente können Kennwörter enthalten (net use /user:…)
         string cmd = command.Trim();
         string exe = cmd.StartsWith('"') ? cmd.Split('"', 3)[1] : cmd.Split(' ', 2)[0];

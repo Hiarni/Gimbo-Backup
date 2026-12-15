@@ -30,6 +30,7 @@ public static class WindowsTasks
         // alten gemeinsamen Eintrag ablösen, aber nur, wenn er diesem Benutzer gehört
         if (Exists(LegacyAutostartName) && OwnedByMe(LegacyAutostartName)) Delete(LegacyAutostartName);
         if (!enabled) return Delete(AutostartName);
+        if (UnsafeExe(exePath) is { } refused) return Delete(AutostartName) ?? refused;
         return Create(AutostartName, LogonXml(exePath, minimized ? "--tray" : "", "Startet Gimbo Backup mit Windows / Starts Gimbo Backup with Windows", 20));
     }
 
@@ -39,8 +40,25 @@ public static class WindowsTasks
         string name = JobTaskName(job.Id);
         string? xml = DesiredXml(job, exePath);
         if (xml == null) return Delete(name);
+        // auch bei unveränderter Signatur: ein schon bestehender Eintrag würde sonst weiter die austauschbare EXE starten
+        if (UnsafeExe(exePath) is { } refused) return Delete(name) ?? refused;
         if (!force && ReadSignature(name) == Signature(job, exePath)) return null;
         return Create(name, xml);
+    }
+
+    /// <summary>
+    /// Einträge starten mit höchsten Rechten ohne Rückfrage: liegt die EXE dort, wo ein Konto ohne Adminrechte sie austauschen
+    /// kann (tragbare Kopie unter Downloads, eigener Ordner unter C:\), wird keiner angelegt. Rückgabe: Fehlertext oder null.
+    /// </summary>
+    private static string? UnsafeExe(string exe)
+    {
+        bool writable;
+        try { writable = Rescue.SecureFolder.UserWritable(exe); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException) { writable = true; }
+        return writable
+            ? L.T($"Gimbo Backup liegt in {Path.GetDirectoryName(exe)}, wo auch Konten ohne Administratorrechte Dateien ändern können. Die Aufgabenplanung würde es von dort mit vollen Rechten starten, darum wird kein Eintrag angelegt. Bitte Gimbo Backup installieren oder in einen Ordner unter „Programme“ legen.",
+                  $"Gimbo Backup is located in {Path.GetDirectoryName(exe)}, where accounts without administrator rights can change files. Task Scheduler would start it from there with full rights, so no entry is created. Please install Gimbo Backup or put it in a folder under “Program Files”.")
+            : null;
     }
 
     public static string? RemoveJob(Guid id) => Delete(JobTaskName(id));

@@ -323,7 +323,7 @@ public sealed partial class MainViewModel
         string? open = paths.FirstOrDefault();
         if (open != null && !Demo)
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{open}\"") { UseShellExecute = true }); } catch { }
+            try { Services.Explorer.Open(open); } catch { }
         }
     }
 
@@ -439,7 +439,7 @@ public sealed partial class MainViewModel
             Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{candidates[0]}", $"There are no older versions yet.\n\n{candidates[0]}"));
             return;
         }
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true }); } catch { }
+        try { Services.Explorer.Open(folder); } catch { }
     }
 
     // ---------------- Rettung ----------------

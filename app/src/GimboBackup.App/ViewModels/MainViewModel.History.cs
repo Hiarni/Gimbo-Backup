@@ -172,7 +172,7 @@ public sealed partial class MainViewModel
             Dialog.Info(L.T("Zu diesem Lauf gibt es kein Protokoll mehr.", "There is no log for this run anymore."));
             return;
         }
-        try { Process.Start(new ProcessStartInfo(f) { UseShellExecute = true }); }
+        try { Services.Explorer.Open(f); }
         catch (Exception ex) { Dialog.Info(ex.Message, DialogKind.Warning); }
     }
 

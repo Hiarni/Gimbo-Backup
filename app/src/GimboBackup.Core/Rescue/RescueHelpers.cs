@@ -90,9 +90,9 @@ public static class SecureFolder
     }
 
     /// <summary>
-    /// Datenordner der App (%APPDATA%\GimboBackup): Die App läuft erhöht und führt aus, was dort steht (Befehle vor und nach einer
-    /// Aufgabe, Aufträge). Darum schreiben dort nur Administratoren und SYSTEM, das Konto selbst darf nur noch lesen. Anders als
-    /// <see cref="AdminOnly"/> wird nichts gelöscht: darin liegen die Einstellungen und Aufgaben des Benutzers.
+    /// Datenordner der App (%APPDATA%\GimboBackup, Einstellungen, Verlauf, Protokolle): dort schreiben nur Administratoren und
+    /// SYSTEM, das Konto selbst darf nur noch lesen. Kein Schutz für Ausführbares: das Konto kann den Ordner umbenennen und neu
+    /// anlegen, darum liegen Aufgaben und Aufträge unter ProgramData. Anders als <see cref="AdminOnly"/> wird nichts gelöscht.
     /// </summary>
     public static void AdminWriteUserRead(string dir)
     {
@@ -110,20 +110,6 @@ public static class SecureFolder
         {
             RejectLink(full);
             di.SetAccessControl(want);
-        }
-        // Dateien, die noch dem Konto gehören (vor 1.1.12 angelegt), behielten sonst das Recht, ihre Rechte selbst zu ändern;
-        // die Befehle vor und nach einer Aufgabe laufen nur bei Administratoren als Besitzer (OwnedByAdmins)
-        foreach (var f in di.EnumerateFiles())
-        {
-            try
-            {
-                if ((f.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                var fs = f.GetAccessControl(AccessControlSections.Owner);
-                if (fs.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier != me.User) continue;
-                fs.SetOwner(Admins);
-                f.SetAccessControl(fs);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
         }
     }
 
@@ -236,13 +222,52 @@ public static class SecureFolder
     }
 
     /// <summary>
-    /// Gehört der Ordner bzw. die Datei Administratoren oder SYSTEM? Nur dann führt die erhöhte App aus, was darin steht (Befehle
-    /// vor und nach einer Aufgabe): ein normales Konto kann diesen Besitzer nicht setzen. Fehlt der Pfad: false.
+    /// Gehört der Ordner bzw. die Datei Administratoren oder SYSTEM? Ein normales Konto kann diesen Besitzer nicht setzen. Fehlt
+    /// der Pfad oder ist er eine Verknüpfung (der Besitzer wäre der des Ziels): false.
     /// </summary>
     public static bool OwnedByAdmins(string path)
     {
-        var owner = OwnerOf(Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path));
+        FileSystemInfo e = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+        if (!e.Exists || (e.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+        var owner = OwnerOf(e);
         return owner == Admins || owner == SystemSid;
+    }
+
+    /// <summary>
+    /// Kann ein Konto ohne Administratorrechte die EXE austauschen (oder eine DLL daneben legen)? Ja, wenn EXE oder Ordner nicht
+    /// Administratoren, SYSTEM oder TrustedInstaller gehören oder ein anderes Konto dort schreiben darf, oder wenn es einen
+    /// Ordner darüber umbenennen kann. Für Einträge der Aufgabenplanung, die mit höchsten Rechten starten.
+    /// </summary>
+    public static bool UserWritable(string exe)
+    {
+        var file = new FileInfo(Path.GetFullPath(exe));
+        if (Writable(file.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), Change)) return true;
+        for (var d = file.Directory; d != null; d = d.Parent)
+            if (Writable(d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), d.FullName == file.DirectoryName ? Change : Rename))
+                return true;
+        return false;
+    }
+
+    // GENERIC_ALL / GENERIC_WRITE stehen nur als Zahl in der Zugriffsliste (meist in vererbbaren Einträgen)
+    private const FileSystemRights GenericAll = (FileSystemRights)0x10000000, GenericWrite = (FileSystemRights)0x40000000;
+
+    /// <summary>Anlegen, Ändern, Löschen, Rechte oder Besitz ändern.</summary>
+    internal const FileSystemRights Change = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteAttributes
+        | FileSystemRights.WriteExtendedAttributes | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+        | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership | GenericAll | GenericWrite;
+
+    /// <summary>Für Ordner darüber: was ein Umbenennen oder Ersetzen darin erlaubt (Ordner anlegen wie in C:\ reicht dafür nicht).</summary>
+    internal const FileSystemRights Rename = FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+        | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership | GenericAll;
+
+    internal static bool Writable(FileSystemSecurity sec, FileSystemRights rights)
+    {
+        var owner = sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (owner != Admins && owner != SystemSid && owner != TrustedInstaller) return true;
+        return sec.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r =>
+            r.AccessControlType == AccessControlType.Allow && (r.PropagationFlags & PropagationFlags.InheritOnly) == 0
+            && (r.FileSystemRights & rights) != 0
+            && r.IdentityReference is SecurityIdentifier sid && sid != Admins && sid != SystemSid && sid != TrustedInstaller);
     }
 
     private static SecurityIdentifier? OwnerOf(FileSystemInfo e)

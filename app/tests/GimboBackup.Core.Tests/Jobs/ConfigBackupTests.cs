@@ -37,10 +37,71 @@ public class ConfigBackupTests : IDisposable
 
         Assert.True(ConfigBackup.ApplyPending());
         Assert.Equal("""{"Language":1}""", File.ReadAllText(AppSettings.OverridePath!));
-        Assert.Equal("""[{"Name":"A"}]""", File.ReadAllText(JobStore.FilePath));
+        Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
         Assert.Equal("[]", File.ReadAllText(JobStore.FilePath + ".bak"));
         Assert.False(File.Exists(ConfigBackup.PendingPath));
         Assert.Null(ConfigBackup.ApplyPending());
+    }
+
+    [Fact]
+    public void ExportLeavesOutSavedPasswordsAndImportListsCommands()
+    {
+        File.WriteAllText(JobStore.FilePath, """[{"Name":"A","BeforeCommand":"net stop x","Image":{"Encrypt":true,"ProtectedPassword":"geheim"}},{"Name":"B","AfterCommand":"c:\\t\\b.cmd"}]""");
+        string zip = Path.Combine(_dir, "sicherung.zip");
+        ConfigBackup.Export(zip);
+        var found = ConfigBackup.Read(zip);
+        Assert.DoesNotContain("geheim", found["jobs.json"]);
+        Assert.Contains("geheim", File.ReadAllText(JobStore.FilePath)); // nur die Kopie in der ZIP ohne Kennwort
+        var cmds = ConfigBackup.Commands(found);
+        Assert.Equal(2, cmds.Count);
+        Assert.Contains("net stop x", cmds[0]);
+        Assert.Contains(@"c:\t\b.cmd", cmds[1]);
+        Assert.Empty(ConfigBackup.Commands(new() { ["settings.json"] = "{}" }));
+    }
+
+    [Fact]
+    public void FailedSecondReplacePutsFirstFileBack()
+    {
+        File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");
+        File.WriteAllText(JobStore.FilePath, """[{"Name":"A"}]""");
+        string zip = Path.Combine(_dir, "sicherung.zip");
+        ConfigBackup.Export(zip);
+        File.WriteAllText(AppSettings.OverridePath!, """{"Language":2}""");
+        File.WriteAllText(JobStore.FilePath, "[]");
+        File.Copy(zip, ConfigBackup.PendingPath);
+
+        // die Aufgaben sind gesperrt: Einstellungen werden zuerst ersetzt, müssen danach aber wieder die alten sein
+        using (new FileStream(JobStore.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.False(ConfigBackup.ApplyPending());
+        Assert.Equal("""{"Language":2}""", File.ReadAllText(AppSettings.OverridePath!));
+        Assert.Equal("[]", File.ReadAllText(JobStore.FilePath));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+        Assert.False(File.Exists(ConfigBackup.PendingPath));
+    }
+
+    [Fact]
+    public void MigrationKeepsCommandsOnlyWhenTrusted()
+    {
+        string old = Path.Combine(_dir, "alt", "jobs.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+        const string text = """[{"Name":"A","BeforeCommand":"evil.exe","AfterCommand":"x"},{"Name":"B"}]""";
+        File.WriteAllText(old, text);
+        File.WriteAllText(old + ".bak", text);
+
+        Assert.True(JobStore.Migrate(old, keepCommands: false));
+        Assert.All(JobStore.Load(), j => Assert.Equal("", j.BeforeCommand + j.AfterCommand));
+        Assert.Equal(["A", "B"], JobStore.Load().Select(j => j.Name));
+        Assert.False(File.Exists(old));
+        Assert.False(File.Exists(old + ".bak"));
+
+        // nur einmal: eine vorhandene Liste wird nie überschrieben
+        File.WriteAllText(old, text);
+        Assert.False(JobStore.Migrate(old, keepCommands: true));
+        Assert.Equal("", JobStore.Load()[0].BeforeCommand);
+
+        File.Delete(JobStore.FilePath);
+        Assert.False(JobStore.Migrate(old, keepCommands: true));
+        Assert.Equal("evil.exe", JobStore.Load()[0].BeforeCommand);
     }
 
     [Fact]
