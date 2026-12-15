@@ -311,6 +311,8 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         var s = job.Sync;
         if (s.Pairs.Count == 0 || s.Pairs.All(p => p.Source.Length == 0 || p.Target.Length == 0))
             return RunResult.Failed(L.T("Keine Ordner gewählt.", "No folders chosen."));
+        // auch für eingespielte oder von Hand geänderte Aufgaben, die nie durch den Editor gingen
+        if (RunOverlap.ProtectedTarget(s) is { } blocked) return RunResult.Failed(blocked);
         var engine = new SyncEngine(new SyncEngineOptions
         {
             ResolvePath = JobPaths.Resolve,
@@ -353,6 +355,8 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             return RunResult.Failed(L.T("Abbilder brauchen Administratorrechte. Bitte Gimbo Backup als Administrator starten.", "Images need administrator rights. Please start Gimbo Backup as administrator."));
         string target = JobPaths.Resolve(img.Target, img.TargetVolumeId);
         if (target.Length == 0) return RunResult.Failed(L.T("Kein Ziel gewählt.", "No target chosen."));
+        if (RunOverlap.ImageTargetOnSource(img, target))
+            return RunResult.Failed(L.T("Das Ziel darf nicht auf einem Laufwerk liegen, das gesichert wird. Nimm am besten eine zweite oder externe Platte.", "The target must not be on a drive that is being backed up. Ideally use a second or external drive."));
         string? root = Path.GetPathRoot(target);
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             return RunResult.Failed(L.T($"Ziel {target} ist nicht erreichbar. Ist die Platte angeschlossen?", $"Target {target} is not reachable. Is the drive connected?"));

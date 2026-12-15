@@ -49,4 +49,61 @@ public class RunOverlapTests
         // ohne Ziel kein Ordner (nicht der Name relativ zum aktuellen Ordner)
         Assert.Equal("", RunOverlap.ImageFolder("", "System"));
     }
+
+    [Fact]
+    public void MirrorMustNotWriteIntoSystemOrProgramFolders()
+    {
+        string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        string sysRoot = Path.GetPathRoot(win)!;
+        // gesperrt: Windows samt Inhalt, Programme, Gimbos Daten, Wurzel des Systemlaufwerks, Benutzerordner, ProgramData und alles darüber
+        Assert.NotNull(RunOverlap.ProtectedTarget(win));
+        Assert.NotNull(RunOverlap.ProtectedTarget(Path.Combine(win, "Temp", "Spiegel")));
+        Assert.NotNull(RunOverlap.ProtectedTarget(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + "\\"));
+        Assert.NotNull(RunOverlap.ProtectedTarget(Path.Combine(GimboBackup.Core.Settings.AppSettings.Folder, "x")));
+        Assert.NotNull(RunOverlap.ProtectedTarget(Path.Combine(programData, "GimboBackup", "Rettung")));
+        Assert.NotNull(RunOverlap.ProtectedTarget(sysRoot));
+        Assert.NotNull(RunOverlap.ProtectedTarget(profile));
+        Assert.NotNull(RunOverlap.ProtectedTarget(Path.GetDirectoryName(profile)!)); // „C:\Users“ enthält ihn
+        Assert.NotNull(RunOverlap.ProtectedTarget(programData));
+        Assert.NotNull(RunOverlap.ProtectedTarget(@"\\localhost\" + sysRoot[0] + "$"));
+        Assert.NotNull(RunOverlap.ProtectedTarget(@"\\?\" + win));
+        // erlaubt: eigene Ordner im Benutzerordner, in ProgramData, andere Laufwerke als Ganzes
+        Assert.Null(RunOverlap.ProtectedTarget(Path.Combine(profile, "Documents", "Spiegel")));
+        Assert.Null(RunOverlap.ProtectedTarget(Path.Combine(programData, "Fremd")));
+        Assert.Null(RunOverlap.ProtectedTarget(sysRoot[0] == 'Q' ? @"R:\" : @"Q:\"));
+        Assert.Null(RunOverlap.ProtectedTarget(""));
+
+        // Spiegel: nur Ziele; Zwei-Wege: auch Quellen; Aktualisieren löscht nie
+        var s = new SyncSettings { Pairs = [new FolderPair { Source = win, Target = @"Q:\Kopie" }] };
+        Assert.Null(RunOverlap.ProtectedTarget(s));
+        s.Mode = SyncMode.TwoWay;
+        Assert.NotNull(RunOverlap.ProtectedTarget(s));
+        s.Mode = SyncMode.Update;
+        s.Pairs[0].Target = sysRoot;
+        Assert.Null(RunOverlap.ProtectedTarget(s));
+    }
+
+    [Fact]
+    public void OtherSpellingsOfALocalPathAreTheSameDrive()
+    {
+        Assert.Equal(@"C:\Daten", RunOverlap.LocalForm(@"\\?\C:\Daten"));
+        Assert.Equal(@"C:\Daten", RunOverlap.LocalForm(@"\\localhost\c$\Daten"));
+        Assert.Equal(@"D:\", RunOverlap.LocalForm(@"\\127.0.0.1\D$"));
+        Assert.Equal(@"E:\x", RunOverlap.LocalForm(@"\\" + Environment.MachineName + @"\E$\x"));
+        Assert.Equal(@"\\nas\share", RunOverlap.LocalForm(@"\\?\UNC\nas\share"));
+        // fremde Rechner und Volume-Pfade bleiben, wie sie sind
+        Assert.Equal(@"\\nas\C$\x", RunOverlap.LocalForm(@"\\nas\C$\x"));
+        Assert.Equal(@"\\?\Volume{1}\", RunOverlap.LocalForm(@"\\?\Volume{1}\"));
+
+        string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string? vol = RunOverlap.VolumeOf(win);
+        Assert.NotNull(vol);
+        Assert.Equal(vol, RunOverlap.VolumeOf(@"\\?\" + Path.Combine(win, "gibt-es-nicht")));
+        var img = new ImageSettings { Sources = [new ImageSource()] };
+        Assert.True(RunOverlap.ImageTargetOnSource(img, Path.Combine(win, "..", "Sicherung")));
+        img.Sources = [new ImageSource { Kind = ImageSourceKind.Volume, Id = @"\\?\Volume{00000000-0000-0000-0000-000000000000}\" }];
+        Assert.False(RunOverlap.ImageTargetOnSource(img, win));
+    }
 }

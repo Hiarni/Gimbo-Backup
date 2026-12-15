@@ -19,7 +19,7 @@ public sealed class SingleInstance : IDisposable
     private readonly EventWaitHandle? _show;
     private readonly EventWaitHandle? _auto;
     private readonly EventWaitHandle? _command;
-    private readonly bool _owner;
+    private bool _owner;
     private RegisteredWaitHandle? _waitShow, _waitAuto, _waitCommand;
 
     public SingleInstance(TimeSpan wait = default)
@@ -46,6 +46,23 @@ public sealed class SingleInstance : IDisposable
     }
 
     public bool IsFirst => _owner;
+
+    /// <summary>Neustart: die Sperre freigeben, damit die neue Version starten kann (im selben Thread wie beim Anlegen).</summary>
+    public void Release()
+    {
+        if (!_owner) return;
+        _owner = false;
+        try { _mutex.ReleaseMutex(); } catch { }
+    }
+
+    /// <summary>Die neue Version kam nicht hoch: die Sperre zurücknehmen und als laufendes Programm melden.</summary>
+    public void Reacquire()
+    {
+        if (_owner) return;
+        try { _owner = _mutex.WaitOne(TimeSpan.FromSeconds(5)); }
+        catch (AbandonedMutexException) { _owner = true; }
+        if (_owner) PublishOwner();
+    }
 
     private static string RequestFolder => Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder, "requests");
 

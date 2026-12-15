@@ -289,6 +289,10 @@ public partial class App
             // zum Durchsuchen geschriebene VHDX früherer Sitzungen löschen, sie füllten sonst Laufwerk C:
             _ = engines.Catalog.UnmountAllAsync();
         }
+        // dem alten Programm sagen, dass dieses hochkam (es wartet darauf, bevor es sich beendet)
+        if (restart)
+            try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         _ = UpdateLoopAsync();
     }
 
@@ -528,15 +532,25 @@ public partial class App
             var args = string.Join(" ", extra.Where(a => a.Length > 0).Append("--restart").Concat(_vm?.Demo == true ? ["--demo"] : []));
             _settings.Save();
             await WaitForWindowsTasksAsync();
-            Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
+            try { File.Delete(StartedFile); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            using var started = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
+            // erst beenden, wenn das neue Programm hochkam: stürzte es beim Start ab (etwa ein kaputtes Update), liefe sonst keine Sicherung mehr
+            _single?.Release();
+            if (started != null && !await CameUpAsync(started))
+            {
+                try { started.Kill(); started.WaitForExit(5000); } catch { }
+                throw new IOException(L.T("Das neu gestartete Programm meldete sich nicht. Gimbo Backup läuft wie bisher weiter.",
+                                          "The restarted program did not respond. Gimbo Backup keeps running as before."));
+            }
         }
         catch (Exception ex)
         {
+            _single?.Reacquire();
             _exiting = false;
             _stopConfirmed = false;
             if (_vm != null) _vm.ShuttingDown = false;
             if (wasVisible) _win?.Show();
-            Dialog.Info(ex.Message, DialogKind.Warning);
+            ShowNotice(new Notice(NoticeKind.Warning, L.T("Kein Neustart", "No restart"), ex.Message));
             return false;
         }
         try
@@ -553,6 +567,22 @@ public partial class App
         }
         Shutdown();
         return true;
+    }
+
+    /// <summary>Das neue Programm schreibt nach einem Neustart seine Prozess-Id hierher, sobald es fertig gestartet ist.</summary>
+    private static string StartedFile => Path.Combine(AppSettings.Folder, "restart-ok.txt");
+
+    /// <summary>Wartet bis zu einer Minute, bis das neu gestartete Programm hochkam; false, wenn es vorher endete oder schwieg.</summary>
+    private static async Task<bool> CameUpAsync(Process p)
+    {
+        for (int i = 0; i < 120; i++)
+        {
+            await Task.Delay(500);
+            try { if (File.ReadAllText(StartedFile).Trim() == p.Id.ToString(CultureInfo.InvariantCulture)) return true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (p.HasExited) return false;
+        }
+        return false;
     }
 
     /// <summary>Abmelden oder Herunterfahren: Läufe abbrechen und Einstellungen sichern, ohne Rückfrage.</summary>
@@ -756,23 +786,17 @@ public partial class App
     private void OnRunCompleted(RunFinished f)
     {
         if (_vm == null || _exiting || !f.QueueEmpty) return;
-        var action = _vm.AfterThisRun ?? _settings.After;
-        _vm.AfterThisRun = null;
-        bool ok = f.Result.Outcome.IsOk();
-        if (_vm.Demo || !ok) action = AfterRunAction.Nothing;
-        // Echtzeit und Leerlauf schalten den PC nie aus, nur ausdrücklich gewählte oder geplante Läufe
-        if (f.Trigger is "realtime" or "idle" or "drive") action = action == AfterRunAction.CloseApp ? action : AfterRunAction.Nothing;
-        bool power = action is AfterRunAction.Sleep or AfterRunAction.Hibernate or AfterRunAction.Shutdown;
-        if (power && PcInUse(f.Started) is { } why)
-        {
-            ShowNotice(new Notice(NoticeKind.Warning, action switch
+        var chosen = _vm.AfterThisRun ?? _settings.After;
+        // Echtzeit, Leerlauf und Laufwerk verbrauchen die einmalige Wahl nicht: sie gilt dem nächsten gestarteten Lauf
+        if (!AfterRun.KeepsAppRunning(f.Trigger)) _vm.AfterThisRun = null;
+        var (action, why) = AfterRun.Decide(chosen, f.Trigger, f.Result.Outcome.IsOk(), _vm.Demo, () => PcInUse(f.Started));
+        if (why != null)
+            ShowNotice(new Notice(NoticeKind.Warning, chosen switch
             {
                 AfterRunAction.Sleep => L.T("Energiesparen ausgelassen", "Sleep skipped"),
                 AfterRunAction.Hibernate => L.T("Ruhezustand ausgelassen", "Hibernate skipped"),
                 _ => L.T("Herunterfahren ausgelassen", "Shutdown skipped"),
             }, why));
-            action = AfterRunAction.Nothing;
-        }
         switch (action)
         {
             case AfterRunAction.CloseApp:
@@ -792,9 +816,11 @@ public partial class App
         if (_exitWhenIdle && !_windowShown && !_exiting) ExitApp();
     }
 
-    /// <summary>Wird der PC gerade benutzt? Dann nicht ausschalten. Rückgabe: Grund für den Hinweis oder null.</summary>
-    private static string? PcInUse(DateTime started)
+    /// <summary>Wird der PC gerade benutzt oder zurückgeschrieben? Dann nicht ausschalten. Rückgabe: Grund für den Hinweis oder null.</summary>
+    private string? PcInUse(DateTime started)
     {
+        // Herunterfahren beendete eine Wiederherstellung bzw. das Einrichten des Sticks mittendrin
+        if (_vm is { ExclusiveWork: true }) return _vm.ExclusiveWorkText;
         var since = started == default ? TimeSpan.Zero : DateTime.Now - started;
         var need = TimeSpan.FromMinutes(Math.Clamp(since.TotalMinutes, 2, 10));
         if (UserPresence.FullscreenApp(null) != null)

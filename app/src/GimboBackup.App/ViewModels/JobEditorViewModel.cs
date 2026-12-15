@@ -516,7 +516,9 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     if (!IsValidPath(ImageTarget)) return L.T("Das Ziel ist kein gültiger Ordner.", "The target is not a valid folder.");
                     string? targetRoot = Root(ImageTarget);
                     var sources = IsSystem ? Volumes.Where(v => v.IsSystem) : ImageSources.Where(s => s.IsChecked).Select(s => s.Volume);
-                    if (targetRoot != null && sources.Any(v => v.Root.Equals(targetRoot, StringComparison.OrdinalIgnoreCase)))
+                    // über die Volume-Kennung: subst-Laufwerke, „\\?\C:\…“ und „\\localhost\C$\…“ sind auch dasselbe Laufwerk
+                    string? targetVolume = RunOverlap.VolumeOf(ImageTarget);
+                    if (sources.Any(v => targetRoot != null && v.Root.Equals(targetRoot, StringComparison.OrdinalIgnoreCase) || v.Id.Equals(targetVolume, StringComparison.OrdinalIgnoreCase)))
                         return L.T("Das Ziel darf nicht auf einem Laufwerk liegen, das gesichert wird. Nimm am besten eine zweite oder externe Platte.", "The target must not be on a drive that is being backed up. Ideally use a second or external drive.");
                     return Clash([RunOverlap.ImageFolder(Full(ImageTarget), Name)]);
                 }
@@ -531,6 +533,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
                         if (a.Equals(b, StringComparison.OrdinalIgnoreCase)) return L.T("Quelle und Ziel sind derselbe Ordner.", "Source and target are the same folder.");
                         if (RunOverlap.Touches([a], [b]))
                             return L.T("Quelle und Ziel dürfen nicht ineinander liegen.", "Source and target must not be inside each other.");
+                        if (ModeIndex != (int)SyncMode.Update && (RunOverlap.ProtectedTarget(b) ?? (IsTwoWay ? RunOverlap.ProtectedTarget(a) : null)) is { } blocked)
+                            return blocked;
                     }
                     // zwei Paare in denselben Ordner: Spiegeln des einen löschte, was das andere dort ablegt (bei Zwei-Wege jede Seite)
                     var written = pairs.SelectMany(p => IsTwoWay ? new[] { Full(p.Source), Full(p.Target) } : new[] { Full(p.Target) }).ToList();
@@ -548,6 +552,10 @@ public sealed partial class JobEditorViewModel : ObservableObject
                 if (Trigger == TriggerKind.Weekly && !Days.Any(d => d.IsChecked)) return L.T("Bitte mindestens einen Wochentag wählen.", "Please choose at least one weekday.");
                 if (ShowTime && !TimeOnly.TryParse(Time, CultureInfo.InvariantCulture, out _)) return L.T("Bitte die Uhrzeit als SS:MM angeben, z. B. 20:00.", "Please enter the time as HH:MM, e.g. 20:00.");
                 if (Trigger == TriggerKind.RealTime && IsImage) return L.T("Echtzeit gibt es nur für Ordner.", "Real time is only available for folders.");
+                // Netzwerkziele sind immer „da“: der Auslöser käme nie
+                if (Trigger == TriggerKind.DriveConnected && RunOverlap.LocalForm((IsImage ? ImageTarget : Pairs.FirstOrDefault()?.Target ?? "").Trim()).StartsWith(@"\\", StringComparison.Ordinal))
+                    return L.T("„Ziel angeschlossen“ geht nur mit einem Laufwerk, nicht mit einem Netzwerkziel. Bitte einen Zeitplan wählen.",
+                               "“Target connected” only works with a drive, not with a network target. Please choose a schedule.");
                 return null;
             case 3:
                 if (IsImage && Encrypt)

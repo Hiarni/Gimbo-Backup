@@ -53,9 +53,17 @@ public static class ConsoleTool
                 StandardOutputEncoding = Oem,
                 StandardErrorEncoding = Oem,
             };
-            using var p = Process.Start(psi)!;
-            var stdout = p.StandardOutput.ReadToEndAsync();
-            var stderr = p.StandardError.ReadToEndAsync();
+            using var p = new Process { StartInfo = psi };
+            // zeilenweise mitschreiben: hält ein Kind im Hintergrund die Ausgabe offen, bleibt so wenigstens, was schon kam
+            var output = new StringBuilder();
+            var error = new StringBuilder();
+            var outDone = new TaskCompletionSource();
+            var errDone = new TaskCompletionSource();
+            p.OutputDataReceived += (_, e) => { lock (output) { if (e.Data == null) outDone.TrySetResult(); else output.AppendLine(e.Data); } };
+            p.ErrorDataReceived += (_, e) => { lock (output) { if (e.Data == null) errDone.TrySetResult(); else error.AppendLine(e.Data); } };
+            p.Start();
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
             bool exited;
             using (ct.Register(() => { try { p.Kill(true); } catch { } }))
                 exited = p.WaitForExit(timeoutMs);
@@ -71,9 +79,8 @@ public static class ConsoleTool
             }
             // Ein im Hintergrund gestartetes Kind (start "" app.exe) erbt die Ausgabe und hielte sie offen: darum nur begrenzt
             // auf das Ende der Ausgabe warten und nehmen, was da ist
-            Task.WhenAny(Task.WhenAll(stdout, stderr), Task.Delay(10_000)).GetAwaiter().GetResult();
-            static string Done(Task<string> t) => t.IsCompletedSuccessfully ? t.Result : "";
-            return (p.ExitCode, Done(stdout) + Done(stderr));
+            Task.WhenAny(Task.WhenAll(outDone.Task, errDone.Task), Task.Delay(10_000)).GetAwaiter().GetResult();
+            lock (output) return (p.ExitCode, output.ToString() + error);
         }
         catch (OperationCanceledException)
         {

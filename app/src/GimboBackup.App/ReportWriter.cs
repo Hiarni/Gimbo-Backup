@@ -456,7 +456,8 @@ public static class ReportWriter
         }
         catch
         {
-            return _icon = "";
+            // nicht merken: der nächste Bericht versucht es wieder
+            return "";
         }
     }
 }

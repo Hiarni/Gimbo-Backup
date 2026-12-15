@@ -324,9 +324,23 @@ public sealed partial class MainViewModel : ObservableObject
         {
             while (Jobs.Any(o => o != j && o.IsRunning && Conflicts(j, o)))
             {
+                // Von Hand gestartet: ein automatisch angehaltener Lauf davor ginge erst weiter, wenn der PC frei ist, und der
+                // eigene wartete so lange ohne Grund
+                if (!automatic)
+                    foreach (var o in Jobs.Where(o => o != j && o.IsRunning && o.AutoPaused && Conflicts(j, o)).ToList())
+                    {
+                        o.SetPausedByUser(false, true);
+                        RunsChanged();
+                    }
                 var wait = _slotChanged.Task;
                 await Task.WhenAny(wait, Task.Delay(Timeout.Infinite, ct));
                 if (ct.IsCancellationRequested) break;
+            }
+            // Während des Wartens kann eine Wiederherstellung begonnen haben: dann wie oben nicht starten, der Termin bleibt fällig
+            if (automatic && RestoreWriting && !ct.IsCancellationRequested)
+            {
+                j.State = JobState.Idle;
+                return null;
             }
             if (ct.IsCancellationRequested)
             {

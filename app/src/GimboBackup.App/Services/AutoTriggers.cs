@@ -82,6 +82,8 @@ public sealed class AutoTriggers : IDisposable
     {
         foreach (var j in _vm.Jobs.ToList())
         {
+            // Echtzeit: steckt ein Laufwerk jetzt unter einem anderen Buchstaben, dort neu beobachten (dann einmal alles vergleichen)
+            if (_watches.TryGetValue(j.Id, out var w) && !w.SameRoots(j.Job)) Reset(j.Job);
             bool now = TargetPresent(j.Job);
             bool before = _targetPresent.TryGetValue(j.Id, out var b) && b;
             _targetPresent[j.Id] = now;
@@ -98,7 +100,7 @@ public sealed class AutoTriggers : IDisposable
         {
             string? volumeId = job.Kind == JobKind.Image ? job.Image.TargetVolumeId : job.Sync.Pairs.FirstOrDefault()?.TargetVolumeId;
             if (!string.IsNullOrEmpty(volumeId)) return Directory.Exists(volumeId);
-            string target = job.Kind == JobKind.Image ? job.Image.Target : job.Sync.Pairs.FirstOrDefault()?.Target ?? "";
+            string target = RunOverlap.LocalForm(job.Kind == JobKind.Image ? job.Image.Target : job.Sync.Pairs.FirstOrDefault()?.Target ?? "");
             if (target.StartsWith(@"\\", StringComparison.Ordinal)) return true; // Netzwerk: nicht über Laufwerke erkennbar
             string? root = Path.GetPathRoot(target);
             return !string.IsNullOrEmpty(root) && Directory.Exists(root);
@@ -187,8 +189,6 @@ public sealed class AutoTriggers : IDisposable
             {
                 var p = job.Sync.Pairs[i];
                 string src = JobPaths.Resolve(p.Source, p.SourceVolumeId), dst = JobPaths.Resolve(p.Target, p.TargetVolumeId);
-                _watchers.TryAdd(src.TrimEnd('\\'), null);
-                if (twoWay) _watchers.TryAdd(dst.TrimEnd('\\'), null);
                 // eigene Versionsordner (auch frei benannte) sind keine Änderungen des Benutzers
                 try
                 {
@@ -200,11 +200,20 @@ public sealed class AutoTriggers : IDisposable
                     // leerer oder ungültiger Ordner: dann gibt es dort auch keine Versionen
                 }
             }
+            foreach (var r in Roots(job)) _watchers.TryAdd(r, null);
             Connect(initial: true);
             // Beim Start einmal alles vergleichen (Änderungen, während Gimbo nicht lief), etwas verzögert
             _quiet.Interval = TimeSpan.FromSeconds(60);
             _quiet.Start();
         }
+
+        /// <summary>Zu beobachtende Wurzeln, wie sie jetzt aufgelöst werden: Quellen, bei Zwei-Wege auch Ziele.</summary>
+        private static IEnumerable<string> Roots(BackupJob job) => job.Sync.Pairs.SelectMany(p => job.Sync.Mode == SyncMode.TwoWay
+            ? new[] { JobPaths.Resolve(p.Source, p.SourceVolumeId), JobPaths.Resolve(p.Target, p.TargetVolumeId) }
+            : [JobPaths.Resolve(p.Source, p.SourceVolumeId)]).Select(r => r.TrimEnd('\\'));
+
+        /// <summary>Beobachtet dieser Wächter noch dieselben Ordner? Nein, wenn ein USB-Laufwerk einen anderen Buchstaben bekam.</summary>
+        public bool SameRoots(BackupJob job) => Roots(job).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_watchers.Keys);
 
         /// <summary>Fehlende oder ausgefallene Beobachter anlegen, sobald ihr Ordner (wieder) da ist.</summary>
         private void Connect(bool initial)

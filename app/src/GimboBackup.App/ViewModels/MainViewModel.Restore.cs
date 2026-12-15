@@ -354,6 +354,13 @@ public sealed partial class MainViewModel
             && !Dialog.Ask(string.Join("\n\n", notes) + "\n\n" + L.T("Jetzt wiederherstellen? Das lässt sich nicht rückgängig machen.", "Restore now? This cannot be undone."),
                            DialogKind.Warning, defaultNo: true))
             return;
+        // ein laufender Lauf kann die Zielplatte lesen oder beschreiben (erst nach allen Rückfragen geprüft, so kommt keiner dazwischen)
+        if (request.Kind != RestoreKind.Vhdx && AnyRunning)
+        {
+            Dialog.Info(L.T("Es laufen noch Sicherungen. Bitte warten, bis sie fertig sind, oder sie abbrechen, und dann wiederherstellen.",
+                            "Backups are still running. Please wait until they have finished, or cancel them, and then restore."), DialogKind.Warning);
+            return;
+        }
         var r = await RestoreActionAsync(request.Kind == RestoreKind.Vhdx ? L.T("Wird als VHDX ausgegeben …", "Exporting as VHDX …") : L.T("Wird wiederhergestellt …", "Restoring …"),
             (p, ct) => Catalog.RestoreAsync(job.Job, snap.Id, request, p, _restorePause, ct), writesDisk: request.Kind != RestoreKind.Vhdx);
         if (r != null) Raise(new Notice(r.Outcome switch { RunOutcome.Success => NoticeKind.Done, RunOutcome.Failed => NoticeKind.Error, _ => NoticeKind.Warning }, L.T("Wiederherstellen", "Restore"), r.Summary));

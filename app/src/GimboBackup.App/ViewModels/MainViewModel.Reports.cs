@@ -179,42 +179,62 @@ public sealed partial class MainViewModel
 
     private bool _oldReportsMoved;
 
-    private int _reportsLoad;
+    private bool _reportsLoading, _reportsAgain;
 
-    /// <summary>Berichtsordner im Hintergrund lesen (Netzlaufwerk, viele Dateien), dann die Liste hier auf dem UI-Thread füllen.</summary>
+    /// <summary>
+    /// Berichtsordner im Hintergrund lesen (Netzlaufwerk, viele Dateien), dann die Liste hier auf dem UI-Thread füllen. Ein Aufruf
+    /// während des Lesens (anderer Ordner, Filter, erstes Umziehen alter Berichte) liest danach noch einmal, nie gleichzeitig.
+    /// </summary>
     public async void LoadReports()
     {
-        bool move = !_oldReportsMoved && !Demo && ReportFolderIsDefault;
-        _oldReportsMoved |= move;
-        string folder = ReportFolder;
-        int load = ++_reportsLoad;
-        var files = await Task.Run(() =>
+        if (_reportsLoading)
         {
-            if (move)
+            _reportsAgain = true;
+            return;
+        }
+        _reportsLoading = true;
+        try
+        {
+            do
             {
-                try { ReportWriter.MoveOldReports(ReportWriter.OldDocumentsFolder, ReportWriter.DefaultFolder); }
-                catch (Exception ex) { Debug.WriteLine(ex); }
+                _reportsAgain = false;
+                bool move = !_oldReportsMoved && !Demo && ReportFolderIsDefault;
+                _oldReportsMoved |= move;
+                string folder = ReportFolder;
+                var files = await Task.Run(() =>
+                {
+                    if (move)
+                    {
+                        try { ReportWriter.MoveOldReports(ReportWriter.OldDocumentsFolder, ReportWriter.DefaultFolder); }
+                        catch (Exception ex) { Debug.WriteLine(ex); }
+                    }
+                    try { return ReportFiles.List(folder); }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine(ex);
+                        return new List<ReportFile>();
+                    }
+                });
+                if (_reportsAgain) continue; // inzwischen neu verlangt (anderer Ordner, Filter): gleich noch einmal lesen
+                _allReports = files.Select(f => new ReportRow(f)).ToList();
+                Reports.Clear();
+                foreach (var r in _allReports.Where(r => ReportFilterIndex switch
+                         {
+                             1 => r.File.Kind == ReportKind.Sync,
+                             2 => r.File.Kind == ReportKind.Image,
+                             3 => r.File.Outcome is "warning" or "failed" or "cancelled",
+                             _ => true,
+                         }))
+                    Reports.Add(r);
+                OnPropertyChanged(nameof(ReportSummary));
+                OnPropertyChanged(nameof(ReportEmptyText));
             }
-            try { return ReportFiles.List(folder); }
-            catch (Exception ex)
-            {
-                Debug.WriteLine(ex);
-                return new List<ReportFile>();
-            }
-        });
-        if (load != _reportsLoad) return; // inzwischen neu geladen (anderer Ordner, Filter)
-        _allReports = files.Select(f => new ReportRow(f)).ToList();
-        Reports.Clear();
-        foreach (var r in _allReports.Where(r => ReportFilterIndex switch
-                 {
-                     1 => r.File.Kind == ReportKind.Sync,
-                     2 => r.File.Kind == ReportKind.Image,
-                     3 => r.File.Outcome is "warning" or "failed" or "cancelled",
-                     _ => true,
-                 }))
-            Reports.Add(r);
-        OnPropertyChanged(nameof(ReportSummary));
-        OnPropertyChanged(nameof(ReportEmptyText));
+            while (_reportsAgain);
+        }
+        finally
+        {
+            _reportsLoading = false;
+        }
     }
 
     /// <summary>
