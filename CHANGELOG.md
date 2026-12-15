@@ -14,11 +14,11 @@
 
 ## 1.1.17
 
-- Sicherheit: Eine Aufgabenliste, die kein Administrator geschützt hat, kommt nicht mehr in die eigene Liste, und vorab abgelegte Dateien in den Datenordnern werden verworfen. Der Installer installiert immer unter „Programme“
+- Sicherheit: Gimbo folgt keinen Ordner-Verknüpfungen mehr, die ein Programm ohne Adminrechte untergeschoben hat, und Einstellungen, Verlauf und Protokolle liegen jetzt im geschützten Ordner `C:\ProgramData\GimboBackup` (beim ersten Start übernommen). Eine ungeschützte alte Aufgabenliste wird nicht übernommen, sondern beiseitegelegt und gemeldet. Der Installer installiert immer unter „Programme“
 - Termine mit „Nicht im Akkubetrieb“ werden nachgeholt, sobald der Laptop wieder am Netz hängt, statt bis zum nächsten Termin auszufallen. Dazu weitere Fehler aus 1.1.16 behoben (Liste unten)
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-14.svg" alt="14 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-27.svg" alt="27 Fehlerbehebungen – Liste anzeigen"></picture></summary>
 
 <br>
 
@@ -38,6 +38,19 @@
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Handy-Meldungen gehen im eigenen Netz wieder über http |
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Bei unbegrenzter Aufbewahrung bleiben alle Protokolle erhalten |
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Vorabversionen werden beim Update richtig verglichen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ein neu formatierter Stick oder ein neuer PC lässt sich durch einmal Speichern der Aufgabe wieder binden |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | USB-Festplatten zählen als Wechsellaufwerk, Netzlaufwerk-Buchstaben werden mit Hinweis auf den Netzwerkpfad abgelehnt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Speichern einer Aufgabe friert bei schlafendem NAS nicht mehr ein, und unterwegs lässt sich eine Abbild-Aufgabe trotzdem speichern |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Handy-Meldungen über http gehen an weitere Heimnetz-Adressen, aber nicht mehr an öffentliche .box-Namen |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ein aus einer Benachrichtigung geöffneter Bericht bleibt offen, auch wenn Gimbo auf Netzstrom wartet |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Deinstallieren stört keine laufende Wiederherstellung, räumt nach einem Hänger aber Starteintrag und Arbeitsordner auf |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Bilder der Benachrichtigungen liegen im Programmordner, Berichte und Protokolle schreibt nur noch Gimbo selbst |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Berichte aus dem Verlauf öffnen sich nur noch aus dem Berichtsordner, und das Aufräumen alter Berichte löscht nichts außerhalb |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Der Knopf „Datenordner“ entfällt, weil der Ordner jetzt nur Administratoren gehört |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Die Rettung nutzt die Tastaturbelegung des Kontos, und während des Zurückschreibens gedrückte Tasten wählen keinen Menüpunkt mehr |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Das Kennwort bleibt in der Befehlszeile der Rettung verdeckt |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Speicher in Mount-Ordnern und tiefer liegende Speicher werden in der Rettung direkt gefunden, und der Bau des Sticks benennt keine Sicherungsordner mehr um |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Abbrechen beendet DISM sauber, Ausgaben von Werkzeugen gehen nicht mehr verloren, die aktuelle Wiederherstellungsumgebung wird bevorzugt und der Platz großzügiger geschätzt |
 
 </details>
 

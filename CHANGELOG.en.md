@@ -14,11 +14,11 @@
 
 ## 1.1.17
 
-- Security: a task list no administrator protected no longer gets into your own list, and files planted in the data folders beforehand are discarded. The installer always installs under Program Files
+- Security: Gimbo no longer follows folder links planted by a program without admin rights, and settings, history and logs now live in the protected folder `C:\ProgramData\GimboBackup` (taken over on first start). An unprotected old task list is not taken over but set aside and reported. The installer always installs under Program Files
 - Schedules with "Not on battery" are caught up as soon as the laptop is plugged in again, instead of being skipped until the next date. Also further issues from 1.1.16 are fixed (list below)
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-14.svg" alt="14 bug fixes – Show list"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-27.svg" alt="27 bug fixes – Show list"></picture></summary>
 
 <br>
 
@@ -38,6 +38,19 @@
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Phone notifications work over http again in your own network |
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | With unlimited retention all logs are kept |
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Pre-release versions are compared correctly when updating |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | A reformatted stick or a new PC can be bound again by saving the task once |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | USB hard drives count as removable drives, mapped network drive letters are rejected with a hint to use the network path |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Saving a task no longer freezes while the NAS sleeps, and an image task can still be saved while away from it |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Phone notifications over http reach more home network addresses, but no longer public .box names |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A report opened from a notification stays open, even while Gimbo waits for mains power |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Uninstalling does not disturb a running restore, but cleans up the boot entry and work folders after a hang |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Notification images live in the program folder, reports and logs are only written by Gimbo itself |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Reports from the history only open from the report folder, and cleaning up old reports deletes nothing outside it |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The “Data folder” button is gone, because the folder now belongs to administrators only |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue system uses the account's keyboard layout, and keys pressed during a restore no longer pick a menu item |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The password stays hidden in the rescue command line |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Stores in mounted folders and deeper folders are found directly in the rescue system, and building the stick no longer renames backup folders |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Cancelling stops DISM cleanly, tool output is no longer lost, the current recovery environment is preferred and space is estimated more generously |
 
 </details>
 
