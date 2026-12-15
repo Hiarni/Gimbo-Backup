@@ -23,14 +23,15 @@ public class AppUpdateTests : IDisposable
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) });
     }
 
-    private static byte[] Zip(string entryName)
+    private static byte[] Zip(params string[] entryNames)
     {
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            using var w = zip.CreateEntry(entryName).Open();
-            w.Write("MZ"u8);
-        }
+            foreach (var name in entryNames)
+            {
+                using var w = zip.CreateEntry(name).Open();
+                w.Write("MZ"u8);
+            }
         return ms.ToArray();
     }
 
@@ -67,6 +68,70 @@ public class AppUpdateTests : IDisposable
         // eine andere EXE im Paket ist nicht das Programm
         var zip = Zip("tools/vc_redist.exe");
         Assert.Contains(L.T("fehlt das Programm", "does not contain the program"), await Refused(zip, Sha(zip)));
+    }
+
+    [Fact]
+    public async Task ZipWithFileOutsideTheProgramFolder_IsRefused()
+    {
+        // „..\“ im Paket schriebe neben den Programmordner; auch die schon bereitgelegte EXE bleibt nicht liegen
+        var zip = Zip(AppUpdate.ExeName, "../boese.dll");
+        Assert.Contains(L.T("ungültige Datei", "invalid file"), await Refused(zip, Sha(zip)));
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_dir)!, "boese.dll")));
+    }
+
+    private string Put(string rel, string text)
+    {
+        var f = Path.Combine(_dir, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(f)!);
+        File.WriteAllText(f, text);
+        return f;
+    }
+
+    [Fact]
+    public void Swap_ReplacesAllFilesAndUnswapRestoresThem()
+    {
+        var exe = Put(AppUpdate.ExeName, "alt");
+        var dll = Put("wpfgfx_cor3.dll", "alt");
+        var added = Path.Combine(_dir, "runtimes", "win-x64", "native", "WebView2Loader.dll");
+        foreach (var f in new[] { exe, dll, added }) Put(f + ".new", "neu");
+        string[] files = [exe, dll, added];
+
+        AppUpdate.Swap(files);
+        Assert.All(files, f => Assert.Equal("neu", File.ReadAllText(f)));
+        Assert.Equal("alt", File.ReadAllText(dll + ".old"));
+
+        AppUpdate.Unswap(files);
+        Assert.Equal("alt", File.ReadAllText(exe));
+        Assert.Equal("alt", File.ReadAllText(dll));
+        // neu hinzugekommen: wieder weg, ebenso alle .old und .new
+        Assert.False(File.Exists(added));
+        Assert.DoesNotContain(Directory.GetFiles(_dir, "*", SearchOption.AllDirectories), f => f.EndsWith(".old") || f.EndsWith(".new"));
+    }
+
+    [Fact]
+    public void Swap_FailingMidway_PutsEverythingBack()
+    {
+        var exe = Put(AppUpdate.ExeName, "alt");
+        var dll = Put("wpfgfx_cor3.dll", "alt");
+        Put(exe + ".new", "neu");
+        // zur DLL fehlt die neue Datei: der Tausch scheitert nach der EXE
+        Assert.ThrowsAny<IOException>(() => AppUpdate.Swap([exe, dll]));
+        Assert.Equal("alt", File.ReadAllText(exe));
+        Assert.Equal("alt", File.ReadAllText(dll));
+        Assert.Equal([exe, dll], Directory.GetFiles(_dir).Order());
+    }
+
+    [Fact]
+    public void CleanupOld_RemovesOnlyLeftoversOfExistingDlls()
+    {
+        var exe = Put(AppUpdate.ExeName, "x");
+        Put("a.dll", "x");
+        var gone = new[] { Put("a.dll.old", "x"), Put("a.dll.new", "x"), Put("a.dll.old.0a1b2c", "x"), Put(AppUpdate.ExeName + ".old", "x") };
+        // fremde Dateien einer tragbaren Kopie bleiben
+        var kept = new[] { Put("notiz.txt.old", "x"), Put("b.dll.new", "x"), Put("a.dll.old.zzz", "x") };
+        AppUpdate.CleanupOld(exe);
+        Assert.All(gone, f => Assert.False(File.Exists(f), f));
+        Assert.All(kept, f => Assert.True(File.Exists(f), f));
     }
 
     private static bool Newer(string a, string b) =>

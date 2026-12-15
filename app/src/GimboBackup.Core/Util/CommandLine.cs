@@ -35,7 +35,7 @@ public static class CommandLine
     /// <summary>Schalter des Programms selbst, die kein Auftrag sind (mit Anzahl folgender Werte).</summary>
     private static readonly Dictionary<string, int> Internal = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["--demo"] = 0, ["--tray"] = 0, ["-ToastActivated"] = 0, ["--restart"] = 0, ["--screenshots"] = 1, ["--lang"] = 1,
+        ["--demo"] = 0, ["--tray"] = 0, ["-ToastActivated"] = 0, ["--restart"] = 0, ["--restart-neu"] = 0, ["--screenshots"] = 1, ["--lang"] = 1,
         // Hilfsskript von 1.0.3 nach einem Update über winget: still übergehen
         ["--nach-winget-update"] = 1,
     };

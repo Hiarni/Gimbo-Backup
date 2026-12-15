@@ -86,6 +86,24 @@
     <MSBuild Projects="$(RescueProject)" Targets="Publish" RemoveProperties="PublishReadyToRun;OutDir;OutputPath;TargetFramework;SelfContained" Properties="Configuration=Release;RuntimeIdentifier=win-x64;PublishDir=$(RescuePublishDir)" />
   </Target>
 
+  <!--
+    Eine EXE ohne IncludeNativeLibrariesForSelfExtract: die DLLs von WPF und WebView2 liegen neben der EXE im Programmordner statt
+    entpackt unter %TEMP%\.net (dort könnte ein Programm ohne Adminrechte sie austauschen). Das Update von 1.1.16 tauscht aber nur
+    die EXE: darum trägt sie die DLLs mit und legt fehlende beim Start daneben (NativeFiles.cs).
+    shortcut: macht die EXE um ein paar MB größer; entfernen (samt NativeFiles.cs), wenn kein Update von 1.1.16 mehr kommt
+  -->
+  <PropertyGroup>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+
+  <Target Name="EmbedNativeFiles" AfterTargets="ResolveReferences" BeforeTargets="PrepareResources"
+          Condition="'$(PublishSingleFile)' == 'true' and '$(IncludeNativeLibrariesForSelfExtract)' != 'true'">
+    <ItemGroup>
+      <_GimboNative Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.AssetType)' == 'native' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.NETCore.App.Runtime.$(RuntimeIdentifier)'" />
+      <EmbeddedResource Include="@(_GimboNative)" LogicalName="native/%(_GimboNative.Filename)%(_GimboNative.Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="EmbedRescueTool" BeforeTargets="PrepareForBuild" AfterTargets="PublishRescueTool">
     <ItemGroup>
       <EmbeddedResource Include="$(RescuePublishDir)GimboRescue.exe" LogicalName="GimboRescue.exe" Condition="Exists('$(RescuePublishDir)GimboRescue.exe')" />

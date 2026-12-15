@@ -1,11 +1,11 @@
 ﻿; Gimbo Backup – Installer (Inno Setup 6)
 ;
 ; Baut die CI nach dem Veröffentlichen der EXE:
-;   iscc /DAppVersion=1.1.17 /DSourceDir=<Ordner mit Gimbo Backup.exe, LICENSE.txt, THIRD-PARTY-NOTICES.txt> /DOutputDir=<Ziel> GimboBackup.iss
+;   iscc /DAppVersion=1.1.17 /DSourceDir=<Ordner mit Gimbo Backup.exe, den DLLs daneben, LICENSE.txt, THIRD-PARTY-NOTICES.txt> /DOutputDir=<Ziel> GimboBackup.iss
 ;
 ; Installiert für alle Benutzer nach „Programme\Gimbo Backup“ (Gimbo braucht ohnehin Administratorrechte; dort kann kein
-; normales Konto die EXE austauschen, die die Aufgabenplanung mit höchsten Rechten startet). Aufbau wie bei Gimbo Defragger:
-; Das Update aus der App tauscht die EXE und zieht die Version unter „Apps“ nach (AppInstall.cs), beim Deinstallieren räumt
+; normales Konto die EXE oder die DLLs daneben austauschen, die die Aufgabenplanung mit höchsten Rechten startet). Aufbau wie bei
+; Gimbo Defragger: Das Update aus der App tauscht EXE und DLLs und zieht die Version unter „Apps“ nach (AppInstall.cs), beim Deinstallieren räumt
 ; die App selbst auf (--deinstallieren). winget installiert denselben Installer.
 
 #ifndef AppVersion
@@ -74,9 +74,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+; alles aus dem Veröffentlichen: die EXE und die DLLs von WPF und WebView2 daneben (nicht mehr unter %TEMP% entpackt)
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"
@@ -103,10 +102,12 @@ Filename: "{app}\{#ExeName}"; Parameters: "--tray"; Flags: nowait runascurrentus
 Filename: "{app}\{#ExeName}"; Parameters: "--deinstallieren"; Flags: runhidden waituntilterminated; RunOnceId: "GimboAufraeumen"
 
 [UninstallDelete]
-; Reste eines Updates aus dem Programm heraus
-Type: files; Name: "{app}\{#ExeName}.old"
-Type: files; Name: "{app}\{#ExeName}.new"
-Type: files; Name: "{app}\{#ExeName}.old.*"
+; Reste eines Updates aus dem Programm heraus, dazu DLLs, die ein solches Update neu brachte (stehen nicht im Protokoll des Setups)
+Type: files; Name: "{app}\*.old"
+Type: files; Name: "{app}\*.new"
+Type: files; Name: "{app}\*.old.*"
+Type: files; Name: "{app}\*.dll"
+Type: filesandordirs; Name: "{app}\runtimes"
 Type: files; Name: "{app}\.gimbo-update-*"
 ; Bilder der Benachrichtigungen (legt das Programm an)
 Type: filesandordirs; Name: "{app}\toast"

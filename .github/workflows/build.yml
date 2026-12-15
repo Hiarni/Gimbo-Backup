@@ -70,12 +70,20 @@ jobs:
         timeout-minutes: 15
         run: dotnet test app/tests/GimboBackup.Core.Tests -c Release --logger "console;verbosity=normal"
 
-      - name: Programm bauen (eine EXE, ohne Installation)
+      # Eine EXE, die DLLs von WPF und WebView2 daneben: mit IncludeNativeLibrariesForSelfExtract entpackte der Start sie nach
+      # %TEMP%\.net, wo ein Programm ohne Adminrechte sie gegen eigene tauschen könnte (liefen dann erhöht)
+      - name: Programm bauen (EXE und DLLs, ohne Installation)
         timeout-minutes: 15
         run: >
           dotnet publish app/src/GimboBackup.App -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:PublishSingleFile=true
           -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -p:DebugType=none -o publish
+
+      - name: DLLs liegen neben der EXE
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'publish\wpfgfx_cor3.dll')) { throw 'wpfgfx_cor3.dll fehlt neben der EXE: die DLLs wuerden wieder unter %TEMP% entpackt' }
+          Get-ChildItem publish -Recurse -File | Format-Table FullName, Length
 
       - name: EXE mit Leerzeichen benennen und ZIP packen
         id: exe
@@ -90,11 +98,12 @@ jobs:
           "EXE meldet Version $got"
           Copy-Item 'LICENSE' 'publish\LICENSE.txt'
           Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
-          Compress-Archive -Path 'publish\Gimbo Backup.exe', 'publish\LICENSE.txt', 'publish\THIRD-PARTY-NOTICES.txt' -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal
+          # alles aus publish (EXE, DLLs samt runtimes\, Lizenzen): das Update aus der App tauscht jede Datei des Pakets
+          Compress-Archive -Path 'publish\*' -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal
           Get-Item 'publish\Gimbo Backup.exe', 'Gimbo-Backup.zip' | Format-Table Name, Length
           "version=$want" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      # Installer (Hauptdownload, auch für winget): dieselbe EXE, installiert nach „Programme\Gimbo Backup“
+      # Installer (Hauptdownload, auch für winget): dieselben Dateien, installiert nach „Programme\Gimbo Backup“
       - name: Installer bauen (Inno Setup)
         timeout-minutes: 10
         shell: pwsh

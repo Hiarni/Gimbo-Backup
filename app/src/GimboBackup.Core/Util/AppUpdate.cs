@@ -183,10 +183,15 @@ public static partial class AppUpdate
         found.Where(r => r is not null && IsNewer(r.Version, r.Stage, current, currentStage))
              .OrderByDescending(r => r!.Version).ThenByDescending(r => r!.Stage).FirstOrDefault();
 
-    public static async Task<string> PrepareAsync(HttpClient? http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default, IProgress<string>? detail = null)
+    /// <summary>
+    /// Lädt das Paket, prüft die Prüfsumme und legt jede seiner Dateien als „&lt;Ziel&gt;.new“ neben ihr Ziel im Programmordner
+    /// (die EXE und die DLLs daneben). Rückgabe: die Ziele, die EXE zuerst; tauschen mit <see cref="Swap"/>.
+    /// </summary>
+    public static async Task<string[]> PrepareAsync(HttpClient? http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default, IProgress<string>? detail = null)
     {
         var dir = Path.GetDirectoryName(exePath)!;
-        var newExe = exePath + ".new";
+        var inside = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)) + Path.DirectorySeparatorChar;
+        var files = new List<string>();
         var download = Path.Combine(dir, $".gimbo-update-{Guid.NewGuid().ToString("N")[..6]}.zip");
         try
         {
@@ -208,35 +213,56 @@ public static partial class AppUpdate
                 throw new InvalidOperationException(L.T("Das heruntergeladene Update ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert.",
                                                         "The downloaded update is damaged (checksum mismatch). Nothing was changed."));
 
-            DeleteFile(newExe);
             using (var zip = ZipFile.OpenRead(download))
             {
                 // Nur das Programm selbst; eine beliebige andere .exe im Paket (z. B. tools/vc_redist.exe) wäre das falsche.
-                var entry = zip.Entries.FirstOrDefault(e => e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase))
-                            ?? zip.Entries.FirstOrDefault(e => e.Name.Equals(OldExeName, StringComparison.OrdinalIgnoreCase))
-                            ?? throw new InvalidOperationException(L.T("Im Update fehlt das Programm.", "The update does not contain the program."));
-                entry.ExtractToFile(newExe);
+                var exe = zip.Entries.FirstOrDefault(e => e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase))
+                          ?? zip.Entries.FirstOrDefault(e => e.Name.Equals(OldExeName, StringComparison.OrdinalIgnoreCase))
+                          ?? throw new InvalidOperationException(L.T("Im Update fehlt das Programm.", "The update does not contain the program."));
+                // die übrigen Dateien aus dem Ordner der EXE im Paket (samt Unterordnern) gehören neben die EXE
+                var root = exe.FullName[..^exe.Name.Length];
+                foreach (var e in zip.Entries.Where(e => e != exe).Prepend(exe))
+                {
+                    if (e.Name.Length == 0 || !e.FullName.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+                    var target = e == exe ? exePath : Path.GetFullPath(Path.Combine(dir, e.FullName[root.Length..]));
+                    // nichts außerhalb des Programmordners (etwa „..\“ im Paket) und nichts über die EXE
+                    if (!target.StartsWith(inside, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException(L.T("Das Update enthält eine ungültige Datei. Es wurde nichts geändert.", "The update contains an invalid file. Nothing was changed."));
+                    if (files.Contains(target, StringComparer.OrdinalIgnoreCase)) continue;
+                    files.Add(target);
+                    DeleteFile(target + ".new");
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    e.ExtractToFile(target + ".new");
+                    // Eine schreibgeschützte Quelle vererbt das Attribut; die Datei ließe sich beim nächsten Update nicht mehr löschen.
+                    ClearReadOnly(target + ".new");
+                }
             }
-            // Eine schreibgeschützte Quelle vererbt das Attribut; als EXE ließe sie sich beim nächsten Update nicht mehr löschen.
-            ClearReadOnly(newExe);
 
+            var newExe = exePath + ".new";
             CheckExe(newExe);
             var got = ExeVersion(newExe);
             if (got is null || got < Norm(release.Version))
                 throw new InvalidOperationException(L.T($"Das Update hat nicht die erwartete Version {release.VersionText} (gefunden: {got?.ToString(3) ?? "keine"}). Es wurde nichts geändert.",
                                                         $"The update does not have the expected version {release.VersionText} (found: {got?.ToString(3) ?? "none"}). Nothing was changed."));
             progress?.Report(1);
-            return newExe;
+            return [.. files];
         }
         catch
         {
-            try { DeleteFile(newExe); } catch { }
+            Discard(files);
             throw;
         }
         finally
         {
             try { DeleteFile(download); } catch { }
         }
+    }
+
+    /// <summary>Bereitgelegte Dateien eines nicht eingespielten Updates wegräumen.</summary>
+    public static void Discard(IEnumerable<string> files)
+    {
+        foreach (var f in files)
+            try { DeleteFile(f + ".new"); } catch { }
     }
 
     private static void ClearReadOnly(string file)
@@ -269,18 +295,28 @@ public static partial class AppUpdate
             throw new InvalidOperationException(L.T("Das Update ist kein Windows-Programm.", "The update is not a Windows program."));
     }
 
-    public static void Swap(string exePath, string newExe)
+    /// <summary>
+    /// Spielt die mit <see cref="PrepareAsync"/> bereitgelegten Dateien ein: die bisherige wird zu „.old“ (geladene DLLs und die
+    /// laufende EXE lassen sich umbenennen, nicht überschreiben), die neue nimmt ihren Platz ein. Scheitert eine, kommen alle
+    /// bisherigen zurück.
+    /// </summary>
+    public static void Swap(IReadOnlyList<string> files)
     {
-        var old = exePath + ".old";
-        MoveAsideOld(old);
-        File.Move(exePath, old);
+        var done = new List<string>();
         try
         {
-            File.Move(newExe, exePath);
+            foreach (var f in files)
+            {
+                MoveAsideOld(f + ".old");
+                done.Add(f);
+                if (File.Exists(f)) File.Move(f, f + ".old");
+                File.Move(f + ".new", f);
+            }
         }
         catch
         {
-            File.Move(old, exePath);
+            try { Unswap(done); } catch { }
+            Discard(files);
             throw;
         }
     }
@@ -300,27 +336,45 @@ public static partial class AppUpdate
         }
     }
 
-    /// <summary>Macht <see cref="Swap"/> rückgängig: die neue Datei wird wieder zu .new, die alte (laufende) wieder zur EXE.
-    /// Scheitert der zweite Schritt, kommt die neue Datei zurück an den Platz der EXE, damit nie gar keine EXE dasteht;
-    /// die Ausnahme wird danach weitergereicht (Zustand dann wie nach <see cref="Swap"/>).</summary>
-    public static void Unswap(string exePath)
+    /// <summary>Macht <see cref="Swap"/> rückgängig: jede neue Datei wird wieder zu .new (und gelöscht), die alte (laufende)
+    /// kommt zurück. Scheitert das, kommt die neue zurück an ihren Platz, damit nie gar keine EXE dasteht; die erste Ausnahme wird
+    /// nach den übrigen Dateien weitergereicht.</summary>
+    public static void Unswap(IReadOnlyList<string> files)
     {
-        var old = exePath + ".old";
-        if (!File.Exists(old)) return;
-        var newExe = exePath + ".new";
-        DeleteFile(newExe);
-        File.Move(exePath, newExe);
-        try
+        Exception? first = null;
+        foreach (var f in files.Reverse())
         {
-            MoveWithRetry(old, exePath);
+            var old = f + ".old";
+            var newFile = f + ".new";
+            try
+            {
+                if (!File.Exists(f))
+                {
+                    // Tausch mittendrin gescheitert: die alte steht noch als .old
+                    if (File.Exists(old)) MoveWithRetry(old, f);
+                    continue;
+                }
+                if (File.Exists(newFile)) continue; // noch nicht getauscht
+                File.Move(f, newFile);
+                if (File.Exists(old))
+                    try
+                    {
+                        MoveWithRetry(old, f);
+                    }
+                    catch
+                    {
+                        // Ohne diese Rücknahme fehlte die Datei, und nach dem Beenden startete nichts mehr.
+                        try { MoveWithRetry(newFile, f); } catch { }
+                        throw;
+                    }
+                try { DeleteFile(newFile); } catch { }
+            }
+            catch (Exception ex)
+            {
+                first ??= ex;
+            }
         }
-        catch
-        {
-            // Ohne diese Rücknahme fehlte die EXE, und nach dem Beenden startete nichts mehr.
-            try { MoveWithRetry(newExe, exePath); } catch { }
-            throw;
-        }
-        try { DeleteFile(newExe); } catch { }
+        if (first != null) throw first;
     }
 
     private static void MoveWithRetry(string from, string to, int attempts = 4)
@@ -351,16 +405,32 @@ public static partial class AppUpdate
         {
             // dazu umbenannte alte Versionen („<exe>.old.xxxxxx“, siehe Swap), die damals noch gesperrt waren
             if (Path.GetDirectoryName(exePath) is { Length: > 0 } dir && Directory.Exists(dir))
+            {
                 foreach (var f in Directory.GetFiles(dir, ".gimbo-update-*").Concat(Directory.GetFiles(dir, ".gimbo-schreibtest-*"))
                                            .Concat(Directory.GetFiles(dir, Path.GetFileName(exePath) + ".old.*")))
                 {
                     try { DeleteFile(f); } catch { }
                 }
+                // Reste der DLLs daneben: nur „<Datei>.old“, „.new“ und „.old.xxxxxx“ zu einer DLL, die es gibt (der Ordner einer
+                // tragbaren Kopie kann fremde Dateien enthalten)
+                var sub = Path.Combine(dir, "runtimes");
+                foreach (var f in Directory.GetFiles(dir).Concat(Directory.Exists(sub) ? Directory.GetFiles(sub, "*", SearchOption.AllDirectories) : []))
+                    if (LeftoverOf(f) is { } dll && dll.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(dll))
+                        try { DeleteFile(f); } catch { }
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }
+
+    /// <summary>Zu welcher Datei gehört ein Rest „x.old“, „x.new“ oder „x.old.xxxxxx“ eines Updates? Sonst null.</summary>
+    internal static string? LeftoverOf(string file) =>
+        file.EndsWith(".old", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".new", StringComparison.OrdinalIgnoreCase) ? file[..^4]
+        : LeftoverRx().Match(file) is { Success: true } m ? file[..m.Index] : null;
+
+    [GeneratedRegex(@"\.old\.[0-9a-f]{6}$", RegexOptions.IgnoreCase)]
+    private static partial Regex LeftoverRx();
 
     public static bool CanWrite(string exePath)
     {

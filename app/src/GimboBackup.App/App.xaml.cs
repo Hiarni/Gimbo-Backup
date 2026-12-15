@@ -167,6 +167,11 @@ public partial class App
             _configImported = ConfigBackup.ApplyPending();
             // Neustart: das alte Programm hat vor der Freigabe noch gespeichert, also frisch lesen
             LoadSettings(lang);
+            // Neustart durch 1.1.16 oder älter (ohne RestartMarker): es wartet höchstens eine Minute auf die Datei im alten Ordner,
+            // darum hier, wo es sie selbst schrieb, und nicht erst am Ende des Starts (sonst nähme es das Update bei einem
+            // langsamen Start zurück)
+            if (restart && !Has(args, RestartMarker))
+                StartChecks.WriteLegacyStarted(AppSettings.LegacyFolder, StartedName, Environment.ProcessId);
         }
         // Bindungen in WPF nutzen sonst en-US: „2,5“ würde als Eingabe abgelehnt
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
@@ -306,7 +311,7 @@ public partial class App
 
         if (!demo)
         {
-            // installiert: nach einem Update aus dem Programm (tauscht nur die EXE) die Version unter „Apps“ nachziehen
+            // installiert: nach einem Update aus dem Programm (am Installer vorbei) die Version unter „Apps“ nachziehen
             _ = Task.Run(() => AppInstall.RefreshVersion(ExePath, MainViewModel.AppVersion));
             ApplyStartOptions();
             // Einträge der Aufgabenplanung mit den Aufgaben abgleichen (z. B. EXE verschoben, Aufgabe auf anderem PC angelegt)
@@ -318,16 +323,8 @@ public partial class App
         // erst jetzt (Fenster und Infobereich stehen) dem alten Programm sagen, dass dieses hochkam: stürzt der Start vorher ab,
         // läuft das alte weiter bzw. das Update wird zurückgenommen
         if (restart)
-            // 1.1.16 und älter warten nach einem Update im alten Ordner darauf, sonst beendeten sie dieses Programm wieder und nähmen
-            // das Update zurück. Nicht hinein, wenn der alte Ordner eine Verknüpfung ist
-            // shortcut: der alte Pfad wird auch nach Neustarts ohne Update geschrieben; entfernen, wenn kein Update von 1.1.16 mehr kommt
-            foreach (var dir in new[] { AppSettings.Folder, AppSettings.LegacyFolder })
-                try
-                {
-                    if (dir == AppSettings.Folder || (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0))
-                        File.WriteAllText(Path.Combine(dir, StartedName), Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         // erst danach: bis dahin wartet das alte Programm und braucht die .old, um das Update zurückzunehmen
         if (!demo) AppUpdate.CleanupOld(ExePath);
     }
@@ -368,10 +365,19 @@ public partial class App
                 if (first.IsFirst) return true;
                 if ((id = first.SendCommand([AppInstall.QuitArg], wantReply: true)) == null) return false;
             }
-            // gibt das laufende Gimbo die Sperre frei, ist es beendet (Läufe brechen sauber ab, das kann etwas dauern)
-            using var again = new SingleInstance(TimeSpan.FromMinutes(2));
-            exclusive = !again.IsFirst && SingleInstance.TakeReply(id) == SingleInstance.ExclusiveWork;
-            return again.IsFirst;
+            // gibt das laufende Gimbo die Sperre frei, ist es beendet (Läufe brechen sauber ab, das kann etwas dauern). Meldet es
+            // vorher, dass es offen bleibt, nicht die vollen zwei Minuten warten
+            for (var until = DateTime.UtcNow.AddMinutes(2); ;)
+            {
+                using var again = new SingleInstance(TimeSpan.FromMilliseconds(500));
+                if (again.IsFirst) return true;
+                if (SingleInstance.TakeReply(id) == SingleInstance.ExclusiveWork)
+                {
+                    exclusive = true;
+                    return false;
+                }
+                if (DateTime.UtcNow >= until) return false;
+            }
         }
         catch
         {
@@ -427,7 +433,7 @@ public partial class App
                     $"Task list from an older version not taken over (not protected): {aside}. If needed, create the tasks again or apply a backup via Settings › Restore.")));
         // Aufgabenliste unlesbar (auch die Sicherung): nicht still mit leerer Liste weitermachen. Die Windows-Aufgaben bleiben
         // stehen, und beim nächsten Speichern wird die alte Datei als Kopie beiseitegelegt statt überschrieben
-        if (_vm is { Demo: false } && JobStore.LoadDamaged && JobStore.MigrationFailed != _notTakenOver)
+        if (_vm is { Demo: false } && StartChecks.WarnTasksUnreadable(JobStore.LoadDamaged, JobStore.MigrationFailed, _notTakenOver))
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht lesbar", "Tasks unreadable"), JobStore.MigrationFailed is { } notMoved
                 ? L.T($"Die Aufgaben aus {notMoved} ließen sich nicht übernehmen und bleiben dort liegen. Bis zum nächsten Speichern bleiben die Einträge der Aufgabenplanung stehen.",
                       $"The tasks from {notMoved} could not be taken over and are left there. Until tasks are next saved, the Task Scheduler entries are kept.")
@@ -581,7 +587,7 @@ public partial class App
             wasVisible = _win?.IsVisible == true;
             _win?.Hide();
             await StopRunsAsync();
-            var args = string.Join(" ", extra.Where(a => a.Length > 0).Append("--restart").Concat(_vm?.Demo == true ? ["--demo"] : []));
+            var args = string.Join(" ", extra.Where(a => a.Length > 0).Append("--restart").Append(RestartMarker).Concat(_vm?.Demo == true ? ["--demo"] : []));
             _settings.Save();
             await WaitForWindowsTasksAsync();
             try { File.Delete(StartedFile); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -629,9 +635,15 @@ public partial class App
     }
 
     /// <summary>Das neue Programm schreibt nach einem Neustart seine Prozess-Id hierher, sobald es fertig gestartet ist.</summary>
-    private static string StartedFile => Path.Combine(AppSettings.Folder, StartedName);
+    /// <remarks>Demo: neben ihren Dateien unter Temp, sonst schriebe ein Neustart der Demo in den echten Ordner.</remarks>
+    private static string StartedFile => JobStore.OverridePath is { } demo
+        ? Path.ChangeExtension(demo, null) + "-" + StartedName
+        : Path.Combine(AppSettings.Folder, StartedName);
 
     private const string StartedName = "restart-ok.txt";
+
+    /// <summary>Neustart durch diese Version (1.1.17 und neuer); fehlt er bei --restart, kam der Neustart von 1.1.16 oder älter.</summary>
+    private const string RestartMarker = "--restart-neu";
 
     /// <summary>Wartet bis zu drei Minuten, bis das neu gestartete Programm ganz hochkam; false, wenn es vorher endete oder schwieg.</summary>
     private static async Task<bool> CameUpAsync(Process p)
@@ -1009,18 +1021,18 @@ public partial class App
             vm.UpdateStatus = L.T($"Lade Version {release.VersionText} …", $"Downloading version {release.VersionText} …");
             using var http = AppUpdate.CreateClient();
             var progress = new Progress<double>(p => vm.UpdateStatus = L.T($"Lade Version {release.VersionText} … {p:P0}", $"Downloading version {release.VersionText} … {p:P0}"));
-            var newExe = await AppUpdate.PrepareAsync(http, release, exe, progress);
+            var files = await AppUpdate.PrepareAsync(http, release, exe, progress);
             // Während des Downloads kann ein Lauf gestartet sein: Auto-Update tauscht dann nicht, sondern bietet nur wieder an
             if (_exiting || (auto && BusyForAutoUpdate(vm) && !_stopConfirmed) || !ConfirmStopForUpdate(release))
             {
-                try { File.Delete(newExe); } catch { }
+                AppUpdate.Discard(files);
                 OfferUpdateAgain(vm, release);
                 return;
             }
-            AppUpdate.Swap(exe, newExe);
+            AppUpdate.Swap(files);
             if (!await RestartAsync([_windowShown ? "" : "--tray"]))
             {
-                AppUpdate.Unswap(exe);
+                AppUpdate.Unswap(files);
                 OfferUpdateAgain(vm, release);
             }
         }
