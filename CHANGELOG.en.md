@@ -12,6 +12,41 @@
 
 </div>
 
+## 1.1.14
+
+- Safer: the task list now lives in a folder only administrators can change (`C:\ProgramData\GimboBackup`) and is moved there on first start. Before and after commands from an unsafe old list are removed, and Gimbo tells you so. Sync leaves Gimbo stores in the target alone, system folders are locked as mirror targets, and the PC no longer shuts down while a restore is writing. Also further issues in the backup store, sync and the app are fixed (list below)
+- Exported settings no longer contain saved passwords, Gimbo asks for them on the first run. Import shows the commands it contains first
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-20.svg" alt="20 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A block read wrong once is only dropped if it is also wrong when read again (flaky USB connection) |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A mirror no longer deletes a Gimbo store in the target, such as another PC's image store on the same disk |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Windows, program and profile folders and the system drive root are locked as targets for mirror and two-way, also for imported tasks |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | After a run the PC does not shut down or sleep while a restore is writing or a rescue stick is being set up. Shutting down no longer force-closes other programs |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A partition can no longer be restored while a task is running |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Real-time, idle and drive runs no longer close Gimbo or use up the choice "shut down after this run" |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A manual run resumes an automatically paused run instead of waiting without a reason |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | If the new version does not start after an update, Gimbo rolls the update back and keeps running the old one |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Real-time notices a new drive letter, and "target connected" with a network target is refused instead of never firing |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | An image target on the backed-up drive is also caught when written as a subst or network path |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Import applies settings and tasks fully or not at all |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Logs, reports and links open through Explorer instead of with administrator rights |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Autostart and schedules are only set up if Gimbo lives in a folder normal accounts cannot change |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | With the version folder on the same drive, a document saved at the same moment can no longer delete the old version |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Very long file names that differ only at the end keep separate versions in the version folder |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Files that are online-only in OneDrive are skipped instead of downloaded, and links with an unreadable tag are not searched |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Backups written by a newer version are no longer misread, and cleanup then stops safely |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Orphaned packs are not deleted while another PC reads from the store |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A folder emptied later no longer displaces the store next to it, and old backups of a former PC name are reported as a warning after half a year |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Invalid numbers in store files on a NAS no longer crash or hang Gimbo |
+
+</details>
+
 ## 1.1.13
 
 - Safer: backups of other PCs are never thinned out automatically, the prompt before large deletions names every reason, commands before and after a task no longer hang and only run from the protected data folder, and on the rescue stick no number key picks a disk by accident anymore. Also further issues in sync, the backup store and rescue are fixed (list below)

@@ -12,6 +12,41 @@
 
 </div>
 
+## 1.1.14
+
+- Mehr Sicherheit: Die Aufgabenliste liegt jetzt in einem Ordner, den nur Administratoren ändern können (`C:\ProgramData\GimboBackup`), und wird beim ersten Start übernommen. Befehle vor und nach Aufgaben aus einer nicht sicheren alten Liste werden dabei entfernt, Gimbo sagt dann Bescheid. Ein Abgleich lässt Gimbo-Speicher im Ziel in Ruhe, Systemordner sind als Spiegel-Ziel gesperrt, und der PC fährt nicht mehr herunter, solange zurückgeschrieben wird. Dazu weitere Fehler im Speicher, beim Abgleich und in der App behoben (Liste unten)
+- Exportierte Einstellungen enthalten keine gespeicherten Kennwörter mehr, beim ersten Lauf fragt Gimbo danach. Der Import zeigt vorher die enthaltenen Befehle
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-20.svg" alt="20 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein einmal falsch gelesener Block wird erst verworfen, wenn er auch beim zweiten Lesen falsch ist (wacklige USB-Verbindung) |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein Spiegel löscht keinen Gimbo-Speicher im Ziel mehr, etwa den Abbild-Speicher eines anderen PCs auf derselben Platte |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Windows-, Programm- und Profilordner sowie die Wurzel des Systemlaufwerks sind als Ziel für Spiegel und Zwei-Wege gesperrt, auch für importierte Aufgaben |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Der PC fährt nach einem Lauf nicht herunter und schläft nicht ein, solange zurückgeschrieben oder ein Rettungsstick eingerichtet wird. Herunterfahren schließt andere Programme nicht mehr mit Zwang |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Eine Partition lässt sich nicht mehr zurückschreiben, während eine Aufgabe läuft |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Echtzeit-, Leerlauf- und Laufwerk-Läufe beenden Gimbo nicht mehr und verbrauchen nicht die Wahl „nach diesem Lauf herunterfahren“ |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ein Lauf von Hand setzt einen automatisch pausierten Lauf fort, statt ohne Grund zu warten |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Startet die neue Version nach einem Update nicht, nimmt Gimbo das Update zurück und läuft mit der alten weiter |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Echtzeit merkt einen neuen Laufwerksbuchstaben, und „Ziel angeschlossen“ mit einem Netzwerkziel wird abgelehnt statt nie auszulösen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ein Abbild-Ziel auf dem gesicherten Laufwerk wird auch über subst- oder Netzwerk-Schreibweisen erkannt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Der Import spielt Einstellungen und Aufgaben ganz oder gar nicht ein |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Protokolle, Berichte und Links öffnen sich über den Explorer statt mit Administratorrechten |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Autostart und Zeitpläne werden nur eingerichtet, wenn Gimbo in einem Ordner liegt, den normale Konten nicht ändern können |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Liegt der Versionsordner auf demselben Laufwerk, kann ein gleichzeitig gespeichertes Dokument die alte Fassung nicht mehr löschen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Sehr lange Dateinamen, die sich nur am Ende unterscheiden, behalten im Versionsordner getrennte Versionen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Dateien, die bei OneDrive nur online liegen, werden ausgelassen statt heruntergeladen, und Verknüpfungen mit unlesbarer Kennung werden nicht durchsucht |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Stände aus einer neueren Version werden nicht mehr falsch gelesen, und das Aufräumen bricht dann sicher ab |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Verwaiste Packs werden nicht gelöscht, solange ein anderer PC aus dem Speicher liest |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein später geleerter Ordner verdrängt nicht mehr den eigenen Speicher daneben, und alte Stände eines früheren PC-Namens werden nach einem halben Jahr als Warnung gemeldet |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ungültige Zahlen in Speicherdateien auf einem NAS lassen Gimbo nicht mehr abstürzen oder hängen |
+
+</details>
+
 ## 1.1.13
 
 - Mehr Sicherheit: Stände anderer PCs werden nie mehr automatisch ausgedünnt, die Rückfrage vor großen Löschungen nennt alle Gründe, Befehle vor und nach einer Aufgabe hängen nicht mehr und laufen nur aus dem geschützten Datenordner, und im Rettungsstick wählt keine Zifferntaste mehr versehentlich eine Platte. Dazu weitere Fehler beim Abgleich, im Speicher und in der Rettung behoben (Liste unten)
