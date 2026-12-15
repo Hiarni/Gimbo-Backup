@@ -115,6 +115,8 @@ public class AppUpdateTests : IDisposable
     [InlineData("http://192.168.1.5.example.com/thema", false)]
     [InlineData("http://192.168.1.1.evil.com/thema", false)]
     [InlineData("http://fritz.box/thema", true)]
+    [InlineData("http://nas.fritz.box/thema", true)]
+    [InlineData("http://x.box/thema", false)]
     [InlineData("http://nas.lan/thema", true)]
     [InlineData("http://nas.home.arpa/thema", true)]
     [InlineData("http://evil-box.com/thema", false)]

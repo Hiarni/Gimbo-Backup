@@ -108,6 +108,8 @@ Type: files; Name: "{app}\{#ExeName}.old"
 Type: files; Name: "{app}\{#ExeName}.new"
 Type: files; Name: "{app}\{#ExeName}.old.*"
 Type: files; Name: "{app}\.gimbo-update-*"
+; Bilder der Benachrichtigungen (legt das Programm an)
+Type: filesandordirs; Name: "{app}\toast"
 
 [Code]
 var

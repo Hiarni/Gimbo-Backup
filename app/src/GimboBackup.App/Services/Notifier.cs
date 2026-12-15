@@ -227,9 +227,20 @@ public sealed class Notifier : IDisposable
         return b.GetXml();
     }
 
-    /// <summary>%ProgramData%\GimboBackup\(SID)\toast: Bilder der Benachrichtigungen.</summary>
+    /// <summary>
+    /// Bilder der Benachrichtigungen: installiert (EXE-Ordner nur für Admins beschreibbar) unter (Programmordner)\toast, sonst
+    /// %ProgramData%\GimboBackup\(SID)\toast; in der Demo unter Temp.
+    /// </summary>
     public static string ImageFolder()
     {
+        // JobStore.OverridePath setzt nur die Demo: dann nichts in die echten Ordner
+        if (GimboBackup.Core.Jobs.JobStore.OverridePath is { } demo) return Directory.CreateDirectory(Path.ChangeExtension(demo, null) + "-toast").FullName;
+        // Windows liest die Bilder als Konto und listet dabei die Elternordner: unter ProgramData\GimboBackup dürfen das nur
+        // Admins, im Programmordner jedes Konto (schreiben und umlenken können sie dort nichts)
+        bool writable;
+        try { writable = GimboBackup.Core.Rescue.SecureFolder.UserWritable(Environment.ProcessPath ?? ""); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException) { writable = true; }
+        if (!writable) return Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "toast")).FullName;
         // Erhöht geschrieben: nicht unter %LOCALAPPDATA% oder %APPDATA%, dort lenkte das Konto den Ordner per Verknüpfung (oder
         // umbenanntem Elternordner) auf ein beliebiges Ziel um. Windows liest die Bilder mit den Rechten des Kontos, darum lesbar
         var dir = Path.Combine(GimboBackup.Core.Jobs.JobStore.UserFolder, "toast");

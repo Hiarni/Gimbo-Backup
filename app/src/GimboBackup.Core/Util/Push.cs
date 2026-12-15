@@ -18,12 +18,13 @@ public static class Push
         Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri) && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && InOwnNetwork(uri)));
 
     /// <summary>
-    /// Loopback, Heimnetz-Namen (*.local, *.lan, *.box, *.home.arpa), private IPv4-Adresse (10/8, 172.16/12, 192.168/16, 169.254/16)
+    /// Loopback, Heimnetz-Namen (*.local, *.lan, fritz.box, *.home.arpa; .box allein ist seit 2024 öffentlich), private IPv4-Adresse (10/8, 172.16/12, 192.168/16, 169.254/16)
     /// oder IPv6 im eigenen Netz (fc00::/7, fe80::/10).
     /// </summary>
     private static bool InOwnNetwork(Uri uri)
     {
-        if (uri.IsLoopback || new[] { ".local", ".lan", ".box", ".home.arpa" }.Any(s => uri.Host.EndsWith(s, StringComparison.OrdinalIgnoreCase))) return true;
+        if (uri.IsLoopback || uri.Host.Equals("fritz.box", StringComparison.OrdinalIgnoreCase)
+            || new[] { ".local", ".lan", ".fritz.box", ".home.arpa" }.Any(s => uri.Host.EndsWith(s, StringComparison.OrdinalIgnoreCase))) return true;
         if (!IPAddress.TryParse(uri.DnsSafeHost, out var ip)) return false;
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
         var b = ip.GetAddressBytes();

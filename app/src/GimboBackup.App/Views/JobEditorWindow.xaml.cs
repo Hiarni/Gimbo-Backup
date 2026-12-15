@@ -22,11 +22,14 @@ public partial class JobEditorWindow
         // Die Prüfung am Ziel kann dauern (schlafendes NAS): Abbrechen bleibt bedienbar, die Eingaben nicht, sonst würde ein
         // während der Prüfung geänderter, ungeprüfter Stand gespeichert
         var button = (UIElement)sender;
+        // Eingaben mit LostFocus (Zahlenfelder) übernehmen, solange das Feld noch Fokus hat: Sperren nimmt ihn weg
+        FocusManagerHelper.Commit(this);
+        var focused = System.Windows.Input.Keyboard.FocusedElement;
         button.IsEnabled = Body.IsEnabled = BackButton.IsEnabled = false;
         try
         {
-            // Eingaben mit LostFocus (Zahlenfelder) zuerst übernehmen; inzwischen abgebrochen: Fenster ist schon zu
-            if (FocusManagerHelper.Commit(this) && await _vm.NextAsync() && IsVisible)
+            // inzwischen abgebrochen: Fenster ist schon zu
+            if (await _vm.NextAsync() && IsVisible)
             {
                 Result = _vm.Build();
                 DialogResult = true;
@@ -35,6 +38,8 @@ public partial class JobEditorWindow
         finally
         {
             button.IsEnabled = Body.IsEnabled = BackButton.IsEnabled = true;
+            // Tastatur bleibt, wo sie war (nach einem Fehler oder neuem Schritt sonst nirgends); ist das Feld nicht mehr sichtbar, der Knopf
+            if (Result == null && IsVisible && focused?.Focus() != true) button.Focus();
         }
     }
 

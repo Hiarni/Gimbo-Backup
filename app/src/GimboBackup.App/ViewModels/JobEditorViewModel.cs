@@ -588,6 +588,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
         }
         catch (TimeoutException)
         {
+            // Ziel unterwegs nicht erreichbar, aber an Verschlüsselung und Kennwort nichts geändert: speichern geht, der Lauf prüft am Speicher selbst
+            if (!IsNew && encrypt == _job.Image.Encrypt && password.Length == 0) return null;
             return L.T("Das Ziel antwortet nicht (Netzwerkspeicher im Ruhezustand?). Bitte gleich noch einmal versuchen.",
                        "The target does not respond (network storage asleep?). Please try again in a moment.");
         }

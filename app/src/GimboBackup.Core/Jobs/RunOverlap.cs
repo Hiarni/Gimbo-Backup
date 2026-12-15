@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using GimboBackup.Core.Disks;
 using GimboBackup.Core.Settings;
@@ -6,7 +7,7 @@ using GimboBackup.Core.Util;
 namespace GimboBackup.Core.Jobs;
 
 /// <summary>Dürfen zwei Läufe gleichzeitig? Nicht, wenn einer in Ordner schreibt, die der andere liest oder schreibt.</summary>
-public static class RunOverlap
+public static partial class RunOverlap
 {
     /// <summary>Ist ein beschriebener Ordner gleich einem berührten, liegt darin oder enthält ihn? (Pfade schon aufgelöst)</summary>
     public static bool Touches(IEnumerable<string> written, IEnumerable<string> touched)
@@ -99,11 +100,12 @@ public static class RunOverlap
     }
 
     /// <summary>
-    /// Gemerkte Volume-Kennung beim Speichern: Pfad unverändert → die gemerkte bleibt (sonst würde sie bei abgestecktem Stick
-    /// leer oder ginge an ein anderes Laufwerk, das jetzt den alten Buchstaben hat); nur ein neuer Pfad nimmt die aktuelle.
+    /// Volume-Kennung beim Speichern: das Laufwerk, das jetzt unter dem Pfad steckt. Nur wenn dort gerade keins ist (Stick
+    /// abgesteckt) und der Pfad gleich blieb, bleibt die gemerkte; so lässt sich ein neu formatierter Stick oder ein neuer PC
+    /// durch einmal Speichern wieder binden.
     /// </summary>
     public static string? KeepVolumeId(string? oldPath, string? oldId, string newPath, string? currentId) =>
-        !string.IsNullOrEmpty(oldId) && !string.IsNullOrEmpty(oldPath) && Norm(oldPath).Equals(Norm(newPath), StringComparison.OrdinalIgnoreCase) ? oldId : currentId;
+        currentId ?? (!string.IsNullOrEmpty(oldId) && !string.IsNullOrEmpty(oldPath) && Norm(oldPath).Equals(Norm(newPath), StringComparison.OrdinalIgnoreCase) ? oldId : null);
 
     /// <summary>
     /// Hinweis, wenn der Pfad über einen Netzlaufwerk-Buchstaben (z. B. „Z:\“) geht, sonst null. Verbundene Netzlaufwerke gehören
@@ -118,13 +120,17 @@ public static class RunOverlap
                    $"“{path.Trim()}” is on a mapped network drive. Gimbo Backup runs with admin rights and cannot see mapped drive letters – please use the network path (\\\\server\\share).");
     }
 
-    // Auch die Verbindungen der normalen Anmeldung (HKCU\Network), die dieser Prozess mit Adminrechten gar nicht als Laufwerk sieht
-    private static bool IsMappedLetter(char letter)
+    // Auch die Verbindungen der normalen Anmeldung, die dieser Prozess mit Adminrechten gar nicht als Laufwerk sieht:
+    // dauerhafte stehen unter HKCU\Network, nicht dauerhafte kennt nur WNetGetConnection
+    internal static bool IsMappedLetter(char letter)
     {
         try
         {
             var type = new DriveInfo(letter + @":\").DriveType;
             if (type != DriveType.NoRootDirectory) return type == DriveType.Network;
+            int len = 0;
+            // 0/ERROR_MORE_DATA: verbunden, ERROR_CONNECTION_UNAVAIL: gemerkt, aber gerade getrennt
+            if (WNetGetConnection(letter + ":", 0, ref len) is 0 or 234 or 1201) return true;
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Network\" + letter);
             return key != null;
         }
@@ -133,6 +139,9 @@ public static class RunOverlap
             return false;
         }
     }
+
+    [LibraryImport("mpr.dll", EntryPoint = "WNetGetConnectionW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int WNetGetConnection(string localName, nint remoteName, ref int length);
 
     /// <summary>Liegt das Ziel eines Abbilds auf einem Laufwerk, das es selbst sichert (beim System: das Windows-Laufwerk)?</summary>
     // shortcut: ganze Platten (ImageSourceKind.Disk, legt die App nicht an) werden nicht verglichen

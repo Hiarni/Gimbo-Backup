@@ -116,12 +116,13 @@ public class RunOverlapTests
     }
 
     [Fact]
-    public void KeepVolumeId_OnlyNewPathTakesTheCurrentDrive()
+    public void KeepVolumeId_KeepsTheStoredDriveOnlyWhileItIsAbsent()
     {
         const string stick = @"\\?\Volume{1}\", other = @"\\?\Volume{2}\";
-        // Stick abgesteckt (aktuell keine Kennung) oder anderer Stick mit dem alten Buchstaben: gemerkte bleibt
+        // Stick abgesteckt (aktuell keine Kennung): gemerkte bleibt
         Assert.Equal(stick, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"e:\backup\", null));
-        Assert.Equal(stick, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"E:\Backup", other));
+        // gleicher Pfad, jetzt ein anderes Laufwerk (neu formatiert, neuer PC): neu binden
+        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"E:\Backup", other));
         // neuer Pfad oder bisher keine Kennung: die aktuelle
         Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"F:\Backup", other));
         Assert.Null(RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"F:\Backup", null));
@@ -140,5 +141,9 @@ public class RunOverlapTests
         Assert.Null(RunOverlap.MappedDriveProblem(@"\\nas\freigabe\Backup", ZMapped));
         // ohne Vorgabe: das Windows-Laufwerk ist nie ein Netzlaufwerk
         Assert.Null(RunOverlap.MappedDriveProblem(Environment.GetFolderPath(Environment.SpecialFolder.Windows)));
+        // ein freier Buchstabe ohne Verbindung (WNetGetConnection, HKCU\Network) ist keins
+        char? free = "QRSTUVWXYJKLMNOP".Cast<char?>().FirstOrDefault(c => new DriveInfo(c + @":\").DriveType == DriveType.NoRootDirectory
+            && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Network\" + c) == null);
+        if (free is { } f) Assert.False(RunOverlap.IsMappedLetter(f));
     }
 }
