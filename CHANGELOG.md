@@ -12,7 +12,7 @@
 
 </div>
 
-## 1.1.15
+## 1.1.16
 
 - Jedes Windows-Konto hat wieder seine eigene Aufgabenliste (unter `C:\ProgramData\GimboBackup\<Konto>`). Auf PCs mit mehreren Admin-Konten blieben in 1.1.14 die Aufgaben des zweiten Kontos unsichtbar, und seine Zeitpläne wurden entfernt. Ein misslungener Umzug leert die Zeitpläne nicht mehr, die alte Liste bleibt als `jobs.json.migriert` erhalten
 - Der Rettungsstick nimmt nie die Platte mit der Startpartition von Windows und leert den Stick selbst, nachdem er ihn erkannt hat. Dazu weitere Fehler in Rettung, Abgleich und App behoben (Liste unten). Tragbare Kopien in Benutzerordnern bekommen keine Zeitpläne und keinen Autostart, Gimbo sagt dann, wie es geht

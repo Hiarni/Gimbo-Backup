@@ -74,7 +74,8 @@ public class LiveSourceTests
         // Cluster 0 ist immer belegt: nach dem Lesen, aber vor der Nachprüfung überschrieben
         var (r, _) = await RoundTripTests.Backup(disk, provider: new ChangingProvider(disk, () => disk.Device.Write(MiB, new byte[4096])), log: log);
         Assert.Equal(RunOutcome.Warning, r.Outcome);
-        Assert.Contains(log.Lines, l => l.Level == LogLevel.Warning && l.Text.Contains("verändert"));
+        // Sprache je nach Testrechner: die Warnung zählt, nicht ihr Wortlaut
+        Assert.Contains(log.Lines, l => l.Level == LogLevel.Warning && (l.Text.Contains("verändert") || l.Text.Contains("changed")));
 
         // unverändert: keine Warnung
         var (ok, _) = await RoundTripTests.Backup(disk, provider: new ChangingProvider(disk, () => { }));

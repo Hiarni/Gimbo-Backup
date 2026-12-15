@@ -12,7 +12,7 @@
 
 </div>
 
-## 1.1.15
+## 1.1.16
 
 - Every Windows account has its own task list again (under `C:\ProgramData\GimboBackup\<account>`). On PCs with several admin accounts, 1.1.14 hid the second account's tasks and removed its schedules. A failed move no longer clears the schedules, the old list is kept as `jobs.json.migriert`
 - The rescue stick never takes the disk with the Windows boot partition and clears the stick itself after identifying it. Also further issues in rescue, sync and the app are fixed (list below). Portable copies in user folders get no schedules and no autostart, and Gimbo tells you how to fix it
