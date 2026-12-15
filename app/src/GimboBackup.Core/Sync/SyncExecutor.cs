@@ -4,6 +4,7 @@ using System.Diagnostics;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Runs;
 using GimboBackup.Core.Util;
+using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Sync;
 
@@ -294,6 +295,10 @@ public static class SyncExecutor
             {
                 throw;
             }
+            catch (RedirectedException ex)
+            {
+                Skip(i, SafePath(i), ex.Message);
+            }
             catch (Exception ex)
             {
                 Fail(i, ex);
@@ -421,6 +426,30 @@ public static class SyncExecutor
         /// <summary>Eigene Änderung melden (vor dem Schreiben).</summary>
         private void Own(string full) => _c.OwnWrite?.Invoke(SyncPaths.Plain(full));
 
+        /// <summary>
+        /// Vor dem Löschen, Verschieben oder Ersetzen: das Element (nicht sein Ziel, falls es selbst ein Link ist) öffnen und prüfen,
+        /// dass es wirklich dort liegt, wo der Plan es sah. Tauscht ein Programm ohne Adminrechte einen Ordner auf dem Weg gegen einen
+        /// symbolischen Link (Entwicklermodus; Junctions blockt schon der RedirectionGuard), träfe Gimbo sonst mit vollen Rechten
+        /// Dateien woanders. Solange der Griff offen ist, lässt sich kein Ordner darüber umbenennen. Fehlt das Element oder ist es
+        /// nicht erreichbar, scheitert der Schritt danach von selbst.
+        /// </summary>
+        private SafeFileHandle Pin(string full)
+        {
+            var h = SyncNative.CreateFile(SyncPaths.Long(full), 0, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING,
+                SyncNative.FILE_FLAG_BACKUP_SEMANTICS | SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0);
+            if (h.IsInvalid) return h;
+            var tree = SyncPaths.TryGetRelative(_plan.Target.Root, full, out string rel) ? _plan.Target
+                : SyncPaths.TryGetRelative(_plan.Source.Root, full, out rel) ? _plan.Source : null;
+            // shortcut: Wurzeln ohne ermittelbaren echten Pfad (manche Netz-Dateisysteme) bleiben ungeprüft, prüfen, falls dort Links möglich werden
+            if (tree is { FinalRoot: null }) return h;
+            if (tree != null && string.Equals(RedirectionGuard.FinalPath(h), SyncPaths.Combine(tree.FinalRoot!.TrimEnd('\\'), rel), StringComparison.OrdinalIgnoreCase))
+                return h;
+            h.Dispose();
+            throw new RedirectedException();
+        }
+
+        private sealed class RedirectedException() : IOException(L.T("Pfad führt über eine Verknüpfung", "path leads through a link"));
+
         private static string ParentOf(string full)
         {
             int i = full.LastIndexOf('\\');
@@ -494,7 +523,17 @@ public static class SyncExecutor
         private void CleanStaleTemps()
         {
             foreach (var t in _plan.StaleTemps)
-                if (SyncVersions.DeleteFile(t)) _log.Info(L.T($"Rest einer abgebrochenen Kopie entfernt: {t}", $"Removed leftover of an interrupted copy: {t}"));
+            {
+                try
+                {
+                    using var pin = Pin(t);
+                    if (SyncVersions.DeleteFile(t)) _log.Info(L.T($"Rest einer abgebrochenen Kopie entfernt: {t}", $"Removed leftover of an interrupted copy: {t}"));
+                }
+                catch (RedirectedException ex)
+                {
+                    _log.Warn(L.T($"Übersprungen ({ex.Message}): {t}", $"Skipped ({ex.Message}): {t}"));
+                }
+            }
         }
 
         // ------------------------------------------------------------ Schreibweise
@@ -508,6 +547,7 @@ public static class SyncExecutor
             string oldRel = to.RelativePath(a.To);
             string newRel = SyncPaths.Combine(SyncPaths.ParentOf(oldRel), SyncPaths.NameOf(newFull)).TrimStart('\\');
             Begin(RunActivity.Rename, newRel, TargetDir(ToSide(a), oldRel), 0);
+            using var pin = Pin(oldFull);
             Own(oldFull);
             Own(newFull);
             if (!SyncNative.MoveFileEx(SyncPaths.Long(oldFull), SyncPaths.Long(newFull), 0))
@@ -576,52 +616,79 @@ public static class SyncExecutor
             {
                 Checkpoint();
                 var chunk = recycle.GetRange(start, Math.Min(200, recycle.Count - start));
-                var (firstRel, _) = Victim(chunk[0].Index);
-                Begin(RunActivity.Delete, chunk.Count > 1 ? L.T($"{firstRel} und {chunk.Count - 1} weitere", $"{firstRel} and {chunk.Count - 1} more") : firstRel,
-                    L.T("Papierkorb", "Recycle bin"), 0);
-                bool[] done;
-                try { done = _recycler.Recycle(chunk.Select(c => c.Full).ToList()); }
-                catch (Exception ex)
+                var pins = new List<SafeFileHandle>();
+                try
                 {
-                    _log.Warn(L.T($"Papierkorb nicht nutzbar ({ex.Message}) – Versionsordner wird verwendet.", $"Recycle bin not usable ({ex.Message}) – using the version folder."));
-                    done = new bool[chunk.Count];
+                    RecycleChunk(chunk, pins);
                 }
-                for (int k = 0; k < chunk.Count; k++)
+                finally
                 {
-                    var (i, full) = chunk[k];
-                    if (done[k])
-                    {
-                        Ok(i);
-                        Interlocked.Increment(ref _r.DeletedN);
-                        Processed(i);
-                        var (vr, vb) = Victim(i);
-                        Note(i, JournalKind.Deleted, vr, bytes: vb, old: OldVersion.RecycleBin);
-                        _log.Info(L.T($"In den Papierkorb: {SyncPaths.Plain(full)}", $"Moved to recycle bin: {SyncPaths.Plain(full)}"));
-                        continue;
-                    }
-                    if (!SyncNative.TryStat(SyncPaths.Long(full), out _, out _))
-                    {
-                        // weg, aber nicht als „im Papierkorb“ bestätigt: melden statt still als Erfolg werten
-                        _status[i] = Status.Done;
-                        Interlocked.Increment(ref _r.DeletedN);
-                        Processed(i);
-                        var (wr, wb) = Victim(i);
-                        Note(i, JournalKind.Deleted, wr, bytes: wb, old: OldVersion.RecycleBin, note: L.T("vom Papierkorb nicht bestätigt", "not confirmed by the recycle bin"));
-                        _log.Warn(L.T($"Datei ist weg, der Papierkorb hat sie aber nicht bestätigt: {SyncPaths.Plain(full)}", $"File is gone but the recycle bin did not confirm it: {SyncPaths.Plain(full)}"));
-                        continue;
-                    }
-                    int side = ToSide(_plan.Actions[i]);
-                    lock (_lock)
-                    {
-                        if (!_fallbackLogged[side])
-                        {
-                            _fallbackLogged[side] = true;
-                            _log.Info(L.T("Nicht alles ließ sich in den Papierkorb legen (Papierkorb aus oder Datei zu groß) – diese Dateien kommen in den Versionsordner.",
-                                          "Not everything could be moved to the recycle bin (disabled or file too large) – these files go to the version folder."));
-                        }
-                    }
-                    Guarded(i, x => DeleteOne(x, full, DeletionHandling.Versioning));
+                    foreach (var p in pins) p.Dispose();
                 }
+            }
+        }
+
+        private void RecycleChunk(List<(int Index, string Full)> chunk, List<SafeFileHandle> pins)
+        {
+            for (int k = chunk.Count - 1; k >= 0; k--)
+            {
+                try
+                {
+                    pins.Add(Pin(chunk[k].Full));
+                }
+                catch (RedirectedException ex)
+                {
+                    Skip(chunk[k].Index, Victim(chunk[k].Index).Rel, ex.Message);
+                    Processed(chunk[k].Index);
+                    chunk.RemoveAt(k);
+                }
+            }
+            if (chunk.Count == 0) return;
+            var (firstRel, _) = Victim(chunk[0].Index);
+            Begin(RunActivity.Delete, chunk.Count > 1 ? L.T($"{firstRel} und {chunk.Count - 1} weitere", $"{firstRel} and {chunk.Count - 1} more") : firstRel,
+                L.T("Papierkorb", "Recycle bin"), 0);
+            bool[] done;
+            try { done = _recycler.Recycle(chunk.Select(c => c.Full).ToList()); }
+            catch (Exception ex)
+            {
+                _log.Warn(L.T($"Papierkorb nicht nutzbar ({ex.Message}) – Versionsordner wird verwendet.", $"Recycle bin not usable ({ex.Message}) – using the version folder."));
+                done = new bool[chunk.Count];
+            }
+            for (int k = 0; k < chunk.Count; k++)
+            {
+                var (i, full) = chunk[k];
+                if (done[k])
+                {
+                    Ok(i);
+                    Interlocked.Increment(ref _r.DeletedN);
+                    Processed(i);
+                    var (vr, vb) = Victim(i);
+                    Note(i, JournalKind.Deleted, vr, bytes: vb, old: OldVersion.RecycleBin);
+                    _log.Info(L.T($"In den Papierkorb: {SyncPaths.Plain(full)}", $"Moved to recycle bin: {SyncPaths.Plain(full)}"));
+                    continue;
+                }
+                if (!SyncNative.TryStat(SyncPaths.Long(full), out _, out _))
+                {
+                    // weg, aber nicht als „im Papierkorb“ bestätigt: melden statt still als Erfolg werten
+                    _status[i] = Status.Done;
+                    Interlocked.Increment(ref _r.DeletedN);
+                    Processed(i);
+                    var (wr, wb) = Victim(i);
+                    Note(i, JournalKind.Deleted, wr, bytes: wb, old: OldVersion.RecycleBin, note: L.T("vom Papierkorb nicht bestätigt", "not confirmed by the recycle bin"));
+                    _log.Warn(L.T($"Datei ist weg, der Papierkorb hat sie aber nicht bestätigt: {SyncPaths.Plain(full)}", $"File is gone but the recycle bin did not confirm it: {SyncPaths.Plain(full)}"));
+                    continue;
+                }
+                int side = ToSide(_plan.Actions[i]);
+                lock (_lock)
+                {
+                    if (!_fallbackLogged[side])
+                    {
+                        _fallbackLogged[side] = true;
+                        _log.Info(L.T("Nicht alles ließ sich in den Papierkorb legen (Papierkorb aus oder Datei zu groß) – diese Dateien kommen in den Versionsordner.",
+                                      "Not everything could be moved to the recycle bin (disabled or file too large) – these files go to the version folder."));
+                    }
+                }
+                Guarded(i, x => DeleteOne(x, full, DeletionHandling.Versioning));
             }
         }
 
@@ -643,6 +710,7 @@ public static class SyncExecutor
         /// <summary>Datei nach Löschregel entfernen (Papierkorb hier nicht – das macht <see cref="Deletes"/> gebündelt).</summary>
         private (OldVersion Old, string? VersionPath) RemoveFile(int side, string full, string rel, DeletionHandling handling)
         {
+            using var pin = Pin(full);
             if (handling == DeletionHandling.Permanent)
             {
                 if (!SyncVersions.DeleteFile(full)) throw Win32(SyncPaths.LastError(), L.T("Löschen", "Delete"));
@@ -763,6 +831,7 @@ public static class SyncExecutor
                 else Skip(i, tree.RelativePath(a.To), ChangedReason()); // wie bei Dateien: nicht erreichbar heißt nicht weg
                 return;
             }
+            using var pin = Pin(full);
             Own(full);
             if ((d.Attributes & (uint)FileAttributes.ReadOnly) != 0) SyncNative.SetFileAttributes(lp, d.Attributes & ~(uint)FileAttributes.ReadOnly);
             // nie rekursiv: liegt noch etwas darin (ausgeschlossen, neu, gesperrt), bleibt der Ordner
@@ -801,6 +870,7 @@ public static class SyncExecutor
             string oldRel = to.RelativePath(a.To);
             long size = from[a.From].Size;
             Begin(RunActivity.Move, newRel, TargetDir(side, newRel), size);
+            using var pin = Pin(orphan);
 
             bool ok = CheckTarget(orphan, to[a.To], out _) == TargetState.Same;
             if (ok)
@@ -973,6 +1043,7 @@ public static class SyncExecutor
             }
             string conflictName = ConflictName(SyncPaths.NameOf(rFull), left, right, SyncPaths.ParentOf(rel));
             string rConf = SyncPaths.Combine(ParentOf(rFull), conflictName);
+            using var pin = Pin(rFull);
             Own(rFull);
             Own(rConf);
             if (!SyncNative.MoveFileEx(SyncPaths.Long(rFull), SyncPaths.Long(rConf), 0))
@@ -1159,6 +1230,7 @@ public static class SyncExecutor
         private void Replace(string tmpLong, string toFull, string toRel, int side, in SyncNative.FileAttributeData old, bool keepVersion = false, ReplaceInfo? info = null)
         {
             string toLong = SyncPaths.Long(toFull);
+            Pin(toFull).Dispose(); // nur prüfen: über eine Datei mit offenem Griff lässt Windows nichts ersetzen
             bool ro = (old.Attributes & (uint)FileAttributes.ReadOnly) != 0;
             if (ro) SyncNative.SetFileAttributes(toLong, old.Attributes & ~(uint)FileAttributes.ReadOnly);
             try

@@ -78,6 +78,9 @@ public sealed class ScanTree
     /// <summary>Vollständiger Wurzelpfad (bereinigt).</summary>
     public string Root { get; }
 
+    /// <summary>Wirklicher Ort der Wurzel beim Einlesen (\\?\…, Verknüpfungen aufgelöst); null, wenn nicht ermittelbar.</summary>
+    internal string? FinalRoot { get; set; }
+
     public ScanRootState RootState { get; internal set; }
 
     /// <summary>Dateisystem speichert Ortszeit (FAT/exFAT): Abweichung von genau 1 h gilt als gleich (Sommerzeit).</summary>

@@ -316,7 +316,8 @@ public class PruneTests
         foreach (var f in Kit.IndexFiles(tmp.Path))
             foreach (var p in IndexFile.Parse(File.ReadAllBytes(f), repo.Keys).Where(p => dataPacks.Contains(p.Name)))
             {
-                var copy = p with { Name = "ee" + p.Name[2..] };
+                // anderes erstes Zeichen: mit festem „ee“ träfe die Kopie bei jedem 256. Pack das Original selbst
+                var copy = p with { Name = (p.Name[0] == 'e' ? "dd" : "ee") + p.Name[2..] };
                 Directory.CreateDirectory(Path.GetDirectoryName(RepoFormat.PackPath(tmp.Path, copy.Name))!);
                 File.Copy(RepoFormat.PackPath(tmp.Path, p.Name), RepoFormat.PackPath(tmp.Path, copy.Name));
                 copies.Add(copy);
@@ -360,6 +361,17 @@ public class PruneTests
         res = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
         Assert.Null(res.IndexRebuild);
         Assert.Equal(0, res.OrphanPacksDeleted);
+        Assert.True(File.Exists(bad));
+
+        // Ein jüngeres Pack ohne Index (abgebrochene Sicherung) hat der Neuaufbau nie gesehen → darf trotzdem weg
+        string name = Path.GetFileNameWithoutExtension(bad);
+        string late = RepoFormat.PackPath(tmp.Path, (name[0] == 'd' ? "e" : "d") + name[1..]);
+        Directory.CreateDirectory(Path.GetDirectoryName(late)!);
+        File.Copy(bad, late);
+        File.SetLastWriteTimeUtc(late, DateTime.UtcNow);
+        res = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+        Assert.Equal(1, res.OrphanPacksDeleted);
+        Assert.False(File.Exists(late));
         Assert.True(File.Exists(bad));
 
         // Wird der Block nicht mehr gebraucht, gilt er nicht mehr als verloren, und das Pack darf weg

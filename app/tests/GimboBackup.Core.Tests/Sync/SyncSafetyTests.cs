@@ -551,6 +551,53 @@ public class SyncSafetyTests : SyncTestBase
         }
     }
 
+    [Theory]
+    [InlineData(DeletionHandling.Permanent)]
+    [InlineData(DeletionHandling.Versioning)]
+    [InlineData(DeletionHandling.RecycleBin)]
+    public async Task FolderSwappedForSymlinkAfterPlanning_NothingBehindItIsDeleted(DeletionHandling deletion)
+    {
+        Write(Dst, @"x\opfer.txt", "gleich");
+        Write(Dst, @"y\weg.txt", "normal");
+        string elsewhere = P(Base, "woanders");
+        Write(elsewhere, "opfer.txt", "gleich"); // gleiche Größe und Zeit: der Vergleich vor dem Löschen bemerkt den Tausch nicht
+        var job = Job(SyncMode.Mirror, s => s.Deletion = deletion);
+        var plan = await Engine().PlanAsync(job, Log);
+
+        // zwischen Plan und Löschen: x gegen einen symbolischen Link tauschen (Entwicklermodus erlaubt das jedem Konto)
+        Directory.Move(P(Dst, "x"), P(Base, "x-alt"));
+        try { Directory.CreateSymbolicLink(P(Dst, "x"), elsewhere); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // ohne Recht dafür eine Junction: gleicher Weg über einen Reparse-Punkt (blockt der RedirectionGuard sie, scheitert der Schritt)
+            if (!Tests.Rescue.RescueSafetyTests.MakeJunction(P(Dst, "x"), elsewhere)) return;
+        }
+
+        var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
+        {
+            Log = Log,
+            Recycler = deletion == DeletionHandling.RecycleBin ? new FakeRecycler(P(Base, "papierkorb")) : new NoRecycler(),
+        });
+        Assert.Equal("gleich", Read(elsewhere, "opfer.txt"));
+        Assert.Single(Directory.GetFiles(elsewhere));
+        Assert.False(Exists(Dst, @"y\weg.txt")); // normaler Pfad: wird weiter gelöscht
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+    }
+
+    [Fact]
+    public async Task TargetRootThatIsALink_StillDeletes()
+    {
+        string real = P(Base, "echtes-ziel");
+        Write(real, @"x\weg.txt", "alt");
+        string link = P(Base, "ziel-link");
+        try { Directory.CreateSymbolicLink(link, real); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Permanent; s.Pairs[0].Target = link; });
+        var r = await RunAsync(job, confirm: true);
+        Assert.False(Exists(real, @"x\weg.txt"));
+        Assert.Equal(0, r.Skipped);
+    }
+
     private sealed class FakeSnapshots(string sourceRoot, string snapRoot) : ISourceSnapshotProvider
     {
         public int Created { get; private set; }

@@ -760,14 +760,17 @@ public sealed partial class Repository
         var orphans = new List<string>();
         // Nach einem Neuaufbau in diesem Lauf sind Packs außerhalb des Index die, die der Scan verworfen hat (auch nach erneutem
         // Lesen falsch, vielleicht nur ein Aussetzer des NAS). Solange Blöcke als verloren gelten, könnten genau sie darin stehen:
-        // dann bleiben alle Packs außerhalb des Index, bis ein Neuaufbau sie wieder aufnimmt oder die Blöcke nicht mehr gebraucht werden.
-        bool lostChunks = LoadVerifyState()?.LostChunks.Count > 0;
-        foreach (var f in result.IndexRebuild == null && !lostChunks ? AllPackFiles() : [])
+        // dann bleiben die Packs außerhalb des Index, bis ein Neuaufbau sie wieder aufnimmt oder die Blöcke nicht mehr gebraucht werden.
+        // Verworfen haben kann sie nur ein Neuaufbau: jüngere sind Reste abgebrochener Sicherungen und dürfen weg, sonst
+        // sammelten sich bis dahin Gigabytes an (ohne Zeitpunkt des Neuaufbaus bleiben alle).
+        DateTime? keepUpTo = LoadVerifyState()?.LostChunks.Count > 0 ? LastAutoRebuild ?? DateTime.MaxValue : null;
+        foreach (var f in result.IndexRebuild == null ? AllPackFiles() : [])
         {
             if (idx.TryGetPack(Path.GetFileNameWithoutExtension(f), out _)) continue;
             try
             {
-                if (File.GetLastWriteTimeUtc(f) <= cutoff) orphans.Add(f);
+                var t = File.GetLastWriteTimeUtc(f);
+                if (t <= cutoff && (keepUpTo == null || t > keepUpTo)) orphans.Add(f);
             }
             catch (IOException)
             {

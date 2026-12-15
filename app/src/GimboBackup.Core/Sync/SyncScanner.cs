@@ -59,6 +59,7 @@ public static class SyncScanner
             return tree;
         }
         tree.Items[0].Attributes = (FileAttributes)rootData.Attributes;
+        tree.FinalRoot = Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(root));
         if (filter.HasIncludes) tree.Items[0].Flags &= ~ScanFlags.InScope;
         tree.LocalTimes = SyncPaths.HasLocalTimes(root);
 
