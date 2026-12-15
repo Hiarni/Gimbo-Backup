@@ -84,24 +84,124 @@ public class ConfigBackupTests : IDisposable
     {
         string old = Path.Combine(_dir, "alt", "jobs.json");
         Directory.CreateDirectory(Path.GetDirectoryName(old)!);
-        const string text = """[{"Name":"A","BeforeCommand":"evil.exe","AfterCommand":"x"},{"Name":"B"}]""";
+        string a = Guid.NewGuid().ToString(), b = Guid.NewGuid().ToString();
+        string text = $$"""[{"Id":"{{a}}","Name":"A","BeforeCommand":"evil.exe","AfterCommand":"x"},{"Id":"{{b}}","Name":"B"}]""";
         File.WriteAllText(old, text);
         File.WriteAllText(old + ".bak", text);
 
-        Assert.True(JobStore.Migrate(old, keepCommands: false));
+        // entfernte Befehle: die alte Liste bleibt als „.migriert“ samt Sicherung nachlesbar
+        Assert.Equal(old + ".migriert", JobStore.Migrate(old, keepCommands: false));
         Assert.All(JobStore.Load(), j => Assert.Equal("", j.BeforeCommand + j.AfterCommand));
         Assert.Equal(["A", "B"], JobStore.Load().Select(j => j.Name));
         Assert.False(File.Exists(old));
         Assert.False(File.Exists(old + ".bak"));
+        Assert.Equal(text, File.ReadAllText(old + ".migriert"));
+        Assert.True(File.Exists(old + ".migriert.bak"));
 
-        // nur einmal: eine vorhandene Liste wird nie überschrieben
+        // schon vorhandene Kennungen werden nie überschrieben
         File.WriteAllText(old, text);
-        Assert.False(JobStore.Migrate(old, keepCommands: true));
+        Assert.Null(JobStore.Migrate(old, keepCommands: true));
         Assert.Equal("", JobStore.Load()[0].BeforeCommand);
+        Assert.Equal(2, JobStore.Load().Count);
 
         File.Delete(JobStore.FilePath);
-        Assert.False(JobStore.Migrate(old, keepCommands: true));
+        File.Delete(JobStore.FilePath + ".bak");
+        File.WriteAllText(old, text);
+        Assert.Null(JobStore.Migrate(old, keepCommands: true));
         Assert.Equal("evil.exe", JobStore.Load()[0].BeforeCommand);
+    }
+
+    [Fact]
+    public void MigrationMergesOnlyUnknownIds()
+    {
+        string old = Path.Combine(_dir, "alt", "jobs.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+        string a = Guid.NewGuid().ToString(), b = Guid.NewGuid().ToString();
+        File.WriteAllText(JobStore.FilePath, $$"""[{"Id":"{{a}}","Name":"A","BeforeCommand":"meins.cmd"}]""");
+        File.WriteAllText(old, $$"""[{"Id":"{{a}}","Name":"A alt"},{"Id":"{{b}}","Name":"B","AfterCommand":"fremd.cmd"}]""");
+
+        Assert.Equal(old + ".migriert", JobStore.Migrate(old, keepCommands: false));
+        var jobs = JobStore.Load();
+        Assert.Equal(["A", "B"], jobs.Select(j => j.Name));
+        Assert.Equal("meins.cmd", jobs[0].BeforeCommand);
+        Assert.Equal("", jobs[1].AfterCommand);
+    }
+
+    [Fact]
+    public void EachAccountMigratesItsOwnList()
+    {
+        // ohne Umleitung liegt die Liste im Unterordner des eigenen Kontos
+        JobStore.OverridePath = null;
+        using (var me = System.Security.Principal.WindowsIdentity.GetCurrent())
+            Assert.Equal(Path.Combine(JobStore.Folder, me.User!.Value, "jobs.json"), JobStore.FilePath);
+
+        foreach (var who in new[] { "S-1-5-21-1", "S-1-5-21-2" })
+        {
+            string old = Path.Combine(_dir, "appdata-" + who, "jobs.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+            File.WriteAllText(old, $$"""[{"Id":"{{Guid.NewGuid()}}","Name":"{{who}}"}]""");
+            JobStore.OverridePath = Path.Combine(_dir, who, "jobs.json");
+            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+        }
+        foreach (var who in new[] { "S-1-5-21-1", "S-1-5-21-2" })
+        {
+            JobStore.OverridePath = Path.Combine(_dir, who, "jobs.json");
+            Assert.Equal(who, Assert.Single(JobStore.Load()).Name);
+        }
+    }
+
+    [Fact]
+    public void MachineWideListIsTakenOverOnceWithCommands()
+    {
+        string shared = Path.Combine(_dir, "jobs.json.1114");
+        File.WriteAllText(shared, """[{"Name":"A","BeforeCommand":"net stop x"}]""");
+
+        Assert.Null(JobStore.Migrate(shared, keepCommands: true, merge: false));
+        Assert.Equal("net stop x", Assert.Single(JobStore.Load()).BeforeCommand);
+        Assert.False(File.Exists(shared));
+        Assert.True(File.Exists(shared + ".migriert"));
+
+        // hat das Konto schon eine eigene Liste, bleibt eine (wieder aufgetauchte) gemeinsame liegen
+        File.WriteAllText(shared, """[{"Name":"B"}]""");
+        Assert.Null(JobStore.Migrate(shared, keepCommands: true, merge: false));
+        Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
+        Assert.True(File.Exists(shared));
+    }
+
+    [Fact]
+    public void FailedMigrationMarksListDamagedAndKeepsOldFile()
+    {
+        string old = Path.Combine(_dir, "alt", "jobs.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+        try
+        {
+            // nur noch die Sicherung da, und die ist unlesbar
+            File.WriteAllText(old + ".bak", "{kaputt");
+            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+            Assert.Equal(old, JobStore.MigrationFailed);
+            Assert.Empty(JobStore.Load());
+            Assert.True(JobStore.LoadDamaged);
+            Assert.True(File.Exists(old + ".bak"));
+            // Speichern hebt die Sperre auf (wie bei einer beschädigten Liste)
+            JobStore.Save([]);
+            Assert.Null(JobStore.MigrationFailed);
+            Assert.False(JobStore.LoadDamaged);
+
+            // lesbar, aber die neue Liste lässt sich nicht schreiben (Ordner ist eine Datei)
+            File.Delete(JobStore.FilePath);
+            File.WriteAllText(old + ".bak", """[{"Name":"A"}]""");
+            string blocker = Path.Combine(_dir, "datei");
+            File.WriteAllText(blocker, "");
+            JobStore.OverridePath = Path.Combine(blocker, "jobs.json");
+            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+            Assert.Equal(old, JobStore.MigrationFailed);
+            Assert.True(File.Exists(old + ".bak"));
+            Assert.False(File.Exists(old + ".migriert.bak"));
+        }
+        finally
+        {
+            JobStore.MigrationFailed = null;
+        }
     }
 
     [Fact]

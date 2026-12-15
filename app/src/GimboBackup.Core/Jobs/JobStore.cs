@@ -9,7 +9,7 @@ using GimboBackup.Core.Settings;
 namespace GimboBackup.Core.Jobs;
 
 /// <summary>
-/// Die Aufgaben in %ProgramData%\GimboBackup\jobs.json (nur Administratoren und SYSTEM: die Befehle davor und danach laufen mit
+/// Die Aufgaben in %ProgramData%\GimboBackup\(SID des Kontos)\jobs.json (nur Administratoren und SYSTEM: die Befehle davor und danach laufen mit
 /// vollen Rechten). Sicher geschrieben (erst vollständig, dann ersetzen, vorige Fassung als .bak), damit ein Stromausfall nie
 /// alle Aufgaben kostet.
 /// </summary>
@@ -29,43 +29,107 @@ public static class JobStore
 
     public static string? OverridePath { get; set; }
 
-    /// <summary>Geschützter Ordner der App (beim Start mit <see cref="Rescue.SecureFolder.AdminOnlyBelow"/> abgesichert).</summary>
+    /// <summary>Geschützter Ordner der App für alle Konten (beim Start mit <see cref="Rescue.SecureFolder.AdminOnlyBelow"/> abgesichert).</summary>
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GimboBackup");
 
-    public static string FilePath => OverridePath ?? Path.Combine(Folder, "jobs.json");
+    private static readonly string Sid = CurrentSid();
 
-    /// <summary>
-    /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen und dort löschen. Den Ordner kann ein Konto ohne
-    /// Adminrechte umbenennen und mit eigener Liste neu anlegen: Befehle davor/danach bleiben nur, wenn Ordner und Datei den
-    /// Administratoren gehören. Rückgabe: true, wenn Befehle entfernt wurden.
-    /// </summary>
-    public static bool MigrateFrom(string oldFolder)
+    private static string CurrentSid()
     {
-        if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return false;
-        string old = Path.Combine(oldFolder, "jobs.json");
-        return Migrate(old, Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old));
+        using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+        return me.User!.Value;
     }
 
-    internal static bool Migrate(string oldFile, bool keepCommands)
+    /// <summary>
+    /// Eigener Unterordner je Konto (SID) für Aufgaben und Aufträge: Einstellungen, Verlauf und Autostart gelten je Konto, und die
+    /// Aufgabenplanung räumt nur Einträge des eigenen Kontos auf. Eine gemeinsame Liste ließe ein Konto die Einträge des anderen löschen.
+    /// </summary>
+    public static string UserFolder => Path.Combine(Folder, Sid);
+
+    public static string FilePath => OverridePath ?? Path.Combine(UserFolder, "jobs.json");
+
+    /// <summary>
+    /// Eine alte Liste ließ sich nicht übernehmen (unlesbar, auch die .bak, oder die neue nicht schreibbar): sie bleibt liegen,
+    /// und die Liste gilt bis zum nächsten Speichern als beschädigt, damit die Einträge der Aufgabenplanung stehen bleiben.
+    /// </summary>
+    public static string? MigrationFailed { get; internal set; }
+
+    /// <summary>
+    /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen. Den Ordner kann ein Konto ohne Adminrechte
+    /// umbenennen und mit eigener Liste neu anlegen: Befehle davor/danach bleiben nur, wenn Ordner und Datei den Administratoren
+    /// gehören. Rückgabe: Pfad der beiseitegelegten alten Liste, wenn Befehle entfernt wurden, sonst null.
+    /// </summary>
+    public static string? MigrateFrom(string oldFolder)
+    {
+        string old = Path.Combine(oldFolder, "jobs.json");
+        try
+        {
+            if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return null;
+            return Migrate(old, Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old));
+        }
+        catch (Exception)
+        {
+            // Rechte oder Ordner nicht lesbar: die alte Liste bleibt, bis dahin gilt die eigene als beschädigt
+            MigrationFailed = old;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 1.1.14 hielt eine Liste für alle Konten direkt in <see cref="Folder"/>: das erste Konto, das startet und noch keine eigene
+    /// hat, übernimmt sie. Von einer erhöhten 1.1.14 geschrieben, darum samt Befehlen.
+    /// </summary>
+    // shortcut: starten zwei Konten im selben Augenblick zum ersten Mal nach dem Update, können beide sie übernehmen; erst bei Meldungen absichern
+    public static void MigrateMachineWide() => Migrate(Path.Combine(Folder, "jobs.json"), keepCommands: true, merge: false);
+
+    /// <summary>
+    /// Alte Liste übernehmen; gibt es schon eine eigene (und merge), werden nur Aufgaben mit unbekannter Kennung angehängt. Die alte
+    /// Datei wird nicht gelöscht, sondern als „.migriert“ beiseitegelegt (entfernte Befehle bleiben so nachlesbar).
+    /// </summary>
+    internal static string? Migrate(string oldFile, bool keepCommands, bool merge = true)
     {
         lock (Lock)
         {
-            if (File.Exists(FilePath) || !File.Exists(oldFile)) return false;
-            // unlesbar (auch die .bak): bleibt am alten Ort liegen, statt still verloren zu gehen
-            if (SafeFile.Load(oldFile, t => JsonSerializer.Deserialize<List<BackupJob>>(t, Json), out _) is not { } list) return false;
-            list.RemoveAll(j => j is null);
-            bool dropped = false;
-            if (!keepCommands)
-                foreach (var j in list.Where(j => !string.IsNullOrWhiteSpace(j.BeforeCommand) || !string.IsNullOrWhiteSpace(j.AfterCommand)))
+            try
+            {
+                var list = SafeFile.Load(FilePath, Parse, out bool damaged);
+                // eigene Liste unlesbar: nichts darüberschreiben (Load meldet sie als beschädigt)
+                if (damaged || (list != null && !merge)) return null;
+                var old = SafeFile.Load(oldFile, Parse, out bool oldDamaged);
+                if (old == null)
                 {
-                    j.BeforeCommand = j.AfterCommand = "";
-                    dropped = true;
+                    if (oldDamaged) MigrationFailed = oldFile;
+                    return null;
                 }
-            SafeFile.Write(FilePath, Serialize(list));
-            SafeFile.Delete(oldFile);
-            return dropped;
+                list ??= new();
+                list.RemoveAll(j => j is null);
+                var ids = list.Select(j => j.Id).ToHashSet();
+                var added = old.Where(j => j is not null && !ids.Contains(j.Id)).ToList();
+                bool dropped = false;
+                if (!keepCommands)
+                    foreach (var j in added.Where(j => !string.IsNullOrWhiteSpace(j.BeforeCommand) || !string.IsNullOrWhiteSpace(j.AfterCommand)))
+                    {
+                        j.BeforeCommand = j.AfterCommand = "";
+                        dropped = true;
+                    }
+                list.AddRange(added);
+                SafeFile.Write(FilePath, Serialize(list));
+                string moved = oldFile + ".migriert";
+                foreach (var (from, to) in new[] { (oldFile, moved), (SafeFile.BackupOf(oldFile), SafeFile.BackupOf(moved)) })
+                    try { if (File.Exists(from)) File.Move(from, to, overwrite: true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                return dropped ? moved : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // die neue Liste ließ sich nicht schreiben: die alte bleibt liegen
+                MigrationFailed = oldFile;
+                return null;
+            }
         }
     }
+
+    private static List<BackupJob>? Parse(string text) => JsonSerializer.Deserialize<List<BackupJob>>(text, Json);
 
     /// <summary>Die Datei war da, aber unlesbar (dann beim Speichern beiseitelegen statt überschreiben).</summary>
     public static bool LoadDamaged { get; private set; }
@@ -74,8 +138,8 @@ public static class JobStore
     {
         lock (Lock)
         {
-            var list = SafeFile.Load(FilePath, t => JsonSerializer.Deserialize<List<BackupJob>>(t, Json), out bool damaged);
-            LoadDamaged = damaged;
+            var list = SafeFile.Load(FilePath, Parse, out bool damaged);
+            LoadDamaged = damaged || MigrationFailed != null;
             if (list == null) return new();
             list.RemoveAll(j => j is null);
             bool repaired = list.Any(j => IsBareDrive(j.Image?.Target) || j.Sync?.Pairs?.Any(p => IsBareDrive(p?.Source) || IsBareDrive(p?.Target)) == true);
@@ -96,12 +160,14 @@ public static class JobStore
 
     public static void Save(IEnumerable<BackupJob> jobs)
     {
+        if (AppSettings.SavingPaused) return;
         lock (Lock)
         {
             if (LoadDamaged)
             {
                 SafeFile.KeepDamaged(FilePath);
                 LoadDamaged = false;
+                MigrationFailed = null;
             }
             SafeFile.Write(FilePath, Serialize(jobs));
         }

@@ -127,26 +127,32 @@ public partial class App
                 return;
             }
             // Aufgaben (mit Befehlen davor/danach) und Aufträge laufen hier mit vollen Rechten: nur unter ProgramData, das allein
-            // Administratoren ändern dürfen. Lässt es sich nicht absichern, nicht mit einer womöglich untergeschobenen Liste weiter
-            try { GimboBackup.Core.Rescue.SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), JobStore.Folder); }
+            // Administratoren ändern dürfen (je Konto ein Unterordner, die anderer Konten gehören ebenfalls den Administratoren und
+            // bleiben). Lässt es sich nicht absichern, nicht mit einer womöglich untergeschobenen Liste weiter
+            try { GimboBackup.Core.Rescue.SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), JobStore.UserFolder); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 Dialog.Info(ex.Message, DialogKind.Warning);
                 Shutdown(1);
                 return;
             }
+            JobStore.MigrateMachineWide();
             // vor AdminWriteUserRead: das setzt den Besitzer des alten Ordners, an dem die Übernahme die Befehle prüft
-            try { _commandsDropped = JobStore.MigrateFrom(AppSettings.Folder); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            _commandsDropped = JobStore.MigrateFrom(AppSettings.Folder);
             try { GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(AppSettings.Folder); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             SingleInstance.DropStaleCommands();
             _single.PublishOwner();
-            // erst jetzt: das alte Programm hat beim Beenden schon gespeichert und würde die eingespielten Dateien sonst überschreiben
+            // erst mit der Sperre: ein altes Programm (Neustart) speichert ab ihrer Freigabe nichts mehr und kann die eingespielten
+            // Dateien nicht überschreiben
             _configImported = ConfigBackup.ApplyPending();
-            // Neustart: das alte Programm kann beim Beenden noch gespeichert haben, also frisch lesen
+            // Neustart: das alte Programm hat vor der Freigabe noch gespeichert, also frisch lesen
             LoadSettings(lang);
         }
+        // dem alten Programm gleich sagen, dass dieses hochkam (es wartet höchstens eine Minute, ein langsamer Rest des Starts zählt nicht)
+        if (restart)
+            try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
         // Bindungen in WPF nutzen sonst en-US: „2,5“ würde als Eingabe abgelehnt
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
@@ -289,10 +295,6 @@ public partial class App
             // zum Durchsuchen geschriebene VHDX früherer Sitzungen löschen, sie füllten sonst Laufwerk C:
             _ = engines.Catalog.UnmountAllAsync();
         }
-        // dem alten Programm sagen, dass dieses hochkam (es wartet darauf, bevor es sich beendet)
-        if (restart)
-            try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         _ = UpdateLoopAsync();
     }
 
@@ -352,7 +354,7 @@ public partial class App
     private bool? _configImported;
 
     /// <summary>Beim Übernehmen der Aufgaben vom alten Ort wurden Befehle davor/danach entfernt (nicht nachweislich von Gimbo geschrieben).</summary>
-    private bool _commandsDropped;
+    private string? _commandsDropped;
 
     private void WarnBrokenSettings()
     {
@@ -364,10 +366,10 @@ public partial class App
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen wiederherstellen", "Restore settings"),
                 L.T("Die Sicherung ließ sich nicht einspielen. Die bisherigen Einstellungen bleiben.",
                     "The backup could not be applied. The previous settings are kept.")));
-        if (_commandsDropped)
+        if (_commandsDropped is { } oldList)
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Befehle vor/nach Aufgaben entfernt", "Commands before/after tasks removed"),
-                L.T("Die Aufgaben liegen jetzt in einem geschützten Ordner. Ihre Befehle vor/nach Aufgaben ließen sich dabei nicht als sicher erkennen und wurden entfernt. Bitte im Editor der Aufgabe neu eintragen.",
-                    "Tasks are now kept in a protected folder. Their commands before/after tasks could not be verified as safe and were removed. Please enter them again in the task editor.")));
+                L.T($"Die Aufgaben liegen jetzt in einem geschützten Ordner. Ihre Befehle vor/nach Aufgaben ließen sich dabei nicht als sicher erkennen und wurden entfernt. Bitte im Editor der Aufgabe neu eintragen. Die alte Liste liegt noch unter {oldList}.",
+                    $"Tasks are now kept in a protected folder. Their commands before/after tasks could not be verified as safe and were removed. Please enter them again in the task editor. The old list is kept at {oldList}.")));
         string? text = null;
         if (_settings.RestoredFromBackup)
             text = L.T("Die Einstellungen waren unlesbar und wurden aus der Sicherung geholt.", "The settings were unreadable and were restored from the backup.");
@@ -378,8 +380,10 @@ public partial class App
         // Aufgabenliste unlesbar (auch die Sicherung): nicht still mit leerer Liste weitermachen. Die Windows-Aufgaben bleiben
         // stehen, und beim nächsten Speichern wird die alte Datei als Kopie beiseitegelegt statt überschrieben
         if (_vm is { Demo: false } && JobStore.LoadDamaged)
-            ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht lesbar", "Tasks unreadable"),
-                L.T($"Die Aufgabenliste {JobStore.FilePath} ist beschädigt und ließ sich nicht lesen. Beim nächsten Speichern bleibt sie als Kopie („.defekt-…“) daneben erhalten.",
+            ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht lesbar", "Tasks unreadable"), JobStore.MigrationFailed is { } notMoved
+                ? L.T($"Die Aufgaben aus {notMoved} ließen sich nicht übernehmen und bleiben dort liegen. Bis zum nächsten Speichern bleiben die Einträge der Aufgabenplanung stehen.",
+                      $"The tasks from {notMoved} could not be taken over and are left there. Until tasks are next saved, the Task Scheduler entries are kept.")
+                : L.T($"Die Aufgabenliste {JobStore.FilePath} ist beschädigt und ließ sich nicht lesen. Beim nächsten Speichern bleibt sie als Kopie („.defekt-…“) daneben erhalten.",
                     $"The task list {JobStore.FilePath} is damaged and could not be read. When tasks are next saved, it is kept next to it as a copy (“.defekt-…”).")));
     }
 
@@ -536,6 +540,7 @@ public partial class App
             using var started = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
             // erst beenden, wenn das neue Programm hochkam: stürzte es beim Start ab (etwa ein kaputtes Update), liefe sonst keine Sicherung mehr
             _single?.Release();
+            AppSettings.SavingPaused = true;
             if (started != null && !await CameUpAsync(started))
             {
                 try { started.Kill(); started.WaitForExit(5000); } catch { }
@@ -545,13 +550,18 @@ public partial class App
         }
         catch (Exception ex)
         {
-            _single?.Reacquire();
-            _exiting = false;
-            _stopConfirmed = false;
-            if (_vm != null) _vm.ShuttingDown = false;
-            if (wasVisible) _win?.Show();
-            ShowNotice(new Notice(NoticeKind.Warning, L.T("Kein Neustart", "No restart"), ex.Message));
-            return false;
+            // ein anderes Programm hat die Sperre schon (etwa das neue, das sich nur zu spät meldete): beenden statt doppelt zu
+            // laufen. Rückgabe true: die EXE gehört jetzt ihm, also nicht zurücktauschen
+            if (_single?.Reacquire() != false)
+            {
+                AppSettings.SavingPaused = false;
+                _exiting = false;
+                _stopConfirmed = false;
+                if (_vm != null) _vm.ShuttingDown = false;
+                if (wasVisible) _win?.Show();
+                ShowNotice(new Notice(NoticeKind.Warning, L.T("Kein Neustart", "No restart"), ex.Message));
+                return false;
+            }
         }
         try
         {

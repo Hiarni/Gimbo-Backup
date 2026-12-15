@@ -5,7 +5,7 @@ namespace GimboBackup.App.Services;
 /// <summary>
 /// Nur ein Programm gleichzeitig. Ein zweiter Start meldet sich beim ersten: "anzeigen" (normaler Start), "Automatik"
 /// (Zeitplan, während das Programm schon im Infobereich läuft) oder ein Auftrag (Befehlszeile, Explorer), und beendet sich.
-/// Aufträge liegen als kleine Dateien in %ProgramData%\GimboBackup\requests (nur Administratoren: das laufende Programm führt
+/// Aufträge liegen als kleine Dateien in %ProgramData%\GimboBackup\(SID des Kontos)\requests (nur Administratoren: das laufende Programm führt
 /// sie mit vollen Rechten aus, und beide Starts laufen erhöht), das Signal sagt nur „sieh nach“.
 /// </summary>
 public sealed class SingleInstance : IDisposable
@@ -55,16 +55,17 @@ public sealed class SingleInstance : IDisposable
         try { _mutex.ReleaseMutex(); } catch { }
     }
 
-    /// <summary>Die neue Version kam nicht hoch: die Sperre zurücknehmen und als laufendes Programm melden.</summary>
-    public void Reacquire()
+    /// <summary>Die neue Version kam nicht hoch: die Sperre zurücknehmen und als laufendes Programm melden. false: ein anderes Programm hat sie.</summary>
+    public bool Reacquire()
     {
-        if (_owner) return;
+        if (_owner) return true;
         try { _owner = _mutex.WaitOne(TimeSpan.FromSeconds(5)); }
         catch (AbandonedMutexException) { _owner = true; }
         if (_owner) PublishOwner();
+        return _owner;
     }
 
-    private static string RequestFolder => Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder, "requests");
+    private static string RequestFolder => Path.Combine(GimboBackup.Core.Jobs.JobStore.UserFolder, "requests");
 
     public void SignalFirst(bool auto = false)
     {

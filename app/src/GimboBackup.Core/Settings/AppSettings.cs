@@ -193,6 +193,12 @@ public sealed class AppSettings
     /// <summary>Speichern aus mehreren Threads nicht ineinander laufen lassen (gemeinsame .tmp-Datei).</summary>
     private static readonly object SaveLock = new();
 
+    /// <summary>
+    /// Neustart: nach dem Freigeben der Einzelinstanz hat die neue Version Einstellungen und Aufgaben gelesen. Das alte Programm
+    /// speichert dann nichts mehr (auch keine Aufgaben), sonst überschriebe es ihren Stand.
+    /// </summary>
+    public static volatile bool SavingPaused;
+
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GimboBackup");
 
     public static string FilePath => Path.Combine(Folder, "settings.json");
@@ -297,6 +303,7 @@ public sealed class AppSettings
 
     public void Save()
     {
+        if (SavingPaused) return;
         lock (SaveLock)
         {
             Normalize();
