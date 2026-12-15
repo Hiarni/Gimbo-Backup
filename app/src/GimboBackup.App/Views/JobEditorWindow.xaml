@@ -92,7 +92,7 @@
         </Grid.RowDefinitions>
         <ui:TitleBar Title="{Binding Title}" ShowMaximize="False" ShowMinimize="False" />
 
-        <Grid Grid.Row="1">
+        <Grid x:Name="Body" Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="230" />
                 <ColumnDefinition Width="*" />
@@ -526,7 +526,7 @@
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <ui:Button Margin="0,0,8,0" Click="OnCancel" Content="{l:T 'Abbrechen', 'Cancel'}" />
-                    <ui:Button Margin="0,0,8,0" Command="{Binding BackCommand}" Content="{l:T 'Zurück', 'Back'}" Icon="{ui:SymbolIcon ArrowLeft24}" Visibility="{Binding IsFirstStep, Converter={StaticResource NotVis}}" />
+                    <ui:Button x:Name="BackButton" Margin="0,0,8,0" Command="{Binding BackCommand}" Content="{l:T 'Zurück', 'Back'}" Icon="{ui:SymbolIcon ArrowLeft24}" Visibility="{Binding IsFirstStep, Converter={StaticResource NotVis}}" />
                     <ui:Button Appearance="Primary" Click="OnNext" Content="{Binding NextText}" Icon="{ui:SymbolIcon ArrowRight24}" />
                 </StackPanel>
                 <TextBlock VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Ui.Error}" Text="{Binding Error}" TextWrapping="Wrap" />

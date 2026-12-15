@@ -19,9 +19,10 @@ public partial class JobEditorWindow
 
     private async void OnNext(object sender, RoutedEventArgs e)
     {
-        // Die Prüfung am Ziel kann dauern (schlafendes NAS): das Fenster bleibt bedienbar, nur dieser Knopf wartet
+        // Die Prüfung am Ziel kann dauern (schlafendes NAS): Abbrechen bleibt bedienbar, die Eingaben nicht, sonst würde ein
+        // während der Prüfung geänderter, ungeprüfter Stand gespeichert
         var button = (UIElement)sender;
-        button.IsEnabled = false;
+        button.IsEnabled = Body.IsEnabled = BackButton.IsEnabled = false;
         try
         {
             // Eingaben mit LostFocus (Zahlenfelder) zuerst übernehmen; inzwischen abgebrochen: Fenster ist schon zu
@@ -33,7 +34,7 @@ public partial class JobEditorWindow
         }
         finally
         {
-            button.IsEnabled = true;
+            button.IsEnabled = Body.IsEnabled = BackButton.IsEnabled = true;
         }
     }
 
