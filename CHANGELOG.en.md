@@ -12,6 +12,35 @@
 
 </div>
 
+## 1.1.17
+
+- Security: a task list no administrator protected no longer gets into your own list, and files planted in the data folders beforehand are discarded. The installer always installs under Program Files
+- Schedules with "Not on battery" are caught up as soon as the laptop is plugged in again, instead of being skipped until the next date. Also further issues from 1.1.16 are fixed (list below)
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-14.svg" alt="14 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two different Gimbo stores at the same path are no longer mixed by a sync, only the same copy is mirrored |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | A failed update is rolled back again if the new version does not start up completely |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | An unreadable old task list no longer makes your own list look damaged at every start |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Uninstalling also removes the rescue boot entry and its image |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The boot menu timeout is only restored from protected files and never deleted after a read error |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Setting up the stick no longer fails on outdated partition data |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | An empty card reader or a drive without a file system no longer blocks a restore |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | On a NAS the free space for a VHDX image is now really checked |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | “Every n hours” starts at the right time from the first day |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | If Gimbo is open under another account, requests to the running program are no longer lost |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A switched-off NAS no longer freezes the window when drives are plugged in |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Phone notifications work over http again in your own network |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | With unlimited retention all logs are kept |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Pre-release versions are compared correctly when updating |
+
+</details>
+
 ## 1.1.16
 
 - Every Windows account has its own task list again (under `C:\ProgramData\GimboBackup\<account>`). On PCs with several admin accounts, 1.1.14 hid the second account's tasks and removed its schedules. A failed move no longer clears the schedules, the old list is kept as `jobs.json.migriert`

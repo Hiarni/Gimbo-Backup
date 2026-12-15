@@ -12,6 +12,35 @@
 
 </div>
 
+## 1.1.17
+
+- Sicherheit: Eine Aufgabenliste, die kein Administrator geschützt hat, kommt nicht mehr in die eigene Liste, und vorab abgelegte Dateien in den Datenordnern werden verworfen. Der Installer installiert immer unter „Programme“
+- Termine mit „Nicht im Akkubetrieb“ werden nachgeholt, sobald der Laptop wieder am Netz hängt, statt bis zum nächsten Termin auszufallen. Dazu weitere Fehler aus 1.1.16 behoben (Liste unten)
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-14.svg" alt="14 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei verschiedene Gimbo-Speicher am gleichen Pfad werden beim Abgleich nicht mehr vermischt, nur dieselbe Kopie wird gespiegelt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ein misslungenes Update wird wieder zurückgenommen, wenn die neue Version nicht ganz hochkommt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Eine unlesbare alte Aufgabenliste lässt die eigene nicht mehr bei jedem Start als beschädigt erscheinen |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Deinstallieren entfernt auch den Starteintrag der Rettung und ihr Abbild |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Die Wartezeit des Bootmenüs wird nur aus geschützten Dateien zurückgestellt und bei einem Lesefehler nie gelöscht |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Das Einrichten des Sticks scheitert nicht mehr an veralteten Partitionsangaben |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein leerer Kartenleser oder ein Laufwerk ohne Dateisystem blockiert das Zurückschreiben nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Auf einem NAS wird der freie Platz für ein VHDX-Abbild jetzt wirklich geprüft |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Alle n Stunden“ startet schon am ersten Tag zur richtigen Zeit |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ist Gimbo bei einem anderen Konto offen, gehen Aufträge an das laufende Programm nicht mehr verloren |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ein ausgeschaltetes NAS lässt das Fenster beim Anstecken von Laufwerken nicht mehr hängen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Handy-Meldungen gehen im eigenen Netz wieder über http |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Bei unbegrenzter Aufbewahrung bleiben alle Protokolle erhalten |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Vorabversionen werden beim Update richtig verglichen |
+
+</details>
+
 ## 1.1.16
 
 - Jedes Windows-Konto hat wieder seine eigene Aufgabenliste (unter `C:\ProgramData\GimboBackup\<Konto>`). Auf PCs mit mehreren Admin-Konten blieben in 1.1.14 die Aufgaben des zweiten Kontos unsichtbar, und seine Zeitpläne wurden entfernt. Ein misslungener Umzug leert die Zeitpläne nicht mehr, die alte Liste bleibt als `jobs.json.migriert` erhalten
