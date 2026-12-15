@@ -297,16 +297,17 @@ public sealed class RealRescue : IRescueBuilder
             {
                 string target = JobPaths.Resolve(job.Image.Target, job.Image.TargetVolumeId);
                 if (target.Length == 0) continue;
-                string folder = Path.GetFullPath(JobPaths.StoreFolder(job, target));
-                string root = Path.GetPathRoot(folder) ?? "";
+                // rename: false, sonst benennt das Bauen des Sticks nebenbei Sicherungsordner um
+                string folder = Path.GetFullPath(JobPaths.StoreFolder(job, target, rename: false));
                 bool unc = folder.StartsWith(@"\\", StringComparison.Ordinal);
+                var (root, relative) = unc ? ("", "") : StoreFinder.VolumeOf(folder);
                 cfg.Stores.Add(new RescueStoreHint
                 {
                     JobName = job.Name,
                     Path = folder,
                     VolumeSerial = unc ? 0 : StoreFinder.VolumeSerial(root),
                     VolumeLabel = unc ? "" : SafeLabel(root),
-                    RelativePath = unc ? "" : folder[root.Length..],
+                    RelativePath = relative,
                     Encrypted = job.Image.Encrypt,
                 });
             }
@@ -320,7 +321,8 @@ public sealed class RealRescue : IRescueBuilder
 
     private static string SafeLabel(string root)
     {
-        try { return new DriveInfo(root).VolumeLabel; }
+        // DriveInfo kennt nur Laufwerksbuchstaben: bei einem Mount-Ordner käme die Bezeichnung des Laufwerks darüber
+        try { return Path.GetPathRoot(root) == root ? new DriveInfo(root).VolumeLabel : ""; }
         catch { return ""; }
     }
 

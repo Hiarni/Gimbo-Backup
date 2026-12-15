@@ -45,8 +45,11 @@ public static partial class SystemTools
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException(exe);
-        var outTask = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var errTask = p.StandardError.ReadToEndAsync(CancellationToken.None);
+        // Stückweise mitlesen: hält ein Kindprozess die Ausgabe offen, bleibt das bis dahin Gelesene erhalten
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        var outTask = Pump(p.StandardOutput, stdout);
+        var errTask = Pump(p.StandardError, stderr);
         if (stdin != null)
         {
             await p.StandardInput.WriteAsync(stdin).ConfigureAwait(false);
@@ -62,26 +65,60 @@ public static partial class SystemTools
         {
             // Auf das Ende warten: ein gleich folgendes „dism /Discard“ scheitert, solange DISM noch am Beenden ist
             try { p.Kill(true); } catch { }
-            try { p.WaitForExit(10_000); } catch { }
+            try { await p.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(false); } catch { }
             if (ct.IsCancellationRequested) throw;
             return new ToolResult(-1, L.T($"{System.IO.Path.GetFileName(exe)} hat nicht rechtzeitig geantwortet.", $"{System.IO.Path.GetFileName(exe)} did not respond in time."));
         }
         // Ein noch laufender Kindprozess (DismHost) kann die Ausgabe offen halten: höchstens 10 s auf ihr Ende warten
         try { await Task.WhenAll(outTask, errTask).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(false); }
         catch (TimeoutException) { }
-        string output = Done(outTask) + Done(errTask);
+        string output;
+        lock (stdout) lock (stderr) output = stdout.ToString() + stderr.ToString();
         return new ToolResult(p.ExitCode, output);
     }
 
-    private static string Done(Task<string> read) => read.IsCompletedSuccessfully ? read.Result : "";
+    private static async Task Pump(StreamReader reader, StringBuilder into)
+    {
+        var buf = new char[4096];
+        try
+        {
+            int n;
+            while ((n = await reader.ReadAsync(buf, CancellationToken.None).ConfigureAwait(false)) > 0)
+                lock (into) into.Append(buf, 0, n);
+        }
+        catch
+        {
+            // Prozess schon entsorgt: das bis dahin Gelesene reicht
+        }
+    }
 
-    /// <summary>Aktive Tastaturbelegung (KLID wie „00000407“), leer wenn unbekannt.</summary>
+    /// <summary>
+    /// Standard-Tastaturbelegung des Benutzers (KLID wie „00000407“), leer wenn unbekannt. Nicht die gerade aktive: wer
+    /// zwischen Belegungen wechselt, bekäme sonst eine zufällige, und jeder Wechsel erzwänge einen neuen Bau der Rettung.
+    /// </summary>
     public static unsafe string KeyboardLayout()
     {
+        try
+        {
+            // Gimbo läuft als derselbe Benutzer mit Adminrechten: HKCU ist seine Einstellung
+            using var preload = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Keyboard Layout\Preload");
+            using var subst = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Keyboard Layout\Substitutes");
+            string? first = preload?.GetValue("1") as string;
+            if (UserLayout(first, first == null ? null : subst?.GetValue(first) as string) is { } klid) return klid;
+        }
+        catch
+        {
+            // Registrierung nicht lesbar: die aktive Belegung
+        }
         char* name = stackalloc char[9]; // KL_NAMELENGTH
         try { return GetKeyboardLayoutNameW(name) ? new string(name) : ""; }
         catch { return ""; }
     }
+
+    /// <summary>Erste Belegung aus „Preload“, ersetzt durch ihren Eintrag in „Substitutes“ (etwa „d0010407“ → „00010407“); null, wenn ungültig.</summary>
+    internal static string? UserLayout(string? preload, string? substitute) =>
+        RescueConfig.KeyboardArgument(substitute) != null ? substitute
+        : RescueConfig.KeyboardArgument(preload) != null ? preload : null;
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

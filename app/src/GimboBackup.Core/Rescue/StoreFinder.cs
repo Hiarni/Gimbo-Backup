@@ -16,8 +16,11 @@ public sealed record FoundStore(string Folder, string Name, bool Encrypted, bool
 /// </summary>
 public static partial class StoreFinder
 {
-    /// <summary>So tief wird auf jedem Laufwerk gesucht (Gimbo legt „Ziel\Gimbo Backup\Aufgabe“ an).</summary>
-    private const int MaxDepth = 4;
+    /// <summary>So tief wird auf jedem Laufwerk gesucht (Gimbo legt „Ziel\Gimbo Backup\Aufgabe“ an, das Ziel kann „D:\Users\x\Documents“ sein).</summary>
+    private const int MaxDepth = 6;
+
+    /// <summary>Höchstens so viele Ordner je Laufwerk: die größere Tiefe darf die Suche auf vollen Platten nicht minutenlang machen.</summary>
+    private const int MaxDirs = 20_000;
 
     private static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -72,7 +75,7 @@ public static partial class StoreFinder
         foreach (var (root, _) in roots)
         {
             ct.ThrowIfCancellationRequested();
-            Scan(root, 0, f => Add(f, null, false), ct);
+            Scan(root, f => Add(f, null, false), ct);
         }
         return found;
     }
@@ -81,7 +84,7 @@ public static partial class StoreFinder
     public static List<FoundStore> FindIn(string folder, CancellationToken ct = default)
     {
         var list = new List<FoundStore>();
-        Scan(folder, 0, f => list.Add(Describe(f, Path.GetFileName(f), false)), ct);
+        Scan(folder, f => list.Add(Describe(f, Path.GetFileName(f), false)), ct);
         return list;
     }
 
@@ -90,36 +93,45 @@ public static partial class StoreFinder
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bool found = false;
-        Scan(folder, 0, _ =>
+        // ohne Budget: hier schützt die Suche Sicherungen vor dem Löschen
+        Scan(folder, _ =>
         {
             found = true;
             stop.Cancel();
-        }, stop.Token);
+        }, stop.Token, int.MaxValue);
         return found;
     }
 
-    private static void Scan(string dir, int depth, Action<string> hit, CancellationToken ct)
+    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs)
     {
-        if (ct.IsCancellationRequested) return;
-        if (File.Exists(Path.Combine(dir, RepoFormat.ConfigFile)) || File.Exists(Path.Combine(dir, RepoFormat.ConfigBackupFile)))
+        // Breite zuerst: reicht das Budget nicht, fehlen nur die tiefsten Ebenen, nicht ganze Teile des Laufwerks
+        var queue = new Queue<(string Dir, int Depth)>();
+        queue.Enqueue((start, 0));
+        while (queue.Count > 0 && budget-- > 0)
         {
-            hit(dir);
-            return; // in einem Speicher liegen keine weiteren
-        }
-        if (depth >= MaxDepth) return;
-        IEnumerable<string> subs;
-        try { subs = Directory.EnumerateDirectories(dir).ToList(); }
-        catch { return; }
-        foreach (var s in subs)
-        {
-            string name = Path.GetFileName(s);
-            if (SkipDirs.Contains(name)) continue;
-            try
+            if (ct.IsCancellationRequested) return;
+            var (dir, depth) = queue.Dequeue();
+            if (File.Exists(Path.Combine(dir, RepoFormat.ConfigFile)) || File.Exists(Path.Combine(dir, RepoFormat.ConfigBackupFile)))
             {
-                if ((File.GetAttributes(s) & FileAttributes.ReparsePoint) != 0) continue;
+                hit(dir);
+                continue; // in einem Speicher liegen keine weiteren
             }
+            if (depth >= MaxDepth) continue;
+            IEnumerable<string> subs;
+            try { subs = Directory.EnumerateDirectories(dir).ToList(); }
             catch { continue; }
-            Scan(s, depth + 1, hit, ct);
+            foreach (var s in subs)
+            {
+                if (queue.Count >= budget) break;
+                string name = Path.GetFileName(s);
+                if (SkipDirs.Contains(name)) continue;
+                try
+                {
+                    if ((File.GetAttributes(s) & FileAttributes.ReparsePoint) != 0) continue;
+                }
+                catch { continue; }
+                queue.Enqueue((s, depth + 1));
+            }
         }
     }
 
@@ -207,6 +219,18 @@ public static partial class StoreFinder
     {
         if (root.StartsWith(@"\\", StringComparison.Ordinal) && !root.StartsWith(@"\\?\", StringComparison.Ordinal)) return 0;
         return GetVolumeInformation(root, null, 0, out uint serial, out _, out _, null, 0) ? serial : 0;
+    }
+
+    /// <summary>
+    /// Wurzel des Volumes, auf dem der Ordner liegt, und der Pfad darunter. Liegt das Volume in einem Mount-Ordner
+    /// („C:\Mounts\USB\“), zählt dieser, sonst fände die Rettung den Speicher über Seriennummer und Pfad nicht.
+    /// </summary>
+    public static (string Root, string Relative) VolumeOf(string folder) => SplitAtVolume(folder, Disks.Native.VolumeRootForPath(folder));
+
+    internal static (string Root, string Relative) SplitAtVolume(string folder, string? mountPoint)
+    {
+        string root = mountPoint != null && (folder + "\\").StartsWith(mountPoint, StringComparison.OrdinalIgnoreCase) ? mountPoint : Path.GetPathRoot(folder) ?? "";
+        return (root, folder.Length > root.Length ? folder[root.Length..] : "");
     }
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetVolumeInformationW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]

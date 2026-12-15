@@ -28,7 +28,7 @@ public static class WinRe
                     : new WinReInfo(false, false, null, 0, L.T("Auf diesem PC ist keine Windows-Wiederherstellungsumgebung vorhanden.", "This PC has no Windows recovery environment."));
             var doc = XDocument.Load(xml);
             bool enabled = doc.Descendants("InstallState").FirstOrDefault()?.Attribute("state")?.Value == "1";
-            string? found = Prefer(enabled, FromReAgent(doc, catalog), File.Exists(local) ? local : null);
+            string? found = Prefer(enabled, () => FromReAgent(doc, catalog), File.Exists(local) ? local : null);
             if (found != null) return new WinReInfo(true, enabled, found, new FileInfo(found).Length, Note(enabled));
             return new WinReInfo(false, enabled, null, 0, enabled
                 ? L.T("Die Windows-Wiederherstellungsumgebung ist eingerichtet, ihre Datei ließ sich aber nicht finden. „reagentc /disable“ und danach „reagentc /enable“ in einer Admin-Konsole bringt sie meist wieder in Ordnung.",
@@ -44,9 +44,10 @@ public static class WinRe
     /// <summary>
     /// Eingeschaltet gilt der Ort aus ReAgent.xml: eine liegengebliebene Winre.wim in System32\Recovery kann nach einem
     /// Funktionsupdate veraltet sein. Ausgeschaltet liegt die gültige in System32\Recovery.
+    /// <paramref name="fromReAgent"/> liest die Plattenliste und wird nur gefragt, wenn es auf diesen Ort ankommt.
     /// </summary>
-    internal static string? Prefer(bool enabled, string? fromReAgent, string? local) =>
-        enabled ? fromReAgent ?? local : local ?? fromReAgent;
+    internal static string? Prefer(bool enabled, Func<string?> fromReAgent, string? local) =>
+        enabled ? fromReAgent() ?? local : local ?? fromReAgent();
 
     /// <summary>Winre.wim am Ort aus ReAgent.xml (Platte und Partition), sonst auf einer Wiederherstellungspartition; null = nicht gefunden.</summary>
     private static string? FromReAgent(XDocument doc, DiskCatalogSnapshot? catalog)

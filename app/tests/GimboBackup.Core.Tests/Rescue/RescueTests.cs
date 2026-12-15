@@ -39,13 +39,15 @@ public class RescueTests
             string b = Path.Combine(root, "tief", "Gimbo Backup", "Daten");
             Repository.Create(a).Dispose();
             Repository.Create(b, new RepoCreateOptions { Password = "geheim" }).Dispose();
+            Repository.Create(Path.Combine(root, "Users", "x", "Documents", "Gimbo Backup", "Dokumente")).Dispose(); // Tiefe 5
             Directory.CreateDirectory(Path.Combine(root, "Windows", "Gimbo Backup", "x")); // übersprungener Ordner
             var found = StoreFinder.FindIn(root).OrderBy(f => f.Name).ToList();
-            Assert.Equal(2, found.Count);
+            Assert.Equal(3, found.Count);
             Assert.Equal("Daten", found[0].Name);
             Assert.True(found[0].Encrypted);
-            Assert.Equal("Windows-System", found[1].Name);
-            Assert.False(found[1].Encrypted);
+            Assert.Equal("Dokumente", found[1].Name);
+            Assert.Equal("Windows-System", found[2].Name);
+            Assert.False(found[2].Encrypted);
         }
         finally
         {
@@ -271,14 +273,39 @@ public class RescueTests
         Assert.Equal("", RescueConfig.FromJson("""{"Format":1,"Language":"de"}"""u8.ToArray())!.KeyboardLayout);
     }
 
+    [Fact]
+    public void KeyboardLayoutIsUserDefaultWithSubstitute()
+    {
+        Assert.Equal("00000407", SystemTools.UserLayout("00000407", null));
+        Assert.Equal("00010407", SystemTools.UserLayout("d0010407", "00010407"));
+        Assert.Equal("00000807", SystemTools.UserLayout("00000807", "kaputt"));
+        Assert.Null(SystemTools.UserLayout(null, null));
+        Assert.Null(SystemTools.UserLayout("", "x"));
+    }
+
+    [Theory]
+    [InlineData(@"E:\Gimbo Backup\Job", @"E:\", @"E:\", @"Gimbo Backup\Job")]
+    [InlineData(@"C:\Mounts\USB\Gimbo Backup\Job", @"C:\Mounts\USB\", @"C:\Mounts\USB\", @"Gimbo Backup\Job")]
+    [InlineData(@"C:\mounts\usb\Job", @"C:\Mounts\USB\", @"C:\Mounts\USB\", "Job")]
+    [InlineData(@"C:\Mounts\USB", @"C:\Mounts\USB\", @"C:\Mounts\USB\", "")]
+    [InlineData(@"E:\Job", null, @"E:\", "Job")] // Mount-Punkt unbekannt: wie bisher der Laufwerksbuchstabe
+    [InlineData(@"E:\Job", @"F:\", @"E:\", "Job")]
+    public void StoreHintIsRelativeToMountedVolume(string folder, string? mountPoint, string root, string relative) =>
+        Assert.Equal((root, relative), StoreFinder.SplitAtVolume(folder, mountPoint));
+
     [Theory]
     [InlineData(true, "R", "L", "R")] // eingeschaltet: Ort aus ReAgent.xml, nicht die liegengebliebene Kopie in System32
     [InlineData(true, null, "L", "L")]
     [InlineData(false, "R", "L", "L")]
     [InlineData(false, "R", null, "R")]
     [InlineData(true, null, null, null)]
-    public void WinReFromReAgentWhenEnabled(bool enabled, string? fromReAgent, string? local, string? expected) =>
-        Assert.Equal(expected, WinRe.Prefer(enabled, fromReAgent, local));
+    public void WinReFromReAgentWhenEnabled(bool enabled, string? fromReAgent, string? local, string? expected)
+    {
+        bool asked = false;
+        Assert.Equal(expected, WinRe.Prefer(enabled, () => { asked = true; return fromReAgent; }, local));
+        // ausgeschaltet mit Kopie in System32: die Plattenliste wird gar nicht erst gelesen
+        Assert.Equal(enabled || local == null, asked);
+    }
 
     [Fact]
     public void ProgressPartsNeverJumpBack()
