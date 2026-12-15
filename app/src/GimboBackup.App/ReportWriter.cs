@@ -440,12 +440,12 @@ public static class ReportWriter
         if (_icon != null) return _icon;
         try
         {
-            // auf 64 px verkleinert: das 256-px-Bild kostete jeden Bericht rund 40 KB
+            // auf 112 px verkleinert (56 px angezeigt, scharf bis 200 %): das 256-px-Bild kostete jeden Bericht rund 40 KB
             using var src = Application.GetResourceStream(new Uri("pack://application:,,,/GimboBackup;component/Assets/icon-256.png"))!.Stream;
             var img = new System.Windows.Media.Imaging.BitmapImage();
             img.BeginInit();
             img.StreamSource = src;
-            img.DecodePixelWidth = 64;
+            img.DecodePixelWidth = 112;
             img.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
             img.EndInit();
             var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
