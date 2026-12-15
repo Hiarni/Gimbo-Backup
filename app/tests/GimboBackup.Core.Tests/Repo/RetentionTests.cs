@@ -201,6 +201,7 @@ public class RetentionTests
         var res = await repo.ApplyRetentionAsync(P(last: 1), zone: TimeZoneInfo.Utc);
         Assert.Equal(mine.Take(3).Order(), res.Deleted.Order());
         Assert.Equal(4, res.ForeignKept);
+        Assert.Equal(day0.AddDays(-91).AddHours(12), res.NewestForeign); // Grundlage der Warnung vor veralteten fremden Ständen
         res = await repo.ApplyRetentionAsync(P(last: 1), zone: TimeZoneInfo.Utc);
         Assert.Empty(res.Deleted);
         Assert.Equal(4, res.ForeignKept);

@@ -435,6 +435,11 @@ public sealed partial class Repository : IDisposable
         if (m == null || m.Id != expectedId) throw new InvalidDataException(L.T("Id im Stand passt nicht zum Dateinamen", "Snapshot id does not match file name"));
         if (m.Disks == null || m.Disks.Any(d => d?.Partitions == null || d.Partitions.Any(p => p?.BlockList == null)))
             throw new InvalidDataException(L.T("Stand ist unvollständig", "Snapshot is incomplete"));
+        // neueres Format verstünden wir vielleicht falsch: lieber unlesbar (das Aufräumen bricht dann ab) als Blöcke falsch zählen
+        if (m.Format > RepoFormat.Version)
+            throw new InvalidDataException(L.T("Stand stammt von einer neueren Version von Gimbo Backup", "Snapshot was made by a newer version of Gimbo Backup"));
+        if (m.Disks.Any(d => d.Partitions.Any(p => p.BlockSize <= 0)))
+            throw new InvalidDataException(L.T("Stand ist beschädigt (Blockgröße)", "Snapshot is damaged (block size)"));
         return m;
     }
 
@@ -662,6 +667,9 @@ public sealed partial class Repository : IDisposable
 
     /// <summary>Zahl laufender Lesevorgänge auf dieser Sicherung (alle Prozesse und Rechner, die eine Lesemarke halten).</summary>
     internal int LiveReaders() => ReaderMarker.CountLive(Folder);
+
+    /// <summary>Nur für Tests: läuft vor dem zweiten Lesen eines beim ersten Mal falsch gelesenen Blocks.</summary>
+    internal Action? BeforeReread { get; set; }
 
     internal void ReaderDisposed(ChunkReader r)
     {

@@ -51,7 +51,13 @@ public static partial class SyncVersions
         string suffix = counter > 1 ? $" {stamp} ({counter}){ext}" : $" {stamp}{ext}";
         // Namen dürfen höchstens 255 Zeichen haben: sonst scheitert bei langen Namen jedes Löschen und Ersetzen mit Versionen
         int keep = Math.Max(1, 255 - suffix.Length);
-        if (baseName.Length > keep) baseName = baseName[..(char.IsHighSurrogate(baseName[keep - 1]) ? keep - 1 : keep)];
+        if (baseName.Length > keep)
+        {
+            // Kennung des ganzen Namens anhängen: sonst teilten sich lange Namen mit gleichem Anfang eine Gruppe beim Aufräumen
+            string tag = "~" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name.ToUpperInvariant())), 0, 4);
+            keep = Math.Max(1, keep - tag.Length);
+            baseName = baseName[..(char.IsHighSurrogate(baseName[keep - 1]) ? keep - 1 : keep)] + tag;
+        }
         string file = baseName + suffix;
         return SyncPaths.Combine(SyncPaths.Combine(versionRoot, dir), file);
     }

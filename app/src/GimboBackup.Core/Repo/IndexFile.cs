@@ -108,7 +108,8 @@ internal static class IndexFile
                 uint off = BinaryPrimitives.ReadUInt32LittleEndian(s[(pos + 16)..]);
                 int stored = BinaryPrimitives.ReadInt32LittleEndian(s[(pos + 20)..]);
                 int raw = BinaryPrimitives.ReadInt32LittleEndian(s[(pos + 24)..]);
-                if (stored < 0 || raw < 0 || off < RepoFormat.PackHeaderSize || off + (long)RepoFormat.EntryHeaderSize + stored > length)
+                // Grenzen wie im Eintragskopf: der Index kommt vielleicht von einem fremden NAS, riesige Längen ließen Puffer explodieren
+                if (stored < 0 || raw < 0 || raw > RepoFormat.MaxChunkSize || stored > RepoFormat.MaxChunkSize + 1024 || off < RepoFormat.PackHeaderSize || off + (long)RepoFormat.EntryHeaderSize + stored > length)
                     throw new InvalidDataException("Index: Eintrag ungültig");
                 entries[i] = new IndexEntry(id, off, stored, raw);
                 pos += EntrySize;

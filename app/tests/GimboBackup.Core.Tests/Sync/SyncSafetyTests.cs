@@ -336,6 +336,25 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
+    public void VersionNames_LongNamesDifferingAtTheEnd_StayApart()
+    {
+        // gekürzte lange Namen mit gleichem Anfang: getrennte Versionen und getrennte Gruppen beim Aufräumen
+        var t = new DateTime(2026, 12, 7, 14, 30, 5);
+        string a = new string('x', 250) + "a.txt", b = new string('x', 250) + "b.txt";
+        string root = Path.Combine(Base, SyncPaths.VersionFolderName);
+        var paths = new[] { SyncVersions.VersionPath(root, a, t), SyncVersions.VersionPath(root, a, t.AddDays(1)),
+            SyncVersions.VersionPath(root, b, t), SyncVersions.VersionPath(root, b, t.AddDays(1)) };
+        Assert.Equal(4, paths.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(paths, p => Assert.True(Path.GetFileName(p).Length <= 255));
+        Directory.CreateDirectory(root);
+        foreach (var p in paths) File.WriteAllText(SyncPaths.Long(p), "v");
+        var r = SyncVersions.Cleanup(root, 0, 1, t.AddDays(2));
+        Assert.Equal(2, r.FilesRemoved);
+        Assert.True(File.Exists(SyncPaths.Long(paths[1])));
+        Assert.True(File.Exists(SyncPaths.Long(paths[3])));
+    }
+
+    [Fact]
     public async Task VersionKeepCount_AppliedAfterRun()
     {
         var job = Job(SyncMode.Mirror, s => { s.VersionKeepCount = 2; s.VersionKeepDays = 0; });

@@ -552,4 +552,19 @@ public class SyncPlannerTests
         Assert.Contains(acts, a => a.Kind == SyncActionKind.Move && a.Direction == SyncDirection.LeftToRight && a.Path == "alt\\film.mkv" && a.NewPath == "neu\\film.mkv");
         Assert.DoesNotContain(acts, a => a.Kind is SyncActionKind.Copy or SyncActionKind.Delete);
     }
+
+    [Fact]
+    public void OnlineOnlySourceFiles_AreSkippedAndKeepTheirTargetCopy()
+    {
+        const FileAttributes recall = (FileAttributes)0x400000;
+        var src = Tree("S:", ScanItem.File("cloud.docx", 100, T.AddDays(1), recall), ScanItem.File("alt.pdf", 100, T, FileAttributes.Offline),
+            ScanItem.File("neu.txt", 100, T, recall), F("lokal.txt"));
+        var dst = Tree("D:", F("cloud.docx"), F("alt.pdf", 50));
+        var plan = SyncPlanner.Plan(src, dst, S());
+        var acts = plan.Describe().ToList();
+        Assert.Equal(["lokal.txt"], acts.Select(a => a.Path));
+        Assert.Equal(3, plan.Totals.Skipped);
+        Assert.Contains(plan.Warnings, w => w.StartsWith("3 "));
+        Assert.Empty(SyncPlanner.FindContentCandidates(src, dst));
+    }
 }

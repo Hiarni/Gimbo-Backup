@@ -144,4 +144,17 @@ public class BlockListAndIndexTests
             Assert.False(EntryHeader.TryRead(t, out _));
         }
     }
+
+    [Fact]
+    public void UntrustedNumbersFromTheTargetAreRejected()
+    {
+        // Index mit riesiger Länge (z. B. von einem fremden NAS) und Schlüsseldaten mit absurd vielen Runden: beschädigt
+        var keys = new RepoKeys { HashSeed = 1 };
+        var huge = new List<IndexPack> { new("0123456789abcdef0123456789abcdef", 1L << 40, [new IndexEntry(new ChunkId(1, 2), 32, 100, int.MaxValue)]) };
+        Assert.Throws<InvalidDataException>(() => IndexFile.Parse(IndexFile.Build(huge, keys), keys));
+
+        var enc = RepoCrypto.Create("geheim", "repo", 1000, out _);
+        enc.Iterations = 20_000_000;
+        Assert.Throws<RepoCorruptException>(() => RepoCrypto.Unlock(enc, "geheim", "repo"));
+    }
 }

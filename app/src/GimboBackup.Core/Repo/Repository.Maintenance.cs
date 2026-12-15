@@ -42,7 +42,8 @@ public sealed partial class Repository
         var all = ListSnapshots();
         var mine = all.Where(s => s.Machine.Length == 0 || s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).ToList();
         var plan = Retention.Select(mine, policy, DateTime.UtcNow, zone ?? TimeZoneInfo.Local);
-        var result = new RetentionResult { Plan = plan, DryRun = dryRun, ForeignKept = all.Count - mine.Count };
+        var result = new RetentionResult { Plan = plan, DryRun = dryRun, ForeignKept = all.Count - mine.Count,
+            NewestForeign = all.Except(mine).Select(s => (DateTime?)s.Created).Max() };
         var remove = plan.Remove.ToList();
         if (dryRun || remove.Count == 0) return Task.FromResult(result);
 
@@ -420,7 +421,16 @@ public sealed partial class Repository
                 var dest = ArrayPool<byte>.Shared.Rent(Math.Max(1, loc.RawLength));
                 try
                 {
-                    await reader.ReadLocatedAsync(w.Name, loc, id, dest.AsMemory(0, loc.RawLength), token).ConfigureAwait(false);
+                    try
+                    {
+                        await reader.ReadLocatedAsync(w.Name, loc, id, dest.AsMemory(0, loc.RawLength), token).ConfigureAwait(false);
+                    }
+                    catch (RepoCorruptException first) when (first.InnerException is not IOException)
+                    {
+                        // einmal falsch gelesen kann auch eine wackelige Verbindung sein: erst ein zweites (ungepuffertes) Lesen zählt
+                        BeforeReread?.Invoke();
+                        await reader.ReadLocatedAsync(w.Name, loc, id, dest.AsMemory(0, loc.RawLength), token).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex) when (ex is RepoCorruptException or PackMissingException)
                 {
@@ -809,7 +819,8 @@ public sealed partial class Repository
         //    der Indexdatei, und es würde nie etwas frei).
         Report(L.T("Reste entfernen", "Removing leftovers"));
         lk.EnsureHeld();
-        foreach (var f in orphans)
+        // Packs außerhalb des Index nur ohne Leser: ein Leser mit älterem Index liest vielleicht gerade daraus
+        foreach (var f in LiveReaders() == 0 ? orphans : [])
         {
             long len = SafeLength(f);
             if (Durable.TryDelete(f))
@@ -1329,6 +1340,7 @@ public sealed partial class Repository
         var entries = new List<IndexEntry>();
         long length = 0;
         long pos = 0;
+        using var again = new ChunkReader(this, uncached: true);
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
@@ -1386,8 +1398,13 @@ public sealed partial class Repository
                 }
                 catch (ChunkDataException ex)
                 {
-                    incomplete = true;
-                    problems.Add(ChunkReader.Where(name, pos) + ex.Message);
+                    // einmal falsch gelesen kann auch eine wackelige Verbindung sein: erst ein zweites (ungepuffertes) Lesen verwirft ihn
+                    if (Reread(again, name, pos, h, buf, len, dest) is { } id) entries.Add(new IndexEntry(id, (uint)pos, h.StoredLength, h.RawLength));
+                    else
+                    {
+                        incomplete = true;
+                        problems.Add(ChunkReader.Where(name, pos) + ex.Message);
+                    }
                 }
                 finally
                 {
@@ -1405,6 +1422,27 @@ public sealed partial class Repository
             problems.Add(name + ": " + ex.Message);
         }
         return entries.Count > 0 ? new IndexPack(name, length, entries) : null;
+    }
+
+    /// <summary>Liest den Inhalt eines beim ersten Mal falschen Eintrags erneut am Zwischenspeicher vorbei; null = wieder falsch.
+    /// Ein Lesefehler dabei geht als IOException weiter (der Scan gilt dann ab hier als ungelesen).</summary>
+    private ChunkId? Reread(ChunkReader reader, string pack, long pos, EntryHeader h, byte[] buf, int len, byte[] dest)
+    {
+        BeforeReread?.Invoke();
+        try
+        {
+            int n = reader.ReadRawAsync(pack, pos + RepoFormat.EntryHeaderSize, buf.AsMemory(RepoFormat.EntryHeaderSize, h.StoredLength), CancellationToken.None)
+                .AsTask().GetAwaiter().GetResult();
+            return n < h.StoredLength ? null : Codec.DecodeVerified(buf.AsSpan(0, len), h, null, dest);
+        }
+        catch (ChunkDataException)
+        {
+            return null;
+        }
+        catch (RepoCorruptException ex) when (ex.InnerException is IOException io)
+        {
+            throw io;
+        }
     }
 
     /// <summary>Sucht ab <paramref name="from"/> den nächsten Eintragskopf mit gültiger Prüfsumme; -1 = keiner mehr.</summary>

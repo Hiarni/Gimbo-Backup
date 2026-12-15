@@ -458,4 +458,57 @@ public class SafetyTests
         Assert.True(v.Ok, string.Join("\n", v.Problems));
         await Kit.AssertRestoresAsync(repo, b, shared);
     }
+
+    [Fact]
+    public async Task BlockReadWrongOnlyOnceStaysInIndexAndPack()
+    {
+        // wackelige USB-Verbindung: der erste Lesevorgang liefert falsche Bytes, der zweite die richtigen
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(10, 61);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        var id = repo.Codec.Hash(a[0]);
+        Assert.True(repo.Index.TryGet(id, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var good = File.ReadAllBytes(path);
+        var bad = (byte[])good.Clone();
+        bad[loc.Offset + RepoFormat.EntryHeaderSize + 100] ^= 0x5A;
+        int rereads = 0;
+        repo.BeforeReread = () => { rereads++; File.WriteAllBytes(path, good); };
+
+        File.WriteAllBytes(path, bad);
+        var v = await repo.VerifyAsync(VerifyLevel.Full);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+        Assert.True(repo.Index.Contains(id));
+
+        // Neuaufbau des Index beim Aufräumen: der Eintrag bleibt, das Pack auch
+        File.WriteAllBytes(path, bad);
+        var rb = await repo.RebuildIndexAsync();
+        Assert.True(rb.Complete);
+        Assert.True(repo.Index.Contains(id));
+        await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+        Assert.True(File.Exists(path));
+        Assert.Equal(2, rereads);
+        await Kit.AssertRestoresAsync(repo, idA, a);
+    }
+
+    [Fact]
+    public async Task ManifestOfNewerFormatAbortsPruneAndIsNeverDeleted()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, Kit.MixedBlocks(10, 71), parallel: 1, created: DateTime.UtcNow.AddDays(-30));
+        var idB = await Kit.BackupAsync(repo, Kit.MixedBlocks(10, 72), parallel: 1);
+        var m = repo.LoadSnapshot(idA);
+        m.Format = 2;
+        File.WriteAllBytes(RepoFormat.SnapshotPath(tmp.Path, idA), repo.SerializeManifest(m));
+        await repo.DeleteSnapshotsAsync([idB]);
+        int packs = Kit.PackFiles(tmp.Path).Length;
+
+        await Assert.ThrowsAsync<RepoException>(() => repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero }));
+        var keepOne = new RetentionPolicy { KeepLast = 1, KeepDaily = 0, KeepWeekly = 0, KeepMonthly = 0, KeepYearly = 0 };
+        Assert.Empty((await repo.ApplyRetentionAsync(keepOne)).Deleted);
+        Assert.Equal(packs, Kit.PackFiles(tmp.Path).Length);
+        Assert.True(File.Exists(RepoFormat.SnapshotPath(tmp.Path, idA)));
+    }
 }

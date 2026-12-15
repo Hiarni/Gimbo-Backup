@@ -22,7 +22,7 @@ public class RobustnessTests
         var a = await Kit.BackupAsync(repo, oldBlocks, created: DateTime.UtcNow.AddDays(-3));
         var b = await Kit.BackupAsync(repo, newBlocks);
 
-        // verwaistes Pack (Absturz) und Temp-Datei: dürfen trotz Leser weg
+        // verwaistes Pack (Absturz) und Temp-Datei: die Temp-Datei darf trotz Leser weg, das Pack erst ohne Leser
         var w = repo.BeginWrite();
         foreach (var x in Distinct(6, 3)) await w.PutAsync(x);
         w.SimulateCrash();
@@ -50,9 +50,9 @@ public class RobustnessTests
             Assert.True(pr.SkippedForReaders);
             Assert.NotEmpty(pr.Problems);
             Assert.Equal(0, pr.PacksDeleted + pr.PacksRepacked);
-            Assert.True(pr.OrphanPacksDeleted > 0, "Reste werden auch mit Leser entfernt");
+            Assert.Equal(0, pr.OrphanPacksDeleted); // ein Leser mit älterem Index könnte aus ihnen lesen
             Assert.Equal(1, pr.TempFilesDeleted);
-            Assert.Equal(packsBefore - pr.OrphanPacksDeleted, Kit.PackFiles(tmp.Path).Length);
+            Assert.Equal(packsBefore, Kit.PackFiles(tmp.Path).Length);
 
             // der Leser liest den gelöschten Stand weiter vollständig
             var blocks = await reader.ReadBlockListAsync(manifestA.Disks[0].Partitions[0].BlockList);
@@ -67,8 +67,9 @@ public class RobustnessTests
 
         // Leser fertig: jetzt wird aufgeräumt
         Assert.Empty(Directory.GetFiles(ReadersDir(tmp.Path)));
-        var after = await repo.PruneAsync();
+        var after = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.FromMinutes(30) });
         Assert.False(after.SkippedForReaders);
+        Assert.True(after.OrphanPacksDeleted > 0);
         Assert.True(after.PacksDeleted > 0);
         await Kit.AssertRestoresAsync(repo, b, newBlocks);
     }

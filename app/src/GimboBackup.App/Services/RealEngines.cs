@@ -92,11 +92,9 @@ internal static class JobPaths
     {
         string wanted = Path.Combine(target, SafeName(job.Name));
         string id = job.Id.ToString("N");
-        if (Directory.Exists(wanted))
-        {
-            string? owner = ReadMarker(wanted);
-            if (owner == id || owner == null && Adoptable(wanted)) return wanted;
-        }
+        if (Directory.Exists(wanted) && ReadMarker(wanted) == id) return wanted;
+        // erst den mit dieser Aufgabe markierten Ordner suchen: sonst übernähme ein inzwischen geleerter „Ziel\Name“ die Sicherung,
+        // und der Speicher in „Name (id8)“ sähe verloren aus (alles neu gesichert, alter Speicher verwaist)
         try
         {
             if (Directory.Exists(target))
@@ -125,18 +123,20 @@ internal static class JobPaths
         {
             // Ziel nicht lesbar: der erwartete Ordner wird gemeldet, der Fehler kommt beim Öffnen
         }
+        if (Directory.Exists(wanted) && ReadMarker(wanted) == null && Adoptable(wanted)) return wanted;
         // gehört einer anderen Aufgabe oder ist ein gewöhnlicher Ordner mit Dateien: eigener Ordner daneben
         if (Directory.Exists(wanted))
             return Path.Combine(target, SafeName(job.Name) + " (" + id[..8] + ")");
         return wanted;
     }
 
-    /// <summary>Ordner ohne Merkdatei nur übernehmen, wenn er leer ist oder schon ein Sicherungsspeicher (ältere Fassung).</summary>
+    /// <summary>Ordner ohne Merkdatei nur übernehmen, wenn er leer ist (auch nur leere Unterordner: Rest eines abgebrochenen
+    /// Anlegens) oder schon ein Sicherungsspeicher (ältere Fassung).</summary>
     private static bool Adoptable(string dir)
     {
         try
         {
-            return Repository.Exists(dir) || !Directory.EnumerateFileSystemEntries(dir).Any();
+            return Repository.Exists(dir) || !Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -453,7 +453,11 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 c.Log.Info(L.T("Aufbewahrung verschoben: Ein anderer Vorgang liest gerade aus der Sicherung.", "Retention postponed: another operation is currently reading from the backup."));
             if (ret.Deleted.Count > 0)
                 c.Log.Info(L.T($"Aufbewahrung: {ret.Deleted.Count} ältere Stände entfernt", $"Retention: {ret.Deleted.Count} older backups removed"));
-            if (ret.ForeignKept > 0)
+            // seit einem halben Jahr nichts Neues von den anderen PC-Namen: wohl ein alter oder umbenannter PC, der nur Platz belegt
+            if (ret.NewestForeign < DateTime.UtcNow.AddDays(-180))
+                c.Log.Warn(L.T($"{ret.ForeignKept} Stände anderer PCs bleiben unberührt, der neueste ist über 180 Tage alt (alter PC-Name?). Bei Bedarf in der Speicherliste löschen.",
+                    $"{ret.ForeignKept} backups of other PCs are left untouched, the newest is over 180 days old (old PC name?). Delete them in the backup list if needed."));
+            else if (ret.ForeignKept > 0)
                 c.Log.Info(L.T($"{ret.ForeignKept} Stände anderer PCs bleiben unberührt; bei Bedarf in der Speicherliste löschen.",
                     $"{ret.ForeignKept} backups of other PCs are left untouched; delete them in the backup list if needed."));
             if (journal != null) journal.RetentionRemoved = ret.Deleted.Count;

@@ -10,6 +10,7 @@ internal static unsafe partial class SyncNative
     public const int ERROR_FILE_NOT_FOUND = 2;
     public const int ERROR_PATH_NOT_FOUND = 3;
     public const int ERROR_ACCESS_DENIED = 5;
+    public const int ERROR_NOT_SAME_DEVICE = 17;
     public const int ERROR_NOT_READY = 21;
     public const int ERROR_SHARING_VIOLATION = 32;
     public const int ERROR_LOCK_VIOLATION = 33;

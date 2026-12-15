@@ -76,6 +76,9 @@ public sealed class RetentionResult
     /// <summary>Stände anderer PC-Namen, die die Aufbewahrung nie anfasst.</summary>
     public int ForeignKept { get; init; }
 
+    /// <summary>Zeitpunkt (UTC) des neuesten Stands anderer PC-Namen; null ohne solche Stände.</summary>
+    public DateTime? NewestForeign { get; init; }
+
     /// <summary>Tatsächlich gelöschte Stände (bei DryRun leer).</summary>
     public List<string> Deleted { get; } = new();
 

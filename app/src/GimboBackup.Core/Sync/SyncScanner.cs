@@ -239,6 +239,7 @@ public static class SyncScanner
             lock (_treeLock) parentInScope = _tree.Items[w.Index].Has(ScanFlags.InScope);
 
             int error = 0;
+            bool store = false;
             try
             {
                 using var reader = new DirReader(SyncPaths.Long(w.FullPath), _enumOptions);
@@ -246,6 +247,8 @@ public static class SyncScanner
                 {
                     var raw = reader.Current;
                     bool isDir = (raw.Attributes & FileAttributes.Directory) != 0;
+                    // gimbo-repo.json (oder .bak): hier liegt ein Gimbo-Speicher, vielleicht der eines anderen PCs
+                    if (!isDir && raw.Name.StartsWith(Repo.RepoFormat.ConfigFile, StringComparison.OrdinalIgnoreCase)) store = true;
                     if (!isDir && SyncFilter.IsOwnTemp(raw.Name))
                     {
                         // Rest einer abgebrochenen Kopie; erst nach einem Tag als verwaist werten (ein langer Lauf könnte ihn noch schreiben)
@@ -271,7 +274,9 @@ public static class SyncScanner
                     if ((raw.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
                         string full = SyncPaths.Combine(w.FullPath, raw.Name);
-                        if (IsLinkLike(ReparseTag(full)))
+                        uint tag = ReparseTag(full);
+                        // Kennung eines Ordners nicht lesbar: könnte ein Link sein, also nicht hinein (sonst doppelt oder im Kreis)
+                        if (IsLinkLike(tag) || (tag == 0 && isDir))
                         {
                             e.Flags |= ScanFlags.Link;
                             _tree.NoteLink(Rel(w.Relative, raw.Name));
@@ -311,6 +316,7 @@ public static class SyncScanner
             {
                 start = _tree.AppendChildren(w.Index, children);
                 if (error != 0) _tree.SetFlag(w.Index, ScanFlags.Unreadable);
+                if (store) _tree.SetFlag(w.Index, ScanFlags.GimboStore);
                 long files = 0, bytes = 0, dirs = 0;
                 foreach (var c in children)
                 {

@@ -711,11 +711,15 @@ public static class SyncExecutor
         /// <summary>
         /// Verschieben mit Kopieren über Laufwerksgrenzen. MoveFileEx meldet dabei auch Erfolg, wenn sich das Original nach dem
         /// Kopieren nicht löschen ließ (offen): dann gälte es als gelöscht und käme beim nächsten Lauf wieder. Darum die Kopie
-        /// zurücknehmen und wie „in Benutzung“ scheitern.
+        /// zurücknehmen und wie „in Benutzung“ scheitern. Auf demselben Laufwerk erst nur umbenennen: legt danach ein anderes
+        /// Programm „from“ neu an, ist das kein Rest des Kopierens, und die eben verschobene alte Fassung bleibt.
         /// </summary>
         private static bool MoveAway(string from, string to, uint flags, out int err)
         {
             err = 0;
+            if (SyncNative.MoveFileEx(from, to, flags & ~SyncNative.MOVEFILE_COPY_ALLOWED)) return true;
+            err = SyncPaths.LastError();
+            if (err != SyncNative.ERROR_NOT_SAME_DEVICE || (flags & SyncNative.MOVEFILE_COPY_ALLOWED) == 0) return false;
             if (!SyncNative.MoveFileEx(from, to, flags))
             {
                 err = SyncPaths.LastError();

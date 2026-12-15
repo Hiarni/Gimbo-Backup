@@ -158,7 +158,8 @@ internal static class RepoCrypto
         {
             throw new RepoCorruptException(L.T("Schlüsseldaten der Sicherung sind beschädigt.", "The backup's key data is damaged."), ex);
         }
-        if (enc.Iterations < 1 || salt.Length < 16 || nonce.Length != NonceSize || tag.Length != TagSize || wrapped.Length != KeySize + 8
+        // mehr als 10 Mio. Runden: beschädigt oder untergeschoben (das Entsperren hinge sonst stunden- bis tagelang)
+        if (enc.Iterations is < 1 or > 10_000_000 || salt.Length < 16 || nonce.Length != NonceSize || tag.Length != TagSize || wrapped.Length != KeySize + 8
             || !string.Equals(enc.Cipher, "AES-256-GCM", StringComparison.Ordinal) || !string.Equals(enc.Kdf, "PBKDF2-SHA256", StringComparison.Ordinal))
             throw new RepoCorruptException(L.T("Schlüsseldaten der Sicherung sind beschädigt oder unbekannt.", "The backup's key data is damaged or unknown."));
 

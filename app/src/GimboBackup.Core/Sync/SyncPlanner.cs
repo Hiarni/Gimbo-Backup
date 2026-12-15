@@ -129,7 +129,7 @@ public static class SyncPlanner
                 const ScanFlags skip = ScanFlags.Link | ScanFlags.Unreadable | ScanFlags.Pruned | ScanFlags.CaseDuplicate;
                 // Größe/Alter erst ausschließen, wenn beide Seiten außerhalb liegen (eher ein Kandidat zu viel als ein Paar, das
                 // der Planer vergleicht, ohne dass sein Inhalt geprüft wurde)
-                if (!a.Has(skip) && !b.Has(skip) && (filter == null || (!filter.ExcludedByFlags(a) && !filter.ExcludedByFlags(b)
+                if (!a.Has(skip) && !b.Has(skip) && !OnlineOnly(a) && !OnlineOnly(b) && (filter == null || (!filter.ExcludedByFlags(a) && !filter.ExcludedByFlags(b)
                     && !(filter.ExcludedBySizeOrAge(a) && filter.ExcludedBySizeOrAge(b)))))
                 {
                     if (a.IsDirectory && b.IsDirectory) stack.Push((i, j));
@@ -141,6 +141,11 @@ public static class SyncPlanner
         }
         return result;
     }
+
+    private const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
+
+    /// <summary>Datei liegt nur online (z. B. OneDrive „Nur online verfügbar“): Lesen lädt sie erst herunter.</summary>
+    internal static bool OnlineOnly(in ScanEntry e) => !e.IsDirectory && (e.Attributes & (RecallOnDataAccess | FileAttributes.Offline)) != 0;
 
     private sealed class Run
     {
@@ -157,6 +162,8 @@ public static class SyncPlanner
 
         // Dateien je Seite, die der Abgleich wirklich behandelt (Bezug der Sicherheitsbremse)
         private long _srcFiles, _dstFiles;
+        private int _onlineOnly;
+        private bool _storeNoted;
 
         public Run(SyncPlan plan, SyncSettings settings, SyncPlanInput input)
         {
@@ -207,6 +214,8 @@ public static class SyncPlanner
             bool hasS = si >= 0, hasD = di >= 0;
             bool mirror = _settings.Mode == SyncMode.Mirror;
             if (Skipped(_src, si, hasD ? _dst : null, di)) return;
+            // Löschen oder Ersetzen im Gimbo-Speicher des Ziels nie (nur Hineinkopieren und Aktualisieren)
+            if (hasD && (!hasS || _src[si].IsDirectory != _dst[di].IsDirectory) && InStore(_dst, di)) return;
 
             if (hasS && hasD)
             {
@@ -352,6 +361,12 @@ public static class SyncPlanner
                 return;
             }
             if (!hasL && !hasR) return; // auf beiden Seiten gelöscht: fällt aus dem Stand
+            // nur noch auf einer Seite, aber im Stand: im Gimbo-Speicher nichts löschen (dann auch nichts zurückkopieren)
+            if (hasS && hasL != hasR && InStore(hasL ? _src : _dst, hasL ? li : ri))
+            {
+                KeepState(si, parentRec);
+                return;
+            }
 
             if (hasL && hasR && _src[li].IsDirectory != _dst[ri].IsDirectory)
             {
@@ -651,7 +666,32 @@ public static class SyncPlanner
                 _plan.Warn(L.T($"Ordner auf einer Seite nicht lesbar – dort wird nichts geändert: {p}",
                                $"Folder not readable on one side – nothing is changed there: {p}"));
             }
-            return excluded || unreadable || dup;
+            if (excluded || unreadable || dup) return true;
+            // Nur online: nicht lesen (lädt herunter), und wie unlesbar behandeln – die Kopie der Gegenseite bleibt
+            if ((hasA && OnlineOnly(a[ai])) || (_settings.Mode == SyncMode.TwoWay && hasB && OnlineOnly(b![bi])))
+            {
+                _onlineOnly++;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Liegt der Eintrag in einem Gimbo-Speicher (oder ist er einer)? Beim ersten Treffer ein Hinweis.</summary>
+        private bool InStore(ScanTree t, int i)
+        {
+            for (int p = i; p >= 0; p = t[p].Parent)
+            {
+                if (!t[p].Has(ScanFlags.GimboStore)) continue;
+                if (!_storeNoted)
+                {
+                    _storeNoted = true;
+                    string path = Path.Combine(t.Root, t.RelativePath(p));
+                    _plan.Warn(L.T($"Gimbo-Speicher im Ziel wird nicht angetastet (nichts gelöscht oder ersetzt): {path}",
+                                   $"Gimbo store in the target is left alone (nothing deleted or replaced): {path}"));
+                }
+                return true;
+            }
+            return false;
         }
 
         private void Check(in ScanEntry e, ref bool excluded, ref bool unreadable, ref bool dup)
@@ -823,6 +863,12 @@ public static class SyncPlanner
             }
 
             var t = _plan.Totals;
+            if (_onlineOnly > 0)
+            {
+                t.Skipped += _onlineOnly;
+                _plan.Warn(L.T($"{_onlineOnly} Dateien liegen nur online (z. B. OneDrive) und wurden ausgelassen.",
+                               $"{_onlineOnly} files are online-only (e.g. OneDrive) and were skipped."));
+            }
             int delLeft = 0, delRight = 0;
             // endgültig überschrieben ist so verloren wie gelöscht (z. B. von Erpressersoftware verschlüsselte Quelle)
             bool overwriteLoses = _settings.Deletion == DeletionHandling.Permanent;

@@ -18,6 +18,8 @@ public enum ScanFlags : byte
     /// <summary>Nur im Zwei-Wege-Stand: die gemerkte Schreibweise ist nicht bestätigt (beide Seiten schrieben den Namen anders,
     /// z. B. beim ersten Lauf) – daran lässt sich nicht erkennen, welche Seite umbenannt hat.</summary>
     NameUnconfirmed = 64,
+    /// <summary>Ordner enthält einen Gimbo-Speicher (gimbo-repo.json): im Ziel wird darin nichts gelöscht oder ersetzt.</summary>
+    GimboStore = 128,
 }
 
 /// <summary>Ein erfasster Eintrag. Kompakt (Struktur, nur der Name als Text), damit auch Millionen Dateien wenig Speicher brauchen.</summary>

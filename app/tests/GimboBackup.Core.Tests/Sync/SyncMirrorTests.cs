@@ -702,4 +702,23 @@ public class SyncMirrorTests : SyncTestBase
         Assert.Equal("ganz neu im ziel", Read(Dst, "a.txt"));
         Assert.Equal("doch wichtig", Read(Dst, "weg.txt"));
     }
+
+    [Fact]
+    public async Task Mirror_NeverDeletesGimboStoreInTarget()
+    {
+        // Spiegeln nach E:\, dort liegt der Abbild-Speicher eines anderen PCs: er bleibt, alles andere wird gespiegelt
+        Write(Src, "a.txt", "A");
+        Write(Src, "Gimbo Backup\\eigen\\gimbo-repo.json", "neu", T0.AddHours(1));
+        Write(Dst, "Gimbo Backup\\PC-B\\gimbo-repo.json", "{}");
+        Write(Dst, "Gimbo Backup\\PC-B\\packs\\00\\x.pack", "pack");
+        Write(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json", "alt");
+        Write(Dst, "Gimbo Backup\\eigen\\alt.pack", "alt");
+        Write(Dst, "weg.txt", "weg");
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0));
+        Assert.NotEqual(RunOutcome.Failed, r.Outcome);
+        Assert.Equal(["a.txt", "Gimbo Backup\\eigen\\alt.pack", "Gimbo Backup\\eigen\\gimbo-repo.json", "Gimbo Backup\\PC-B\\gimbo-repo.json",
+            "Gimbo Backup\\PC-B\\packs\\00\\x.pack"], Files(Dst));
+        Assert.Equal("neu", Read(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json")); // hineinkopieren bleibt erlaubt
+        Assert.Contains(Log.Lines, l => l.Text.Contains(Util.L.T("Gimbo-Speicher im Ziel", "Gimbo store in the target")));
+    }
 }
