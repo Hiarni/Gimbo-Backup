@@ -12,6 +12,39 @@
 
 </div>
 
+## 1.1.15
+
+- Every Windows account has its own task list again (under `C:\ProgramData\GimboBackup\<account>`). On PCs with several admin accounts, 1.1.14 hid the second account's tasks and removed its schedules. A failed move no longer clears the schedules, the old list is kept as `jobs.json.migriert`
+- The rescue stick never takes the disk with the Windows boot partition and clears the stick itself after identifying it. Also further issues in rescue, sync and the app are fixed (list below). Portable copies in user folders get no schedules and no autostart, and Gimbo tells you how to fix it
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-18.svg" alt="18 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | During an update restart the old program no longer saves anything, so it cannot overwrite settings that were just restored |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | A slowly starting new version is no longer wrongly rolled back as broken |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Setting up the stick checks the disk right before clearing it, a swapped drive with the same number is not erased |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Boot repair no longer hangs forever and prefers the bcdboot of the restored Windows |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A volume on the target disk whose location cannot be read stops the restore before the first write |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | A VHDX image can go to a NAS, a FAT32 target for large images is refused up front |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | If Windows changes the EFI or recovery partition during the backup, the run warns |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Browsing an image no longer waits 10 seconds every time |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A second copy of your own store is mirrored correctly again, only foreign stores in the target stay untouched |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Very long file names keep all versions in one group, also with a counter |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | With a NAS real-time source switched off, the window no longer freezes every 30 seconds, and an unplugged drive no longer starts a failing run |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | If another user is signed in, Gimbo says why the PC was not shut down |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Report and history are written in the background after a run, the lists only reload when their page is open |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Real-time runs no longer push older image runs out of the history |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Log files are cleaned up daily, also with unlimited retention |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Deleting a task also removes its saved sync lists and logs |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Phone notifications only go over https and without file paths |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The program folder check for schedules no longer wrongly refuses a normal installation |
+
+</details>
+
 ## 1.1.14
 
 - Safer: the task list now lives in a folder only administrators can change (`C:\ProgramData\GimboBackup`) and is moved there on first start. Before and after commands from an unsafe old list are removed, and Gimbo tells you so. Sync leaves Gimbo stores in the target alone, system folders are locked as mirror targets, and the PC no longer shuts down while a restore is writing. Also further issues in the backup store, sync and the app are fixed (list below)

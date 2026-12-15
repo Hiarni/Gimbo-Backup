@@ -12,6 +12,39 @@
 
 </div>
 
+## 1.1.15
+
+- Jedes Windows-Konto hat wieder seine eigene Aufgabenliste (unter `C:\ProgramData\GimboBackup\<Konto>`). Auf PCs mit mehreren Admin-Konten blieben in 1.1.14 die Aufgaben des zweiten Kontos unsichtbar, und seine Zeitpläne wurden entfernt. Ein misslungener Umzug leert die Zeitpläne nicht mehr, die alte Liste bleibt als `jobs.json.migriert` erhalten
+- Der Rettungsstick nimmt nie die Platte mit der Startpartition von Windows und leert den Stick selbst, nachdem er ihn erkannt hat. Dazu weitere Fehler in Rettung, Abgleich und App behoben (Liste unten). Tragbare Kopien in Benutzerordnern bekommen keine Zeitpläne und keinen Autostart, Gimbo sagt dann, wie es geht
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-18.svg" alt="18 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Beim Update-Neustart speichert das alte Programm nichts mehr und kann so keine gerade eingespielten Einstellungen überschreiben |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Eine langsam startende neue Version wird nicht mehr fälschlich als kaputt zurückgenommen |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Das Einrichten des Sticks prüft die Platte unmittelbar vor dem Leeren, ein umgesteckter Datenträger mit derselben Nummer wird nicht gelöscht |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Die Startreparatur hängt nicht mehr ohne Ende und nimmt bevorzugt das bcdboot des zurückgeschriebenen Windows |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein Laufwerk auf der Zielplatte, dessen Lage sich nicht lesen lässt, stoppt das Zurückschreiben vor dem ersten Schreiben |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Ein VHDX-Abbild lässt sich auf ein NAS legen, ein FAT32-Ziel für große Abbilder wird vorher abgelehnt |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | Ändert Windows während der Sicherung die EFI- oder Wiederherstellungspartition, warnt der Lauf |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | „Durchsuchen“ eines Abbilds wartet nicht mehr jedes Mal 10 Sekunden |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Eine zweite Kopie des eigenen Speichers wird wieder richtig gespiegelt, nur fremde Speicher im Ziel bleiben unangetastet |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Sehr lange Dateinamen behalten alle Versionen in einer Gruppe, auch mit Zähler |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ist ein NAS als Echtzeit-Quelle aus, hängt das Fenster nicht mehr alle 30 Sekunden, und ein abgezogenes Laufwerk löst keinen Fehllauf aus |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ist ein anderer Benutzer angemeldet, sagt Gimbo, warum der PC nicht heruntergefahren wurde |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Bericht und Verlauf werden nach einem Lauf im Hintergrund geschrieben, die Listen nur bei geöffneter Seite neu geladen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Echtzeit-Läufe verdrängen ältere Abbild-Läufe nicht mehr aus dem Verlauf |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Protokolldateien werden täglich aufgeräumt, auch bei unbegrenzter Aufbewahrung |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Beim Löschen einer Aufgabe verschwinden auch ihre gemerkten Abgleich-Listen und Protokolle |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Handy-Benachrichtigungen gehen nur über https und ohne Dateipfade |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Die Prüfung des Programmordners für Zeitpläne lehnt eine normale Installation nicht mehr fälschlich ab |
+
+</details>
+
 ## 1.1.14
 
 - Mehr Sicherheit: Die Aufgabenliste liegt jetzt in einem Ordner, den nur Administratoren ändern können (`C:\ProgramData\GimboBackup`), und wird beim ersten Start übernommen. Befehle vor und nach Aufgaben aus einer nicht sicheren alten Liste werden dabei entfernt, Gimbo sagt dann Bescheid. Ein Abgleich lässt Gimbo-Speicher im Ziel in Ruhe, Systemordner sind als Spiegel-Ziel gesperrt, und der PC fährt nicht mehr herunter, solange zurückgeschrieben wird. Dazu weitere Fehler im Speicher, beim Abgleich und in der App behoben (Liste unten)
