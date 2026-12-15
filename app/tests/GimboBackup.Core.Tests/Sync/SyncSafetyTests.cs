@@ -254,13 +254,16 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Equal(2, Files(root).Count);
         Assert.Contains(Log.Lines, l => l.Level == LogLevel.Warning);
 
-        // ein älterer, selbst angelegter Ordner nur mit Versionen (noch ohne Merkdatei) wird weiter aufgeräumt
-        string own = P(Base, "versionen-alt");
-        Write(own, $"a {now.AddDays(-400):yyyy-MM-dd HHmmss}.txt", "alt");
-        Write(own, $"a {now.AddDays(-1):yyyy-MM-dd HHmmss}.txt", "neu");
-        var r2 = SyncVersions.Cleanup(own, keepDays: 30, keepCount: 0, nowLocal: now);
-        Assert.Equal(1, r2.FilesRemoved);
-        Assert.True(Exists(own, SyncVersions.MarkerName));
+        // nur Namen wie Versionen, aber ohne Merkdatei (Bilder-Ordner des Snipping Tools): wird nie übernommen
+        string shots = P(Base, "Screenshots");
+        Write(shots, $"Screenshot {now.AddDays(-400):yyyy-MM-dd HHmmss}.png", "bild");
+        Write(shots, $"Screenshot {now.AddDays(-1):yyyy-MM-dd HHmmss}.png", "bild");
+        var shotLog = new MemoryRunLog();
+        var r2 = SyncVersions.Cleanup(shots, keepDays: 30, keepCount: 1, nowLocal: now, log: shotLog);
+        Assert.Equal(0, r2.FilesRemoved);
+        Assert.Equal(2, Files(shots).Count);
+        Assert.False(Exists(shots, SyncVersions.MarkerName));
+        Assert.Contains(shotLog.Lines, l => l.Level == LogLevel.Warning);
 
         // Standardordner gehört immer dem Abgleich
         string def = P(Base, "z\\" + SyncPaths.VersionFolderName);
@@ -273,6 +276,7 @@ public class SyncSafetyTests : SyncTestBase
     public async Task CustomVersionFolder_CreatedByRun_IsMarkedAndCleaned()
     {
         string vroot = P(Base, "meine-versionen");
+        Directory.CreateDirectory(vroot); // leer vorhanden (im Auswahlfenster angelegt): zählt wie neu
         var job = Job(SyncMode.Mirror, s => { s.VersionFolder = vroot; s.VersionKeepCount = 1; s.VersionKeepDays = 0; });
         for (int i = 0; i < 3; i++)
         {

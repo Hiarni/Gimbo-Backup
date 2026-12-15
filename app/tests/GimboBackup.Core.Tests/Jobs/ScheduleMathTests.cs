@@ -112,4 +112,30 @@ public class ScheduleMathTests
         off.Enabled = false;
         Assert.False(ScheduleMath.BatteryWaitPending([off, Job(true, notOnBattery: false)], At(7, 23)));
     }
+
+    [Fact]
+    public void DriveConnectedRunsOnceWhenAllowedAndNotAfterUnplugging()
+    {
+        // beim Start schon gesteckt: läuft einmal, danach nicht wieder, solange es steckt
+        var (p, run) = ScheduleMath.DriveConnectedStep(false, wasPresent: false, present: true, canRun: true);
+        Assert.True(run);
+        (p, run) = ScheduleMath.DriveConnectedStep(p, true, true, true);
+        Assert.False(run);
+
+        // angesteckt, Mindestabstand noch nicht vorbei bzw. Aufgabe läuft: wartet, startet später ohne neues Anstecken
+        (p, run) = ScheduleMath.DriveConnectedStep(false, false, true, canRun: false);
+        Assert.False(run);
+        (p, run) = ScheduleMath.DriveConnectedStep(p, true, true, canRun: false);
+        Assert.False(run);
+        (p, run) = ScheduleMath.DriveConnectedStep(p, true, true, canRun: true);
+        Assert.True(run);
+        Assert.False(p);
+
+        // vor dem Start abgezogen: kein Lauf, auch nicht, wenn es danach dürfte
+        (p, run) = ScheduleMath.DriveConnectedStep(false, false, true, canRun: false);
+        (p, run) = ScheduleMath.DriveConnectedStep(p, true, present: false, canRun: true);
+        Assert.False(run);
+        (p, run) = ScheduleMath.DriveConnectedStep(p, false, false, true);
+        Assert.False(run || p);
+    }
 }

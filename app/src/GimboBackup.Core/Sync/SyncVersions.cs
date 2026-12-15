@@ -110,7 +110,7 @@ public static partial class SyncVersions
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // ohne Merkdatei entscheidet beim Aufräumen der Inhalt (nur Versionen darin = eigener Ordner)
+            // ohne Merkdatei räumt der Abgleich dort nicht auf (Hinweis im Protokoll)
         }
     }
 
@@ -140,8 +140,7 @@ public static partial class SyncVersions
     /// Alte Versionen entfernen: älter als keepDays (0 = nie) und mehr als keepCount je Datei (0 = ohne Grenze; die neuesten
     /// bleiben). Fremde Dateien im Versionsordner bleiben unangetastet; leere Unterordner werden entfernt.
     /// Aufgeräumt wird nur ein eigener Versionsordner (Standardname oder Merkdatei <see cref="MarkerName"/>). Ein frei gewählter
-    /// Ordner ohne Merkdatei (z. B. von einer älteren Fassung angelegt) gilt als eigen, wenn darin nur Versionen liegen – dann
-    /// wird die Merkdatei nachgetragen. Liegen dort auch fremde Dateien, wird nichts entfernt (mit Hinweis im Protokoll).
+    /// Ordner ohne Merkdatei bleibt unangetastet (mit Hinweis im Protokoll), auch wenn darin nur Namen wie Versionen liegen.
     /// jobId: Nennt die Merkdatei eine andere Aufgabe (frei gewählter Ordner, den sich Aufgaben teilen), räumt diese Aufgabe dort
     /// nicht auf; eine ältere Merkdatei ohne Aufgabe übernimmt die erste Aufgabe, die dort aufräumt. Unterordner mit eigener
     /// Merkdatei (Versionsordner eines anderen Paares bzw. einer anderen Aufgabe) bleiben unangetastet.
@@ -158,8 +157,16 @@ public static partial class SyncVersions
                          $"The version folder belongs to another job – this job does not clean it up: {SyncPaths.Plain(versionRoot)}"));
             return default;
         }
-        bool owned = Owned(versionRoot);
-        bool foreign = false;
+        // Nie einen Ordner ohne Merkdatei übernehmen: Namen wie „Screenshot 2024-05-10 143012.png“ (Snipping Tool) sehen aus
+        // wie Versionen, das Aufräumen löschte sonst die Bilder des Benutzers
+        if (!Owned(versionRoot))
+        {
+            log.Warn(L.T($"Den Versionsordner hat Gimbo Backup nicht selbst angelegt – alte Versionen werden dort nicht automatisch entfernt: {SyncPaths.Plain(versionRoot)}",
+                         $"Gimbo Backup did not create this version folder itself – old versions are not removed automatically there: {SyncPaths.Plain(versionRoot)}"));
+            return default;
+        }
+        if (hasMarker && markerJob == null && jobId != null)
+            WriteMarker(versionRoot, jobId, replace: true); // ältere Merkdatei ohne Aufgabe: diese Aufgabe übernimmt den Ordner
         var groups = new Dictionary<string, List<(string Path, DateTime Stamp, int Counter, long Size)>>(StringComparer.OrdinalIgnoreCase);
         var dirs = new List<string>();
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
@@ -177,29 +184,10 @@ public static partial class SyncVersions
                 if (!f.Link && !HasOwnMarker(f.Path)) dirs.Add(f.Path);
                 continue;
             }
-            if (f.Link || !TryParse(f.Name, out string original, out var stamp, out int counter))
-            {
-                if (!f.Name.Equals(MarkerName, StringComparison.OrdinalIgnoreCase)) foreign = true;
-                continue;
-            }
+            if (f.Link || !TryParse(f.Name, out string original, out var stamp, out int counter)) continue;
             string key = Path.Combine(Path.GetDirectoryName(f.Path) ?? "", original);
             if (!groups.TryGetValue(key, out var list)) groups[key] = list = new();
             list.Add((f.Path, stamp, counter, f.Size));
-        }
-
-        if (!owned)
-        {
-            if (foreign)
-            {
-                log.Warn(L.T($"Im Versionsordner liegen auch andere Dateien – alte Versionen werden dort nicht automatisch entfernt: {SyncPaths.Plain(versionRoot)}",
-                             $"The version folder also contains other files – old versions are not removed automatically there: {SyncPaths.Plain(versionRoot)}"));
-                return default;
-            }
-            WriteMarker(versionRoot, jobId); // nur Versionen darin: von einer älteren Fassung angelegt
-        }
-        else if (hasMarker && markerJob == null && jobId != null)
-        {
-            WriteMarker(versionRoot, jobId, replace: true); // ältere Merkdatei ohne Aufgabe: diese Aufgabe übernimmt den Ordner
         }
 
         int removed = 0, errors = 0, foldersRemoved = 0;

@@ -19,6 +19,9 @@ public sealed class AutoTriggers : IDisposable
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly Dictionary<Guid, Watch> _watches = new();
     private readonly Dictionary<Guid, bool> _targetPresent = new();
+
+    /// <summary>„Ziel angeschlossen“: Ziel steckt, Lauf steht noch aus (siehe <see cref="ScheduleMath.DriveConnectedStep"/>).</summary>
+    private readonly HashSet<Guid> _drivePending = new();
     private readonly DateTime _started = DateTime.Now;
 
     /// <summary>Verlauf und Protokolle kürzt die App beim Start, danach hier einmal am Tag (Gimbo läuft oft wochenlang).</summary>
@@ -36,8 +39,9 @@ public sealed class AutoTriggers : IDisposable
     /// <summary>Nach dem Anlegen oder Bearbeiten: Beobachter und Merker der Aufgabe neu aufsetzen.</summary>
     public void Reset(BackupJob job)
     {
-        Remove(job.Id);
-        _targetPresent[job.Id] = TargetPresent(job);
+        if (_watches.Remove(job.Id, out var old)) old.Dispose();
+        // beim Start (vorher unbekannt) gilt ein steckendes Ziel als gerade angeschlossen; der Takt startet den Lauf
+        DriveDue(job.Id, _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), canRun: false);
         if (job.Enabled && job.Kind == JobKind.Sync && job.Schedule.Kind == TriggerKind.RealTime)
             _watches[job.Id] = new Watch(this, job);
     }
@@ -46,7 +50,21 @@ public sealed class AutoTriggers : IDisposable
     {
         if (_watches.Remove(id, out var w)) w.Dispose();
         _targetPresent.Remove(id);
+        _drivePending.Remove(id);
     }
+
+    /// <summary>Zustand des Ziels merken; true, wenn die Aufgabe jetzt wegen „Ziel angeschlossen“ starten soll.</summary>
+    private bool DriveDue(Guid id, bool wasPresent, bool present, bool canRun)
+    {
+        _targetPresent[id] = present;
+        var (pending, run) = ScheduleMath.DriveConnectedStep(_drivePending.Contains(id), wasPresent, present, canRun);
+        if (pending) _drivePending.Add(id);
+        else _drivePending.Remove(id);
+        return run;
+    }
+
+    private static bool CanDriveRun(JobViewModel j) => j.Job.Enabled && !j.IsBusy && j.Job.Schedule.Kind == TriggerKind.DriveConnected
+        && ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun);
 
     private JobViewModel? Find(Guid id) => _vm.Jobs.FirstOrDefault(j => j.Id == id);
 
@@ -82,6 +100,12 @@ public sealed class AutoTriggers : IDisposable
             {
                 w.TickPending();
             }
+            else if (s.Kind == TriggerKind.DriveConnected)
+            {
+                // angeschlossen, aber Mindestabstand oder laufende Aufgabe ließen den Start nicht zu: jetzt nachholen
+                bool present = _targetPresent.GetValueOrDefault(job.Id);
+                if (DriveDue(job.Id, present, present, CanDriveRun(j))) _ = _vm.RunJobAsync(j, "drive");
+            }
         }
     }
 
@@ -92,12 +116,7 @@ public sealed class AutoTriggers : IDisposable
         {
             // Echtzeit: steckt ein Laufwerk jetzt unter einem anderen Buchstaben, dort neu beobachten (dann einmal alles vergleichen)
             if (_watches.TryGetValue(j.Id, out var w)) _ = ResetIfMovedAsync(j.Job, w);
-            bool now = TargetPresent(j.Job);
-            bool before = _targetPresent.TryGetValue(j.Id, out var b) && b;
-            _targetPresent[j.Id] = now;
-            if (!now || before || !j.Job.Enabled || j.IsBusy || j.Job.Schedule.Kind != TriggerKind.DriveConnected) continue;
-            if (!ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun)) continue;
-            _ = _vm.RunJobAsync(j, "drive");
+            if (DriveDue(j.Id, _targetPresent.GetValueOrDefault(j.Id), TargetPresent(j.Job), CanDriveRun(j))) _ = _vm.RunJobAsync(j, "drive");
         }
     }
 
@@ -108,13 +127,17 @@ public sealed class AutoTriggers : IDisposable
     }
 
     /// <summary>Ist das Ziel der Aufgabe erreichbar? Wechseldatenträger über die Volume-Kennung (der Buchstabe kann sich ändern).</summary>
-    public static bool TargetPresent(BackupJob job)
+    public static bool TargetPresent(BackupJob job) => job.Kind == JobKind.Image
+        ? DrivePresent(job.Image.Target, job.Image.TargetVolumeId)
+        : DrivePresent(job.Sync.Pairs.FirstOrDefault()?.Target ?? "", job.Sync.Pairs.FirstOrDefault()?.TargetVolumeId);
+
+    /// <summary>Steckt das Laufwerk des Ordners? Netzwerkpfade zählen als da.</summary>
+    private static bool DrivePresent(string path, string? volumeId)
     {
         try
         {
-            string? volumeId = job.Kind == JobKind.Image ? job.Image.TargetVolumeId : job.Sync.Pairs.FirstOrDefault()?.TargetVolumeId;
             if (!string.IsNullOrEmpty(volumeId)) return Directory.Exists(volumeId);
-            string target = RunOverlap.LocalForm(job.Kind == JobKind.Image ? job.Image.Target : job.Sync.Pairs.FirstOrDefault()?.Target ?? "");
+            string target = RunOverlap.LocalForm(path);
             if (target.StartsWith(@"\\", StringComparison.Ordinal)) return true; // Netzwerk: nicht über Laufwerke erkennbar
             string? root = Path.GetPathRoot(target);
             return !string.IsNullOrEmpty(root) && Directory.Exists(root);
@@ -420,6 +443,14 @@ public sealed class AutoTriggers : IDisposable
             if (job.IsBusy)
             {
                 _pending = true;
+                return;
+            }
+            // Kein Paar hat Quelle und Ziel angeschlossen: warten statt alle fünf Minuten fehlschlagen (Verlauf, Bericht);
+            // der 30-s-Takt prüft erneut und gleicht ab, sobald das Laufwerk wieder steckt
+            if (!job.Job.Sync.Pairs.Any(p => DrivePresent(p.Source, p.SourceVolumeId) && DrivePresent(p.Target, p.TargetVolumeId)))
+            {
+                _pending = true;
+                _firstPending = null;
                 return;
             }
             HashSet<string> paths;

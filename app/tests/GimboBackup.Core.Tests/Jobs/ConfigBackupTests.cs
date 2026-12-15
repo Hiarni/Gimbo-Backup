@@ -37,7 +37,9 @@ public class ConfigBackupTests : IDisposable
 
         Assert.True(ConfigBackup.ApplyPending());
         Assert.Equal("""{"Language":1}""", File.ReadAllText(AppSettings.OverridePath!));
-        Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
+        var job = Assert.Single(JobStore.Load());
+        Assert.Equal("A", job.Name);
+        Assert.False(job.Enabled); // eingespielte Aufgaben erst nach Prüfung einschalten
         Assert.Equal("[]", File.ReadAllText(JobStore.FilePath + ".bak"));
         Assert.False(File.Exists(ConfigBackup.PendingPath));
         Assert.Null(ConfigBackup.ApplyPending());

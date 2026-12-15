@@ -673,9 +673,10 @@ public static class SyncExecutor
                 string root = _versionRoots[side];
                 if (!_versionRootReady[side])
                 {
-                    bool existed = Directory.Exists(SyncPaths.Long(root));
+                    // ein leerer Ordner (eben im Auswahlfenster angelegt) zählt wie ein neuer
+                    bool existed = Directory.Exists(SyncPaths.Long(root)) && Directory.EnumerateFileSystemEntries(SyncPaths.Long(root)).Any();
                     Directory.CreateDirectory(SyncPaths.Long(root));
-                    // eigener Ordner (nicht vom Benutzer vorgegeben und schon vorhanden): markieren, damit das Aufräumen ihn kennt
+                    // eigener Ordner (nicht vom Benutzer vorgegeben und schon gefüllt): markieren, damit das Aufräumen ihn kennt
                     if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root, _c.JobId);
                     if (string.IsNullOrWhiteSpace(_s.VersionFolder))
                     {

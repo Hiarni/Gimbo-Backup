@@ -25,6 +25,12 @@ public sealed partial class PairRow : ObservableObject
     public bool SourcePicked { get; set; }
 
     public bool TargetPicked { get; set; }
+
+    // Von Hand getippt zählt wieder der Pfad: sonst bände „zurück auf E:\Fotos“ an den fremden Stick, der gerade in E: steckt.
+    // Durchsuchen setzt erst den Pfad, dann das Kennzeichen, darum bleibt es dort stehen.
+    partial void OnSourceChanged(string value) => SourcePicked = false;
+
+    partial void OnTargetChanged(string value) => TargetPicked = false;
 }
 
 /// <summary>Ein Laufwerk zum Ankreuzen als Abbild-Quelle.</summary>
@@ -103,7 +109,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
 
     /// <summary>Art: 0 System-Abbild, 1 Laufwerk-Abbild, 2 Ordner spiegeln, 3 Ordner mit Versionen.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsImage), nameof(IsSync), nameof(IsSystem), nameof(KindTitle), nameof(KindHint), nameof(CanRealTime))]
+    [NotifyPropertyChangedFor(nameof(IsImage), nameof(IsSync), nameof(IsSystem), nameof(KindTitle), nameof(KindHint), nameof(CanRealTime), nameof(BitLockerWarning))]
     private int _kindIndex;
 
     partial void OnKindIndexChanged(int value)
@@ -247,7 +253,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
 
     [ObservableProperty] private string _imageTarget = "";
     [ObservableProperty] private int _compressionIndex = 1;
-    [ObservableProperty] private bool _encrypt;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(BitLockerWarning))] private bool _encrypt;
     [ObservableProperty] private string _password = "";
     [ObservableProperty] private string _passwordRepeat = "";
     [ObservableProperty] private bool _savePassword = true;
@@ -282,6 +288,47 @@ public sealed partial class JobEditorViewModel : ObservableObject
         var sys = disks.FirstOrDefault(d => d.IsSystem);
         SystemDiskText = sys == null ? "" : $"{sys.Model} · {Fmt.Bytes(sys.Size)} · " + L.T("EFI, Windows und Wiederherstellung", "EFI, Windows and recovery");
         OnPropertyChanged(nameof(SystemDiskText));
+        foreach (var r in ImageSources) r.PropertyChanged += (_, _) => OnPropertyChanged(nameof(BitLockerWarning));
+        // liest den Startsektor jeder Partition von der Platte: einmal je Editor und nicht im Oberflächen-Thread
+        var ids = Volumes.Select(v => v.Id).Concat(ImageSources.Select(r => r.Volume.Id)).ToList();
+        _bitLocker = await Task.Run(() => BitLockerVolumes(ids));
+        OnPropertyChanged(nameof(BitLockerWarning));
+    }
+
+    // ---------------- BitLocker ----------------
+
+    private HashSet<string> _bitLocker = [];
+
+    private static HashSet<string> BitLockerVolumes(IEnumerable<string> ids)
+    {
+        try
+        {
+            var snap = GimboBackup.Core.Disks.DiskCatalog.Read();
+            return ids.Where(id => snap.FindVolume(id)?.Extents is [var e, ..] && GimboBackup.Core.Rescue.RescueBootEntry.IsBitLocker(e.Disk, e.Offset))
+                      .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return []; // Platten nicht lesbar: dann ohne Hinweis
+        }
+    }
+
+    /// <summary>
+    /// Das Abbild liest durch die Schattenkopie, also entschlüsselt: ohne eigene Verschlüsselung läge ein BitLocker-Laufwerk
+    /// im Klartext am Ziel. Leer, wenn nichts zu sagen ist.
+    /// </summary>
+    public string BitLockerWarning
+    {
+        get
+        {
+            if (!IsImage || Encrypt || _bitLocker.Count == 0) return "";
+            var sources = IsSystem ? Volumes.Where(v => v.IsSystem) : ImageSources.Where(s => s.IsChecked).Select(s => s.Volume);
+            var hit = sources.Where(v => _bitLocker.Contains(v.Id)).Select(v => v.Letter.Length > 0 ? v.Letter : v.Display).Distinct().ToList();
+            if (hit.Count == 0) return "";
+            string list = string.Join(", ", hit);
+            return L.T($"Laufwerk {list} ist mit BitLocker verschlüsselt – das Abbild ist es nur mit eingeschalteter Verschlüsselung.",
+                       $"Drive {list} is encrypted with BitLocker – the image is only encrypted with encryption switched on.");
+        }
     }
 
     // ---------------- Abgleich ----------------
@@ -351,6 +398,9 @@ public sealed partial class JobEditorViewModel : ObservableObject
 
     // Ziel des Abbilds in diesem Editor ausdrücklich gewählt (Durchsuchen oder Laufwerk): dann zählt das jetzt gesteckte Laufwerk
     private bool _imageTargetPicked;
+
+    // von Hand getippt: wie bei PairRow wieder der Pfad
+    partial void OnImageTargetChanged(string value) => _imageTargetPicked = false;
 
     private static string? PickFolder(string current)
     {

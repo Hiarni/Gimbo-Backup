@@ -394,6 +394,7 @@
                                     </StackPanel>
                                 </c:SettingCard>
                             </c:SettingGroup>
+                            <c:UiInfoBar Margin="0,8,0,0" Symbol="Warning24" Text="{Binding BitLockerWarning}" Tone="Warn" Visibility="{Binding BitLockerWarning, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
 
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Aufbewahren', 'Retention'}" />
                             <c:SettingGroup>

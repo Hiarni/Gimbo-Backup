@@ -146,6 +146,19 @@ public static class ScheduleMath
         lastRun > now + ClockBack || now - lastRun >= TimeSpan.FromHours(Math.Max(0, s.MinHoursBetween));
 
     /// <summary>
+    /// „Ziel angeschlossen“: Merker „Ziel steckt, Lauf steht noch aus“ fortschreiben. Er kommt beim Anstecken (beim Programmstart
+    /// ist der Zustand vorher unbekannt, also gilt ein steckendes Ziel als gerade angeschlossen) und geht beim Abziehen. Darf die
+    /// Aufgabe gerade nicht laufen (<paramref name="canRun"/>: Mindestabstand, läuft schon), bleibt er stehen, bis sie darf.
+    /// Run = jetzt starten; der Merker ist dann verbraucht.
+    /// </summary>
+    public static (bool Pending, bool Run) DriveConnectedStep(bool pending, bool wasPresent, bool present, bool canRun)
+    {
+        if (!present) return (false, false);
+        pending |= !wasPresent;
+        return pending && canRun ? (false, true) : (pending, false);
+    }
+
+    /// <summary>
     /// Leerlauf: lange genug untätig, Mindestabstand vorbei und höchstens ein Lauf je Leerlaufphase (lastRun ist der Start des
     /// letzten Laufs). Ein fertiger Lauf lässt den PC untätig zurück; mit Abstand 0 begänne er sonst bei jeder Prüfung von vorn.
     /// </summary>

@@ -109,6 +109,9 @@ public static class ConfigBackup
             foreach (var (entry, path) in Files)
             {
                 if (!found.TryGetValue(entry, out var text)) continue;
+                // eingespielte Aufgaben erst nach Prüfung: eine fremde Datei spiegelte sonst gleich nach dem Neustart in beliebige
+                // Ordner oder schriebe ein unverschlüsseltes Abbild auf eine fremde Freigabe
+                if (entry == "jobs.json") text = Disabled(text);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 todo.Add(path);
                 File.WriteAllText(path + ".tmp", text);
@@ -142,5 +145,13 @@ public static class ConfigBackup
                 try { File.Delete(path + ".tmp"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             try { File.Delete(pending); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    private static string Disabled(string jobsJson)
+    {
+        var jobs = JsonSerializer.Deserialize<List<BackupJob>>(jobsJson, JobStore.Json)!;
+        jobs.RemoveAll(j => j is null);
+        foreach (var j in jobs) j.Enabled = false;
+        return JobStore.Serialize(jobs);
     }
 }
