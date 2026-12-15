@@ -759,8 +759,10 @@ public sealed partial class Repository
         var cutoff = DateTime.UtcNow - options.OrphanMinAge;
         var orphans = new List<string>();
         // Nach einem Neuaufbau in diesem Lauf sind Packs außerhalb des Index die, die der Scan verworfen hat (auch nach erneutem
-        // Lesen falsch, vielleicht nur ein Aussetzer des NAS): nicht gleich löschen, sondern beim nächsten Lauf neu bewerten
-        foreach (var f in result.IndexRebuild == null ? AllPackFiles() : [])
+        // Lesen falsch, vielleicht nur ein Aussetzer des NAS). Solange Blöcke als verloren gelten, könnten genau sie darin stehen:
+        // dann bleiben alle Packs außerhalb des Index, bis ein Neuaufbau sie wieder aufnimmt oder die Blöcke nicht mehr gebraucht werden.
+        bool lostChunks = LoadVerifyState()?.LostChunks.Count > 0;
+        foreach (var f in result.IndexRebuild == null && !lostChunks ? AllPackFiles() : [])
         {
             if (idx.TryGetPack(Path.GetFileNameWithoutExtension(f), out _)) continue;
             try

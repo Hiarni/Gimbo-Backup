@@ -323,6 +323,12 @@ public sealed class FaultyDevice(IBlockDevice inner) : IBlockDevice
 {
     public HashSet<long> BadSectors { get; } = new();
 
+    /// <summary>Fehlercode der defekten Sektoren (23 = CRC).</summary>
+    public int BadSectorError { get; init; } = 23;
+
+    /// <summary>Ab dieser Stelle schlägt jedes Lesen fehl (USB-Adapter nach einem Reset, Fehler 1117).</summary>
+    public long FailFrom { get; init; } = -1;
+
     public int LoseAfterReads { get; init; } = -1;
 
     /// <summary>Schreibvorgänge an dieser Stelle verfälschen (Prüfung nach dem Schreiben).</summary>
@@ -339,8 +345,10 @@ public sealed class FaultyDevice(IBlockDevice inner) : IBlockDevice
     {
         if (LoseAfterReads >= 0 && Interlocked.Increment(ref _reads) > LoseAfterReads)
             throw new BlockDeviceException(Name, offset, dest.Length, 1167, write: false);
+        if (FailFrom >= 0 && offset + dest.Length > FailFrom)
+            throw new BlockDeviceException(Name, offset, dest.Length, 1117, write: false);
         for (long s = offset / SectorSize; s < (offset + dest.Length + SectorSize - 1) / SectorSize; s++)
-            if (BadSectors.Contains(s)) throw new BlockDeviceException(Name, offset, dest.Length, 23, write: false);
+            if (BadSectors.Contains(s)) throw new BlockDeviceException(Name, offset, dest.Length, BadSectorError, write: false);
         inner.Read(offset, dest);
     }
 

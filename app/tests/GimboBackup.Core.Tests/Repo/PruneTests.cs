@@ -337,10 +337,10 @@ public class PruneTests
     {
         using var tmp = new TempDir();
         var blocks = Enumerable.Range(0, 3).Select(i => Kit.RandomBytes(64 * 1024, 80 + i)).ToList();
-        string bad;
+        string bad, id;
         using (var repo = Kit.Create(tmp.Path, packSize: 64 * 1024))
         {
-            await Kit.BackupAsync(repo, blocks, parallel: 1);
+            id = await Kit.BackupAsync(repo, blocks, parallel: 1);
             // ein Pack mit nur einem Datenblock, dessen Inhalt falsch ist: der Neuaufbau verwirft es ganz
             Assert.True(repo.Index.TryGet(repo.Codec.Hash(blocks[1]), out var l));
             bad = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(l.Pack).Name);
@@ -355,5 +355,17 @@ public class PruneTests
         Assert.NotNull(res.IndexRebuild);
         Assert.Equal(0, res.OrphanPacksDeleted);
         Assert.True(File.Exists(bad));
+
+        // Nächster Lauf ohne Neuaufbau: der Block gilt als verloren, das verworfene Pack könnte ihn enthalten → bleibt
+        res = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+        Assert.Null(res.IndexRebuild);
+        Assert.Equal(0, res.OrphanPacksDeleted);
+        Assert.True(File.Exists(bad));
+
+        // Wird der Block nicht mehr gebraucht, gilt er nicht mehr als verloren, und das Pack darf weg
+        await again.DeleteSnapshotsAsync([id]);
+        res = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+        Assert.Equal(1, res.OrphanPacksDeleted);
+        Assert.False(File.Exists(bad));
     }
 }

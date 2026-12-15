@@ -491,12 +491,22 @@ public sealed class ImageBackupEngine
             throw new IOException(L.T($"{w.Planned.Display}: Quelle nicht mehr erreichbar (abgezogen oder Schattenkopie von Windows gelöscht). {ex.Message}",
                                       $"{w.Planned.Display}: source no longer reachable (disconnected or shadow copy deleted by Windows). {ex.Message}"), ex);
         }
-        ReadPieces(w, cursor, offset, dest, Math.Max(w.Source.SectorSize, 64 * 1024), errors, log, ct);
+        int piece = Math.Max(w.Source.SectorSize, 64 * 1024);
+        // Einzelne defekte Sektoren füllen wir mit Nullen; ist aber eine ganze Anforderung unlesbar oder schon über 1 GiB, antwortet
+        // die Platte (oft ein USB-Adapter nach einem Reset) auf alles mit Fehlern: sonst liefe die Sicherung ewig oder ergäbe ein Abbild aus Nullen
+        if ((ReadPieces(w, cursor, offset, dest, piece, errors, log, ct) == dest.Length && dest.Length > piece)
+            || Interlocked.Read(ref errors.Bytes) > MaxUnreadableBytes)
+            throw new IOException(L.T($"{w.Planned.Display}: Platte liefert dauerhaft Lesefehler (ab Byte {offset:N0}) – Sicherung abgebrochen, Verbindung/Kabel prüfen.",
+                                      $"{w.Planned.Display}: disk keeps returning read errors (from byte {offset:N0}) – backup aborted, check connection/cable."));
     }
 
-    private void ReadPieces(PartWork w, BitmapCursor? cursor, long offset, Span<byte> dest, int piece, ReadErrors errors, IRunLog? log, CancellationToken ct)
+    private const long MaxUnreadableBytes = 1L << 30;
+
+    /// <summary>Liest in Stücken; Rückgabe: unlesbare (genullte) Bytes, auch die in freiem Platz.</summary>
+    private int ReadPieces(PartWork w, BitmapCursor? cursor, long offset, Span<byte> dest, int piece, ReadErrors errors, IRunLog? log, CancellationToken ct)
     {
         int sector = w.Source.SectorSize;
+        int bad = 0;
         for (int done = 0; done < dest.Length; done += piece)
         {
             ct.ThrowIfCancellationRequested();
@@ -510,10 +520,11 @@ public sealed class ImageBackupEngine
             {
                 if (piece > sector)
                 {
-                    ReadPieces(w, cursor, offset + done, part, sector, errors, log, ct);
+                    bad += ReadPieces(w, cursor, offset + done, part, sector, errors, log, ct);
                     continue;
                 }
                 part.Clear();
+                bad += n;
                 if (w.Allocation != null && cursor != null && !SaveMap.TouchesSavedData(offset + done, offset + done + n, w.Allocation, cursor))
                 {
                     // nur freie/ausgelassene Cluster: werden ohnehin genullt, das Abbild ist vollständig
@@ -536,6 +547,7 @@ public sealed class ImageBackupEngine
                 }
             }
         }
+        return bad;
     }
 }
 

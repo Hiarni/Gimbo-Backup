@@ -194,12 +194,14 @@ public class RoundTripTests
         }
     }
 
-    [Fact]
-    public async Task BadSectorsAreZeroedAndReported()
+    [Theory]
+    [InlineData(23)] // CRC
+    [InlineData(1117)] // E/A-Gerätefehler: einzelne Stellen bleiben eine Warnung
+    public async Task BadSectorsAreZeroedAndReported(int error)
     {
         using var tmp = new TempDir();
         using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
-        var faulty = new FaultyDevice(disk.Device);
+        var faulty = new FaultyDevice(disk.Device) { BadSectorError = error };
         // zwei defekte Sektoren in belegten Clustern der NTFS-Partition und einer im Kopf der EFI-Partition
         var p2 = disk.Partitions[2];
         long used1 = Enumerable.Range(0, (int)p2.ClusterCount).First(c => p2.Allocation!.IsUsed(c) && c > 100);
@@ -280,6 +282,16 @@ public class RoundTripTests
         var faulty = new FaultyDevice(disk.Device) { LoseAfterReads = 3 };
         var ex = await Assert.ThrowsAsync<IOException>(() => Backup(disk, provider: new TestSourceProvider(disk, faulty)));
         Assert.Contains("1167", ex.Message + ex.InnerException?.Message);
+    }
+
+    [Fact]
+    public async Task DiskThatFailsEveryReadAbortsInsteadOfZeroFilling()
+    {
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
+        // ab der NTFS-Partition antwortet der Adapter auf alles mit 1117: Abbruch, kein Stand aus Nullen mit Warnung
+        var faulty = new FaultyDevice(disk.Device) { FailFrom = disk.Partitions[2].Offset };
+        await Assert.ThrowsAsync<IOException>(() => Backup(disk, provider: new TestSourceProvider(disk, faulty)));
     }
 
     [Fact]
