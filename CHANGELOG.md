@@ -14,11 +14,11 @@
 
 ## 1.1.17
 
-- Sicherheit: Gimbo folgt keinen Ordner-Verknüpfungen mehr, die ein Programm ohne Adminrechte untergeschoben hat, und Einstellungen, Verlauf und Protokolle liegen jetzt im geschützten Ordner `C:\ProgramData\GimboBackup` (beim ersten Start übernommen). Eine ungeschützte alte Aufgabenliste wird nicht übernommen, sondern beiseitegelegt und gemeldet. Der Installer installiert immer unter „Programme“
+- Sicherheit: Die DLLs von WPF und WebView2 liegen jetzt neben der EXE im Programmordner statt im Temp-Ordner des Kontos, Gimbo folgt keinen Ordner-Verknüpfungen mehr, die ein Programm ohne Adminrechte untergeschoben hat, und Einstellungen, Verlauf und Protokolle liegen jetzt im geschützten Ordner `C:\ProgramData\GimboBackup` (beim ersten Start übernommen). Eine ungeschützte alte Aufgabenliste wird nicht übernommen, sondern beiseitegelegt und gemeldet. Der Installer installiert immer unter „Programme“
 - Termine mit „Nicht im Akkubetrieb“ werden nachgeholt, sobald der Laptop wieder am Netz hängt, statt bis zum nächsten Termin auszufallen. Dazu weitere Fehler aus 1.1.16 behoben (Liste unten)
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-27.svg" alt="27 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-33.svg" alt="33 Fehlerbehebungen – Liste anzeigen"></picture></summary>
 
 <br>
 
@@ -38,7 +38,7 @@
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Handy-Meldungen gehen im eigenen Netz wieder über http |
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Bei unbegrenzter Aufbewahrung bleiben alle Protokolle erhalten |
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Vorabversionen werden beim Update richtig verglichen |
-| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ein neu formatierter Stick oder ein neuer PC lässt sich durch einmal Speichern der Aufgabe wieder binden |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Speichern bindet eine Aufgabe nicht mehr still an einen anderen Stick; ein neu formatierter Stick oder ein neuer PC wird gebunden, indem man den Ordner über „Durchsuchen“ neu wählt |
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | USB-Festplatten zählen als Wechsellaufwerk, Netzlaufwerk-Buchstaben werden mit Hinweis auf den Netzwerkpfad abgelehnt |
 | <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Speichern einer Aufgabe friert bei schlafendem NAS nicht mehr ein, und unterwegs lässt sich eine Abbild-Aufgabe trotzdem speichern |
 | <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Handy-Meldungen über http gehen an weitere Heimnetz-Adressen, aber nicht mehr an öffentliche .box-Namen |
@@ -51,6 +51,12 @@
 | <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Das Kennwort bleibt in der Befehlszeile der Rettung verdeckt |
 | <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Speicher in Mount-Ordnern und tiefer liegende Speicher werden in der Rettung direkt gefunden, und der Bau des Sticks benennt keine Sicherungsordner mehr um |
 | <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Abbrechen beendet DISM sauber, Ausgaben von Werkzeugen gehen nicht mehr verloren, die aktuelle Wiederherstellungsumgebung wird bevorzugt und der Platz großzügiger geschätzt |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Fehlt die Datei eines Packs, bleibt ein doppelter Block erhalten statt beim Aufräumen gelöscht zu werden, und ein Neuaufbau des Index löscht im selben Lauf keine unlesbaren Packs |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Das Berichtsfenster lädt nichts mehr von außen nach, ältere Berichte öffnen sich wieder, und scheitert das Aufräumen der Berichte, kommt ein Hinweis |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Pfade über eine Ordner-Verknüpfung eines normalen Kontos werden überall mit einem klaren Hinweis abgelehnt |
+| <picture><img src="https://img.shields.io/badge/Abbild-10B981?style=flat-square" alt="Abbild"></picture> | „Durchsuchen“ eines Abbilds lässt immer 5 GB auf C: frei |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | DISM arbeitet beim Bau des Rettungssticks in einem eigenen Ordner |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Deinstallieren wartet nicht mehr unnötig, und ein Update von 1.1.16 wird auch bei langsamem Start nicht zurückgenommen |
 
 </details>
 

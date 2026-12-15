@@ -220,13 +220,13 @@ jobs:
             ''
             Get-Fixes $defix
             "**Installieren:** ``$setup`` herunterladen und ausführen, oder mit winget: ``winget install Hiarni.GimboBackup``. Die App aktualisiert sich danach selbst.", ''
-            "**Ohne Installation:** ``$zip`` entpacken und ``Gimbo Backup.exe`` starten (fragt nach Administratorrechten).", ''
+            "**Ohne Installation:** ``$zip`` vollständig in einen Ordner entpacken und ``Gimbo Backup.exe`` starten (fragt nach Administratorrechten).", ''
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> English', ''
             $en
             ''
             Get-Fixes $enfix
             "**Install:** download and run ``$setup``, or with winget: ``winget install Hiarni.GimboBackup``. The app updates itself afterwards.", ''
-            "**Without installing:** unzip ``$zip`` and run ``Gimbo Backup.exe`` (asks for administrator rights).", ''
+            "**Without installing:** unzip all of ``$zip`` into a folder and run ``Gimbo Backup.exe`` (asks for administrator rights).", ''
             '---', ''
             "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Anleitung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Guide]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"
           ) -join "`n"

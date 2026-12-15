@@ -21,7 +21,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 ## Quick start
 
 1. Download the installer `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) and run it. It puts Gimbo Backup into *Program Files*, with an entry in the Start menu and under *Apps*; updates then arrive on their own. winget works too: `winget install Hiarni.GimboBackup` (once Microsoft has approved the package).
-   Without installing: unzip the ZIP and run `Gimbo Backup.exe`.
+   Without installing: unzip the whole ZIP into a folder and run `Gimbo Backup.exe` (the DLLs belong next to it).
    Gimbo asks for administrator rights, which images and shadow copies need.
 2. **New task**: *Windows system* or *Drive or disk* for an image, *Mirror folders* or *Folders with versions* for documents, pictures, projects.
 3. Pick a target (second or external drive, network folder), then when: manually, on a schedule, in real time or as soon as the USB drive is plugged in.

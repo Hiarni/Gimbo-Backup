@@ -14,11 +14,11 @@
 
 ## 1.1.17
 
-- Security: Gimbo no longer follows folder links planted by a program without admin rights, and settings, history and logs now live in the protected folder `C:\ProgramData\GimboBackup` (taken over on first start). An unprotected old task list is not taken over but set aside and reported. The installer always installs under Program Files
+- Security: the WPF and WebView2 DLLs now sit next to the EXE in the program folder instead of the account's temp folder, Gimbo no longer follows folder links planted by a program without admin rights, and settings, history and logs now live in the protected folder `C:\ProgramData\GimboBackup` (taken over on first start). An unprotected old task list is not taken over but set aside and reported. The installer always installs under Program Files
 - Schedules with "Not on battery" are caught up as soon as the laptop is plugged in again, instead of being skipped until the next date. Also further issues from 1.1.16 are fixed (list below)
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-27.svg" alt="27 bug fixes – Show list"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-33.svg" alt="33 bug fixes – Show list"></picture></summary>
 
 <br>
 
@@ -38,7 +38,7 @@
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Phone notifications work over http again in your own network |
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | With unlimited retention all logs are kept |
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Pre-release versions are compared correctly when updating |
-| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | A reformatted stick or a new PC can be bound again by saving the task once |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Saving no longer silently binds a task to a different stick; a reformatted stick or a new PC is bound by choosing the folder again via “Browse” |
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | USB hard drives count as removable drives, mapped network drive letters are rejected with a hint to use the network path |
 | <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Saving a task no longer freezes while the NAS sleeps, and an image task can still be saved while away from it |
 | <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Phone notifications over http reach more home network addresses, but no longer public .box names |
@@ -51,6 +51,12 @@
 | <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The password stays hidden in the rescue command line |
 | <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Stores in mounted folders and deeper folders are found directly in the rescue system, and building the stick no longer renames backup folders |
 | <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Cancelling stops DISM cleanly, tool output is no longer lost, the current recovery environment is preferred and space is estimated more generously |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If a pack file is missing, a duplicate block is kept instead of being deleted by the cleanup, and an index rebuild no longer deletes unreadable packs in the same run |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | The report window no longer loads anything from outside, older reports open again, and a notice appears when reports cannot be cleaned up |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Paths through a folder link of a normal account are rejected everywhere with a clear hint |
+| <picture><img src="https://img.shields.io/badge/Image-10B981?style=flat-square" alt="Image"></picture> | Browsing an image always leaves 5 GB free on C: |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | DISM works in its own folder when building the rescue stick |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Uninstalling no longer waits needlessly, and an update from 1.1.16 is not rolled back on a slow start |
 
 </details>
 
