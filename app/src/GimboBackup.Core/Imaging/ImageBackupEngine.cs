@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Hashing;
 using System.Threading.Channels;
 using GimboBackup.Core.Disks;
 using GimboBackup.Core.Repo;
@@ -79,6 +80,8 @@ public sealed class ImageBackupEngine
         public long UsedClusters { get; init; }
         public long Bytes { get; init; }
         public readonly List<BlockRef> Refs = new();
+        /// <summary>Im Betrieb gelesen (<see cref="PartitionSource.Recheck"/>): Prüfsumme je Leseanforderung (erster Block → Länge, Prüfsumme).</summary>
+        public Dictionary<long, (int Length, UInt128 Hash)>? Hashes { get; init; }
     }
 
     private sealed class ReadJob
@@ -153,7 +156,7 @@ public sealed class ImageBackupEngine
                         long bytes = 0;
                         foreach (var (start, count) in set.Runs())
                             bytes += Math.Min(src.Length, (start + count) * (long)bs) - start * (long)bs;
-                        work.Add(new PartWork { Planned = p, Source = src, Allocation = alloc, Blocks = set, UsedClusters = used, Bytes = bytes });
+                        work.Add(new PartWork { Planned = p, Source = src, Allocation = alloc, Blocks = set, UsedClusters = used, Bytes = bytes, Hashes = src.Recheck != null ? new() : null });
                     }
                     catch
                     {
@@ -171,9 +174,11 @@ public sealed class ImageBackupEngine
             long done = await CopyAsync(work, total, progress, pause, log, errors, ct).ConfigureAwait(false);
             foreach (var w in work)
             {
-                if (w.Source.Recheck?.Invoke() is not { } changed) continue;
-                log.Warn(changed);
-                warned = true;
+                foreach (var changed in new[] { w.Source.Recheck?.Invoke(), ContentChanged(w, ct) }.OfType<string>())
+                {
+                    log.Warn(changed);
+                    warned = true;
+                }
             }
 
             // ---------------- Sicherungsstand ----------------
@@ -378,6 +383,11 @@ public sealed class ImageBackupEngine
                         {
                             if (job.Zero != null)
                                 foreach (var (o, l) in job.Zero) job.Buffer.Span.Slice(o, l).Clear();
+                            if (job.Part.Hashes is { } hs)
+                            {
+                                var h = XxHash128.HashToUInt128(job.Buffer.Span[..job.Length]);
+                                lock (hs) hs[job.FirstBlock] = (job.Length, h);
+                            }
                             for (int i = 0; i < job.BlockCount; i++)
                             {
                                 await pause.WaitAsync(ct).ConfigureAwait(false);
@@ -420,6 +430,36 @@ public sealed class ImageBackupEngine
         }
         Report(true);
         return done;
+    }
+
+    /// <summary>
+    /// Im Betrieb gelesene kleine Partitionen (EFI, Wiederherstellung): gesicherte Blöcke noch einmal lesen und vergleichen. Änderungen
+    /// in schon belegten Clustern zeigt die Belegung nicht. Warnung oder null (auch, wenn nicht mehr lesbar).
+    /// </summary>
+    private string? ContentChanged(PartWork w, CancellationToken ct)
+    {
+        if (w.Hashes is not { Count: > 0 } hs) return null;
+        int bs = _o.BlockSize;
+        var cursor = w.Allocation != null ? new BitmapCursor(w.Allocation, w.Source.Excluded) : null;
+        var zero = new List<(int Offset, int Length)>();
+        using var buf = new AlignedBuffer(hs.Values.Max(v => v.Length));
+        long changed = 0;
+        foreach (var (first, (len, hash)) in hs.OrderBy(e => e.Key))
+        {
+            ct.ThrowIfCancellationRequested();
+            var span = buf.Span[..len];
+            try { w.Source.Read(first * bs, span); }
+            catch (IOException) { return null; } // nicht mehr lesbar: nichts zu vergleichen
+            for (int off = 0; cursor != null && off < len; off += bs)
+            {
+                SaveMap.FreeRanges(first * bs + off, Math.Min(bs, len - off), w.Allocation!, cursor, zero);
+                foreach (var (o, l) in zero) span.Slice(off + o, l).Clear();
+            }
+            if (XxHash128.HashToUInt128(span) != hash) changed += len;
+        }
+        return changed == 0 ? null
+            : L.T($"{w.Planned.Display}: wurde während der Sicherung verändert ({Fmt.Bytes(changed)} gesicherte Daten lesen sich danach anders). Bitte die Sicherung wiederholen.",
+                  $"{w.Planned.Display}: was changed during the backup ({Fmt.Bytes(changed)} of saved data reads differently afterwards). Please run the backup again.");
     }
 
     /// <summary>Die eigentliche Ursache (nicht die Folge-Abbrüche der anderen Threads).</summary>

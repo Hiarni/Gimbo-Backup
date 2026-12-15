@@ -65,6 +65,43 @@ public class LiveSourceTests
     }
 
     [Fact]
+    public async Task ContentChangedDuringReadIsAWarning()
+    {
+        using var tmp = new TempDir();
+        var parts = new List<TestPartition> { new() { Offset = MiB, Length = 8 * MiB, ClusterSize = 4096, FileSystem = "FAT32", Role = PartitionRole.Efi } };
+        using var disk = new TestDisk(tmp.File("src.img"), 12 * MiB, 512, parts);
+        var log = new MemoryRunLog();
+        // Cluster 0 ist immer belegt: nach dem Lesen, aber vor der Nachprüfung überschrieben
+        var (r, _) = await RoundTripTests.Backup(disk, provider: new ChangingProvider(disk, () => disk.Device.Write(MiB, new byte[4096])), log: log);
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+        Assert.Contains(log.Lines, l => l.Level == LogLevel.Warning && l.Text.Contains("verändert"));
+
+        // unverändert: keine Warnung
+        var (ok, _) = await RoundTripTests.Backup(disk, provider: new ChangingProvider(disk, () => { }));
+        Assert.Equal(RunOutcome.Success, ok.Outcome);
+    }
+
+    private sealed class ChangingProvider(TestDisk disk, Action change) : IImageSourceProvider
+    {
+        private readonly TestSourceProvider _inner = new(disk);
+
+        public Task PrepareAsync(ImagePlan plan, ImageBackupOptions options, IRunLog? log, CancellationToken ct) => Task.CompletedTask;
+
+        public PartitionSource Open(PlannedPartition p, ImageBackupOptions o, IRunLog? log)
+        {
+            var src = _inner.Open(p, o, log);
+            src.Recheck = () =>
+            {
+                change();
+                return null;
+            };
+            return src;
+        }
+
+        public byte[]? ReadDiskHead(DiskInfo d, int length) => _inner.ReadDiskHead(d, length);
+    }
+
+    [Fact]
     public async Task MissingMbrBootCodeIsAWarning()
     {
         using var tmp = new TempDir();

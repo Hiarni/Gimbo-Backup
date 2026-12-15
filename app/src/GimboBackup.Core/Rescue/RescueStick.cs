@@ -31,6 +31,7 @@ public static class RescueStick
     {
         if (disk.IsSystem) return L.T("Auf dieser Platte läuft Windows.", "Windows runs on this disk.");
         if (disk.HasPageFile) return L.T("Auf dieser Platte liegt die Auslagerungsdatei.", "The page file is on this disk.");
+        if (disk.HasBootPartition) return L.T("Hier liegt die Startpartition von Windows.", "The Windows boot partition is on this disk.");
         if (!disk.IsRemovable && disk.Bus != "USB" && !(allowVirtual && disk.IsVirtual)) return L.T("Das ist kein USB-Stick.", "This is not a USB stick.");
         if (disk.IsWriteProtected) return L.T("Der Stick ist schreibgeschützt.", "The stick is write-protected.");
         if (disk.Size < wimSize + (200L << 20)) return L.T($"Der Stick ist zu klein, gebraucht werden mindestens {Fmt.Bytes(wimSize + (200L << 20))}.", $"The stick is too small, at least {Fmt.Bytes(wimSize + (200L << 20))} is needed.");
@@ -112,19 +113,10 @@ public static class RescueStick
         string letter = FreeLetter() ?? throw new IOException(L.T("Kein Laufwerksbuchstabe frei.", "No drive letter available."));
         log.Info(L.T($"Stick {disk.Model} ({Fmt.Bytes(disk.Size)}) löschen und als {letter} formatieren", $"Erasing stick {disk.Model} ({Fmt.Bytes(disk.Size)}) and formatting as {letter}"));
         progress?.Report(new RunProgress(RunPhase.Prepare, 0, 0));
-        string size = disk.Size > MaxFat32 + (64L << 20) ? " size=" + (MaxFat32 >> 20).ToString(CultureInfo.InvariantCulture) : "";
-        string script = string.Join("\r\n",
-            "select disk " + disk.Number.ToString(CultureInfo.InvariantCulture),
-            "clean",
-            "convert mbr",
-            "create partition primary" + size,
-            "format fs=fat32 quick label=" + RescueNames.StickLabel,
-            "active",
-            "assign letter=" + letter[0],
-            "exit") + "\r\n";
+        Erase(expected, log);
         // nicht in %TEMP%: ein ausgetauschtes Skript könnte diskpart eine andere Platte löschen lassen
         string scriptFile = AdminTemp.NewFile("gimbo-stick", ".txt");
-        File.WriteAllText(scriptFile, script);
+        File.WriteAllText(scriptFile, StickScript(disk.Number, disk.Size, letter[0]));
         try
         {
             await SystemTools.RunCheckedAsync("diskpart.exe", ["/s", scriptFile], TimeSpan.FromMinutes(10), log, ct).ConfigureAwait(false);
@@ -189,6 +181,42 @@ public static class RescueStick
             "Gimbo Backup rescue stick.\r\nTo start, switch on the PC and choose this stick in the boot menu (usually F12, F11 or F8).\r\n"));
         log.Info(L.T($"Rettungsstick {letter} fertig und geprüft.", $"Rescue stick {letter} ready and verified."));
         return letter;
+    }
+
+    /// <summary>
+    /// Leert den Stick selbst, über ein Handle mit geprüfter Identität: diskpart wählt nur nach Nummer, und die kann zwischen Prüfung
+    /// und Löschen eine andere Platte bekommen. Wie „clean“ erstes und letztes MiB nullen (auch die GPT-Kopie am Ende), dann leere MBR-Tabelle.
+    /// </summary>
+    private static unsafe void Erase(DiskIdentity expected, IRunLog? log)
+    {
+        using var h = Imaging.PhysicalDiskTarget.OpenDiskForWrite(expected);
+        using var locks = new VolumeLockSet();
+        locks.LockDisk(expected.Number, force: true, log);
+        using var dev = WindowsBlockDevice.FromHandle(h, @"\\.\PhysicalDrive" + expected.Number, writable: true);
+        var zero = new byte[1 << 20];
+        dev.Write(0, zero);
+        dev.Write(dev.Length - zero.Length, zero);
+        var create = DiskStructs.BuildCreateDisk(DiskStyle.Mbr, Guid.Empty, (uint)Random.Shared.Next(1, int.MaxValue));
+        fixed (byte* p = create)
+            if (!Native.DeviceIoControl(h, Native.IOCTL_DISK_CREATE_DISK, p, create.Length, null, 0, out _, 0))
+                throw Native.Error(dev.Name + ": IOCTL_DISK_CREATE_DISK");
+        Native.DeviceIoControl(h, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
+    }
+
+    /// <summary>
+    /// diskpart-Skript für den schon geleerten Stick. Bewusst ohne „clean“: hat inzwischen eine andere, nicht leere Platte diese
+    /// Nummer, scheitert „create partition“ am fehlenden Platz, statt sie zu löschen.
+    /// </summary>
+    internal static string StickScript(int number, long diskSize, char letter)
+    {
+        string size = diskSize > MaxFat32 + (64L << 20) ? " size=" + (MaxFat32 >> 20).ToString(CultureInfo.InvariantCulture) : "";
+        return string.Join("\r\n",
+            "select disk " + number.ToString(CultureInfo.InvariantCulture),
+            "create partition primary" + size,
+            "format fs=fat32 quick label=" + RescueNames.StickLabel,
+            "active",
+            "assign letter=" + letter,
+            "exit") + "\r\n";
     }
 
     /// <summary>Eigenes Startmenü für den Stick: nur der Rettungs-Eintrag, ohne Wartezeit.</summary>

@@ -807,11 +807,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
                 string dir = Path.GetDirectoryName(request.Target) ?? "";
                 if (!Directory.Exists(dir)) return ["!" + L.T($"Ordner {dir} gibt es nicht.", $"Folder {dir} does not exist.")];
                 if (File.Exists(request.Target)) return ["!" + L.T("Die Datei gibt es schon.", "The file already exists.")];
-                long need = VhdxImaging.SpaceNeeded(src.Disk);
-                long free = new DriveInfo(Path.GetPathRoot(request.Target)!).AvailableFreeSpace;
-                return free < need
-                    ? ["!" + L.T($"Zu wenig Platz: nötig etwa {Fmt.Bytes(need)}, frei {Fmt.Bytes(free)}.", $"Not enough space: about {Fmt.Bytes(need)} needed, {Fmt.Bytes(free)} free.")]
-                    : [];
+                return VhdxImaging.TargetProblem(dir, VhdxImaging.SpaceNeeded(src.Disk)) is { } why ? ["!" + why] : [];
             }
             return await Task.Run(() =>
             {

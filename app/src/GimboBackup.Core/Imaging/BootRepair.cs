@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using GimboBackup.Core.Disks;
 using GimboBackup.Core.Repo;
+using GimboBackup.Core.Rescue;
 using GimboBackup.Core.Runs;
 using GimboBackup.Core.Util;
 
@@ -35,26 +35,14 @@ public static class BootRepair
                 log.Warn(L.T("Startreparatur: Partitionen ließen sich nicht einhängen.", "Boot repair: partitions could not be mounted."));
                 return BootRepairOutcome.Failed;
             }
-            string bcdboot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "bcdboot.exe");
-            var psi = new ProcessStartInfo(bcdboot)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            psi.ArgumentList.Add(Path.Combine(winRoot, "Windows"));
-            psi.ArgumentList.Add("/s");
-            psi.ArgumentList.Add(sysRoot.TrimEnd('\\'));
-            psi.ArgumentList.Add("/f");
-            psi.ArgumentList.Add(gpt ? "UEFI" : "BIOS");
-            using var p = Process.Start(psi)!;
-            string output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
-            p.WaitForExit(120_000);
-            bool ok = p.HasExited && p.ExitCode == 0;
-            if (ok) log.Info(L.T("Windows-Start (BCD) für die neuen IDs eingerichtet.", "Windows boot (BCD) set up for the new IDs."));
-            else log.Warn(L.T($"Startreparatur mit bcdboot fehlgeschlagen: {output.Trim()}", $"Boot repair with bcdboot failed: {output.Trim()}"));
-            return ok ? BootRepairOutcome.Repaired : BootRepairOutcome.Failed;
+            // bcdboot des wiederhergestellten Windows passt zu dessen Startdateien; sonst das des laufenden Systems
+            string own = Path.Combine(winRoot, @"Windows\System32\bcdboot.exe");
+            string bcdboot = File.Exists(own) ? own : SystemTools.Path("bcdboot.exe");
+            var r = SystemTools.RunAsync(bcdboot, [Path.Combine(winRoot, "Windows"), "/s", sysRoot.TrimEnd('\\'), "/f", gpt ? "UEFI" : "BIOS"], TimeSpan.FromMinutes(2))
+                .GetAwaiter().GetResult();
+            if (r.Ok) log.Info(L.T("Windows-Start (BCD) für die neuen IDs eingerichtet.", "Windows boot (BCD) set up for the new IDs."));
+            else log.Warn(L.T($"Startreparatur mit bcdboot fehlgeschlagen: {r.Output.Trim()}", $"Boot repair with bcdboot failed: {r.Output.Trim()}"));
+            return r.Ok ? BootRepairOutcome.Repaired : BootRepairOutcome.Failed;
         }
         catch (Exception ex)
         {

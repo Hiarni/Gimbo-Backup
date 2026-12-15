@@ -80,13 +80,25 @@ public sealed unsafe class VolumeLockSet : IDisposable
         return false;
     }
 
-    /// <summary>Alle Volumes, die (auch nur teilweise) auf der Platte liegen.</summary>
-    public void LockDisk(int diskNumber, bool force, IRunLog? log)
+    /// <summary>Alle Volumes, die (auch nur teilweise) auf der Platte liegen. beforeWrite: Volumes mit unbekannter Lage brechen ab.</summary>
+    public void LockDisk(int diskNumber, bool force, IRunLog? log, bool beforeWrite = true)
     {
-        foreach (var v in DiskCatalog.ReadVolumesOnly())
+        var volumes = DiskCatalog.ReadVolumesOnly();
+        // Lage unbekannt: könnte auf dieser Platte liegen und bliebe ungesperrt, also vor dem ersten Schreiben abbrechen.
+        // Nicht dabei: CD/DVD, RAM-Disk und das laufende Windows (in der Rettungsumgebung X: im Arbeitsspeicher).
+        string? windows = Native.VolumeGuidForPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        if (beforeWrite && UnknownPlacement(volumes, v => Native.GetDriveType(v.GuidPath) is 2 or 3
+                                                          && !string.Equals(v.GuidPath, windows, StringComparison.OrdinalIgnoreCase)) is { } unknown)
+            throw new IOException(L.T($"Bei Laufwerk {unknown.Display} lässt sich nicht feststellen, auf welcher Platte es liegt. Es wurde nichts geschrieben; bitte das Laufwerk trennen oder auswerfen und erneut versuchen.",
+                                      $"Cannot determine which disk volume {unknown.Display} is on. Nothing was written; please disconnect or eject the volume and try again."));
+        foreach (var v in volumes)
             if (v.Extents.Any(e => e.Disk == diskNumber))
                 Lock(v.GuidPath, v.Display, force, log);
     }
+
+    /// <summary>Erstes Volume mit Dateisystem oder Mount-Punkt, das auf einer Platte liegen kann, dessen Lage aber nicht lesbar war (sonst null).</summary>
+    internal static VolumeInfo? UnknownPlacement(IEnumerable<VolumeInfo> volumes, Func<VolumeInfo, bool> mayBeOnDisk) =>
+        volumes.FirstOrDefault(v => v.Extents.Count == 0 && (v.MountPoints.Count > 0 || v.FileSystem.Length > 0) && mayBeOnDisk(v));
 
     public void Dispose()
     {

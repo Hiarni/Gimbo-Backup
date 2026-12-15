@@ -212,7 +212,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
             for (int i = 0; i < 12; i++)
             {
                 Thread.Sleep(250);
-                _locks.LockDisk(_identity.Number, true, log);
+                _locks.LockDisk(_identity.Number, true, log, beforeWrite: false);
             }
         }
         // Alte Startsektoren in den neuen Partitionen löschen: bricht die Wiederherstellung ab, erkennt Windows dort kein

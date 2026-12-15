@@ -169,6 +169,8 @@ public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
                 if (live && src.Allocation is BitmapAllocation first)
                     src.Recheck = () =>
                     {
+                        // Zwischengespeichertes auf die Platte, damit auch das erneute Lesen des Inhalts (ImageBackupEngine) es sieht
+                        WindowsVolumeAllocation.Flush(dev);
                         long grown;
                         try { grown = BitmapAllocation.Capture(alloc)?.NewlyUsed(first) ?? 0; }
                         catch { return null; } // nicht mehr lesbar: nichts zu vergleichen

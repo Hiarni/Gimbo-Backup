@@ -28,6 +28,24 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void BootDiskIsNeverAStick()
+    {
+        // EFI-Partition des laufenden Windows auf einem USB-Datenträger
+        Assert.NotNull(RescueStick.Refusal(new DiskInfo { Number = 1, Size = 64L << 30, Bus = "USB", HasBootPartition = true }, 700L << 20));
+    }
+
+    [Fact]
+    public void StickScriptNeverCleans()
+    {
+        // geleert wird vorher über das geprüfte Handle; diskpart wählt nur nach Nummer
+        string s = RescueStick.StickScript(3, 64L << 30, 'R');
+        Assert.DoesNotContain("clean", s, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("convert", s, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("select disk 3\r\ncreate partition primary size=32000", s);
+        Assert.Contains("assign letter=R", s);
+    }
+
+    [Fact]
     public void DiskWithJobTargetIsNeverAStick()
     {
         var vol = new VolumeInfo { GuidPath = @"\\?\Volume{aaaa}\", MountPoints = { @"E:\" }, Label = "Sicherung", FileSystem = "NTFS" };

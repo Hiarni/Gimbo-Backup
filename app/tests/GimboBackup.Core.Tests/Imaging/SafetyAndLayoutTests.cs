@@ -633,6 +633,43 @@ public class DiskStructsTests
     }
 
     [Fact]
+    public void BrowseWaitsOnlyForDataVolumes()
+    {
+        VolumeInfo Vol(string? letter, long offset) => new()
+        {
+            FileSystem = "NTFS", MountPoints = letter != null ? [letter] : [], Extents = [new VolumeExtent(7, offset, 1L << 30)],
+        };
+        var efi = Vol(null, 1 << 20);
+        HashSet<long> data = [101 << 20];
+        Assert.True(VhdxImaging.VolumesReady([efi, Vol(@"F:", 101 << 20)], data));
+        Assert.False(VhdxImaging.VolumesReady([efi, Vol(null, 101 << 20)], data));
+        Assert.False(VhdxImaging.VolumesReady([efi, Vol(@"F:", 101 << 20)], null)); // Layout unbekannt: auf alle warten
+        Assert.False(VhdxImaging.VolumesReady([], data));
+    }
+
+    [Fact]
+    public void VhdxTargetChecksFatAndSpace()
+    {
+        const long GiB = 1L << 30;
+        Assert.NotNull(VhdxImaging.TargetRefusal("FAT32", 5 * GiB, 100 * GiB));
+        Assert.Null(VhdxImaging.TargetRefusal("FAT32", 3 * GiB, 100 * GiB));
+        Assert.Null(VhdxImaging.TargetRefusal("exFAT", 5 * GiB, 100 * GiB));
+        Assert.NotNull(VhdxImaging.TargetRefusal("NTFS", 5 * GiB, 4 * GiB));
+        Assert.Null(VhdxImaging.TargetRefusal("", 5 * GiB, -1)); // Netzwerk ohne Angaben: nicht vorab ablehnen
+    }
+
+    [Fact]
+    public void VolumeWithUnknownPlacementStopsDiskLock()
+    {
+        var known = new VolumeInfo { FileSystem = "NTFS", MountPoints = [@"C:"], Extents = [new VolumeExtent(0, 1 << 20, 1L << 30)] };
+        var unformatted = new VolumeInfo();
+        var unknown = new VolumeInfo { FileSystem = "NTFS", MountPoints = [@"E:"] };
+        Assert.Null(VolumeLockSet.UnknownPlacement([known, unformatted], _ => true));
+        Assert.Same(unknown, VolumeLockSet.UnknownPlacement([known, unknown], _ => true));
+        Assert.Null(VolumeLockSet.UnknownPlacement([known, unknown], v => v != unknown)); // z. B. DVD-Laufwerk, laufendes Windows
+    }
+
+    [Fact]
     public void RepositoryInMountedVhdxProtectsTheHostDisk()
     {
         const long GiB = 1L << 30;
