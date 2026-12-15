@@ -735,7 +735,7 @@ public partial class App
             return 2;
         }
         var results = new List<RunResult?>();
-        bool failed = false;
+        bool failed = false, onBatteryLater = false;
         switch (cmd.Action)
         {
             case CliAction.List:
@@ -768,6 +768,13 @@ public partial class App
                 // Termin der Aufgabenplanung, inzwischen schon nachgeholt (z. B. von der App selbst): nicht doppelt sichern
                 // (die Windows-Aufgabe startet manchmal ein paar Sekunden vor dem Termin: der zählt dann schon)
                 if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job.Schedule, DateTime.Now, Last(j.Job), ScheduleMath.Slack, neverRan: j.Job.LastRun <= j.Job.Created)).ToList();
+                // „Nicht im Akkubetrieb“: Windows holt einen wegen Akku ausgelassenen Start nie nach, darum startet die Aufgabe immer
+                // und Gimbo wartet im Infobereich, bis AutoTriggers den Termin am Netzstrom nachholt
+                if (cmd.Trigger == "schedule" && OnBattery())
+                {
+                    onBatteryLater = jobs.Any(j => j.Job.Schedule.NotOnBattery);
+                    jobs = jobs.Where(j => !j.Job.Schedule.NotOnBattery).ToList();
+                }
                 // Anmeldung: der Mindestabstand gilt wie bei den anderen Auslösern
                 if (cmd.Trigger == "logon") jobs = jobs.Where(j => ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun)).ToList();
                 results.AddRange(await Task.WhenAll(jobs.Select(j => _vm.RunJobAsync(j, cmd.Trigger))));
@@ -782,7 +789,7 @@ public partial class App
         if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows))
         {
             // lief noch ein anderer Lauf (Echtzeit, weitergereichter Auftrag), blieb Gimbo bisher für immer unsichtbar offen
-            if (_vm.AnyRunning) _exitWhenIdle = true;
+            if (_vm.AnyRunning || onBatteryLater) _exitWhenIdle = true;
             else ExitApp();
         }
         return code;

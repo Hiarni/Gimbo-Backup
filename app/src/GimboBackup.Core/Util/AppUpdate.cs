@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>Ein gefundenes Update. Stage: Vorabstufe (alpha &lt; beta &lt; rc &lt; fertige Version), wichtig bei gleicher Nummer.</summary>
+/// <summary>Ein gefundenes Update. Stage: Vorabstufe samt Nummer (alpha &lt; beta.1 &lt; beta.2 &lt; rc &lt; fertige Version), wichtig bei gleicher Nummer.</summary>
 public sealed record AppRelease(Version Version, Uri? ZipUrl = null, string? Sha256 = null, int Stage = AppUpdate.Final)
 {
     public string VersionText => Version.ToString(3) + AppUpdate.StageSuffix(Stage);
@@ -31,32 +31,32 @@ public static partial class AppUpdate
 
     public static Version Norm(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 
-    public const int Alpha = 0, Beta = 1, Rc = 2, Final = 3;
+    /// <summary>Stufen in Tausendern, dazu die Nummer der Vorabversion (beta.2 = Beta + 2).</summary>
+    public const int Alpha = 0, Beta = 1000, Rc = 2000, Final = 3000;
 
-    [GeneratedRegex(@"\d+\.\d+(?:\.\d+)?-(?<s>alpha|beta|rc|pre|preview)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\d+\.\d+(?:\.\d+)?-(?<s>alpha|beta|rc|preview|pre)(?:\.?(?<n>\d{1,3}))?", RegexOptions.IgnoreCase)]
     private static partial Regex StageRx();
 
-    /// <summary>Vorabstufe aus einem Versionstext ("0.9.1-beta+abc" → Beta); ohne Zusatz die fertige Version.</summary>
+    /// <summary>Vorabstufe aus einem Versionstext ("0.9.1-beta.2+abc" → Beta + 2); ohne Zusatz die fertige Version.</summary>
     public static int ParseStage(string? text)
     {
         var m = StageRx().Match(text ?? "");
         if (!m.Success) return Final;
-        return m.Groups["s"].Value.ToLowerInvariant() switch
+        int n = m.Groups["n"].Success ? int.Parse(m.Groups["n"].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        return n + m.Groups["s"].Value.ToLowerInvariant() switch
         {
-            "alpha" => Alpha,
             "beta" => Beta,
             "rc" => Rc,
             _ => Alpha,
         };
     }
 
-    public static string StageSuffix(int stage) => stage switch
+    public static string StageSuffix(int stage) => stage >= Final ? "" : (stage / Beta) switch
     {
-        Alpha => "-alpha",
-        Beta => "-beta",
-        Rc => "-rc",
-        _ => "",
-    };
+        0 => "-alpha",
+        1 => "-beta",
+        _ => "-rc",
+    } + (stage % Beta > 0 ? "." + (stage % Beta) : "");
 
     /// <summary>Ist (v, stage) neuer als (current, currentStage)? Bei gleicher Nummer zählt die Stufe: 0.9.1 &gt; 0.9.1-beta &gt; 0.9.1-alpha.</summary>
     public static bool IsNewer(Version v, int stage, Version current, int currentStage)

@@ -709,18 +709,18 @@ public class SyncMirrorTests : SyncTestBase
         // Spiegeln nach E:\, dort liegt der Abbild-Speicher eines anderen PCs: er bleibt, alles andere wird gespiegelt.
         // Der eigene Speicher liegt auch in der Quelle: er wird normal gespiegelt (alte Blöcke verschwinden).
         Write(Src, "a.txt", "A");
-        Write(Src, "Gimbo Backup\\eigen\\gimbo-repo.json", "neu", T0.AddHours(1));
+        Write(Src, "Gimbo Backup\\eigen\\gimbo-repo.json", RepoJson(StoreA, 1), T0.AddHours(1));
         Write(Src, "Gimbo Backup\\PC-B\\notiz.txt", "notiz");
         Write(Dst, "Gimbo Backup\\PC-B\\gimbo-repo.json", "{}");
         Write(Dst, "Gimbo Backup\\PC-B\\packs\\00\\x.pack", "pack");
-        Write(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json", "alt");
+        Write(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json", RepoJson(StoreA));
         Write(Dst, "Gimbo Backup\\eigen\\alt.pack", "alt");
         Write(Dst, "weg.txt", "weg");
         var r = await RunAsync(Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0));
         Assert.NotEqual(RunOutcome.Failed, r.Outcome);
         Assert.Equal(["a.txt", "Gimbo Backup\\eigen\\gimbo-repo.json", "Gimbo Backup\\PC-B\\gimbo-repo.json", "Gimbo Backup\\PC-B\\notiz.txt",
             "Gimbo Backup\\PC-B\\packs\\00\\x.pack"], Files(Dst));
-        Assert.Equal("neu", Read(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json"));
+        Assert.Equal(RepoJson(StoreA, 1), Read(Dst, "Gimbo Backup\\eigen\\gimbo-repo.json"));
         Assert.Equal("notiz", Read(Dst, "Gimbo Backup\\PC-B\\notiz.txt")); // in den fremden Speicher hineinkopieren bleibt erlaubt
         Assert.Contains(Log.Lines, l => l.Text.Contains(Util.L.T("Gimbo-Speicher im Ziel", "Gimbo store in the target")));
     }
@@ -729,13 +729,34 @@ public class SyncMirrorTests : SyncTestBase
     public async Task Mirror_OwnStoreToSecondCopy_DeletesInside()
     {
         // E:\Speicher → F:\Speicher als zweite Kopie: sonst wüchse die Kopie mit jedem Aufräumen der Quelle weiter
-        Write(Src, "gimbo-repo.json", "neu", T0.AddHours(1));
+        Write(Src, "gimbo-repo.json", RepoJson(StoreA, 1), T0.AddHours(1));
         Write(Src, "packs\\00\\neu.pack", "neu");
-        Write(Dst, "gimbo-repo.json", "alt");
+        Write(Dst, "gimbo-repo.json", RepoJson(StoreA));
         Write(Dst, "packs\\00\\alt.pack", "alt");
         var r = await RunAsync(Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0));
         Assert.NotEqual(RunOutcome.Failed, r.Outcome);
         Assert.Equal(["gimbo-repo.json", "packs\\00\\neu.pack"], Files(Dst));
         Assert.DoesNotContain(Log.Lines, l => l.Text.Contains(Util.L.T("Gimbo-Speicher im Ziel", "Gimbo store in the target")));
+    }
+
+    [Fact]
+    public async Task Mirror_DifferentStoresAtSamePath_NothingTouched()
+    {
+        // D:\Gimbo Backup\System → E:\Gimbo Backup\System, aber zwei Abbild-Aufträge gleichen Namens: zwei verschiedene Speicher
+        Write(Src, "a.txt", "A");
+        Write(Src, "Gimbo Backup\\System\\gimbo-repo.json", RepoJson(StoreA), T0.AddHours(1));
+        Write(Src, "Gimbo Backup\\System\\packs\\00\\a.pack", "a");
+        Write(Dst, "Gimbo Backup\\System\\gimbo-repo.json", RepoJson(StoreB));
+        Write(Dst, "Gimbo Backup\\System\\packs\\00\\b.pack", "b");
+        Write(Dst, "Gimbo Backup\\Kaputt\\gimbo-repo.json", "{ unlesbar");
+        Write(Dst, "Gimbo Backup\\Kaputt\\x.pack", "x");
+        Write(Src, "Gimbo Backup\\Kaputt\\gimbo-repo.json", RepoJson(StoreB), T0.AddHours(1));
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0));
+        Assert.NotEqual(RunOutcome.Failed, r.Outcome);
+        Assert.Equal(["a.txt", "Gimbo Backup\\Kaputt\\gimbo-repo.json", "Gimbo Backup\\Kaputt\\x.pack", "Gimbo Backup\\System\\gimbo-repo.json",
+            "Gimbo Backup\\System\\packs\\00\\b.pack"], Files(Dst));
+        Assert.Equal(RepoJson(StoreB), Read(Dst, "Gimbo Backup\\System\\gimbo-repo.json"));
+        Assert.Equal("{ unlesbar", Read(Dst, "Gimbo Backup\\Kaputt\\gimbo-repo.json")); // Kennung nicht lesbar: gilt als fremd
+        Assert.Contains(Log.Lines, l => l.Text.Contains(Util.L.T("Zwei verschiedene Gimbo-Speicher", "Two different Gimbo stores")));
     }
 }

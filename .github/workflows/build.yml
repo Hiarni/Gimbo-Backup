@@ -103,7 +103,8 @@ jobs:
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress | Out-Host
+            # feste Version: ein neues Inno Setup kann das Setup-Skript anders bauen (wie in den Schwester-Repos)
+            choco install innosetup --version 6.7.1 -y --no-progress | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup liess sich nicht installieren (Exit-Code $LASTEXITCODE)" }
           }
           if (-not (Test-Path $iscc)) { throw "ISCC.exe fehlt: $iscc" }
@@ -228,6 +229,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) {
+            # nur Dateien desselben Stands ersetzen: ein späterer Lauf von anderem Commit darf ein Release nicht still austauschen
+            git fetch --quiet --depth=1 origin "+refs/tags/$($env:VERSION):refs/tags/$($env:VERSION)"
+            $tagSha = git rev-parse "$($env:VERSION)^{commit}"
+            if ($tagSha -ne $env:GITHUB_SHA) { throw "Tag $env:VERSION zeigt auf $tagSha, dieser Lauf baut $env:GITHUB_SHA: Dateien nicht ersetzt" }
             "Release $env:VERSION gibt es schon: ersetze $setup und $zip"
             gh release upload "$env:VERSION" $setup $zip --clobber
           } else {

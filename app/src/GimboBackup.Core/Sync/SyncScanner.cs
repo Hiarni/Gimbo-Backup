@@ -111,6 +111,25 @@ public static class SyncScanner
     /// <summary>Wie ein Link behandeln: nicht folgen, nicht kopieren, nur im Protokoll vermerken.</summary>
     internal static bool IsLinkLike(uint tag) => IsNameSurrogate(tag) || tag == AppExecLinkTag;
 
+    /// <summary>Kennung des Gimbo-Speichers im Ordner (gimbo-repo.json, sonst .bak); null, wenn keine lesbar ist.</summary>
+    internal static string? StoreId(string folder)
+    {
+        foreach (var name in new[] { Repo.RepoFormat.ConfigFile, Repo.RepoFormat.ConfigBackupFile })
+        {
+            try
+            {
+                var cfg = System.Text.Json.JsonSerializer.Deserialize(File.ReadAllText(SyncPaths.Long(SyncPaths.Combine(folder, name))),
+                    Repo.GimboJson.Default.RepoConfig);
+                if (cfg != null && Repo.RepoFormat.IsName(cfg.RepoId)) return cfg.RepoId;
+            }
+            catch
+            {
+                // fehlt oder beschädigt: die Sicherungskopie probieren
+            }
+        }
+        return null;
+    }
+
     private readonly record struct Work(int Index, string FullPath, string Relative);
 
     private readonly struct RawEntry
@@ -304,6 +323,7 @@ public static class SyncScanner
                 if (error == 0) error = SyncNative.ERROR_ACCESS_DENIED;
             }
 
+            string? storeId = store ? StoreId(w.FullPath) : null;
             ScanTree.SortChildren(children);
             for (int i = 0; i < children.Count; i++)
             {
@@ -316,7 +336,11 @@ public static class SyncScanner
             {
                 start = _tree.AppendChildren(w.Index, children);
                 if (error != 0) _tree.SetFlag(w.Index, ScanFlags.Unreadable);
-                if (store) _tree.SetFlag(w.Index, ScanFlags.GimboStore);
+                if (store)
+                {
+                    _tree.SetFlag(w.Index, ScanFlags.GimboStore);
+                    _tree.StoreIds[w.Index] = storeId;
+                }
                 long files = 0, bytes = 0, dirs = 0;
                 foreach (var c in children)
                 {

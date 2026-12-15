@@ -228,6 +228,9 @@ public sealed class ScanTree
 
     internal void SetFlag(int index, ScanFlags flag) => Items[index].Flags |= flag;
 
+    /// <summary>Kennung (RepoId) der Gimbo-Speicher je Ordnerindex; null, wenn gimbo-repo.json nicht lesbar ist.</summary>
+    internal readonly Dictionary<int, string?> StoreIds = new();
+
     /// <summary>Kinder sortieren und Namen markieren, die sich nur in der Schreibweise unterscheiden.</summary>
     internal static void SortChildren(List<ScanEntry> children)
     {

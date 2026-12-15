@@ -292,8 +292,8 @@ public sealed partial class MainViewModel
 
     // ---------------- Hinweise ----------------
 
-    private static string PushUrlError => L.T("Das ist keine gültige https-Adresse (http geht unverschlüsselt durchs Netz).",
-                                              "That is not a valid https address (http travels unencrypted).");
+    private static string PushUrlError => L.T("Das ist keine gültige Adresse: https, http nur im eigenen Netz (sonst ginge die Meldung unverschlüsselt durchs Internet).",
+                                              "That is not a valid address: https, or http only inside your own network (otherwise the message would travel unencrypted over the internet).");
 
     public string PushUrl
     {

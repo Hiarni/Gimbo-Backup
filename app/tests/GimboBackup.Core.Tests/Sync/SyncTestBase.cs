@@ -57,6 +57,11 @@ public abstract class SyncTestBase : IDisposable
 
     protected static string P(string root, string rel) => Path.Combine(root, rel);
 
+    protected const string StoreA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", StoreB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// <summary>Inhalt einer gimbo-repo.json mit dieser Kennung (<paramref name="variant"/> macht den Inhalt verschieden).</summary>
+    protected static string RepoJson(string id, int variant = 0) => $"{{\"RepoId\":\"{id}\",\"Compression\":{variant}}}";
+
     protected static void Write(string root, string rel, string content, DateTime? mtimeUtc = null)
     {
         string p = SyncPaths.Long(Path.Combine(root, rel));

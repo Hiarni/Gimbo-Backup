@@ -112,7 +112,7 @@ public sealed class RunHistoryTests : IDisposable
     }
 
     [Fact]
-    public void LogFilesArePrunedByAgeOrOldestHistoryEntry()
+    public void LogFilesArePrunedByAgeOnly()
     {
         string Log(string name, int daysOld)
         {
@@ -127,12 +127,12 @@ public sealed class RunHistoryTests : IDisposable
         Assert.False(File.Exists(old));
         Assert.True(File.Exists(mid));
 
-        // unbegrenzt: ohne Verlauf bleibt alles, sonst fällt weg, was älter als der älteste Lauf ist
+        // unbegrenzt: alles bleibt, auch was älter als der älteste Lauf im Verlauf ist (z. B. Wiederherstellungen)
         RunLogFile.Prune(0);
         Assert.True(File.Exists(mid));
         Seed([Run("a", DateTime.Now.AddDays(-2)), Run("b", DateTime.Now.AddDays(-5))]);
         RunLogFile.Prune(0);
-        Assert.False(File.Exists(mid));
+        Assert.True(File.Exists(mid));
         Assert.True(File.Exists(young));
     }
 }

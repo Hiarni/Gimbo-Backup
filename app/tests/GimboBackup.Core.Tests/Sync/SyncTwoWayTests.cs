@@ -393,4 +393,23 @@ public class SyncTwoWayTests : SyncTestBase
         var r2 = await RunAsync(job);
         Assert.Equal(RunOutcome.Skipped, r2.Outcome);
     }
+
+    [Fact]
+    public async Task DifferentStoresAtSamePath_NotMerged()
+    {
+        // links und rechts je ein anderer Gimbo-Speicher: weder Blöcke hinüber noch gimbo-repo.json ersetzt, auch im Folgelauf
+        Write(Src, "gimbo-repo.json", RepoJson(StoreA), T0.AddHours(1));
+        Write(Src, "packs\\00\\a.pack", "a");
+        Write(Dst, "gimbo-repo.json", RepoJson(StoreB));
+        Write(Dst, "packs\\00\\b.pack", "b");
+        var job = TwoWay(ConflictPolicy.NewerWins);
+        for (int run = 0; run < 2; run++)
+        {
+            Assert.NotEqual(RunOutcome.Failed, (await RunAsync(job)).Outcome);
+            Assert.Equal(["gimbo-repo.json", "packs\\00\\a.pack"], Files(Src));
+            Assert.Equal(["gimbo-repo.json", "packs\\00\\b.pack"], Files(Dst));
+            Assert.Equal(RepoJson(StoreA), Read(Src, "gimbo-repo.json"));
+            Assert.Equal(RepoJson(StoreB), Read(Dst, "gimbo-repo.json"));
+        }
+    }
 }

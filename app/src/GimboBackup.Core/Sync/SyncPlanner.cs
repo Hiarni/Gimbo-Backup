@@ -191,6 +191,7 @@ public static class SyncPlanner
         {
             var stack = new Stack<(int S, int D, short Depth)>();
             if (targetMissing) Add(new SyncAction { Kind = SyncActionKind.CreateDir, From = 0, To = -1, IsDirectory = true, Depth = 0 });
+            else if (OtherStores(0, 0)) return;
             stack.Push((0, targetMissing ? -1 : 0, 0));
             while (stack.Count > 0)
             {
@@ -213,7 +214,7 @@ public static class SyncPlanner
         {
             bool hasS = si >= 0, hasD = di >= 0;
             bool mirror = _settings.Mode == SyncMode.Mirror;
-            if (Skipped(_src, si, hasD ? _dst : null, di)) return;
+            if (Skipped(_src, si, hasD ? _dst : null, di) || OtherStores(si, di)) return;
             // Löschen oder Ersetzen im Gimbo-Speicher des Ziels nie (nur Hineinkopieren und Aktualisieren)
             if (hasD && (!hasS || _src[si].IsDirectory != _dst[di].IsDirectory) && InStore(_dst, di, _src)) return;
 
@@ -328,6 +329,12 @@ public static class SyncPlanner
         {
             var records = _records!;
             records.Add(new StateRecord { Parent = -1, Name = "", IsDirectory = true, Action = -1, NameAction = -1, NewExists = true, OldExists = true, OldIsDirectory = true });
+            if (OtherStores(0, 0))
+            {
+                if (_state != null)
+                    for (int k = _state[0].ChildStart; k < _state[0].ChildStart + _state[0].ChildCount; k++) KeepState(k, 0);
+                return;
+            }
             var stack = new Stack<(int L, int R, int S, int Rec, short Depth)>();
             stack.Push((0, 0, _state != null ? 0 : -1, 0, 0));
             while (stack.Count > 0)
@@ -355,7 +362,7 @@ public static class SyncPlanner
         private void TwoWayKey(int li, int ri, int si, int parentRec, short depth, Stack<(int, int, int, int, short)> stack)
         {
             bool hasL = li >= 0, hasR = ri >= 0, hasS = si >= 0;
-            if (Skipped(_src, li, _dst, ri))
+            if (Skipped(_src, li, _dst, ri) || OtherStores(li, ri))
             {
                 KeepState(si, parentRec);
                 return;
@@ -677,7 +684,8 @@ public static class SyncPlanner
         }
 
         /// <summary>Liegt der Eintrag in einem fremden Gimbo-Speicher (oder ist er einer)? Beim ersten Treffer ein Hinweis.
-        /// Hat die Gegenseite an gleicher Stelle auch einen Speicher, wird er gespiegelt und darf wie jeder Ordner folgen.</summary>
+        /// Hat die Gegenseite an gleicher Stelle denselben Speicher, wird er gespiegelt und darf wie jeder Ordner folgen
+        /// (einen anderen überspringt schon <see cref="OtherStores"/>).</summary>
         private bool InStore(ScanTree t, int i, ScanTree other)
         {
             for (int p = i; p >= 0; p = t[p].Parent)
@@ -695,6 +703,19 @@ public static class SyncPlanner
                 return true;
             }
             return false;
+        }
+
+        /// <summary>Beide Seiten haben hier einen Gimbo-Speicher, aber nicht denselben (Kennung anders oder nicht lesbar), etwa
+        /// gleich benannte Abbild-Aufträge auf zwei Laufwerken: nichts darin abgleichen, sonst würden zwei Speicher vermischt.</summary>
+        private bool OtherStores(int si, int di)
+        {
+            if (si < 0 || di < 0 || !_src[si].Has(ScanFlags.GimboStore) || !_dst[di].Has(ScanFlags.GimboStore)) return false;
+            string? a = _src.StoreIds.GetValueOrDefault(si);
+            if (a != null && a == _dst.StoreIds.GetValueOrDefault(di)) return false;
+            string rel = _src.RelativePath(si);
+            _plan.Warn(L.T($"Zwei verschiedene Gimbo-Speicher am selben Ort, nicht abgeglichen: {SyncPaths.Combine(_src.Root, rel)} ↔ {SyncPaths.Combine(_dst.Root, rel)}",
+                           $"Two different Gimbo stores at the same place, not synced: {SyncPaths.Combine(_src.Root, rel)} ↔ {SyncPaths.Combine(_dst.Root, rel)}"));
+            return true;
         }
 
         private void Check(in ScanEntry e, ref bool excluded, ref bool unreadable, ref bool dup)

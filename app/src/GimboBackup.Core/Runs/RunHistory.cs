@@ -225,16 +225,13 @@ public sealed class RunLogFile : IRunLog, IDisposable
     }
 
     /// <summary>
-    /// Protokolle älter als <paramref name="days"/> Tage löschen. Unbegrenzt (0): die, die älter sind als der älteste Lauf im
-    /// Verlauf (der hält höchstens 2000 Läufe, ältere Protokolle findet niemand mehr). Leerer oder unlesbarer Verlauf: keine.
+    /// Protokolle älter als <paramref name="days"/> Tage löschen. Unbegrenzt (0): keine, auch Wiederherstellungs-Protokolle (nie im
+    /// Verlauf) und die nach „Verlauf leeren“ bleiben; die einer gelöschten Aufgabe räumt das Löschen der Aufgabe weg.
     /// </summary>
     public static void Prune(int days)
     {
-        if (!Directory.Exists(Folder)) return;
-        DateTime limit;
-        if (days > 0) limit = DateTime.Now.AddDays(-days);
-        else if (RunHistory.Load() is { Count: > 0 } runs) limit = runs.Min(r => r.Start);
-        else return;
+        if (days <= 0 || !Directory.Exists(Folder)) return;
+        var limit = DateTime.Now.AddDays(-days);
         try
         {
             foreach (var f in Directory.EnumerateFiles(Folder, "*.log", SearchOption.AllDirectories))

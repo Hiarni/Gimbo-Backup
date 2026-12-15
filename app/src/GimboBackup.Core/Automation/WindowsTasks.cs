@@ -174,12 +174,13 @@ public static class WindowsTasks
         return CalendarXml(job, exe, args, desc);
     }
 
-    /// <summary>Kurzer Fingerabdruck der Einstellungen, die den Eintrag bestimmen (Art, Zeit, Tage, Wecken, Akku, Programmpfad, Name).</summary>
+    /// <summary>Kurzer Fingerabdruck der Einstellungen, die den Eintrag bestimmen (Art, Zeit, Tage, Wecken, Programmpfad, Name).
+    /// Die Zahl am Ende erhöhen, wenn sich der Aufbau des Eintrags ändert: dann werden alle bestehenden neu geschrieben.</summary>
     internal static string Signature(BackupJob job, string exe)
     {
         var s = job.Schedule;
         string raw = string.Join("|", job.Enabled, s.Kind, s.Time, string.Join(",", s.Days.Distinct().Order()), s.MonthDay, s.IntervalHours,
-            s.WakeToRun, s.CatchUp, s.NotOnBattery, exe.ToLowerInvariant(), job.Name, 2);
+            s.WakeToRun, s.CatchUp, exe.ToLowerInvariant(), job.Name, 3);
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16].ToLowerInvariant();
     }
 
@@ -256,7 +257,10 @@ public static class WindowsTasks
     {
         var s = job.Schedule;
         var time = ScheduleMath.TimeOf(s);
-        var start = DateTime.Today.Add(time.ToTimeSpan()).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        // Intervall: Raster ab dem letzten Tagesbeginn wie ScheduleMath (heute 10:00, „alle 4 h ab 20:00“ → ab gestern 20:00,
+        // also 12:00, 16:00 …), sonst begänne Windows erst heute um 20:00
+        var start = (s.Kind == TriggerKind.Interval ? ScheduleMath.IntervalDay(DateTime.Now, time.ToTimeSpan()) : DateTime.Today.Add(time.ToTimeSpan()))
+            .ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
         string trigger = s.Kind switch
         {
             TriggerKind.Daily => "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>",
@@ -280,7 +284,7 @@ public static class WindowsTasks
             """ + Principal + $"""
               <Settings>
                 <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-                <DisallowStartIfOnBatteries>{B(s.NotOnBattery)}</DisallowStartIfOnBatteries>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
                 <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
                 <AllowHardTerminate>true</AllowHardTerminate>
                 <StartWhenAvailable>{B(s.CatchUp)}</StartWhenAvailable>

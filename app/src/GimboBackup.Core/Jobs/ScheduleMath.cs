@@ -27,7 +27,7 @@ public static class ScheduleMath
     /// Termine „alle n Stunden“ wie die Windows-Aufgabe: jeden Tag ab der Uhrzeit, dann alle n Stunden bis zur Uhrzeit des
     /// nächsten Tages (dort beginnt das Raster neu). Gibt den Tagesbeginn des Rasters zurück, in dem <paramref name="now"/> liegt.
     /// </summary>
-    private static DateTime IntervalDay(DateTime now, TimeSpan time)
+    internal static DateTime IntervalDay(DateTime now, TimeSpan time)
     {
         var d = now.Date + time;
         return d <= now ? d : d.AddDays(-1);

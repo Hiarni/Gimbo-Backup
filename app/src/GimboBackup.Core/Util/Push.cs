@@ -1,7 +1,9 @@
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 
-namespace GimboBackup.App.Services;
+namespace GimboBackup.Core.Util;
 
 /// <summary>
 /// Meldung aufs Handy: schickt Titel und Text als einfache HTTPS-Nachricht an eine eigene Adresse, z. B. ein ntfy-Thema
@@ -11,8 +13,20 @@ public static class Push
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
-    /// <summary>Nur https: über http gingen Thema und Text lesbar durchs Netz.</summary>
-    public static bool Valid(string url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) => Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri) && uri.Scheme == Uri.UriSchemeHttps;
+    /// <summary>https; http nur im eigenen Netz (z. B. ntfy auf dem NAS), sonst gingen Thema und Text lesbar durchs Internet.</summary>
+    public static bool Valid(string url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) =>
+        Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri) && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && InOwnNetwork(uri)));
+
+    /// <summary>Loopback, *.local oder private IPv4-Adresse (10/8, 172.16/12, 192.168/16).</summary>
+    private static bool InOwnNetwork(Uri uri)
+    {
+        if (uri.IsLoopback || uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!IPAddress.TryParse(uri.DnsSafeHost, out var ip)) return false;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (ip.AddressFamily != AddressFamily.InterNetwork) return false;
+        var b = ip.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && (b[1] & 0xF0) == 16) || (b[0] == 192 && b[1] == 168);
+    }
 
     public static async Task<string?> SendAsync(string url, string title, string text, bool problem)
     {

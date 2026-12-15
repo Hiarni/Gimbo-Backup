@@ -91,7 +91,7 @@ public sealed class AutoTriggers : IDisposable
         foreach (var j in _vm.Jobs.ToList())
         {
             // Echtzeit: steckt ein Laufwerk jetzt unter einem anderen Buchstaben, dort neu beobachten (dann einmal alles vergleichen)
-            if (_watches.TryGetValue(j.Id, out var w) && w.Moved(j.Job)) Reset(j.Job);
+            if (_watches.TryGetValue(j.Id, out var w)) _ = ResetIfMovedAsync(j.Job, w);
             bool now = TargetPresent(j.Job);
             bool before = _targetPresent.TryGetValue(j.Id, out var b) && b;
             _targetPresent[j.Id] = now;
@@ -99,6 +99,12 @@ public sealed class AutoTriggers : IDisposable
             if (!ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun)) continue;
             _ = _vm.RunJobAsync(j, "drive");
         }
+    }
+
+    private async Task ResetIfMovedAsync(BackupJob job, Watch w)
+    {
+        // inzwischen bearbeitet oder entfernt: dann gilt der neue Beobachter
+        if (await w.MovedAsync(job) && _watches.TryGetValue(job.Id, out var cur) && cur == w) Reset(job);
     }
 
     /// <summary>Ist das Ziel der Aufgabe erreichbar? Wechseldatenträger über die Volume-Kennung (der Buchstabe kann sich ändern).</summary>
@@ -224,11 +230,13 @@ public sealed class AutoTriggers : IDisposable
         /// Bekam ein USB-Laufwerk einen anderen Buchstaben, und sind die neuen Ordner da? Nur dann neu beobachten: beim Abziehen
         /// fällt die Auflösung auf den alten Pfad zurück, der Beobachter spränge sonst hin und her und liefe gegen eine fehlende Quelle.
         /// </summary>
-        public bool Moved(BackupJob job)
+        public async Task<bool> MovedAsync(BackupJob job)
         {
             var roots = Roots(job).ToList();
-            return !roots.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_watchers.Keys)
-                && roots.Where(r => !_watchers.ContainsKey(r)).All(r => Directory.Exists(r.Length == 2 ? r + "\\" : r));
+            if (roots.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_watchers.Keys)) return false;
+            foreach (var r in roots.Where(r => !_watchers.ContainsKey(r)).ToList())
+                if (!await ExistsAsync(r.Length == 2 ? r + "\\" : r)) return false;
+            return true;
         }
 
         private bool _connecting;
