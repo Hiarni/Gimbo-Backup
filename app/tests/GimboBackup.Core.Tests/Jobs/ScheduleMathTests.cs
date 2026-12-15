@@ -137,5 +137,39 @@ public class ScheduleMathTests
         Assert.False(run);
         (p, run) = ScheduleMath.DriveConnectedStep(p, false, false, true);
         Assert.False(run || p);
+
+        // Ziel auf ein anderes, schon steckendes Laufwerk geändert: zählt wie Anstecken (AutoTriggers.Reset gibt wasPresent false)
+        var job = new BackupJob { Kind = JobKind.Sync, Sync = new() { Pairs = [new() { Source = @"C:\Daten", Target = @"E:\Sicherung" }] } };
+        var before = ScheduleMath.DriveTarget(job);
+        job.Name = "umbenannt";
+        Assert.Equal(before, ScheduleMath.DriveTarget(job)); // nur bearbeitet: kein Lauf nach jedem Speichern
+        job.Sync.Pairs[0].Target = @"F:\Sicherung";
+        Assert.NotEqual(before, ScheduleMath.DriveTarget(job));
+        (p, run) = ScheduleMath.DriveConnectedStep(false, wasPresent: false, present: true, canRun: false);
+        Assert.True(p);
+        Assert.False(run);
+        // Ein ganzes Abbild hängt am Abbildziel
+        var image = new BackupJob { Kind = JobKind.Image, Image = new() { Target = @"G:\Abbilder", TargetVolumeId = @"\\?\Volume{1}\" } };
+        Assert.Equal((@"G:\Abbilder", @"\\?\Volume{1}\"), ScheduleMath.DriveTarget(image));
+    }
+
+    [Fact]
+    public void PathReadyLooksUpVolumeDriveOrShareRoot()
+    {
+        var asked = new List<string>();
+        bool Lookup(string root, bool answer)
+        {
+            asked.Add(root);
+            return answer;
+        }
+        // Netzfreigabe: Wurzel \\server\freigabe, wie sie der Takt prüft (ausgeschaltetes NAS → warten)
+        Assert.False(ScheduleMath.PathReady(@"\\nas\backup\Fotos", null, r => Lookup(r, false)));
+        Assert.True(ScheduleMath.PathReady(@"\\?\UNC\nas\backup\Fotos", null, r => Lookup(r, true)));
+        // Laufwerk über die Wurzel, Wechseldatenträger über die Volume-Kennung
+        Assert.True(ScheduleMath.PathReady(@"E:\Sicherung", null, r => Lookup(r, true)));
+        Assert.False(ScheduleMath.PathReady(@"E:\Sicherung", @"\\?\Volume{1}\", r => Lookup(r, false)));
+        Assert.Equal(new[] { @"\\nas\backup", @"\\nas\backup", @"E:\", @"\\?\Volume{1}\" }, asked);
+        // ohne Pfad nichts da
+        Assert.False(ScheduleMath.PathReady("", null, _ => true));
     }
 }

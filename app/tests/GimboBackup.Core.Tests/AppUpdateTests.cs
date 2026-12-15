@@ -131,11 +131,40 @@ public class AppUpdateTests : IDisposable
         Put(exe + ".new", "neu");
         Put(dll + ".new", "neu");
         // wie ein Virenscanner, der die frische Datei kurz offen hält
-        var scan = new FileStream(dll + ".new", FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var release = new Timer(_ => scan.Dispose(), null, 200, Timeout.Infinite);
+        var scan = ReleaseLater(dll + ".new");
         AppUpdate.Swap([exe, dll]);
+        scan.Join();
         Assert.Equal("neu", File.ReadAllText(exe));
         Assert.Equal("neu", File.ReadAllText(dll));
+    }
+
+    [Fact]
+    public void Unswap_WaitsForABrieflyLockedFile()
+    {
+        var exe = Put(AppUpdate.ExeName, "alt");
+        Put(exe + ".new", "neu");
+        AppUpdate.Swap([exe]);
+        var scan = ReleaseLater(exe);
+        AppUpdate.Unswap([exe]);
+        scan.Join();
+        Assert.Equal("alt", File.ReadAllText(exe));
+        Assert.False(File.Exists(exe + ".new"));
+    }
+
+    /// <summary>
+    /// Hält die Datei 200 ms offen wie ein Virenscanner. Eigener Thread statt Thread-Pool-Timer: parallel laufende Tests können den
+    /// Pool so auslasten, dass der Timer erst nach allen Wiederholungen feuert.
+    /// </summary>
+    private static Thread ReleaseLater(string file)
+    {
+        var scan = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var t = new Thread(() =>
+        {
+            Thread.Sleep(200);
+            scan.Dispose();
+        }) { IsBackground = true };
+        t.Start();
+        return t;
     }
 
     [Fact]

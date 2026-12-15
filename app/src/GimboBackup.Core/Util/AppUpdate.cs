@@ -335,7 +335,7 @@ public static partial class AppUpdate
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            File.Move(old, old + "." + Guid.NewGuid().ToString("N")[..6]);
+            MoveWithRetry(old, old + "." + Guid.NewGuid().ToString("N")[..6]);
         }
     }
 
@@ -358,7 +358,7 @@ public static partial class AppUpdate
                     continue;
                 }
                 if (File.Exists(newFile)) continue; // noch nicht getauscht
-                File.Move(f, newFile);
+                MoveWithRetry(f, newFile);
                 if (File.Exists(old))
                     try
                     {
@@ -380,7 +380,7 @@ public static partial class AppUpdate
         if (first != null) throw first;
     }
 
-    private static void MoveWithRetry(string from, string to, int attempts = 4)
+    private static void MoveWithRetry(string from, string to, int attempts = 5)
     {
         for (var i = 1; ; i++)
         {

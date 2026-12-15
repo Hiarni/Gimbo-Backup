@@ -158,6 +158,22 @@ public static class ScheduleMath
         return pending && canRun ? (false, true) : (pending, false);
     }
 
+    /// <summary>Ziel, an dem „Ziel angeschlossen“ hängt: Abbildziel bzw. Ziel des ersten Paares, mit Volume-Kennung.</summary>
+    public static (string Path, string? VolumeId) DriveTarget(BackupJob job) => job.Kind == JobKind.Image
+        ? (job.Image.Target, job.Image.TargetVolumeId)
+        : (job.Sync.Pairs.FirstOrDefault()?.Target ?? "", job.Sync.Pairs.FirstOrDefault()?.TargetVolumeId);
+
+    /// <summary>
+    /// Ist der Ordner erreichbar? Wechseldatenträger über die Volume-Kennung (der Buchstabe kann sich ändern), sonst über seine
+    /// Wurzel: Laufwerk oder Netzfreigabe „\\server\freigabe“. <paramref name="present"/> prüft die Wurzel bzw. Kennung.
+    /// </summary>
+    public static bool PathReady(string path, string? volumeId, Func<string, bool> present)
+    {
+        if (!string.IsNullOrEmpty(volumeId)) return present(volumeId);
+        string? root = Path.GetPathRoot(RunOverlap.LocalForm(path));
+        return !string.IsNullOrEmpty(root) && present(root);
+    }
+
     /// <summary>
     /// Leerlauf: lange genug untätig, Mindestabstand vorbei und höchstens ein Lauf je Leerlaufphase (lastRun ist der Start des
     /// letzten Laufs). Ein fertiger Lauf lässt den PC untätig zurück; mit Abstand 0 begänne er sonst bei jeder Prüfung von vorn.

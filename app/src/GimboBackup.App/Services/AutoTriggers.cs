@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows.Threading;
 using GimboBackup.App.ViewModels;
 using GimboBackup.Core.Jobs;
@@ -19,6 +20,10 @@ public sealed class AutoTriggers : IDisposable
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly Dictionary<Guid, Watch> _watches = new();
     private readonly Dictionary<Guid, bool> _targetPresent = new();
+    private readonly Dictionary<Guid, (string, string?)> _targetOf = new();
+
+    /// <summary>Netzfreigaben („\\server\freigabe“) und ob sie beim letzten Takt erreichbar waren.</summary>
+    private static readonly ConcurrentDictionary<string, bool> _shares = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>„Ziel angeschlossen“: Ziel steckt, Lauf steht noch aus (siehe <see cref="ScheduleMath.DriveConnectedStep"/>).</summary>
     private readonly HashSet<Guid> _drivePending = new();
@@ -40,8 +45,12 @@ public sealed class AutoTriggers : IDisposable
     public void Reset(BackupJob job)
     {
         if (_watches.Remove(job.Id, out var old)) old.Dispose();
-        // beim Start (vorher unbekannt) gilt ein steckendes Ziel als gerade angeschlossen; der Takt startet den Lauf
-        DriveDue(job.Id, _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), canRun: false);
+        // beim Start (vorher unbekannt) gilt ein steckendes Ziel als gerade angeschlossen; der Takt startet den Lauf. Ebenso ein
+        // auf ein anderes, schon steckendes Laufwerk geändertes Ziel (es käme sonst erst nach Abziehen und Anstecken dran).
+        var target = ScheduleMath.DriveTarget(job);
+        bool moved = _targetOf.TryGetValue(job.Id, out var before) && before != target;
+        _targetOf[job.Id] = target;
+        DriveDue(job.Id, !moved && _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), canRun: false);
         if (job.Enabled && job.Kind == JobKind.Sync && job.Schedule.Kind == TriggerKind.RealTime)
             _watches[job.Id] = new Watch(this, job);
     }
@@ -50,6 +59,7 @@ public sealed class AutoTriggers : IDisposable
     {
         if (_watches.Remove(id, out var w)) w.Dispose();
         _targetPresent.Remove(id);
+        _targetOf.Remove(id);
         _drivePending.Remove(id);
     }
 
@@ -63,13 +73,16 @@ public sealed class AutoTriggers : IDisposable
         return run;
     }
 
-    private static bool CanDriveRun(JobViewModel j) => j.Job.Enabled && !j.IsBusy && j.Job.Schedule.Kind == TriggerKind.DriveConnected
+    // während einer Wiederherstellung startet RunJobAsync nichts; der Merker muss bis danach stehen bleiben
+    private bool CanDriveRun(JobViewModel j) => j.Job.Enabled && !j.IsBusy && !_vm.RestoreWriting && j.Job.Schedule.Kind == TriggerKind.DriveConnected
         && ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun);
 
     private JobViewModel? Find(Guid id) => _vm.Jobs.FirstOrDefault(j => j.Id == id);
 
-    private void Tick()
+    private async void Tick()
     {
+        if (_vm.ShuttingDown) return;
+        await RefreshSharesAsync();
         if (_vm.ShuttingDown) return;
         var now = DateTime.Now;
         if (now - _pruned > TimeSpan.FromDays(1))
@@ -102,9 +115,9 @@ public sealed class AutoTriggers : IDisposable
             }
             else if (s.Kind == TriggerKind.DriveConnected)
             {
-                // angeschlossen, aber Mindestabstand oder laufende Aufgabe ließen den Start nicht zu: jetzt nachholen
-                bool present = _targetPresent.GetValueOrDefault(job.Id);
-                if (DriveDue(job.Id, present, present, CanDriveRun(j))) _ = _vm.RunJobAsync(j, "drive");
+                // neu prüfen: ein BitLocker-Stick ist beim Anstecken noch gesperrt, sein Entsperren meldet Windows nicht als
+                // Laufwerksänderung. Dazu nachholen, was Mindestabstand oder laufende Aufgabe beim Anschließen verhinderten
+                if (DriveDue(job.Id, _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), CanDriveRun(j))) _ = _vm.RunJobAsync(j, "drive");
             }
         }
     }
@@ -127,25 +140,60 @@ public sealed class AutoTriggers : IDisposable
     }
 
     /// <summary>Ist das Ziel der Aufgabe erreichbar? Wechseldatenträger über die Volume-Kennung (der Buchstabe kann sich ändern).</summary>
-    public static bool TargetPresent(BackupJob job) => job.Kind == JobKind.Image
-        ? DrivePresent(job.Image.Target, job.Image.TargetVolumeId)
-        : DrivePresent(job.Sync.Pairs.FirstOrDefault()?.Target ?? "", job.Sync.Pairs.FirstOrDefault()?.TargetVolumeId);
+    public static bool TargetPresent(BackupJob job)
+    {
+        var (path, volumeId) = ScheduleMath.DriveTarget(job);
+        return DrivePresent(path, volumeId);
+    }
 
-    /// <summary>Steckt das Laufwerk des Ordners? Netzwerkpfade zählen als da.</summary>
+    /// <summary>Steckt das Laufwerk des Ordners? Netzfreigaben nach der Prüfung des letzten Takts.</summary>
     private static bool DrivePresent(string path, string? volumeId)
     {
         try
         {
-            if (!string.IsNullOrEmpty(volumeId)) return Directory.Exists(volumeId);
-            string target = RunOverlap.LocalForm(path);
-            if (target.StartsWith(@"\\", StringComparison.Ordinal)) return true; // Netzwerk: nicht über Laufwerke erkennbar
-            string? root = Path.GetPathRoot(target);
-            return !string.IsNullOrEmpty(root) && Directory.Exists(root);
+            return ScheduleMath.PathReady(path, volumeId, root => IsShare(root)
+                ? !_shares.TryGetValue(root, out var reachable) || reachable // noch nie geprüft (gerade angelegt): wie bisher als da werten
+                : Directory.Exists(root));
         }
         catch
         {
             return false;
         }
+    }
+
+    private static bool IsShare(string root) => root.StartsWith(@"\\", StringComparison.Ordinal) && !root.StartsWith(@"\\?\", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Netzfreigaben der Aufgaben mit Echtzeit oder „Ziel angeschlossen“ prüfen. Nicht im Oberflächen-Thread und höchstens 2 s:
+    /// ein ausgeschaltetes NAS hielte die Oberfläche sonst bei jedem Takt an.
+    /// </summary>
+    private async Task RefreshSharesAsync()
+    {
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var j in _vm.Jobs.ToList())
+        {
+            var job = j.Job;
+            if (!job.Enabled || job.Schedule.Kind is not (TriggerKind.RealTime or TriggerKind.DriveConnected)) continue;
+            IEnumerable<string> paths = job.Kind == JobKind.Image ? [job.Image.Target] : job.Sync.Pairs.SelectMany(p => new[] { p.Source, p.Target });
+            foreach (var p in paths)
+                try
+                {
+                    if (Path.GetPathRoot(RunOverlap.LocalForm(p)) is { } r && IsShare(r)) roots.Add(r);
+                }
+                catch (ArgumentException)
+                {
+                }
+        }
+        var list = roots.ToList();
+        var found = await Task.WhenAll(list.Select(r => ExistsAsync(r)));
+        for (int i = 0; i < list.Count; i++) _shares[list[i]] = found[i];
+    }
+
+    /// <summary>Gibt es den Ordner? Nicht im Oberflächen-Thread geprüft und nach 2 s als fehlend gewertet (ausgeschaltetes NAS).</summary>
+    private static async Task<bool> ExistsAsync(string dir)
+    {
+        try { return await Task.Run(() => Directory.Exists(dir)).WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (TimeoutException) { return false; }
     }
 
     public void Dispose()
@@ -320,16 +368,6 @@ public sealed class AutoTriggers : IDisposable
                 lock (_lock) _full = true;
                 Kick();
             }
-        }
-
-        /// <summary>
-        /// Gibt es den Ordner? Nicht im Oberflächen-Thread geprüft und nach 2 s als fehlend gewertet: ein ausgeschaltetes NAS hielte
-        /// die Oberfläche sonst bei jedem Takt Sekunden lang an.
-        /// </summary>
-        private static async Task<bool> ExistsAsync(string dir)
-        {
-            try { return await Task.Run(() => Directory.Exists(dir)).WaitAsync(TimeSpan.FromSeconds(2)); }
-            catch (TimeoutException) { return false; }
         }
 
         private bool Ignored(string root, string path) => IsOwn(path) ||

@@ -161,8 +161,8 @@ public static partial class SyncVersions
         // wie Versionen, das Aufräumen löschte sonst die Bilder des Benutzers
         if (!Owned(versionRoot))
         {
-            log.Warn(L.T($"Den Versionsordner hat Gimbo Backup nicht selbst angelegt – alte Versionen werden dort nicht automatisch entfernt: {SyncPaths.Plain(versionRoot)}",
-                         $"Gimbo Backup did not create this version folder itself – old versions are not removed automatically there: {SyncPaths.Plain(versionRoot)}"));
+            log.Warn(L.T($"Der Versionsordner {SyncPaths.Plain(versionRoot)} wird nicht aufgeräumt, weil Gimbo Backup ihn nicht selbst angelegt hat. Einen neuen, leeren Ordner als Versionsordner wählen, damit alte Versionen gelöscht werden.",
+                         $"The version folder {SyncPaths.Plain(versionRoot)} is not cleaned up because Gimbo Backup did not create it. Choose a new, empty folder as the version folder so old versions get deleted."));
             return default;
         }
         if (hasMarker && markerJob == null && jobId != null)
