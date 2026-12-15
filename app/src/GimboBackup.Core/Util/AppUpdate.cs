@@ -220,6 +220,8 @@ public static partial class AppUpdate
                           ?? zip.Entries.FirstOrDefault(e => e.Name.Equals(OldExeName, StringComparison.OrdinalIgnoreCase))
                           ?? throw new InvalidOperationException(L.T("Im Update fehlt das Programm.", "The update does not contain the program."));
                 // die übrigen Dateien aus dem Ordner der EXE im Paket (samt Unterordnern) gehören neben die EXE
+                // shortcut: eine DLL, die das neue Paket nicht mehr hat, bleibt liegen (jede Version bringt alle sechs mit, beim
+                // Deinstallieren räumt das Setup sie namentlich weg); wegräumen, sobald ein Release eine davon streicht oder verschiebt
                 var root = exe.FullName[..^exe.Name.Length];
                 foreach (var e in zip.Entries.Where(e => e != exe).Prepend(exe))
                 {
@@ -309,8 +311,9 @@ public static partial class AppUpdate
             {
                 MoveAsideOld(f + ".old");
                 done.Add(f);
-                if (File.Exists(f)) File.Move(f, f + ".old");
-                File.Move(f + ".new", f);
+                // ein Virenscanner prüft die frische .new oft gerade: kurz warten statt das ganze Update zurückzunehmen
+                if (File.Exists(f)) MoveWithRetry(f, f + ".old");
+                MoveWithRetry(f + ".new", f);
             }
         }
         catch
@@ -386,7 +389,7 @@ public static partial class AppUpdate
                 File.Move(from, to);
                 return;
             }
-            catch (Exception ex) when (i < attempts && ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (i < attempts && ex is (IOException and not FileNotFoundException) or UnauthorizedAccessException)
             {
                 // Virenscanner oder Explorer halten die Datei oft nur kurz fest.
                 Thread.Sleep(150 * i);

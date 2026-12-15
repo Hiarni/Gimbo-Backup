@@ -14,8 +14,12 @@ public sealed class SingleInstance : IDisposable
     private const string ShowName = @"Local\GimboBackup.Anzeigen";
     private const string AutoName = @"Local\GimboBackup.Automatik";
     private const string CommandName = @"Local\GimboBackup.Auftrag";
+    // über alle Sitzungen (Benutzerwechsel): der Installer darf ein Gimbo einer anderen Sitzung nicht hart beenden, dort kann
+    // gerade eine Wiederherstellung laufen. Nur sein Dasein zählt, darum nie besessen; der Name steht auch in GimboBackup.iss.
+    private const string RunningName = @"Global\GimboBackup.Laeuft";
 
     private readonly Mutex _mutex;
+    private readonly Mutex? _running;
     private readonly EventWaitHandle? _show;
     private readonly EventWaitHandle? _auto;
     private readonly EventWaitHandle? _command;
@@ -33,6 +37,15 @@ public sealed class SingleInstance : IDisposable
         {
             _owner = true;
         }
+        if (_owner)
+            try
+            {
+                _running = new Mutex(false, RunningName);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
+            {
+                // schon von jemand anderem angelegt (dann meldet der Installer ohnehin „läuft“): ohne weiter
+            }
         try
         {
             _show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName);
@@ -305,6 +318,7 @@ public sealed class SingleInstance : IDisposable
         _show?.Dispose();
         _auto?.Dispose();
         _command?.Dispose();
+        _running?.Dispose();
         if (_owner)
         {
             try { _mutex.ReleaseMutex(); } catch { }

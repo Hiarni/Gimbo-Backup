@@ -61,7 +61,8 @@ OutputDir={#OutputDir}
 OutputBaseFilename=Gimbo-Backup-Setup
 Compression=lzma2/max
 SolidCompression=yes
-; Ein laufendes Gimbo beendet PrepareToInstall vorher selbst (Läufe brechen sauber ab); der Restart Manager bleibt als Rückfall
+; Ein laufendes Gimbo beendet PrepareToInstall vorher selbst (Läufe brechen sauber ab), eines in einer anderen Sitzung muss
+; dort beendet werden (PrepareToInstall wartet darauf); der Restart Manager bleibt als Rückfall
 CloseApplications=force
 RestartApplications=no
 ShowLanguageDialog=auto
@@ -89,6 +90,8 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\gimbo-b
 [CustomMessages]
 de.GimboBusy=Gimbo Backup stellt gerade eine Sicherung wieder her oder richtet einen Rettungsstick ein und kann deshalb nicht beendet werden. Bitte warten, bis das fertig ist, und den Installer danach erneut starten.
 en.GimboBusy=Gimbo Backup is restoring a backup or setting up a rescue stick and cannot be closed right now. Please wait until it has finished, then run the installer again.
+de.GimboOtherSession=Gimbo Backup läuft noch in einer anderen angemeldeten Benutzersitzung (dort kann gerade eine Wiederherstellung laufen). Bitte dort beenden und dann „Wiederholen“ wählen.
+en.GimboOtherSession=Gimbo Backup is still running in another signed-in user session (a restore may be in progress there). Please close it there, then choose "Retry".
 
 [Run]
 ; Gimbo braucht Administratorrechte: mit den Rechten des Setups starten (als ursprünglicher Benutzer schlüge der Start fehl)
@@ -102,12 +105,20 @@ Filename: "{app}\{#ExeName}"; Parameters: "--tray"; Flags: nowait runascurrentus
 Filename: "{app}\{#ExeName}"; Parameters: "--deinstallieren"; Flags: runhidden waituntilterminated; RunOnceId: "GimboAufraeumen"
 
 [UninstallDelete]
-; Reste eines Updates aus dem Programm heraus, dazu DLLs, die ein solches Update neu brachte (stehen nicht im Protokoll des Setups)
-Type: files; Name: "{app}\*.old"
-Type: files; Name: "{app}\*.new"
-Type: files; Name: "{app}\*.old.*"
-Type: files; Name: "{app}\*.dll"
-Type: filesandordirs; Name: "{app}\runtimes"
+; Reste eines Updates aus dem Programm heraus („.old“, „.new“, „.old.xxxxxx“) und DLLs, die ein solches Update oder die EXE
+; selbst (NativeFiles.cs) neu anlegte; sie stehen nicht im Protokoll des Setups. Nur Gimbos eigene Namen: mit /DIR oder
+; „winget --location“ kann der Ordner fremde Dateien enthalten.
+Type: files; Name: "{app}\{#ExeName}.*"
+Type: files; Name: "{app}\wpfgfx_cor3.dll*"
+Type: files; Name: "{app}\PresentationNative_cor3.dll*"
+Type: files; Name: "{app}\D3DCompiler_47_cor3.dll*"
+Type: files; Name: "{app}\vcruntime140_cor3.dll*"
+Type: files; Name: "{app}\PenImc_cor3.dll*"
+Type: files; Name: "{app}\WebView2Loader.dll*"
+Type: files; Name: "{app}\runtimes\win-x64\native\WebView2Loader.dll*"
+Type: dirifempty; Name: "{app}\runtimes\win-x64\native"
+Type: dirifempty; Name: "{app}\runtimes\win-x64"
+Type: dirifempty; Name: "{app}\runtimes"
 Type: files; Name: "{app}\.gimbo-update-*"
 ; Bilder der Benachrichtigungen (legt das Programm an)
 Type: filesandordirs; Name: "{app}\toast"
@@ -124,16 +135,37 @@ end;
 // Update über eine installierte Fassung: das laufende Gimbo über die installierte EXE bitten, sich zu beenden (wie beim
 // Deinstallieren, Läufe brechen sauber ab). Bleibt es offen (Wiederherstellung, Rettungsstick), bricht der Installer ab.
 // Eine tragbare Kopie bei einer Erstinstallation bleibt unberührt.
+// Läuft Gimbo in einer anderen Sitzung (Benutzerwechsel; nur Global\GimboBackup.Laeuft aus SingleInstance.cs zeigt es), soll
+// es dort beendet werden statt hart durch CloseApplications. Legt ein fremdes Programm diesen Namen an, bewirkt das nur diese Meldung.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Exe: String;
-  Code: Integer;
+  Code, I: Integer;
 begin
   Result := '';
   Exe := ExpandConstant('{app}\{#ExeName}');
-  WasRunning := FileExists(Exe) and CheckForMutexes('Local\GimboBackup.Instanz');
-  if not WasRunning then
+  if not FileExists(Exe) then
     exit;
-  if Exec(Exe, '--fuer-update-beenden', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code <> 0) then
-    Result := CustomMessage('GimboBusy');
+  WasRunning := CheckForMutexes('Local\GimboBackup.Instanz');
+  if WasRunning then
+  begin
+    if Exec(Exe, '--fuer-update-beenden', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code <> 0) then
+    begin
+      Result := CustomMessage('GimboBusy');
+      exit;
+    end;
+    // das eben beendete Gimbo braucht noch einen Moment, bis sein Prozess weg ist
+    I := 0;
+    while CheckForMutexes('Global\GimboBackup.Laeuft') and (I < 20) do
+    begin
+      Sleep(500);
+      I := I + 1;
+    end;
+  end;
+  while CheckForMutexes('Global\GimboBackup.Laeuft') do
+    if SuppressibleMsgBox(CustomMessage('GimboOtherSession'), mbError, MB_RETRYCANCEL, IDCANCEL) = IDCANCEL then
+    begin
+      Result := CustomMessage('GimboOtherSession');
+      exit;
+    end;
 end;

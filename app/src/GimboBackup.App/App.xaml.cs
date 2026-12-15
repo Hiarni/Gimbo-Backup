@@ -414,8 +414,8 @@ public partial class App
     {
         if (_configImported == true)
             ShowNotice(new Notice(NoticeKind.Done, L.T("Einstellungen wiederhergestellt", "Settings restored"),
-                L.T("Einstellungen und Aufgaben stammen jetzt aus der Sicherung. Die vorigen liegen als .bak daneben.",
-                    "Settings and tasks now come from the backup. The previous ones are kept next to them as .bak.")));
+                L.T("Einstellungen und Aufgaben stammen jetzt aus der Sicherung. Die vorigen liegen als .bak daneben. Die Aufgaben sind ausgeschaltet – bitte prüfen und einschalten.",
+                    "Settings and tasks now come from the backup. The previous ones are kept next to them as .bak. The tasks are switched off – please check them and switch them on.")));
         else if (_configImported == false)
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen wiederherstellen", "Restore settings"),
                 L.T("Die Sicherung ließ sich nicht einspielen. Die bisherigen Einstellungen bleiben.",

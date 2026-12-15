@@ -76,6 +76,8 @@ public class AppUpdateTests : IDisposable
         // „..\“ im Paket schriebe neben den Programmordner; auch die schon bereitgelegte EXE bleibt nicht liegen
         var zip = Zip(AppUpdate.ExeName, "../boese.dll");
         Assert.Contains(L.T("ungültige Datei", "invalid file"), await Refused(zip, Sha(zip)));
+        // ausgepackt würde als „.new“ neben dem Ziel
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_dir)!, "boese.dll.new")));
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_dir)!, "boese.dll")));
     }
 
@@ -119,6 +121,21 @@ public class AppUpdateTests : IDisposable
         Assert.Equal("alt", File.ReadAllText(exe));
         Assert.Equal("alt", File.ReadAllText(dll));
         Assert.Equal([exe, dll], Directory.GetFiles(_dir).Order());
+    }
+
+    [Fact]
+    public void Swap_WaitsForABrieflyLockedFile()
+    {
+        var exe = Put(AppUpdate.ExeName, "alt");
+        var dll = Put("wpfgfx_cor3.dll", "alt");
+        Put(exe + ".new", "neu");
+        Put(dll + ".new", "neu");
+        // wie ein Virenscanner, der die frische Datei kurz offen hält
+        var scan = new FileStream(dll + ".new", FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var release = new Timer(_ => scan.Dispose(), null, 200, Timeout.Infinite);
+        AppUpdate.Swap([exe, dll]);
+        Assert.Equal("neu", File.ReadAllText(exe));
+        Assert.Equal("neu", File.ReadAllText(dll));
     }
 
     [Fact]

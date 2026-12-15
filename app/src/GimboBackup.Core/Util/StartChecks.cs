@@ -15,8 +15,10 @@ public static class StartChecks
 
     /// <summary>
     /// Für ein 1.1.16 oder älter, das nach seinem Update auf „restart-ok.txt“ im alten Ordner (%APPDATA%\GimboBackup) wartet.
-    /// Nur, wenn der Ordner kein Link ist und allein Administratoren ihn ändern dürfen (so von 1.1.12 bis 1.1.16 abgesichert), und
-    /// nie durch eine vorhandene Datei hindurch: die wird erst gelöscht (bei einem Link nur er selbst), dann neu angelegt.
+    /// Nur, wenn der Ordner kein Link ist und allein Administratoren ihn ändern dürfen (so von 1.1.12 bis 1.1.16 abgesichert) oder
+    /// der Umlenkschutz an ist (konnte 1.1.16 ihn nicht absichern, etwa umgeleitet auf eine Freigabe, nähme es das Update sonst
+    /// stündlich zurück; Junctions eines Kontos ohne Adminrechte folgt Gimbo dann nicht), und nie durch eine vorhandene Datei
+    /// hindurch: die wird erst gelöscht (bei einem Link nur er selbst), dann neu angelegt.
     /// Gimbo läuft erhöht, der Ordner liegt aber im Profil des Kontos. True, wenn geschrieben.
     /// </summary>
     // shortcut: nur für Updates von 1.1.16 und älter; entfernen, wenn von dort kein Update mehr kommt
@@ -26,7 +28,8 @@ public static class StartChecks
         {
             var d = new DirectoryInfo(dir);
             if (!d.Exists || (d.Attributes & FileAttributes.ReparsePoint) != 0
-                || Rescue.SecureFolder.Writable(d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), Rescue.SecureFolder.Change))
+                || (RedirectionGuard.IsOn() != true
+                    && Rescue.SecureFolder.Writable(d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), Rescue.SecureFolder.Change)))
                 return false;
             string file = Path.Combine(dir, name);
             File.Delete(file);
