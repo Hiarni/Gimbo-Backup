@@ -118,6 +118,24 @@ public static partial class ReportFiles
         return n;
     }
 
+    /// <summary>
+    /// Ist das eine .html-Datei direkt im Berichtsordner (nach Auflösen von „..“)? Für Pfade von außen wie aus einer
+    /// Benachrichtigung: jedes Programm kann eine unter unserer App-Kennung zeigen, geöffnet wird aber mit Adminrechten.
+    /// </summary>
+    public static bool IsInFolder(string folder, string path)
+    {
+        try
+        {
+            string full = System.IO.Path.GetFullPath(path);
+            return System.IO.Path.GetExtension(full).Equals(".html", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(System.IO.Path.GetDirectoryName(full)?.TrimEnd('\\'), System.IO.Path.GetFullPath(folder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Dateiname ohne verbotene Zeichen.</summary>
     public static string SafeName(string name)
     {

@@ -179,21 +179,30 @@ public sealed partial class MainViewModel
 
     private bool _oldReportsMoved;
 
-    public void LoadReports()
+    private int _reportsLoad;
+
+    /// <summary>Berichtsordner im Hintergrund lesen (Netzlaufwerk, viele Dateien), dann die Liste hier auf dem UI-Thread füllen.</summary>
+    public async void LoadReports()
     {
-        if (!_oldReportsMoved && !Demo && ReportFolderIsDefault)
+        bool move = !_oldReportsMoved && !Demo && ReportFolderIsDefault;
+        _oldReportsMoved |= move;
+        string folder = ReportFolder;
+        int load = ++_reportsLoad;
+        var files = await Task.Run(() =>
         {
-            _oldReportsMoved = true;
-            try { ReportWriter.MoveOldReports(ReportWriter.OldDocumentsFolder, ReportWriter.DefaultFolder); }
-            catch (Exception ex) { Debug.WriteLine(ex); }
-        }
-        List<ReportFile> files;
-        try { files = ReportFiles.List(ReportFolder); }
-        catch (Exception ex)
-        {
-            Debug.WriteLine(ex);
-            files = new();
-        }
+            if (move)
+            {
+                try { ReportWriter.MoveOldReports(ReportWriter.OldDocumentsFolder, ReportWriter.DefaultFolder); }
+                catch (Exception ex) { Debug.WriteLine(ex); }
+            }
+            try { return ReportFiles.List(folder); }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+                return new List<ReportFile>();
+            }
+        });
+        if (load != _reportsLoad) return; // inzwischen neu geladen (anderer Ordner, Filter)
         _allReports = files.Select(f => new ReportRow(f)).ToList();
         Reports.Clear();
         foreach (var r in _allReports.Where(r => ReportFilterIndex switch

@@ -118,4 +118,16 @@ public class ReportJournalTests : IDisposable
     [Fact]
     public void SafeName_RemovesInvalidCharacters() =>
         Assert.Equal("Fotos a b 2026-12-08 120000", ReportFiles.SafeName("Fotos a/b  2026-12-08 120000"));
+
+    [Fact]
+    public void OnlyHtmlFilesDirectlyInTheReportFolderAreOpenedFromOutside()
+    {
+        Assert.True(ReportFiles.IsInFolder(@"C:\Berichte\", @"c:\berichte\Lauf 1.HTML"));
+        Assert.True(ReportFiles.IsInFolder(@"E:\", @"E:\Lauf.html"));
+        Assert.False(ReportFiles.IsInFolder(@"C:\Berichte", @"C:\Berichte\evil.exe"));
+        Assert.False(ReportFiles.IsInFolder(@"C:\Berichte", @"C:\Berichte\..\Windows\x.html"));
+        Assert.False(ReportFiles.IsInFolder(@"C:\Berichte", @"C:\Berichte2\x.html"));
+        Assert.False(ReportFiles.IsInFolder(@"C:\Berichte", @"C:\Berichte\Unterordner\x.html"));
+        Assert.False(ReportFiles.IsInFolder(@"C:\Berichte", "x.html\0"));
+    }
 }

@@ -120,10 +120,11 @@ public sealed partial class MainViewModel : ObservableObject
         _ = LoadStatsAsync();
     }
 
-    public void EditJob(JobViewModel j)
+    /// <summary>Editor öffnen und Änderungen übernehmen; false, wenn abgebrochen.</summary>
+    public bool EditJob(JobViewModel j)
     {
         var job = EditDialog?.Invoke(JobStore.Clone(j.Job), null);
-        if (job == null) return;
+        if (job == null) return false;
         // Laufzeitwerte (letzter Lauf) bleiben aus der aktuellen Fassung, der Editor ändert nur die Einstellungen
         job.LastRun = j.Job.LastRun;
         job.LastSuccess = j.Job.LastSuccess;
@@ -135,6 +136,7 @@ public sealed partial class MainViewModel : ObservableObject
         Triggers?.Reset(job);
         RefreshOverview();
         _ = LoadStatsAsync();
+        return true;
     }
 
     public void DuplicateJob(JobViewModel j)
@@ -156,7 +158,12 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedJob = vm;
         RefreshOverview();
         // gleiche Ordner wie das Original: gleich zum Anpassen öffnen (der Editor meldet die Überschneidung)
-        EditJob(vm);
+        if (EditJob(vm)) return;
+        // abgebrochen: die Kopie mit denselben Ordnern bliebe sonst stehen und sperrte das Speichern des Originals
+        Jobs.Remove(vm);
+        SaveJobs();
+        SelectedJob = j;
+        RefreshOverview();
     }
 
     public void DeleteJob(JobViewModel j)

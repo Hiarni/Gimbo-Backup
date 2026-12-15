@@ -620,7 +620,7 @@ public partial class App
                 _win?.ShowPage("history");
                 break;
             case Notifier.ActionReport:
-                if (path.Length > 0 && File.Exists(path))
+                if (File.Exists(path) && ReportFiles.IsInFolder(ReportWriter.FolderFor(_settings), path))
                     Views.ReportWindow.Show(path, _settings.ReportInApp);
                 else
                 {

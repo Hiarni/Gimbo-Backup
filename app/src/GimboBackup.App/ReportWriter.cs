@@ -440,9 +440,18 @@ public static class ReportWriter
         if (_icon != null) return _icon;
         try
         {
-            var info = Application.GetResourceStream(new Uri("pack://application:,,,/GimboBackup;component/Assets/icon-256.png"));
+            // auf 64 px verkleinert: das 256-px-Bild kostete jeden Bericht rund 40 KB
+            using var src = Application.GetResourceStream(new Uri("pack://application:,,,/GimboBackup;component/Assets/icon-256.png"))!.Stream;
+            var img = new System.Windows.Media.Imaging.BitmapImage();
+            img.BeginInit();
+            img.StreamSource = src;
+            img.DecodePixelWidth = 64;
+            img.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            img.EndInit();
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(img));
             using var ms = new MemoryStream();
-            info!.Stream.CopyTo(ms);
+            png.Save(ms);
             return _icon = Convert.ToBase64String(ms.ToArray());
         }
         catch

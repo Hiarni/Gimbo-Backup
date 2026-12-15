@@ -37,4 +37,16 @@ public class RunOverlapTests
         // zwei Abbilder ins selbe Ziel: jedes hat dort seinen eigenen Ordner
         Assert.Null(RunOverlap.Clash(true, [@"E:\Gimbo"], others));
     }
+
+    [Fact]
+    public void ImageWritesOnlyIntoItsStoreFolderNotTheWholeTarget()
+    {
+        BackupJob[] image = [new BackupJob { Name = "System", Kind = JobKind.Image, Image = { Target = @"E:\" } }];
+        Assert.Null(RunOverlap.Clash(false, [@"E:\Dateien"], image));
+        Assert.Same(image[0], RunOverlap.Clash(false, [@"E:\System"], image));
+        Assert.Same(image[0], RunOverlap.Clash(false, [@"E:\System\Unterordner"], image));
+        Assert.Same(image[0], RunOverlap.Clash(false, [@"E:\"], image)); // Spiegel aufs ganze Laufwerk löschte den Speicher
+        // ohne Ziel kein Ordner (nicht der Name relativ zum aktuellen Ordner)
+        Assert.Equal("", RunOverlap.ImageFolder("", "System"));
+    }
 }

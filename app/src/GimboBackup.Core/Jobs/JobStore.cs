@@ -41,11 +41,18 @@ public static class JobStore
             LoadDamaged = damaged;
             if (list == null) return new();
             list.RemoveAll(j => j is null);
+            bool repaired = list.Any(j => IsBareDrive(j.Image?.Target) || j.Sync?.Pairs?.Any(p => IsBareDrive(p?.Source) || IsBareDrive(p?.Target)) == true);
             foreach (var j in list) Normalize(j);
             // doppelte oder leere Kennung (Handbearbeitung, kopierter Eintrag): sonst träfen Lauf, Verlauf und Aufgabenplanung beide
             var ids = new HashSet<Guid>();
             foreach (var j in list)
-                if (j.Id == Guid.Empty || !ids.Add(j.Id)) ids.Add(j.Id = Guid.NewGuid());
+                if (j.Id == Guid.Empty || !ids.Add(j.Id))
+                {
+                    ids.Add(j.Id = Guid.NewGuid());
+                    repaired = true;
+                }
+            // Reparatur gleich speichern: sonst bekäme die Aufgabe bei jedem Start eine neue Kennung (und einen neuen Speicherordner)
+            if (repaired) Save(list);
             return list;
         }
     }
@@ -126,5 +133,7 @@ public static class JobStore
     }
 
     /// <summary>Ältere Fassungen speicherten Laufwerkswurzeln als „E:“, das ist aber der aktuelle Ordner auf E:, nicht E:\.</summary>
-    private static string DriveRoot(string? p) => p is [_, ':'] && char.IsAsciiLetter(p[0]) ? p + "\\" : p ?? "";
+    private static string DriveRoot(string? p) => IsBareDrive(p) ? p + "\\" : p ?? "";
+
+    private static bool IsBareDrive(string? p) => p is [_, ':'] && char.IsAsciiLetter(p[0]);
 }

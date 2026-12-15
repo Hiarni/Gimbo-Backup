@@ -80,6 +80,16 @@ public class ConfigBackupTests : IDisposable
         var jobs = JobStore.Load();
         Assert.Equal(id, jobs[0].Id);
         Assert.Equal(4, jobs.Select(j => j.Id).Where(g => g != Guid.Empty).Distinct().Count());
+        // die neuen Kennungen sind gespeichert: der nächste Start findet dieselben (sonst je Lauf ein neuer Speicherordner)
+        Assert.Equal(jobs.Select(j => j.Id), JobStore.Load().Select(j => j.Id));
+    }
+
+    [Fact]
+    public void RepairedDriveRootIsSavedOnLoad()
+    {
+        File.WriteAllText(JobStore.FilePath, """[{"Kind":"Image","Image":{"Target":"E:"}}]""");
+        JobStore.Load();
+        Assert.Contains("\"E:\\\\\"", File.ReadAllText(JobStore.FilePath));
     }
 
     [Fact]

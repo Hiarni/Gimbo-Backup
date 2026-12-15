@@ -518,7 +518,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     var sources = IsSystem ? Volumes.Where(v => v.IsSystem) : ImageSources.Where(s => s.IsChecked).Select(s => s.Volume);
                     if (targetRoot != null && sources.Any(v => v.Root.Equals(targetRoot, StringComparison.OrdinalIgnoreCase)))
                         return L.T("Das Ziel darf nicht auf einem Laufwerk liegen, das gesichert wird. Nimm am besten eine zweite oder externe Platte.", "The target must not be on a drive that is being backed up. Ideally use a second or external drive.");
-                    return Clash([Full(ImageTarget)]);
+                    return Clash([RunOverlap.ImageFolder(Full(ImageTarget), Name)]);
                 }
                 else
                 {

@@ -21,8 +21,15 @@ public static class RunOverlap
         return others.FirstOrDefault(o => !(image && o.Kind == JobKind.Image) && Touches(mine, Written(o)));
     }
 
+    /// <summary>
+    /// Ordner, in den ein Abbild schreibt: sein Speicherordner „Ziel\Name“, nicht das ganze Ziel. Ein Spiegel nach „E:\Dateien“
+    /// neben einem Abbild nach „E:\“ stört es nicht; einer nach „E:\“ oder in den Speicherordner schon.
+    /// </summary>
+    // shortcut: Name ungefiltert (die App ersetzt verbotene Zeichen, bei Namensgleichheit „Name (id)“), bei Fehlalarmen den echten Ordner übergeben
+    public static string ImageFolder(string target, string name) => target.Length == 0 ? "" : Path.Join(target, name.Trim());
+
     private static List<string> Written(BackupJob j) => j.Kind == JobKind.Image
-        ? [j.Image.Target]
+        ? [ImageFolder(j.Image.Target, j.Name)]
         : [.. j.Sync.Pairs.Select(p => p.Target), Path.IsPathFullyQualified(j.Sync.VersionFolder) ? j.Sync.VersionFolder : "",
            .. j.Sync.Mode == SyncMode.TwoWay ? j.Sync.Pairs.Select(p => p.Source) : []];
 

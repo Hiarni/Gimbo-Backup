@@ -179,7 +179,7 @@ public sealed class AppSettings
 
     // ---------------- Laden und Speichern ----------------
 
-    private static readonly JsonSerializerOptions Json = new()
+    internal static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
         // Handbearbeitung: ein Komma am Ende oder ein Kommentar macht die Datei nicht unlesbar

@@ -16,9 +16,6 @@ public static class ConfigBackup
 {
     private const long MaxEntry = 50 * 1024 * 1024;
 
-    // wie die Einstellungen selbst lesen (dort privat): zusätzlich NaN/Infinity als Zahl
-    private static readonly JsonSerializerOptions SettingsJson = new(JobStore.Json) { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
-
     private static (string Entry, string Path)[] Files =>
     [
         ("settings.json", AppSettings.OverridePath ?? AppSettings.FilePath),
@@ -57,7 +54,7 @@ public static class ConfigBackup
                 using var r = new StreamReader(e.Open());
                 string text = r.ReadToEnd();
                 // ganz lesen wie beim Laden: „[1,2]“ ist zwar ein Feld, aber keine Aufgabenliste
-                object? parsed = name == "jobs.json" ? JsonSerializer.Deserialize<List<BackupJob>>(text, JobStore.Json) : JsonSerializer.Deserialize<AppSettings>(text, SettingsJson);
+                object? parsed = name == "jobs.json" ? JsonSerializer.Deserialize<List<BackupJob>>(text, JobStore.Json) : JsonSerializer.Deserialize<AppSettings>(text, AppSettings.Json);
                 if (parsed == null) throw new InvalidDataException(name);
                 found[name] = text;
             }
