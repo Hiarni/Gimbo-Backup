@@ -227,11 +227,13 @@ public sealed class Notifier : IDisposable
         return b.GetXml();
     }
 
-    /// <summary>%LOCALAPPDATA%\GimboBackup\toast: Bilder der Benachrichtigungen.</summary>
+    /// <summary>%ProgramData%\GimboBackup\(SID)\toast: Bilder der Benachrichtigungen.</summary>
     public static string ImageFolder()
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GimboBackup", "toast");
-        Directory.CreateDirectory(dir);
+        // Erhöht geschrieben: nicht unter %LOCALAPPDATA% oder %APPDATA%, dort lenkte das Konto den Ordner per Verknüpfung (oder
+        // umbenanntem Elternordner) auf ein beliebiges Ziel um. Windows liest die Bilder mit den Rechten des Kontos, darum lesbar
+        var dir = Path.Combine(GimboBackup.Core.Jobs.JobStore.UserFolder, "toast");
+        GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(dir);
         return dir;
     }
 

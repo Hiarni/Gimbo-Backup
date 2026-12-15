@@ -90,4 +90,26 @@ public class ScheduleMathTests
         // noch nicht lange genug untätig
         Assert.False(ScheduleMath.IdleDue(s, At(7, 23, 5), TimeSpan.FromMinutes(5), At(7, 22, 10)));
     }
+
+    [Fact]
+    public void BatteryWaitEndsWhenTheSlotIsNoLongerDue()
+    {
+        BackupJob Job(bool catchUp, bool notOnBattery = true) => new()
+        {
+            Created = At(1, 8), LastRun = At(6, 20),
+            Schedule = new() { Kind = TriggerKind.Daily, Time = "20:00", CatchUp = catchUp, NotOnBattery = notOnBattery },
+        };
+        // Termin 7.12. 20:00 auf Akku ausgelassen: Gimbo wartet auf den Netzstrom
+        Assert.True(ScheduleMath.BatteryWaitPending([Job(false)], At(7, 20, 10)));
+        // ohne Nachholen verfällt er nach 30 Minuten, mit Nachholen wartet Gimbo weiter
+        Assert.False(ScheduleMath.BatteryWaitPending([Job(false)], At(7, 20, 45)));
+        Assert.True(ScheduleMath.BatteryWaitPending([Job(true)], At(7, 23)));
+        // nachgeholt, abgeschaltet oder ohne Akku-Sperre: nichts wartet
+        var done = Job(true);
+        done.LastRun = At(7, 21);
+        Assert.False(ScheduleMath.BatteryWaitPending([done], At(7, 23)));
+        var off = Job(true);
+        off.Enabled = false;
+        Assert.False(ScheduleMath.BatteryWaitPending([off, Job(true, notOnBattery: false)], At(7, 23)));
+    }
 }

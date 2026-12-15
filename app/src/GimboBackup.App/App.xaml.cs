@@ -89,6 +89,8 @@ public partial class App
             // auch die Aufgaben: sonst sicherte die Demo die echten mit, und eine Wiederherstellung wartete im echten Ordner
             JobStore.OverridePath = tmp + "-jobs.json";
             ReportWriter.FolderOverride = tmp + "-reports";
+            // ohne Adminrechte (Screenshots) ist der geschützte Ordner unter ProgramData nicht beschreibbar
+            Views.ReportWindow.DataFolder = tmp + "-webview2";
         }
 
         // Sprache vor dem Lesen der Befehlszeile festlegen, sonst kämen Fehler und Meldungen in der Sprache von Windows
@@ -137,8 +139,8 @@ public partial class App
                 return;
             }
             JobStore.MigrateMachineWide();
-            // vor AdminWriteUserRead: das setzt den Besitzer des alten Ordners, an dem die Übernahme die Befehle prüft
-            _commandsDropped = JobStore.MigrateFrom(AppSettings.Folder);
+            // vor AdminWriteUserRead: das sichert den alten Ordner ab, an dem die Übernahme prüft, ob die Liste von Gimbo stammt
+            JobStore.MigrateFrom(AppSettings.Folder);
             try { GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(AppSettings.Folder); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             SingleInstance.DropStaleCommands();
@@ -257,7 +259,11 @@ public partial class App
         }
         // Rücksicht: automatische Läufe pausieren, solange der PC benutzt wird, ein Vollbild läuft oder im Akkubetrieb
         _pauseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _pauseTimer.Tick += (_, _) => { if (_vm.HasActive) _vm.CheckAutoPause(OnBattery()); };
+        _pauseTimer.Tick += (_, _) =>
+        {
+            if (_vm.HasActive) _vm.CheckAutoPause(OnBattery());
+            ExitIfIdle();
+        };
         _pauseTimer.Start();
 
         _single?.OnRequests(() => Dispatcher.BeginInvoke(ShowMainWindow), () => Dispatcher.BeginInvoke(ShowMainWindow),
@@ -281,7 +287,6 @@ public partial class App
 
         if (!demo)
         {
-            AppUpdate.CleanupOld(ExePath);
             // installiert: nach einem Update aus dem Programm (tauscht nur die EXE) die Version unter „Apps“ nachziehen
             _ = Task.Run(() => AppInstall.RefreshVersion(ExePath, MainViewModel.AppVersion));
             ApplyStartOptions();
@@ -296,6 +301,8 @@ public partial class App
         if (restart)
             try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        // erst danach: bis dahin wartet das alte Programm und braucht die .old, um das Update zurückzunehmen
+        if (!demo) AppUpdate.CleanupOld(ExePath);
     }
 
     /// <summary>
@@ -305,8 +312,10 @@ public partial class App
     /// </summary>
     private static void UninstallCleanup()
     {
-        AskRunningToQuit();
+        bool quit = AskRunningToQuit();
         try { WindowsTasks.RemoveAllFor(ExePath); } catch { }
+        // läuft noch eine Wiederherstellung oder der Bau eines Sticks, brauchte sie Starteintrag, Arbeitsordner und Zwischendateien
+        if (!quit) return;
         // sonst bliebe ein Eintrag im Startmenü von Windows, dessen Abbild niemand mehr aktualisiert
         try { GimboBackup.Core.Rescue.RescueBootEntry.RemoveAsync(null, CancellationToken.None).GetAwaiter().GetResult(); } catch { }
         GimboBackup.Core.Rescue.RescueImageBuilder.TryDeleteDir(GimboBackup.Core.Rescue.RescueImageBuilder.DefaultWorkDir);
@@ -358,9 +367,6 @@ public partial class App
     /// <summary>Die Einstellungsdatei war unlesbar: einmal sagen, dass sie zurückgesetzt oder aus der Sicherung geholt wurde.</summary>
     private bool? _configImported;
 
-    /// <summary>Beim Übernehmen der Aufgaben vom alten Ort wurden Befehle davor/danach entfernt (nicht nachweislich von Gimbo geschrieben).</summary>
-    private string? _commandsDropped;
-
     private void WarnBrokenSettings()
     {
         if (_configImported == true)
@@ -371,10 +377,6 @@ public partial class App
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen wiederherstellen", "Restore settings"),
                 L.T("Die Sicherung ließ sich nicht einspielen. Die bisherigen Einstellungen bleiben.",
                     "The backup could not be applied. The previous settings are kept.")));
-        if (_commandsDropped is { } oldList)
-            ShowNotice(new Notice(NoticeKind.Warning, L.T("Befehle vor/nach Aufgaben entfernt", "Commands before/after tasks removed"),
-                L.T($"Die Aufgaben liegen jetzt in einem geschützten Ordner. Ihre Befehle vor/nach Aufgaben ließen sich dabei nicht als sicher erkennen und wurden entfernt. Bitte im Editor der Aufgabe neu eintragen. Die alte Liste liegt noch unter {oldList}.",
-                    $"Tasks are now kept in a protected folder. Their commands before/after tasks could not be verified as safe and were removed. Please enter them again in the task editor. The old list is kept at {oldList}.")));
         string? text = null;
         if (_settings.RestoredFromBackup)
             text = L.T("Die Einstellungen waren unlesbar und wurden aus der Sicherung geholt.", "The settings were unreadable and were restored from the backup.");
@@ -839,7 +841,18 @@ public partial class App
                 break;
         }
         // von der Aufgabenplanung gestartet, Fenster nie geöffnet: nach dem letzten Lauf beenden
-        if (_exitWhenIdle && !_windowShown && !_exiting) ExitApp();
+        ExitIfIdle();
+    }
+
+    /// <summary>
+    /// Nur zum Lauf gestartet (<see cref="_exitWhenIdle"/>): beenden, sobald nichts mehr läuft und kein wegen Akku verschobener
+    /// Termin mehr wartet. Auch vom 2-s-Takt: ohne Nachholen verfällt der Termin, und Gimbo bliebe sonst unsichtbar offen.
+    /// </summary>
+    private void ExitIfIdle()
+    {
+        if (_exitWhenIdle && !_windowShown && !_exiting && _vm is { AnyRunning: false }
+            && !ScheduleMath.BatteryWaitPending(_vm.Jobs.Select(j => j.Job), DateTime.Now))
+            ExitApp();
     }
 
     /// <summary>Wird der PC gerade benutzt oder zurückgeschrieben? Dann nicht ausschalten. Rückgabe: Grund für den Hinweis oder null.</summary>

@@ -55,26 +55,30 @@ public static class JobStore
     public static string? MigrationFailed { get; internal set; }
 
     /// <summary>
-    /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen. Den Ordner kann ein Konto ohne Adminrechte
-    /// umbenennen und mit eigener Liste neu anlegen: nur wenn Ordner und Datei den Administratoren gehören, bleiben Befehle
-    /// davor/danach und werden Aufgaben in eine schon vorhandene eigene Liste übernommen. Sonst nur, solange es noch keine
-    /// eigene gibt (einmalig, ohne Befehle). Rückgabe: Pfad der beiseitegelegten alten Liste, wenn Befehle entfernt wurden, sonst null.
+    /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen, samt Befehlen davor/danach. Den Ordner kann ein
+    /// Konto ohne Adminrechte umbenennen und mit eigener Liste neu anlegen, und die Aufgaben laufen erhöht (auch ohne Befehle:
+    /// etwa „Aktualisieren“ nach C:\Windows\System32). Darum nur, wenn Ordner und Datei den Administratoren gehören und kein
+    /// anderes Konto sie ändern darf (so von 1.1.12 und 1.1.13 abgesichert); eine andere Liste bleibt unberührt liegen.
     /// </summary>
-    public static string? MigrateFrom(string oldFolder)
+    public static void MigrateFrom(string oldFolder)
     {
         string old = Path.Combine(oldFolder, "jobs.json");
-        bool trusted = false;
         try
         {
-            if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return null;
-            trusted = Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old);
+            if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return;
+            const System.Security.AccessControl.AccessControlSections acl = System.Security.AccessControl.AccessControlSections.Owner
+                                                                            | System.Security.AccessControl.AccessControlSections.Access;
+            bool trusted = Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old)
+                           && !Rescue.SecureFolder.Writable(new DirectoryInfo(oldFolder).GetAccessControl(acl), Rescue.SecureFolder.Change)
+                           && !Rescue.SecureFolder.Writable(new FileInfo(old).GetAccessControl(acl), Rescue.SecureFolder.Change);
+            if (!trusted) return;
         }
         catch (Exception)
         {
-            // Besitzer nicht lesbar: wie eine fremde Liste behandeln
+            // Besitzer oder Rechte nicht lesbar: wie eine fremde Liste behandeln
+            return;
         }
-        // eine fremde Liste bei jedem Start einmischen hieße: ein Konto ohne Adminrechte legt Aufgaben an, die erhöht laufen
-        return Migrate(old, trusted, merge: trusted);
+        Migrate(old);
     }
 
     /// <summary>
@@ -82,13 +86,13 @@ public static class JobStore
     /// hat, übernimmt sie. Von einer erhöhten 1.1.14 geschrieben, darum samt Befehlen.
     /// </summary>
     // shortcut: starten zwei Konten im selben Augenblick zum ersten Mal nach dem Update, können beide sie übernehmen; erst bei Meldungen absichern
-    public static void MigrateMachineWide() => Migrate(Path.Combine(Folder, "jobs.json"), keepCommands: true, merge: false);
+    public static void MigrateMachineWide() => Migrate(Path.Combine(Folder, "jobs.json"), merge: false);
 
     /// <summary>
     /// Alte Liste übernehmen; gibt es schon eine eigene (und merge), werden nur Aufgaben mit unbekannter Kennung angehängt. Die alte
-    /// Datei wird nicht gelöscht, sondern als „.migriert“ beiseitegelegt (entfernte Befehle bleiben so nachlesbar).
+    /// Datei wird nicht gelöscht, sondern als „.migriert“ beiseitegelegt.
     /// </summary>
-    internal static string? Migrate(string oldFile, bool keepCommands, bool merge = true)
+    internal static void Migrate(string oldFile, bool merge = true)
     {
         lock (Lock)
         {
@@ -100,37 +104,27 @@ public static class JobStore
                 var list = SafeFile.Load(FilePath, Parse, out bool damaged);
                 own = list != null;
                 // eigene Liste unlesbar: nichts darüberschreiben (Load meldet sie als beschädigt)
-                if (damaged || (own && !merge)) return null;
+                if (damaged || (own && !merge)) return;
                 var old = SafeFile.Load(oldFile, Parse, out bool oldDamaged);
                 if (old == null)
                 {
                     if (oldDamaged && !own) MigrationFailed = oldFile;
-                    return null;
+                    return;
                 }
                 list ??= new();
                 list.RemoveAll(j => j is null);
                 var ids = list.Select(j => j.Id).ToHashSet();
-                var added = old.Where(j => j is not null && !ids.Contains(j.Id)).ToList();
-                bool dropped = false;
-                if (!keepCommands)
-                    foreach (var j in added.Where(j => !string.IsNullOrWhiteSpace(j.BeforeCommand) || !string.IsNullOrWhiteSpace(j.AfterCommand)))
-                    {
-                        j.BeforeCommand = j.AfterCommand = "";
-                        dropped = true;
-                    }
-                list.AddRange(added);
+                list.AddRange(old.Where(j => j is not null && !ids.Contains(j.Id)));
                 SafeFile.Write(FilePath, Serialize(list));
                 string moved = oldFile + ".migriert";
                 foreach (var (from, to) in new[] { (oldFile, moved), (SafeFile.BackupOf(oldFile), SafeFile.BackupOf(moved)) })
                     try { if (File.Exists(from)) File.Move(from, to, overwrite: true); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                return dropped ? moved : null;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // die neue Liste ließ sich nicht schreiben: die alte bleibt liegen (beim nächsten Start neuer Versuch)
                 if (!own) MigrationFailed = oldFile;
-                return null;
             }
         }
     }

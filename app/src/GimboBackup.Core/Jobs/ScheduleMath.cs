@@ -133,6 +133,14 @@ public static class ScheduleMath
         return s.CatchUp || now - last.Value <= TimeSpan.FromMinutes(30);
     }
 
+    /// <summary>
+    /// Wartet noch eine Aufgabe „nicht im Akkubetrieb“ auf ihren fälligen Termin (am Netzstrom holt die App ihn nach)? Ohne
+    /// Nachholen nur bis 30 Minuten nach dem Termin wie <see cref="IsDue"/>, danach startet sie erst zum nächsten.
+    /// </summary>
+    public static bool BatteryWaitPending(IEnumerable<BackupJob> jobs, DateTime now) =>
+        jobs.Any(j => j.Enabled && j.Schedule.NotOnBattery
+                      && IsDue(j.Schedule, now, j.LastRun > j.Created ? j.LastRun : j.Created, neverRan: j.LastRun <= j.Created));
+
     /// <summary>Für Leerlauf, Anmelden und Laufwerk-angeschlossen: genug Zeit seit dem letzten Lauf vergangen?</summary>
     public static bool MinGapPassed(JobSchedule s, DateTime now, DateTime lastRun) =>
         lastRun > now + ClockBack || now - lastRun >= TimeSpan.FromHours(Math.Max(0, s.MinHoursBetween));

@@ -80,35 +80,29 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
-    public void MigrationKeepsCommandsOnlyWhenTrusted()
+    public void MigrationKeepsCommandsAndSetsOldListAside()
     {
         string old = Path.Combine(_dir, "alt", "jobs.json");
         Directory.CreateDirectory(Path.GetDirectoryName(old)!);
         string a = Guid.NewGuid().ToString(), b = Guid.NewGuid().ToString();
-        string text = $$"""[{"Id":"{{a}}","Name":"A","BeforeCommand":"evil.exe","AfterCommand":"x"},{"Id":"{{b}}","Name":"B"}]""";
+        string text = $$"""[{"Id":"{{a}}","Name":"A","BeforeCommand":"net stop x","AfterCommand":"x"},{"Id":"{{b}}","Name":"B"}]""";
         File.WriteAllText(old, text);
         File.WriteAllText(old + ".bak", text);
 
-        // entfernte Befehle: die alte Liste bleibt als „.migriert“ samt Sicherung nachlesbar
-        Assert.Equal(old + ".migriert", JobStore.Migrate(old, keepCommands: false));
-        Assert.All(JobStore.Load(), j => Assert.Equal("", j.BeforeCommand + j.AfterCommand));
+        // die alte Liste bleibt als „.migriert“ samt Sicherung nachlesbar
+        JobStore.Migrate(old);
         Assert.Equal(["A", "B"], JobStore.Load().Select(j => j.Name));
+        Assert.Equal("net stop x", JobStore.Load()[0].BeforeCommand);
         Assert.False(File.Exists(old));
         Assert.False(File.Exists(old + ".bak"));
         Assert.Equal(text, File.ReadAllText(old + ".migriert"));
         Assert.True(File.Exists(old + ".migriert.bak"));
 
         // schon vorhandene Kennungen werden nie überschrieben
-        File.WriteAllText(old, text);
-        Assert.Null(JobStore.Migrate(old, keepCommands: true));
-        Assert.Equal("", JobStore.Load()[0].BeforeCommand);
+        File.WriteAllText(old, text.Replace("net stop x", "anders.cmd"));
+        JobStore.Migrate(old);
+        Assert.Equal("net stop x", JobStore.Load()[0].BeforeCommand);
         Assert.Equal(2, JobStore.Load().Count);
-
-        File.Delete(JobStore.FilePath);
-        File.Delete(JobStore.FilePath + ".bak");
-        File.WriteAllText(old, text);
-        Assert.Null(JobStore.Migrate(old, keepCommands: true));
-        Assert.Equal("evil.exe", JobStore.Load()[0].BeforeCommand);
     }
 
     [Fact]
@@ -121,7 +115,7 @@ public class ConfigBackupTests : IDisposable
         File.WriteAllText(old, $$"""[{"Id":"{{a}}","Name":"A alt"},{"Id":"{{b}}","Name":"B","AfterCommand":"fremd.cmd"}]""");
 
         // eingemischt wird nur eine vertrauenswürdige Liste (Administratoren als Besitzer), dann samt Befehlen
-        Assert.Null(JobStore.Migrate(old, keepCommands: true));
+        JobStore.Migrate(old);
         var jobs = JobStore.Load();
         Assert.Equal(["A", "B"], jobs.Select(j => j.Name));
         Assert.Equal("meins.cmd", jobs[0].BeforeCommand);
@@ -129,23 +123,22 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
-    public void UntrustedOldListAddsNothingToAnExistingList()
+    public void UntrustedOldListIsNeverTakenOver()
     {
-        // %APPDATA%\GimboBackup kann ein Konto ohne Adminrechte neu anlegen: seine Aufgaben liefen sonst bei jedem Start erhöht mit
+        // %APPDATA%\GimboBackup kann ein Konto ohne Adminrechte neu anlegen: seine Aufgaben liefen sonst erhöht, auch ohne
+        // Befehle (Aktualisieren nach C:\Windows\System32). Ein Testordner unter %TEMP% ist für das Konto immer beschreibbar
         string folder = Path.Combine(_dir, "alt"), old = Path.Combine(folder, "jobs.json");
         Directory.CreateDirectory(folder);
-        string a = Guid.NewGuid().ToString(), b = Guid.NewGuid().ToString();
-        File.WriteAllText(JobStore.FilePath, $$"""[{"Id":"{{a}}","Name":"A"}]""");
-        File.WriteAllText(old, $$"""[{"Id":"{{b}}","Name":"System32","Kind":"Sync"}]""");
+        string text = $$"""[{"Id":"{{Guid.NewGuid()}}","Name":"System32","Kind":"Sync"}]""";
+        File.WriteAllText(old, text);
 
-        Assert.Null(JobStore.Migrate(old, keepCommands: false, merge: false));
-        Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
-        Assert.True(File.Exists(old));
-
-        // über den echten Weg: ein Ordner, den dieser (Test-)Prozess angelegt hat, gehört nur erhöht den Administratoren
-        bool trusted = GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(folder) && GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(old);
+        // auch ohne eigene Liste (erster Start, zweites Konto) wird nichts übernommen, die Datei bleibt unberührt
         JobStore.MigrateFrom(folder);
-        Assert.Equal(trusted ? 2 : 1, JobStore.Load().Count);
+        Assert.False(File.Exists(JobStore.FilePath));
+        Assert.Empty(JobStore.Load());
+        Assert.Equal(text, File.ReadAllText(old));
+        Assert.False(File.Exists(old + ".migriert"));
+        Assert.Null(JobStore.MigrationFailed);
     }
 
     [Fact]
@@ -157,7 +150,7 @@ public class ConfigBackupTests : IDisposable
         File.WriteAllText(old, "{kaputt");
         try
         {
-            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+            JobStore.Migrate(old);
             Assert.Null(JobStore.MigrationFailed);
             Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
             Assert.False(JobStore.LoadDamaged);
@@ -182,7 +175,7 @@ public class ConfigBackupTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(old)!);
             File.WriteAllText(old, $$"""[{"Id":"{{Guid.NewGuid()}}","Name":"{{who}}"}]""");
             JobStore.OverridePath = Path.Combine(_dir, who, "jobs.json");
-            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+            JobStore.Migrate(old);
         }
         foreach (var who in new[] { "S-1-5-21-1", "S-1-5-21-2" })
         {
@@ -197,14 +190,14 @@ public class ConfigBackupTests : IDisposable
         string shared = Path.Combine(_dir, "jobs.json.1114");
         File.WriteAllText(shared, """[{"Name":"A","BeforeCommand":"net stop x"}]""");
 
-        Assert.Null(JobStore.Migrate(shared, keepCommands: true, merge: false));
+        JobStore.Migrate(shared, merge: false);
         Assert.Equal("net stop x", Assert.Single(JobStore.Load()).BeforeCommand);
         Assert.False(File.Exists(shared));
         Assert.True(File.Exists(shared + ".migriert"));
 
         // hat das Konto schon eine eigene Liste, bleibt eine (wieder aufgetauchte) gemeinsame liegen
         File.WriteAllText(shared, """[{"Name":"B"}]""");
-        Assert.Null(JobStore.Migrate(shared, keepCommands: true, merge: false));
+        JobStore.Migrate(shared, merge: false);
         Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
         Assert.True(File.Exists(shared));
     }
@@ -218,7 +211,7 @@ public class ConfigBackupTests : IDisposable
         {
             // nur noch die Sicherung da, und die ist unlesbar
             File.WriteAllText(old + ".bak", "{kaputt");
-            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+            JobStore.Migrate(old);
             Assert.Equal(old, JobStore.MigrationFailed);
             Assert.Empty(JobStore.Load());
             Assert.True(JobStore.LoadDamaged);
@@ -234,7 +227,7 @@ public class ConfigBackupTests : IDisposable
             string blocker = Path.Combine(_dir, "datei");
             File.WriteAllText(blocker, "");
             JobStore.OverridePath = Path.Combine(blocker, "jobs.json");
-            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+            JobStore.Migrate(old);
             Assert.Equal(old, JobStore.MigrationFailed);
             Assert.True(File.Exists(old + ".bak"));
             Assert.False(File.Exists(old + ".migriert.bak"));
