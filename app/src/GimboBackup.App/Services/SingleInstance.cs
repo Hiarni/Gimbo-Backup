@@ -5,7 +5,7 @@ namespace GimboBackup.App.Services;
 /// <summary>
 /// Nur ein Programm gleichzeitig. Ein zweiter Start meldet sich beim ersten: "anzeigen" (normaler Start), "Automatik"
 /// (Zeitplan, während das Programm schon im Infobereich läuft) oder ein Auftrag (Befehlszeile, Explorer), und beendet sich.
-/// Aufträge liegen als kleine Dateien in %ProgramData%\GimboBackup\(SID des Kontos)\requests (nur Administratoren: das laufende Programm führt
+/// Aufträge liegen als kleine Dateien in %ProgramData%\GimboBackup\requests\(Sitzung) (nur Administratoren: das laufende Programm führt
 /// sie mit vollen Rechten aus, und beide Starts laufen erhöht), das Signal sagt nur „sieh nach“.
 /// </summary>
 public sealed class SingleInstance : IDisposable
@@ -65,7 +65,10 @@ public sealed class SingleInstance : IDisposable
         return _owner;
     }
 
-    private static string RequestFolder => Path.Combine(GimboBackup.Core.Jobs.JobStore.UserFolder, "requests");
+    // je Sitzung wie die Sperre (Local\): ein zweites Admin-Konto, das in dieser Sitzung erhöht startet (Deinstallieren), muss
+    // das laufende Programm erreichen, sonst wartete es vergeblich und löschte Dateien unter ihm weg
+    private static readonly string RequestFolder =
+        Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder, "requests", System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     public void SignalFirst(bool auto = false)
     {
@@ -111,7 +114,8 @@ public sealed class SingleInstance : IDisposable
         try
         {
             using var me = System.Diagnostics.Process.GetCurrentProcess();
-            Directory.CreateDirectory(RequestFolder);
+            // nur Administratoren: Aufträge laufen hier mit vollen Rechten (auch die anderer Admin-Konten dieser Sitzung)
+            GimboBackup.Core.Rescue.SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), RequestFolder);
             File.WriteAllText(OwnerFile + ".tmp", $"{me.Id} {me.StartTime.ToUniversalTime().Ticks}");
             File.Move(OwnerFile + ".tmp", OwnerFile, overwrite: true);
         }

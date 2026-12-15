@@ -49,30 +49,32 @@ public static class JobStore
     public static string FilePath => OverridePath ?? Path.Combine(UserFolder, "jobs.json");
 
     /// <summary>
-    /// Eine alte Liste ließ sich nicht übernehmen (unlesbar, auch die .bak, oder die neue nicht schreibbar): sie bleibt liegen,
+    /// Eine alte Liste ließ sich nicht übernehmen (unlesbar, auch die .bak, oder die neue nicht schreibbar) und es gibt noch keine eigene: sie bleibt liegen,
     /// und die Liste gilt bis zum nächsten Speichern als beschädigt, damit die Einträge der Aufgabenplanung stehen bleiben.
     /// </summary>
     public static string? MigrationFailed { get; internal set; }
 
     /// <summary>
     /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen. Den Ordner kann ein Konto ohne Adminrechte
-    /// umbenennen und mit eigener Liste neu anlegen: Befehle davor/danach bleiben nur, wenn Ordner und Datei den Administratoren
-    /// gehören. Rückgabe: Pfad der beiseitegelegten alten Liste, wenn Befehle entfernt wurden, sonst null.
+    /// umbenennen und mit eigener Liste neu anlegen: nur wenn Ordner und Datei den Administratoren gehören, bleiben Befehle
+    /// davor/danach und werden Aufgaben in eine schon vorhandene eigene Liste übernommen. Sonst nur, solange es noch keine
+    /// eigene gibt (einmalig, ohne Befehle). Rückgabe: Pfad der beiseitegelegten alten Liste, wenn Befehle entfernt wurden, sonst null.
     /// </summary>
     public static string? MigrateFrom(string oldFolder)
     {
         string old = Path.Combine(oldFolder, "jobs.json");
+        bool trusted = false;
         try
         {
             if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return null;
-            return Migrate(old, Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old));
+            trusted = Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old);
         }
         catch (Exception)
         {
-            // Rechte oder Ordner nicht lesbar: die alte Liste bleibt, bis dahin gilt die eigene als beschädigt
-            MigrationFailed = old;
-            return null;
+            // Besitzer nicht lesbar: wie eine fremde Liste behandeln
         }
+        // eine fremde Liste bei jedem Start einmischen hieße: ein Konto ohne Adminrechte legt Aufgaben an, die erhöht laufen
+        return Migrate(old, trusted, merge: trusted);
     }
 
     /// <summary>
@@ -90,15 +92,19 @@ public static class JobStore
     {
         lock (Lock)
         {
+            // Als beschädigt gilt die eigene Liste nur, wenn es noch keine gibt: sonst bliebe sie es bei jedem Start, und die
+            // Aufgabenplanung würde nie mehr abgeglichen
+            bool own = false;
             try
             {
                 var list = SafeFile.Load(FilePath, Parse, out bool damaged);
+                own = list != null;
                 // eigene Liste unlesbar: nichts darüberschreiben (Load meldet sie als beschädigt)
-                if (damaged || (list != null && !merge)) return null;
+                if (damaged || (own && !merge)) return null;
                 var old = SafeFile.Load(oldFile, Parse, out bool oldDamaged);
                 if (old == null)
                 {
-                    if (oldDamaged) MigrationFailed = oldFile;
+                    if (oldDamaged && !own) MigrationFailed = oldFile;
                     return null;
                 }
                 list ??= new();
@@ -122,8 +128,8 @@ public static class JobStore
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // die neue Liste ließ sich nicht schreiben: die alte bleibt liegen
-                MigrationFailed = oldFile;
+                // die neue Liste ließ sich nicht schreiben: die alte bleibt liegen (beim nächsten Start neuer Versuch)
+                if (!own) MigrationFailed = oldFile;
                 return null;
             }
         }

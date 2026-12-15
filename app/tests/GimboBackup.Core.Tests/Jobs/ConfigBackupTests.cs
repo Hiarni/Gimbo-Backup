@@ -120,11 +120,52 @@ public class ConfigBackupTests : IDisposable
         File.WriteAllText(JobStore.FilePath, $$"""[{"Id":"{{a}}","Name":"A","BeforeCommand":"meins.cmd"}]""");
         File.WriteAllText(old, $$"""[{"Id":"{{a}}","Name":"A alt"},{"Id":"{{b}}","Name":"B","AfterCommand":"fremd.cmd"}]""");
 
-        Assert.Equal(old + ".migriert", JobStore.Migrate(old, keepCommands: false));
+        // eingemischt wird nur eine vertrauenswürdige Liste (Administratoren als Besitzer), dann samt Befehlen
+        Assert.Null(JobStore.Migrate(old, keepCommands: true));
         var jobs = JobStore.Load();
         Assert.Equal(["A", "B"], jobs.Select(j => j.Name));
         Assert.Equal("meins.cmd", jobs[0].BeforeCommand);
-        Assert.Equal("", jobs[1].AfterCommand);
+        Assert.Equal("fremd.cmd", jobs[1].AfterCommand);
+    }
+
+    [Fact]
+    public void UntrustedOldListAddsNothingToAnExistingList()
+    {
+        // %APPDATA%\GimboBackup kann ein Konto ohne Adminrechte neu anlegen: seine Aufgaben liefen sonst bei jedem Start erhöht mit
+        string folder = Path.Combine(_dir, "alt"), old = Path.Combine(folder, "jobs.json");
+        Directory.CreateDirectory(folder);
+        string a = Guid.NewGuid().ToString(), b = Guid.NewGuid().ToString();
+        File.WriteAllText(JobStore.FilePath, $$"""[{"Id":"{{a}}","Name":"A"}]""");
+        File.WriteAllText(old, $$"""[{"Id":"{{b}}","Name":"System32","Kind":"Sync"}]""");
+
+        Assert.Null(JobStore.Migrate(old, keepCommands: false, merge: false));
+        Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
+        Assert.True(File.Exists(old));
+
+        // über den echten Weg: ein Ordner, den dieser (Test-)Prozess angelegt hat, gehört nur erhöht den Administratoren
+        bool trusted = GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(folder) && GimboBackup.Core.Rescue.SecureFolder.OwnedByAdmins(old);
+        JobStore.MigrateFrom(folder);
+        Assert.Equal(trusted ? 2 : 1, JobStore.Load().Count);
+    }
+
+    [Fact]
+    public void DamagedOldListDoesNotMarkAnExistingListDamaged()
+    {
+        string old = Path.Combine(_dir, "alt", "jobs.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+        File.WriteAllText(JobStore.FilePath, """[{"Name":"A"}]""");
+        File.WriteAllText(old, "{kaputt");
+        try
+        {
+            Assert.Null(JobStore.Migrate(old, keepCommands: true));
+            Assert.Null(JobStore.MigrationFailed);
+            Assert.Equal("A", Assert.Single(JobStore.Load()).Name);
+            Assert.False(JobStore.LoadDamaged);
+        }
+        finally
+        {
+            JobStore.MigrationFailed = null;
+        }
     }
 
     [Fact]

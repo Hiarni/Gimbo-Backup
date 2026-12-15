@@ -149,11 +149,6 @@ public partial class App
             // Neustart: das alte Programm hat vor der Freigabe noch gespeichert, also frisch lesen
             LoadSettings(lang);
         }
-        // dem alten Programm gleich sagen, dass dieses hochkam (es wartet höchstens eine Minute, ein langsamer Rest des Starts zählt nicht)
-        if (restart)
-            try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-
         // Bindungen in WPF nutzen sonst en-US: „2,5“ würde als Eingabe abgelehnt
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
             new FrameworkPropertyMetadata(System.Windows.Markup.XmlLanguage.GetLanguage(L.Culture.IetfLanguageTag)));
@@ -296,16 +291,26 @@ public partial class App
             _ = engines.Catalog.UnmountAllAsync();
         }
         _ = UpdateLoopAsync();
+        // erst jetzt (Fenster und Infobereich stehen) dem alten Programm sagen, dass dieses hochkam: stürzt der Start vorher ab,
+        // läuft das alte weiter bzw. das Update wird zurückgenommen
+        if (restart)
+            try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>
     /// Vom Installer beim Deinstallieren gestartet: ein laufendes Gimbo bitten, Läufe abzubrechen und sich zu beenden, darauf
-    /// warten und die Einträge der Aufgabenplanung entfernen, die diese EXE starten. Einstellungen, Verlauf und Sicherungen bleiben.
+    /// warten und die Einträge der Aufgabenplanung entfernen, die diese EXE starten. Dazu den Starteintrag der Rettung samt Abbild,
+    /// den Arbeitsordner der Rettung und die Ablage für Zwischendateien. Aufgaben, Einstellungen, Verlauf und Sicherungen bleiben.
     /// </summary>
     private static void UninstallCleanup()
     {
         AskRunningToQuit();
         try { WindowsTasks.RemoveAllFor(ExePath); } catch { }
+        // sonst bliebe ein Eintrag im Startmenü von Windows, dessen Abbild niemand mehr aktualisiert
+        try { GimboBackup.Core.Rescue.RescueBootEntry.RemoveAsync(null, CancellationToken.None).GetAwaiter().GetResult(); } catch { }
+        GimboBackup.Core.Rescue.RescueImageBuilder.TryDeleteDir(GimboBackup.Core.Rescue.RescueImageBuilder.DefaultWorkDir);
+        GimboBackup.Core.Rescue.RescueImageBuilder.TryDeleteDir(Path.Combine(JobStore.Folder, "Temp"));
     }
 
     /// <summary>
@@ -539,8 +544,9 @@ public partial class App
             try { File.Delete(StartedFile); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             using var started = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
             // erst beenden, wenn das neue Programm hochkam: stürzte es beim Start ab (etwa ein kaputtes Update), liefe sonst keine Sicherung mehr
-            _single?.Release();
+            // vor der Freigabe: ab da liest das neue Programm Einstellungen und Aufgaben, ein spätes Speichern hier überschriebe sie
             AppSettings.SavingPaused = true;
+            _single?.Release();
             if (started != null && !await CameUpAsync(started))
             {
                 try { started.Kill(); started.WaitForExit(5000); } catch { }
@@ -582,10 +588,10 @@ public partial class App
     /// <summary>Das neue Programm schreibt nach einem Neustart seine Prozess-Id hierher, sobald es fertig gestartet ist.</summary>
     private static string StartedFile => Path.Combine(AppSettings.Folder, "restart-ok.txt");
 
-    /// <summary>Wartet bis zu einer Minute, bis das neu gestartete Programm hochkam; false, wenn es vorher endete oder schwieg.</summary>
+    /// <summary>Wartet bis zu drei Minuten, bis das neu gestartete Programm ganz hochkam; false, wenn es vorher endete oder schwieg.</summary>
     private static async Task<bool> CameUpAsync(Process p)
     {
-        for (int i = 0; i < 120; i++)
+        for (int i = 0; i < 360; i++)
         {
             await Task.Delay(500);
             try { if (File.ReadAllText(StartedFile).Trim() == p.Id.ToString(CultureInfo.InvariantCulture)) return true; }

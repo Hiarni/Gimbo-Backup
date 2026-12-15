@@ -46,6 +46,8 @@ VersionInfoDescription={#AppName} Setup
 VersionInfoCompany=Hiarni
 PrivilegesRequired=admin
 DefaultDirName={autopf}\{#AppName}
+; kein eigener Ordner: etwa C:\Gimbo Backup erbte die Rechte von C:\ (jedes Konto darf dort ändern), die EXE startet aber erhöht
+DisableDirPage=yes
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

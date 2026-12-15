@@ -51,7 +51,8 @@ public static class SecureFolder
 
     /// <summary>
     /// Legt den Ordner an (falls nötig) und setzt Besitzer und Zugriffsliste: nur Administratoren und SYSTEM, nichts geerbt.
-    /// Einträge darin, die einem anderen Konto gehören oder Verknüpfungen sind, werden gelöscht. Ist der Ordner selbst eine
+    /// Einträge darin, die einem anderen Konto (oder, war der Ordner noch nicht abgesichert, dem eigenen) gehören oder
+    /// Verknüpfungen sind, werden gelöscht. Ist der Ordner selbst eine
     /// Verknüpfung (Junction, symbolischer Link), wird abgelehnt: Rechte setzen und Löschen würden sonst dem Ziel folgen.
     /// </summary>
     public static void AdminOnly(string dir)
@@ -59,8 +60,21 @@ public static class SecureFolder
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
         var di = new DirectoryInfo(full);
         RejectLink(full);
+        // Dateien, die dem eigenen Konto gehören, hat nur dann sicher dieses erhöhte Programm geschrieben, wenn der Ordner schon
+        // vorher abgesichert war: in einen offenen Ordner legt sie jeder nicht erhöhte Prozess desselben Kontos (erhöht gehört Neues
+        // meist den Administratoren)
+        SecurityIdentifier? me = null;
+        try
+        {
+            if (di.Exists && IsAdminOnly(di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner)))
+                using (var id = WindowsIdentity.GetCurrent()) me = id.User;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Rechte nicht lesbar: nicht abgesichert
+        }
         // Hat ein fremdes Konto den Ordner angelegt, kann darin schon etwas untergeschoben sein: verwerfen und neu anlegen
-        if (di.Exists && !IsTrustedOwner(OwnerOf(di)))
+        if (di.Exists && !IsTrustedOwner(OwnerOf(di), me))
         {
             RescueImageBuilder.TryDeleteDir(full);
             di.Refresh();
@@ -77,7 +91,7 @@ public static class SecureFolder
         // Wettlauf: zwischen Prüfen und Anlegen kann ein anderes Konto den Ordner (oder eine Verknüpfung) angelegt haben
         RejectLink(full);
         var sec = di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
-        if (!IsTrustedOwner(sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier)) throw NotSecure(full);
+        if (!IsTrustedOwner(sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier, me)) throw NotSecure(full);
         // Schon abgesichert: nicht neu setzen (das würde die Rechte jedes Mal über den ganzen Inhalt neu verteilen)
         if (!IsAdminOnly(sec))
         {
@@ -86,7 +100,7 @@ public static class SecureFolder
             di.SetAccessControl(set);
             RejectLink(full);
         }
-        PurgeForeign(full);
+        PurgeForeign(full, me);
     }
 
     /// <summary>
@@ -124,11 +138,11 @@ public static class SecureFolder
     }
 
     /// <summary>Löscht Einträge, die einem fremden Konto gehören oder Verknüpfungen sind (darin abgelegt, bevor der Ordner abgesichert war).</summary>
-    private static void PurgeForeign(string dir)
+    private static void PurgeForeign(string dir, SecurityIdentifier? me)
     {
         foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos())
         {
-            if ((e.Attributes & FileAttributes.ReparsePoint) == 0 && IsTrustedOwner(OwnerOf(e))) continue;
+            if ((e.Attributes & FileAttributes.ReparsePoint) == 0 && IsTrustedOwner(OwnerOf(e), me)) continue;
             Remove(e);
             e.Refresh();
             if (e.Exists) throw NotSecure(e.FullName);
@@ -202,24 +216,11 @@ public static class SecureFolder
     }
 
     /// <summary>
-    /// Besitzer, den ein normales Konto nicht setzen kann: Administratoren, SYSTEM, TrustedInstaller (Dateien von DISM) oder dieses
-    /// (erhöht laufende) Konto selbst. null = unbekannt, gilt als fremd.
+    /// Besitzer, den ein normales Konto nicht setzen kann: Administratoren, SYSTEM, TrustedInstaller (Dateien von DISM), dazu
+    /// <paramref name="me"/> (das eigene Konto, nur in einem schon vorher abgesicherten Ordner). null = unbekannt, gilt als fremd.
     /// </summary>
-    internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? me = null)
-    {
-        if (owner == null) return false;
-        if (owner == Admins || owner == SystemSid || owner == TrustedInstaller) return true;
-        if (me != null) return owner == me;
-        try
-        {
-            using var id = WindowsIdentity.GetCurrent();
-            return owner == id.User;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? me) =>
+        owner != null && (owner == Admins || owner == SystemSid || owner == TrustedInstaller || owner == me);
 
     /// <summary>
     /// Gehört der Ordner bzw. die Datei Administratoren oder SYSTEM? Ein normales Konto kann diesen Besitzer nicht setzen. Fehlt

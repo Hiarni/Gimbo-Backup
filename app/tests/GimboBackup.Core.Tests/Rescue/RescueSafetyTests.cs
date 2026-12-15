@@ -147,10 +147,48 @@ public class RescueSafetyTests
         Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), me));
         Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), me));
         Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"), me)); // TrustedInstaller
-        Assert.True(SecureFolder.IsTrustedOwner(me, me));
+        Assert.True(SecureFolder.IsTrustedOwner(me, me)); // nur in einem schon abgesicherten Ordner übergeben
+        Assert.False(SecureFolder.IsTrustedOwner(me, null)); // sonst kann es ein nicht erhöhter Prozess angelegt haben
         Assert.False(SecureFolder.IsTrustedOwner(new SecurityIdentifier("S-1-5-21-1-2-3-1002"), me));
         Assert.False(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), me));
         Assert.False(SecureFolder.IsTrustedOwner(null, me));
+    }
+
+    [Fact]
+    public void OwnFilesOnlyStayInAFolderThatWasAlreadySecured()
+    {
+        using var id = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator)) return; // Besitzer und Rechte setzen geht nur erhöht
+        string dir = Path.Combine(Path.GetTempPath(), "gimbo-own-" + Guid.NewGuid().ToString("N"));
+        string file = Path.Combine(dir, "jobs.json");
+        try
+        {
+            // vorab von einem nicht erhöhten Prozess angelegt: Ordner und Datei gehören dem Konto, Rechte aus Temp geerbt
+            var d = Directory.CreateDirectory(dir);
+            var ds = d.GetAccessControl();
+            ds.SetOwner(id.User!);
+            d.SetAccessControl(ds);
+            File.WriteAllText(file, "[]");
+            var fs = new FileInfo(file).GetAccessControl();
+            fs.SetOwner(id.User!);
+            new FileInfo(file).SetAccessControl(fs);
+
+            SecureFolder.AdminOnly(dir);
+            Assert.False(File.Exists(file));
+            Assert.True(SecureFolder.IsAdminOnly(new DirectoryInfo(dir).GetAccessControl()));
+
+            // im abgesicherten Ordner hat sie nur dieses erhöhte Programm schreiben können: bleibt
+            File.WriteAllText(file, "[]");
+            fs = new FileInfo(file).GetAccessControl();
+            fs.SetOwner(id.User!);
+            new FileInfo(file).SetAccessControl(fs);
+            SecureFolder.AdminOnly(dir);
+            Assert.True(File.Exists(file));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     [Fact]

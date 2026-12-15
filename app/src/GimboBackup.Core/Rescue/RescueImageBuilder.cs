@@ -233,7 +233,7 @@ public sealed class RescueImageBuilder(string workDir)
         try { if (File.Exists(path)) { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); } } catch { }
     }
 
-    internal static void TryDeleteDir(string path)
+    public static void TryDeleteDir(string path)
     {
         try
         {
