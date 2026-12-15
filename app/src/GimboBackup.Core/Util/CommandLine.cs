@@ -36,8 +36,6 @@ public static class CommandLine
     private static readonly Dictionary<string, int> Internal = new(StringComparer.OrdinalIgnoreCase)
     {
         ["--demo"] = 0, ["--tray"] = 0, ["-ToastActivated"] = 0, ["--restart"] = 0, ["--restart-neu"] = 0, ["--screenshots"] = 1, ["--lang"] = 1,
-        // Hilfsskript von 1.0.3 nach einem Update über winget: still übergehen
-        ["--nach-winget-update"] = 1,
     };
 
     public static bool IsHelp(string a) => a is "-h" or "-?" or "/?" or "/h" || a.Equals("--help", StringComparison.OrdinalIgnoreCase) || a.Equals("--hilfe", StringComparison.OrdinalIgnoreCase);

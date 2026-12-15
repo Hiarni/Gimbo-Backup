@@ -103,7 +103,7 @@ jobs:
           Get-Item 'publish\Gimbo Backup.exe', 'Gimbo-Backup.zip' | Format-Table Name, Length
           "version=$want" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      # Installer (Hauptdownload, auch für winget): dieselben Dateien, installiert nach „Programme\Gimbo Backup“
+      # Installer (Hauptdownload): dieselben Dateien, installiert nach „Programme\Gimbo Backup“
       - name: Installer bauen (Inno Setup)
         timeout-minutes: 10
         shell: pwsh
@@ -119,7 +119,7 @@ jobs:
           if (-not (Test-Path $iscc)) { throw "ISCC.exe fehlt: $iscc" }
           & $iscc /Qp "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$PWD\publish" "/DOutputDir=$PWD" 'app\installer\GimboBackup.iss'
           if ($LASTEXITCODE -ne 0) { throw "ISCC scheiterte (Exit-Code $LASTEXITCODE)" }
-          # Die Setup-EXE muss die Version des Projekts melden (winget und „Apps“ zeigen sie an)
+          # Die Setup-EXE muss die Version des Projekts melden („Apps“ zeigt sie an)
           $num = $env:APP_VERSION.Split('-')[0]
           $got = (Get-Item 'Gimbo-Backup-Setup.exe').VersionInfo.ProductVersion
           if (-not $got.StartsWith($num)) { throw "Der Installer meldet Version $got, erwartet $num" }
@@ -240,13 +240,13 @@ jobs:
             $de
             ''
             Get-Fixes $defix
-            "**Installieren:** ``$setup`` herunterladen und ausführen, oder mit winget: ``winget install Hiarni.GimboBackup``. Die App aktualisiert sich danach selbst.", ''
+            "**Installieren:** ``$setup`` herunterladen und ausführen. Die App aktualisiert sich danach selbst.", ''
             "**Ohne Installation:** ``$zip`` vollständig in einen Ordner entpacken und ``Gimbo Backup.exe`` starten (fragt nach Administratorrechten).", ''
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> English', ''
             $en
             ''
             Get-Fixes $enfix
-            "**Install:** download and run ``$setup``, or with winget: ``winget install Hiarni.GimboBackup``. The app updates itself afterwards.", ''
+            "**Install:** download and run ``$setup``. The app updates itself afterwards.", ''
             "**Without installing:** unzip all of ``$zip`` into a folder and run ``Gimbo Backup.exe`` (asks for administrator rights).", ''
             '---', ''
             "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Anleitung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Guide]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"

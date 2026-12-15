@@ -6,7 +6,7 @@
 ; Installiert für alle Benutzer nach „Programme\Gimbo Backup“ (Gimbo braucht ohnehin Administratorrechte; dort kann kein
 ; normales Konto die EXE oder die DLLs daneben austauschen, die die Aufgabenplanung mit höchsten Rechten startet). Aufbau wie bei
 ; Gimbo Defragger: Das Update aus der App tauscht EXE und DLLs und zieht die Version unter „Apps“ nach (AppInstall.cs), beim Deinstallieren räumt
-; die App selbst auf (--deinstallieren). winget installiert denselben Installer.
+; die App selbst auf (--deinstallieren).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -28,7 +28,7 @@
 #endif
 
 [Setup]
-; AppId nie ändern (steht auch in AppInstall.cs und im winget-Manifest): daran erkennen Installer, App und winget die Installation
+; AppId nie ändern (steht auch in AppInstall.cs): daran erkennen Installer und App die Installation
 AppId={{580A5BD9-9243-4696-B1CD-395281A04487}
 AppName={#AppName}
 AppVersion={#AppVersion}
@@ -96,7 +96,7 @@ en.GimboOtherSession=Gimbo Backup is still running in another signed-in user ses
 [Run]
 ; Gimbo braucht Administratorrechte: mit den Rechten des Setups starten (als ursprünglicher Benutzer schlüge der Start fehl)
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runascurrentuser; Check: not GimboWasRunning
-; lief Gimbo vor dem Update (z. B. „winget upgrade“), danach wieder still im Infobereich starten
+; lief Gimbo vor dem Update (z. B. ein Update aus der App), danach wieder still im Infobereich starten
 Filename: "{app}\{#ExeName}"; Parameters: "--tray"; Flags: nowait runascurrentuser; Check: GimboWasRunning
 
 [UninstallRun]
@@ -107,7 +107,7 @@ Filename: "{app}\{#ExeName}"; Parameters: "--deinstallieren"; Flags: runhidden w
 [UninstallDelete]
 ; Reste eines Updates aus dem Programm heraus („.old“, „.new“, „.old.xxxxxx“) und DLLs, die ein solches Update oder die EXE
 ; selbst (NativeFiles.cs) neu anlegte; sie stehen nicht im Protokoll des Setups. Nur Gimbos eigene Namen: mit /DIR oder
-; „winget --location“ kann der Ordner fremde Dateien enthalten.
+; einem anderen Zielordner kann der Ordner fremde Dateien enthalten.
 Type: files; Name: "{app}\{#ExeName}.*"
 Type: files; Name: "{app}\wpfgfx_cor3.dll*"
 Type: files; Name: "{app}\PresentationNative_cor3.dll*"

@@ -3,13 +3,13 @@ using Microsoft.Win32;
 namespace GimboBackup.Core.Util;
 
 /// <summary>
-/// Installierte Fassung (Installer unter „Programme“, auch über winget): Eintrag unter „Apps“ aktuell halten und beim
+/// Installierte Fassung (Installer unter „Programme“): Eintrag unter „Apps“ aktuell halten und beim
 /// Deinstallieren aufräumen. Die tragbare Fassung (ZIP) hat keinen solchen Eintrag. Das Update tauscht in beiden Fällen
 /// die EXE aus (wie bei Gimbo Defragger); danach zieht <see cref="RefreshVersion"/> die Version unter „Apps“ nach.
 /// </summary>
 public static class AppInstall
 {
-    /// <summary>AppId im Installer (app\installer\GimboBackup.iss) und ProductCode in winget. Nie ändern.</summary>
+    /// <summary>AppId im Installer (app\installer\GimboBackup.iss). Nie ändern.</summary>
     public const string AppId = "{580A5BD9-9243-4696-B1CD-395281A04487}";
 
     /// <summary>Vom Installer beim Deinstallieren übergeben: laufendes Gimbo beenden und aufräumen.</summary>
@@ -19,7 +19,7 @@ public static class AppInstall
     public const string QuitArg = "--beenden-fuer-deinstallation";
 
     /// <summary>
-    /// Vom Installer vor einem Update (auch über winget) an die installierte EXE übergeben: laufendes Gimbo wie beim
+    /// Vom Installer vor einem Update an die installierte EXE übergeben: laufendes Gimbo wie beim
     /// Deinstallieren beenden. Exitcode 0, wenn danach keins mehr läuft; sonst bricht der Installer ab.
     /// </summary>
     public const string UpdateQuitArg = "--fuer-update-beenden";
@@ -47,8 +47,8 @@ public static class AppInstall
     }
 
     /// <summary>
-    /// Nach einem Update aus dem Programm heraus (tauscht nur die EXE) die Version unter „Apps“ nachziehen, damit Windows und
-    /// winget den richtigen Stand sehen. Gimbo läuft mit Administratorrechten und darf den Eintrag schreiben.
+    /// Nach einem Update aus dem Programm heraus die Version unter „Apps“ nachziehen, damit Windows den richtigen Stand sieht.
+    /// Gimbo läuft mit Administratorrechten und darf den Eintrag schreiben.
     /// </summary>
     public static void RefreshVersion(string exePath, string version)
     {
