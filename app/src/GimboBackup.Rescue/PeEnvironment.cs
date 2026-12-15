@@ -14,10 +14,12 @@ internal static partial class PeEnvironment
     private static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);
 
     /// <summary>Beim Start in WinRE: Geräte und Netzwerk einrichten, Höchstleistung einschalten (Zurückschreiben geht schneller).</summary>
-    public static void Prepare()
+    public static void Prepare(string? keyboardLayout)
     {
         if (!IsPe) return;
         Run(Sys("wpeinit.exe"), "", 120_000);
+        // Belegung des PCs für Kennwort- und Pfadeingaben; scheitert es, bleibt die von WinRE
+        if (RescueConfig.KeyboardArgument(keyboardLayout) is { } kb) Run(Sys("wpeutil.exe"), "SetKeyboardLayout " + kb, 15_000);
         Run(Sys("powercfg.exe"), "/s 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", 15_000);
     }
 

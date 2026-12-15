@@ -7,7 +7,8 @@ namespace GimboBackup.Rescue;
 /// <summary>
 /// Schlichte Vollbild-Oberfläche in der Konsole: Kopfzeile, Auswahllisten mit Pfeiltasten, Eingaben, Fortschrittsbalken.
 /// Nur die 16 Konsolenfarben und Zeichen, die jede Konsolenschrift kennt, damit es in der Rettungsumgebung genauso aussieht.
-/// Bedienung über Pfeiltasten, Enter, Esc und Ziffern: das funktioniert mit jeder Tastaturbelegung.
+/// Menüs gehen über Pfeiltasten, Enter, Esc und Ziffern, die liegen auf jeder Tastaturbelegung gleich. Texteingaben (Kennwort,
+/// Ordner, Benutzer) hängen dagegen an der Belegung: darum stellt die Rettung beim Start die des PCs ein (<see cref="PeEnvironment.Prepare"/>).
 /// </summary>
 internal static partial class Tui
 {
@@ -112,6 +113,7 @@ internal static partial class Tui
         if (items.Count == 0) return -1;
         selected = Math.Clamp(selected, 0, items.Count - 1);
         if (!items[selected].Enabled) selected = Next(items, selected, 1);
+        DropPendingKeys();
         while (true)
         {
             draw();
@@ -194,6 +196,7 @@ internal static partial class Tui
     /// <summary>Textzeile eingeben (Esc = null). secret: Zeichen als ● anzeigen.</summary>
     public static string? Prompt(string label, bool secret = false, string initial = "")
     {
+        DropPendingKeys();
         Write("  " + label + " ", ConsoleColor.White);
         var sb = new StringBuilder(initial);
         if (!secret) Console.Write(initial);
@@ -232,7 +235,18 @@ internal static partial class Tui
     {
         Console.WriteLine();
         Muted(text ?? L.T("Weiter mit Enter", "Press Enter to continue"));
+        DropPendingKeys();
         while (ReadKey().Key is not (ConsoleKey.Enter or ConsoleKey.Escape)) { }
+    }
+
+    /// <summary>
+    /// Tasten verwerfen, die gedrückt wurden, bevor die Frage zu sehen war (etwa während eines stundenlangen Zurückschreibens):
+    /// sonst wählte ein liegengebliebenes Enter sofort den vorgewählten Eintrag („Neu starten“), ohne dass jemand die Warnungen sieht.
+    /// </summary>
+    private static void DropPendingKeys()
+    {
+        try { while (Console.KeyAvailable) Console.ReadKey(intercept: true); }
+        catch (InvalidOperationException) { } // umgeleitete Eingabe
     }
 
     /// <summary>Fortschrittsbalken in der aktuellen Zeile (überschreibt sich selbst).</summary>

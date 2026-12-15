@@ -60,13 +60,32 @@ public static partial class SystemTools
         }
         catch (OperationCanceledException)
         {
+            // Auf das Ende warten: ein gleich folgendes „dism /Discard“ scheitert, solange DISM noch am Beenden ist
             try { p.Kill(true); } catch { }
+            try { p.WaitForExit(10_000); } catch { }
             if (ct.IsCancellationRequested) throw;
             return new ToolResult(-1, L.T($"{System.IO.Path.GetFileName(exe)} hat nicht rechtzeitig geantwortet.", $"{System.IO.Path.GetFileName(exe)} did not respond in time."));
         }
-        string output = await outTask.ConfigureAwait(false) + await errTask.ConfigureAwait(false);
+        // Ein noch laufender Kindprozess (DismHost) kann die Ausgabe offen halten: höchstens 10 s auf ihr Ende warten
+        try { await Task.WhenAll(outTask, errTask).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(false); }
+        catch (TimeoutException) { }
+        string output = Done(outTask) + Done(errTask);
         return new ToolResult(p.ExitCode, output);
     }
+
+    private static string Done(Task<string> read) => read.IsCompletedSuccessfully ? read.Result : "";
+
+    /// <summary>Aktive Tastaturbelegung (KLID wie „00000407“), leer wenn unbekannt.</summary>
+    public static unsafe string KeyboardLayout()
+    {
+        char* name = stackalloc char[9]; // KL_NAMELENGTH
+        try { return GetKeyboardLayoutNameW(name) ? new string(name) : ""; }
+        catch { return ""; }
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool GetKeyboardLayoutNameW(char* name);
 
     /// <summary>Wie <see cref="RunAsync"/>, wirft aber mit einer verständlichen Meldung, wenn das Werkzeug scheitert.</summary>
     public static async Task<string> RunCheckedAsync(string exe, IEnumerable<string> args, TimeSpan timeout, IRunLog? log, CancellationToken ct = default, string? stdin = null)

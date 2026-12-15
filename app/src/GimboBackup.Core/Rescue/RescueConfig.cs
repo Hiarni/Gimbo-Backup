@@ -24,6 +24,12 @@ public sealed class RescueConfig
     /// <summary>Zeitzone des PCs (die Rettungsumgebung kennt sie nicht und zeigt Zeiten sonst verschoben).</summary>
     public string TimeZone { get; set; } = "";
 
+    /// <summary>
+    /// Tastaturbelegung des PCs (KLID wie „00000407“). Die Rettung ersetzt das Wiederherstellungsmenü samt dessen Belegungs-Auswahl,
+    /// Kennwörter und Pfade würden sonst mit der Belegung von WinRE getippt. Leer (ältere Rettungen) = nichts ändern.
+    /// </summary>
+    public string KeyboardLayout { get; set; } = "";
+
     public List<RescueStoreHint> Stores { get; set; } = new();
 
     public byte[] ToJson() => JsonSerializer.SerializeToUtf8Bytes(this, RescueJson.Default.RescueConfig);
@@ -33,6 +39,10 @@ public sealed class RescueConfig
         try { return JsonSerializer.Deserialize(data, RescueJson.Default.RescueConfig); }
         catch (JsonException) { return null; }
     }
+
+    /// <summary>Argument für „wpeutil SetKeyboardLayout“ (Sprache:KLID, „0407:00000407“); null, wenn die Kennung fehlt oder ungültig ist.</summary>
+    public static string? KeyboardArgument(string? klid) =>
+        klid is { Length: 8 } && klid.All(char.IsAsciiHexDigit) ? klid[4..] + ":" + klid : null;
 }
 
 /// <summary>Ein bekannter Sicherungsspeicher (Abbild-Aufgabe).</summary>

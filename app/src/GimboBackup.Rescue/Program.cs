@@ -195,8 +195,16 @@ internal static class Program
     {
         if (a.Value("--password-file") is { } f) return File.ReadAllText(f).TrimEnd('\r', '\n');
         if (!StoreFinder.IsEncrypted(store)) return null;
-        Console.Write(L.T("Kennwort: ", "Password: "));
-        return Console.ReadLine();
+        if (Console.IsInputRedirected)
+        {
+            // Skript reicht das Kennwort durch: Zeile lesen (Tui.ReadKey wertete sie nur als Enter)
+            Console.Write(L.T("Kennwort: ", "Password: "));
+            return Console.ReadLine();
+        }
+        // verdeckt wie in der Oberfläche
+        string? pw = Tui.Prompt(L.T("Kennwort:", "Password:"), secret: true);
+        try { Console.CursorVisible = true; } catch { } // Prompt blendet den Cursor aus, die Konsole gehört danach wieder cmd
+        return pw;
     }
 
     /// <summary>Zahl aus einem Argument; fehlt sie (wenn nötig) oder ist sie keine Zahl, ist es ein Aufruffehler (Exit 3).</summary>

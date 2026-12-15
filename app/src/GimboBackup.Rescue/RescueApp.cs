@@ -23,7 +23,7 @@ internal sealed class RescueApp(RescueConfig? config)
         try { Console.TreatControlCAsInput = true; } catch { } // Strg+C soll nie mitten im Schreiben alles beenden
         Tui.Header();
         Tui.Line(L.T("Die Rettungsumgebung wird vorbereitet …", "Preparing the rescue environment …"));
-        PeEnvironment.Prepare();
+        PeEnvironment.Prepare(config?.KeyboardLayout);
 
         while (true)
         {
@@ -201,6 +201,7 @@ internal sealed class RescueApp(RescueConfig? config)
             catch (WrongPasswordException)
             {
                 Tui.Error(L.T("Das Kennwort passt nicht.", "The password does not match."));
+                Tui.Muted(L.T("Tipp: Tastaturbelegung prüfen (z/y, Umlaute, Sonderzeichen wie @ und -).", "Tip: check the keyboard layout (z/y, umlauts, symbols like @ and -)."));
                 Tui.Pause();
             }
             catch (Exception ex) when (ex is RepoException or IOException or UnauthorizedAccessException)

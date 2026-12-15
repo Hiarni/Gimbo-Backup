@@ -204,6 +204,21 @@ public static class SecureFolder
                                                  && (r.IdentityReference as SecurityIdentifier == Admins || r.IdentityReference as SecurityIdentifier == SystemSid));
     }
 
+    /// <summary>Ist der Ordner (keine Verknüpfung) mit <see cref="AdminOnly"/> abgesichert, kann also nur ein Administrator darin schreiben?</summary>
+    public static bool IsAdminOnly(string dir)
+    {
+        try
+        {
+            var di = new DirectoryInfo(dir);
+            return di.Exists && (di.Attributes & FileAttributes.ReparsePoint) == 0
+                && IsAdminOnly(di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Zugriffsliste ohne Vererbung von oben: Administratoren und SYSTEM Vollzugriff, gilt auch für alles darin.</summary>
     internal static DirectorySecurity Build()
     {

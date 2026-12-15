@@ -16,11 +16,13 @@ public class RescueTests
             Language = "en",
             Machine = "PC",
             TimeZone = "W. Europe Standard Time",
+            KeyboardLayout = "00000807",
             Stores = { new RescueStoreHint { JobName = "Windows-System", Path = @"E:\Gimbo Backup\Windows-System", VolumeSerial = 0xABCD1234, RelativePath = @"Gimbo Backup\Windows-System", Encrypted = true } },
         };
         var back = RescueConfig.FromJson(c.ToJson())!;
         Assert.Equal("en", back.Language);
         Assert.Equal("W. Europe Standard Time", back.TimeZone);
+        Assert.Equal("00000807", back.KeyboardLayout);
         Assert.Single(back.Stores);
         Assert.Equal(0xABCD1234u, back.Stores[0].VolumeSerial);
         Assert.True(back.Stores[0].Encrypted);
@@ -236,12 +238,47 @@ public class RescueTests
             Assert.Null(RescueBootEntry.RestoreArgs("-1"));
             Assert.Null(RescueBootEntry.RestoreArgs("99999999999"));
             Assert.Null(RescueBootEntry.RestoreArgs("30 /f"));
+
+            // So legt Gimbo den Ordner an: darin gilt die Datei, auch wenn sie dem Konto gehört (UAC aus, eingebautes Administrator-Konto)
+            using var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+            if (!new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) return; // nur erhöht
+            SecureFolder.AdminOnly(dir);
+            var menu = new FileInfo(Path.Combine(dir, "bootmenu.txt"));
+            File.WriteAllText(menu.FullName, "45");
+            var fs = menu.GetAccessControl();
+            fs.SetOwner(id.User!);
+            menu.SetAccessControl(fs);
+            Assert.Equal(["/timeout", "45"], RescueBootEntry.RememberedTimeout(dir)!);
         }
         finally
         {
             Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void KeyboardLayoutBecomesWpeutilArgument()
+    {
+        Assert.Equal("0407:00000407", RescueConfig.KeyboardArgument("00000407"));
+        Assert.Equal("0807:00000807", RescueConfig.KeyboardArgument("00000807"));
+        Assert.Equal("0407:00010407", RescueConfig.KeyboardArgument("00010407"));
+        Assert.Null(RescueConfig.KeyboardArgument(""));
+        Assert.Null(RescueConfig.KeyboardArgument(null));
+        Assert.Null(RescueConfig.KeyboardArgument("0407"));
+        Assert.Null(RescueConfig.KeyboardArgument("0407 & x"));
+        Assert.Null(RescueConfig.KeyboardArgument("0000040g"));
+        // ältere rescue.json ohne Belegung: nichts ändern
+        Assert.Equal("", RescueConfig.FromJson("""{"Format":1,"Language":"de"}"""u8.ToArray())!.KeyboardLayout);
+    }
+
+    [Theory]
+    [InlineData(true, "R", "L", "R")] // eingeschaltet: Ort aus ReAgent.xml, nicht die liegengebliebene Kopie in System32
+    [InlineData(true, null, "L", "L")]
+    [InlineData(false, "R", "L", "L")]
+    [InlineData(false, "R", null, "R")]
+    [InlineData(true, null, null, null)]
+    public void WinReFromReAgentWhenEnabled(bool enabled, string? fromReAgent, string? local, string? expected) =>
+        Assert.Equal(expected, WinRe.Prefer(enabled, fromReAgent, local));
 
     [Fact]
     public void ProgressPartsNeverJumpBack()

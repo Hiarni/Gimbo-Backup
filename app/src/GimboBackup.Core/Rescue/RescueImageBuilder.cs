@@ -60,7 +60,8 @@ public sealed class RescueImageBuilder(string workDir)
             return old;
         }
 
-        long need = src.Length * 2 + (400L << 20);
+        // Kopie plus eingehängtes, ausgepacktes Abbild (deutlich größer als die WIM-Datei) plus Puffer für DISM
+        long need = src.Length * 4 + (1L << 30);
         string root = Path.GetPathRoot(WorkDir)!;
         if (Native.GetDiskFreeSpaceEx(root, out ulong free, out _, out _) && (long)free < need)
             throw new IOException(L.T($"Zu wenig Platz auf {root.TrimEnd('\\')}: für die Rettung werden etwa {Fmt.Bytes(need)} vorübergehend gebraucht.",

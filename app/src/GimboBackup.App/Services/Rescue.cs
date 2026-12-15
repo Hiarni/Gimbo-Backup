@@ -276,7 +276,7 @@ public sealed class RealRescue : IRescueBuilder
         return path;
     }
 
-    /// <summary>Sprache, Zeitzone und die Speicher aller Abbild-Aufgaben (über die Seriennummer ihres Laufwerks wiederzufinden).</summary>
+    /// <summary>Sprache, Zeitzone, Tastaturbelegung und die Speicher aller Abbild-Aufgaben (über die Seriennummer ihres Laufwerks wiederzufinden).</summary>
     private static RescueConfig BuildConfig()
     {
         var cfg = new RescueConfig
@@ -286,6 +286,7 @@ public sealed class RealRescue : IRescueBuilder
             Language = L.German ? "de" : "en",
             Machine = Environment.MachineName,
             TimeZone = TimeZoneInfo.Local.Id,
+            KeyboardLayout = SystemTools.KeyboardLayout(),
         };
         IEnumerable<BackupJob> jobs;
         try { jobs = JobStore.Load(); }

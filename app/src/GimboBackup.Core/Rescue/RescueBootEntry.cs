@@ -224,12 +224,14 @@ public static partial class RescueBootEntry
 
     /// <summary>
     /// bcdedit-Argumente, die die gemerkte Wartezeit aus <paramref name="folder"/> zurückstellen; null = nichts tun. Gelesen wird nur aus
-    /// Ordner und Datei, die Administratoren oder SYSTEM gehören (keine Verknüpfung): auf D: o. Ä. kann jedes Konto einen Ordner anlegen.
+    /// einem Ordner, in den allein Administratoren schreiben dürfen, oder aus Ordner und Datei, die Administratoren oder SYSTEM gehören
+    /// (keine Verknüpfung): auf D: o. Ä. kann jedes Konto einen Ordner anlegen.
     /// </summary>
     internal static string[]? RememberedTimeout(string folder)
     {
         string menu = Path.Combine(folder, MenuFile);
-        if (!SecureFolder.OwnedByAdmins(folder) || !SecureFolder.OwnedByAdmins(menu)) return null;
+        // Ohne UAC oder als eingebautes Administrator-Konto gehört die von Gimbo geschriebene Datei dem Konto selbst, nicht den Administratoren
+        if (!SecureFolder.IsAdminOnly(folder) && (!SecureFolder.OwnedByAdmins(folder) || !SecureFolder.OwnedByAdmins(menu))) return null;
         try { return RestoreArgs(File.ReadAllText(menu)); }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
