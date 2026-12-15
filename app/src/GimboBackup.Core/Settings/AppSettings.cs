@@ -199,9 +199,41 @@ public sealed class AppSettings
     /// </summary>
     public static volatile bool SavingPaused;
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GimboBackup");
+    /// <summary>
+    /// Einstellungen, Verlauf, Protokolle, Stände und Arbeitsordner: im geschützten Ordner des Kontos unter ProgramData (beim Start
+    /// abgesichert). %APPDATA% kann ein Programm ohne Adminrechte umbenennen und mit Verknüpfungen neu anlegen.
+    /// </summary>
+    public static string Folder => Jobs.JobStore.UserFolder;
+
+    /// <summary>Ort bis 1.1.16; nur noch zum einmaligen Übernehmen.</summary>
+    public static string LegacyFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GimboBackup");
 
     public static string FilePath => Path.Combine(Folder, "settings.json");
+
+    /// <summary>
+    /// Einmalig, solange es hier noch keine Einstellungen gibt: Einstellungen und Verlauf (samt .bak) aus <paramref name="oldFolder"/>
+    /// kopieren, nie einer Verknüpfung folgend. Protokolle, Zwei-Wege-Stände und Arbeitsordner bleiben dort: ohne Stand vereinigt
+    /// der erste Zwei-Wege-Lauf nur und löscht nichts. Der Inhalt wird beim Laden wie jede Datei geprüft.
+    /// </summary>
+    public static void MigrateFrom(string oldFolder, string newFolder)
+    {
+        try
+        {
+            if (File.Exists(Path.Combine(newFolder, "settings.json")) || !Directory.Exists(oldFolder)
+                || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return;
+            // settings.json zuletzt: scheitert vorher etwas, versucht es der nächste Start noch einmal
+            foreach (var name in new[] { "history.json", "history.json.bak", "settings.json.bak", "settings.json" })
+            {
+                string from = Path.Combine(oldFolder, name), to = Path.Combine(newFolder, name);
+                if (File.Exists(from) && !File.Exists(to) && (File.GetAttributes(from) & FileAttributes.ReparsePoint) == 0) File.Copy(from, to);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // dann mit Standardwerten weiter; die alten Dateien bleiben liegen
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+    }
 
     /// <summary>Für Tests und Screenshots: anderer Speicherort.</summary>
     public static string? OverridePath { get; set; }

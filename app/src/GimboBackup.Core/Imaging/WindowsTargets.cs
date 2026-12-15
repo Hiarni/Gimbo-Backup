@@ -457,7 +457,8 @@ public static class WindowsRestore
         }
         try { Add(Path.GetDirectoryName(Environment.ProcessPath)); } catch { }
         try { Add(AppContext.BaseDirectory); } catch { }
-        try { Add(Settings.AppSettings.Folder); } catch { }
+        // Aufgaben, Einstellungen, Arbeitsordner und Aufträge aller Konten
+        try { Add(Jobs.JobStore.Folder); } catch { }
         return list;
     }
 

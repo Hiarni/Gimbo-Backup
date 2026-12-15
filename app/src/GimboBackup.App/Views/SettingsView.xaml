@@ -238,11 +238,8 @@
                                     <ComboBoxItem Content="{l:T 'Unbegrenzt', 'Unlimited'}" />
                                 </ComboBox>
                             </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Protokolle aller Läufe, Aufgaben und Einstellungen.', 'Logs of all runs, tasks and settings.'}" Header="{l:T 'Ordner', 'Folders'}" Help="{l:T 'Jeder Lauf schreibt ein Protokoll mit allen Einzelheiten. Aufgaben und Einstellungen liegen im Datenordner.', 'Every run writes a log with all details. Tasks and settings are in the data folder.'}" Icon="FolderOpen24">
-                                <StackPanel Orientation="Horizontal">
-                                    <ui:Button Margin="0,0,8,0" Command="{Binding OpenLogsCommand}" Content="{l:T 'Protokolle', 'Logs'}" />
-                                    <ui:Button Command="{Binding OpenDataFolderCommand}" Content="{l:T 'Datenordner', 'Data folder'}" />
-                                </StackPanel>
+                            <c:SettingCard Description="{l:T 'Protokolle aller Läufe.', 'Logs of all runs.'}" Header="{l:T 'Ordner', 'Folders'}" Help="{l:T 'Jeder Lauf schreibt ein Protokoll mit allen Einzelheiten. Aufgaben und Einstellungen liegen in einem Ordner, den nur Administratoren öffnen können; mitnehmen lassen sie sich über „Einstellungen sichern“.', 'Every run writes a log with all details. Tasks and settings are kept in a folder only administrators can open; to take them along, use “Back up settings”.'}" Icon="FolderOpen24">
+                                <ui:Button Command="{Binding OpenLogsCommand}" Content="{l:T 'Protokolle', 'Logs'}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Alle Einstellungen und Aufgaben in einer Datei, etwa für einen neuen PC.', 'All settings and tasks in one file, e.g. for a new PC.'}" Header="{l:T 'Einstellungen sichern', 'Back up settings'}" Icon="ArchiveArrowBack24">
                                 <StackPanel Orientation="Horizontal">

@@ -48,7 +48,7 @@ public static class SyncScanner
 
         if (!SyncNative.TryStat(SyncPaths.Long(root), out var rootData, out int err))
         {
-            tree.RootState = err is SyncNative.ERROR_ACCESS_DENIED ? ScanRootState.Unreadable : ScanRootState.Missing;
+            tree.RootState = err is SyncNative.ERROR_ACCESS_DENIED or Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT ? ScanRootState.Unreadable : ScanRootState.Missing;
             tree.RootError = err;
             return tree;
         }

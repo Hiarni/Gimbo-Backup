@@ -112,6 +112,35 @@ public class ReportJournalTests : IDisposable
     }
 
     [Fact]
+    public void Prune_DeletesNothingOutsideWhenTheFolderIsSwappedForALink()
+    {
+        string Own(string dir, DateTime time)
+        {
+            Directory.CreateDirectory(dir);
+            string p = Path.Combine(dir, "alt.html");
+            File.WriteAllText(p, "<html><head>" + ReportFiles.MetaTags(ReportKind.Sync, "alt", "success", "") + "</head></html>");
+            File.SetLastWriteTime(p, time);
+            return p;
+        }
+        var old = new DateTime(2020, 1, 1);
+        string folder = Path.Combine(_dir, "berichte"), elsewhere = Path.Combine(_dir, "anderswo");
+        Own(folder, old);
+        string outside = Own(elsewhere, old);
+
+        // wie in Prune: wirklichen Ort merken und Liste lesen, dann tauscht ein anderes Programm den Ordner gegen eine Junction
+        string real = Util.RedirectionGuard.FinalDirectory(folder)!;
+        var listed = ReportFiles.List(folder);
+        Directory.Move(folder, folder + "-weg");
+        if (!Tests.Rescue.RescueSafetyTests.MakeJunction(folder, elsewhere)) return; // ohne mklink nicht prüfbar
+        foreach (var r in listed) Assert.False(ReportFiles.DeleteInside(real, r.Path));
+        Assert.True(File.Exists(outside));
+
+        // im echten Ordner wird gelöscht
+        Assert.True(ReportFiles.DeleteInside(Util.RedirectionGuard.FinalDirectory(elsewhere)!, outside));
+        Assert.False(File.Exists(outside));
+    }
+
+    [Fact]
     public void List_MissingFolder_IsEmpty() =>
         Assert.Empty(ReportFiles.List(Path.Combine(_dir, "gibt-es-nicht")));
 

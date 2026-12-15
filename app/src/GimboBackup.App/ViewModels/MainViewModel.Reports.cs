@@ -177,13 +177,11 @@ public sealed partial class MainViewModel
 
     private List<ReportRow> _allReports = new();
 
-    private bool _oldReportsMoved;
-
     private bool _reportsLoading, _reportsAgain;
 
     /// <summary>
     /// Berichtsordner im Hintergrund lesen (Netzlaufwerk, viele Dateien), dann die Liste hier auf dem UI-Thread füllen. Ein Aufruf
-    /// während des Lesens (anderer Ordner, Filter, erstes Umziehen alter Berichte) liest danach noch einmal, nie gleichzeitig.
+    /// während des Lesens (anderer Ordner, Filter) liest danach noch einmal, nie gleichzeitig.
     /// </summary>
     public async void LoadReports()
     {
@@ -198,16 +196,9 @@ public sealed partial class MainViewModel
             do
             {
                 _reportsAgain = false;
-                bool move = !_oldReportsMoved && !Demo && ReportFolderIsDefault;
-                _oldReportsMoved |= move;
                 string folder = ReportFolder;
                 var files = await Task.Run(() =>
                 {
-                    if (move)
-                    {
-                        try { ReportWriter.MoveOldReports(ReportWriter.OldDocumentsFolder, ReportWriter.DefaultFolder); }
-                        catch (Exception ex) { Debug.WriteLine(ex); }
-                    }
                     try { return ReportFiles.List(folder); }
                     catch (Exception ex)
                     {
@@ -379,6 +370,14 @@ public sealed partial class MainViewModel
             Dialog.Info(row?.Record.ReportFile == null
                 ? L.T("Zu diesem Lauf wurde kein Bericht gespeichert.", "No report was saved for this run.")
                 : L.T("Der Bericht zu diesem Lauf ist nicht mehr da (gelöscht oder verschoben).", "The report for this run is gone (deleted or moved)."));
+            return;
+        }
+        // geöffnet wird mit Adminrechten: nur aus dem Berichtsordner (wie aus einer Benachrichtigung), nicht von einem Ort im Verlauf,
+        // den ein anderes Programm umlenken kann (etwa Berichte älterer Versionen unter %APPDATA%)
+        if (!ReportFiles.IsInFolder(ReportFolder, f))
+        {
+            Dialog.Info(L.T($"Der Bericht liegt nicht im Berichtsordner und wird darum hier nicht geöffnet: {f}",
+                            $"The report is not in the report folder and is therefore not opened here: {f}"));
             return;
         }
         ShowReport(f);

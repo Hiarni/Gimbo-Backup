@@ -103,19 +103,27 @@ public static partial class ReportFiles
     public static int Prune(string folder, int days, DateTime now)
     {
         if (days <= 0) return 0;
+        // wirklicher Ort vor dem Lesen: tauscht jemand den Ordner danach gegen eine Verknüpfung, liegen die Dateien woanders und bleiben
+        if (Util.RedirectionGuard.FinalDirectory(folder) is not { } real) return 0;
         int n = 0;
         foreach (var r in List(folder))
-        {
-            if (r.Kind == ReportKind.Unknown || r.Created >= now.AddDays(-days)) continue;
-            try
-            {
-                File.Delete(r.Path);
-                n++;
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+            if (r.Kind != ReportKind.Unknown && r.Created < now.AddDays(-days) && DeleteInside(real, r.Path)) n++;
         return n;
+    }
+
+    /// <summary>
+    /// Löscht die Datei nur, wenn sie wirklich direkt in <paramref name="finalDir"/> liegt: geprüft und gelöscht über denselben
+    /// Griff, der einer Verknüpfung am Ende nicht folgt (dann verschwindet nur sie).
+    /// </summary>
+    internal static unsafe bool DeleteInside(string finalDir, string file)
+    {
+        const uint delete = 0x10000, readAttributes = 0x80;
+        const int fileDispositionInfo = 4;
+        using var h = Sync.SyncNative.CreateFile(file, delete | readAttributes, Sync.SyncNative.FILE_SHARE_ALL, 0, Sync.SyncNative.OPEN_EXISTING,
+                                                 Sync.SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0);
+        if (h.IsInvalid || !Util.RedirectionGuard.DirectlyIn(h, finalDir)) return false;
+        byte yes = 1;
+        return Sync.SyncNative.SetFileInformationByHandle(h, fileDispositionInfo, &yes, 1);
     }
 
     /// <summary>

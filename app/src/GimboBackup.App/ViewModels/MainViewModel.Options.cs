@@ -221,20 +221,6 @@ public sealed partial class MainViewModel
     }
 
     [RelayCommand]
-    private void OpenDataFolder()
-    {
-        try
-        {
-            Directory.CreateDirectory(AppSettings.Folder);
-            Services.Explorer.Open(AppSettings.Folder);
-        }
-        catch (Exception ex)
-        {
-            Dialog.Info(ex.Message, DialogKind.Warning);
-        }
-    }
-
-    [RelayCommand]
     private void ExportConfig()
     {
         var dlg = new Microsoft.Win32.SaveFileDialog

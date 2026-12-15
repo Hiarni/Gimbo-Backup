@@ -28,9 +28,16 @@ public partial class App
     public static string? ScreenshotFolder { get; private set; }
 
     /// <summary>Echter Pfad der laufenden EXE (auch beim Start über eine symbolische Verknüpfung).</summary>
-    public static string ExePath { get; } = Environment.ProcessPath is { } p ? AppInstall.RealPath(p) : "";
+    public static string ExePath { get; }
 
-    static App() => FocusFrames.Install();
+    static App()
+    {
+        // vor jedem Dateizugriff: Gimbo läuft mit vollen Rechten und folgt so keiner Junction, die ein Programm ohne Adminrechte
+        // unterschoben hat (ein umbenannter oder getauschter Ordner führte sonst Schreiben und Löschen woandershin)
+        if (!RedirectionGuard.Enable()) Debug.WriteLine("Schutz vor Junctions normaler Konten von Windows nicht unterstützt");
+        ExePath = Environment.ProcessPath is { } p ? AppInstall.RealPath(p) : "";
+        FocusFrames.Install();
+    }
 
     private AppSettings _settings = new();
     private MainViewModel? _vm;
@@ -93,6 +100,28 @@ public partial class App
             Views.ReportWindow.DataFolder = tmp + "-webview2";
         }
 
+        if (!demo)
+        {
+            // Aufgaben (mit Befehlen davor/danach), Aufträge, Einstellungen und Stände: nur unter ProgramData, das allein Administratoren
+            // ändern dürfen (je Konto ein Unterordner, die anderer Konten gehören ebenfalls den Administratoren und bleiben). Vor dem
+            // ersten Lesen; lässt es sich nicht absichern, nicht mit womöglich untergeschobenen Dateien weiter
+            try { GimboBackup.Core.Rescue.SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), JobStore.UserFolder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Dialog.Info(ex.Message, DialogKind.Warning);
+                Shutdown(1);
+                return;
+            }
+            // Protokolle und Berichte öffnet das Konto selbst (Explorer, Browser): lesbar, schreiben nur Administratoren
+            foreach (var dir in new[] { RunLogFile.Folder, ReportWriter.DefaultFolder })
+                try { GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(dir); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    // dann erbt der Ordner „nur Administratoren“: sicher, nur nicht ohne Gimbo lesbar
+                    Debug.WriteLine(ex);
+                }
+        }
+
         // Sprache vor dem Lesen der Befehlszeile festlegen, sonst kämen Fehler und Meldungen in der Sprache von Windows
         LoadSettings(lang);
 
@@ -128,21 +157,9 @@ public partial class App
                 Shutdown();
                 return;
             }
-            // Aufgaben (mit Befehlen davor/danach) und Aufträge laufen hier mit vollen Rechten: nur unter ProgramData, das allein
-            // Administratoren ändern dürfen (je Konto ein Unterordner, die anderer Konten gehören ebenfalls den Administratoren und
-            // bleiben). Lässt es sich nicht absichern, nicht mit einer womöglich untergeschobenen Liste weiter
-            try { GimboBackup.Core.Rescue.SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), JobStore.UserFolder); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                Dialog.Info(ex.Message, DialogKind.Warning);
-                Shutdown(1);
-                return;
-            }
             JobStore.MigrateMachineWide();
-            // vor AdminWriteUserRead: das sichert den alten Ordner ab, an dem die Übernahme prüft, ob die Liste von Gimbo stammt
-            JobStore.MigrateFrom(AppSettings.Folder);
-            try { GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(AppSettings.Folder); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            _notTakenOver = JobStore.MigrateFrom(AppSettings.LegacyFolder);
+            AppSettings.MigrateFrom(AppSettings.LegacyFolder, AppSettings.Folder);
             SingleInstance.DropStaleCommands();
             _single.PublishOwner();
             // erst mit der Sperre: ein altes Programm (Neustart) speichert ab ihrer Freigabe nichts mehr und kann die eingespielten
@@ -272,6 +289,8 @@ public partial class App
                 // das Deinstallieren bittet ums Beenden: Läufe abbrechen und ohne Rückfrage beenden
                 if (a.Contains(AppInstall.QuitArg, StringComparer.OrdinalIgnoreCase))
                 {
+                    // Wiederherstellung oder Stick: bleibt offen, und das Deinstallieren lässt Starteintrag und Arbeitsordner stehen
+                    if (reply != null && _vm is { ExclusiveWork: true }) SingleInstance.Reply(reply, SingleInstance.ExclusiveWork);
                     _stopConfirmed = true;
                     ExitApp();
                     return;
@@ -299,8 +318,16 @@ public partial class App
         // erst jetzt (Fenster und Infobereich stehen) dem alten Programm sagen, dass dieses hochkam: stürzt der Start vorher ab,
         // läuft das alte weiter bzw. das Update wird zurückgenommen
         if (restart)
-            try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            // 1.1.16 und älter warten nach einem Update im alten Ordner darauf, sonst beendeten sie dieses Programm wieder und nähmen
+            // das Update zurück. Nicht hinein, wenn der alte Ordner eine Verknüpfung ist
+            // shortcut: der alte Pfad wird auch nach Neustarts ohne Update geschrieben; entfernen, wenn kein Update von 1.1.16 mehr kommt
+            foreach (var dir in new[] { AppSettings.Folder, AppSettings.LegacyFolder })
+                try
+                {
+                    if (dir == AppSettings.Folder || (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0))
+                        File.WriteAllText(Path.Combine(dir, StartedName), Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         // erst danach: bis dahin wartet das alte Programm und braucht die .old, um das Update zurückzunehmen
         if (!demo) AppUpdate.CleanupOld(ExePath);
     }
@@ -312,10 +339,11 @@ public partial class App
     /// </summary>
     private static void UninstallCleanup()
     {
-        bool quit = AskRunningToQuit();
+        AskRunningToQuit(out bool exclusive);
         try { WindowsTasks.RemoveAllFor(ExePath); } catch { }
-        // läuft noch eine Wiederherstellung oder der Bau eines Sticks, brauchte sie Starteintrag, Arbeitsordner und Zwischendateien
-        if (!quit) return;
+        // läuft noch eine Wiederherstellung oder der Bau eines Sticks, braucht sie Starteintrag, Arbeitsordner und Zwischendateien.
+        // Nur wenn das laufende Gimbo das ausdrücklich meldet: hängt es oder antwortet nicht, blieben sie sonst für immer
+        if (exclusive) return;
         // sonst bliebe ein Eintrag im Startmenü von Windows, dessen Abbild niemand mehr aktualisiert
         try { GimboBackup.Core.Rescue.RescueBootEntry.RemoveAsync(null, CancellationToken.None).GetAwaiter().GetResult(); } catch { }
         GimboBackup.Core.Rescue.RescueImageBuilder.TryDeleteDir(GimboBackup.Core.Rescue.RescueImageBuilder.DefaultWorkDir);
@@ -324,19 +352,25 @@ public partial class App
 
     /// <summary>
     /// Ein laufendes Gimbo bitten, Läufe abzubrechen und sich zu beenden, und darauf warten (höchstens zwei Minuten).
-    /// Bei einer laufenden Wiederherstellung oder einem Rettungsstick bleibt es offen. True, wenn danach keins mehr läuft.
+    /// Bei einer laufenden Wiederherstellung oder einem Rettungsstick bleibt es offen (dann <paramref name="exclusive"/>).
+    /// True, wenn danach keins mehr läuft.
     /// </summary>
-    private static bool AskRunningToQuit()
+    private static bool AskRunningToQuit() => AskRunningToQuit(out _);
+
+    private static bool AskRunningToQuit(out bool exclusive)
     {
+        exclusive = false;
         try
         {
+            string? id;
             using (var first = new SingleInstance(TimeSpan.Zero))
             {
                 if (first.IsFirst) return true;
-                if (first.SendCommand([AppInstall.QuitArg]) == null) return false;
+                if ((id = first.SendCommand([AppInstall.QuitArg], wantReply: true)) == null) return false;
             }
             // gibt das laufende Gimbo die Sperre frei, ist es beendet (Läufe brechen sauber ab, das kann etwas dauern)
             using var again = new SingleInstance(TimeSpan.FromMinutes(2));
+            exclusive = !again.IsFirst && SingleInstance.TakeReply(id) == SingleInstance.ExclusiveWork;
             return again.IsFirst;
         }
         catch
@@ -367,6 +401,9 @@ public partial class App
     /// <summary>Die Einstellungsdatei war unlesbar: einmal sagen, dass sie zurückgesetzt oder aus der Sicherung geholt wurde.</summary>
     private bool? _configImported;
 
+    /// <summary>Aufgabenliste einer älteren Version, die ungeschützt lag und darum nicht übernommen wurde (Pfad).</summary>
+    private string? _notTakenOver;
+
     private void WarnBrokenSettings()
     {
         if (_configImported == true)
@@ -384,9 +421,13 @@ public partial class App
             text = L.T("Die Einstellungen waren unlesbar und wurden zurückgesetzt.", "The settings were unreadable and have been reset.")
                    + (_settings.BrokenCopy is { } copy ? L.T(" Die alte Datei liegt als Kopie daneben: ", " The old file was kept as a copy: ") + copy : "");
         if (text != null) ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen", "Settings"), text));
+        if (_notTakenOver is { } aside)
+            ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht übernommen", "Tasks not taken over"),
+                L.T($"Aufgabenliste aus einer älteren Version nicht übernommen (nicht geschützt): {aside}. Bei Bedarf die Aufgaben neu anlegen oder eine Sicherung über Einstellungen › Wiederherstellen einspielen.",
+                    $"Task list from an older version not taken over (not protected): {aside}. If needed, create the tasks again or apply a backup via Settings › Restore.")));
         // Aufgabenliste unlesbar (auch die Sicherung): nicht still mit leerer Liste weitermachen. Die Windows-Aufgaben bleiben
         // stehen, und beim nächsten Speichern wird die alte Datei als Kopie beiseitegelegt statt überschrieben
-        if (_vm is { Demo: false } && JobStore.LoadDamaged)
+        if (_vm is { Demo: false } && JobStore.LoadDamaged && JobStore.MigrationFailed != _notTakenOver)
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht lesbar", "Tasks unreadable"), JobStore.MigrationFailed is { } notMoved
                 ? L.T($"Die Aufgaben aus {notMoved} ließen sich nicht übernehmen und bleiben dort liegen. Bis zum nächsten Speichern bleiben die Einträge der Aufgabenplanung stehen.",
                       $"The tasks from {notMoved} could not be taken over and are left there. Until tasks are next saved, the Task Scheduler entries are kept.")
@@ -588,7 +629,9 @@ public partial class App
     }
 
     /// <summary>Das neue Programm schreibt nach einem Neustart seine Prozess-Id hierher, sobald es fertig gestartet ist.</summary>
-    private static string StartedFile => Path.Combine(AppSettings.Folder, "restart-ok.txt");
+    private static string StartedFile => Path.Combine(AppSettings.Folder, StartedName);
+
+    private const string StartedName = "restart-ok.txt";
 
     /// <summary>Wartet bis zu drei Minuten, bis das neu gestartete Programm ganz hochkam; false, wenn es vorher endete oder schwieg.</summary>
     private static async Task<bool> CameUpAsync(Process p)
@@ -791,7 +834,7 @@ public partial class App
         if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows))
         {
             // lief noch ein anderer Lauf (Echtzeit, weitergereichter Auftrag), blieb Gimbo bisher für immer unsichtbar offen
-            if (_vm.AnyRunning || onBatteryLater) _exitWhenIdle = true;
+            if (_vm.AnyRunning || onBatteryLater || AnyWindowVisible) _exitWhenIdle = true;
             else ExitApp();
         }
         return code;
@@ -848,9 +891,12 @@ public partial class App
     /// Nur zum Lauf gestartet (<see cref="_exitWhenIdle"/>): beenden, sobald nichts mehr läuft und kein wegen Akku verschobener
     /// Termin mehr wartet. Auch vom 2-s-Takt: ohne Nachholen verfällt der Termin, und Gimbo bliebe sonst unsichtbar offen.
     /// </summary>
+    /// <summary>Ein Fenster ist zu sehen (etwa ein Bericht aus einer Benachrichtigung): dann nicht still beenden.</summary>
+    private bool AnyWindowVisible => Windows.OfType<Window>().Any(w => w.IsVisible);
+
     private void ExitIfIdle()
     {
-        if (_exitWhenIdle && !_windowShown && !_exiting && _vm is { AnyRunning: false }
+        if (_exitWhenIdle && !_windowShown && !AnyWindowVisible && !_exiting && _vm is { AnyRunning: false }
             && !ScheduleMath.BatteryWaitPending(_vm.Jobs.Select(j => j.Job), DateTime.Now))
             ExitApp();
     }

@@ -167,6 +167,26 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
+    /// <summary>Antwort auf die Bitte ums Beenden: eine Wiederherstellung oder ein Rettungsstick läuft, das Programm bleibt offen.</summary>
+    public const int ExclusiveWork = 75;
+
+    /// <summary>Hinterlegte Antwort abholen, ohne zu warten; null, wenn (noch) keine da ist.</summary>
+    public static int? TakeReply(string id)
+    {
+        try
+        {
+            string file = ReplyFile(id);
+            if (!File.Exists(file)) return null;
+            int? code = int.TryParse(File.ReadAllText(file), out int c) ? c : null;
+            File.Delete(file);
+            return code;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Im zweiten Start: warten, bis das laufende Programm den Auftrag erledigt hat, und dessen Exitcode liefern.
     /// Endet das laufende Programm vorher (ohne Antwort), ist das Ergebnis 1.

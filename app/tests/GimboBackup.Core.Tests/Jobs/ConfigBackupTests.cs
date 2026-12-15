@@ -132,13 +132,93 @@ public class ConfigBackupTests : IDisposable
         string text = $$"""[{"Id":"{{Guid.NewGuid()}}","Name":"System32","Kind":"Sync"}]""";
         File.WriteAllText(old, text);
 
-        // auch ohne eigene Liste (erster Start, zweites Konto) wird nichts übernommen, die Datei bleibt unberührt
-        JobStore.MigrateFrom(folder);
-        Assert.False(File.Exists(JobStore.FilePath));
-        Assert.Empty(JobStore.Load());
-        Assert.Equal(text, File.ReadAllText(old));
-        Assert.False(File.Exists(old + ".migriert"));
-        Assert.Null(JobStore.MigrationFailed);
+        File.WriteAllText(old + ".bak", text);
+        try
+        {
+            // auch ohne eigene Liste (erster Start, zweites Konto) wird nichts übernommen: einmalig beiseitegelegt, damit sie später
+            // (etwa in einem inzwischen geschützten Ordner) nicht doch als vertrauenswürdig gilt
+            string aside = old + ".nicht-übernommen";
+            Assert.Equal(aside, JobStore.MigrateFrom(folder));
+            Assert.False(File.Exists(JobStore.FilePath));
+            Assert.Empty(JobStore.Load());
+            Assert.False(File.Exists(old));
+            Assert.False(File.Exists(old + ".bak"));
+            Assert.Equal(text, File.ReadAllText(aside));
+            Assert.True(File.Exists(aside + ".bak"));
+            Assert.False(File.Exists(old + ".migriert"));
+            // noch keine eigene Aufgabe: die Einträge der Aufgabenplanung dürfen nicht als verwaist gelöscht werden
+            Assert.Equal(aside, JobStore.MigrationFailed);
+            Assert.True(JobStore.LoadDamaged);
+
+            // zweiter Start: nichts mehr zu übernehmen
+            JobStore.MigrationFailed = null;
+            Assert.Null(JobStore.MigrateFrom(folder));
+            Assert.Empty(JobStore.Load());
+            Assert.Null(JobStore.MigrationFailed);
+
+            // mit eigener Liste bleibt die gesperrt-Markierung aus
+            JobStore.Save([new BackupJob { Name = "Eigene" }]);
+            File.WriteAllText(old, text);
+            Assert.Equal(aside, JobStore.MigrateFrom(folder));
+            Assert.Null(JobStore.MigrationFailed);
+            Assert.Equal("Eigene", Assert.Single(JobStore.Load()).Name);
+
+            // vertrauenswürdig (Inhalt über den geprüften Griff gelesen): samt Befehlen übernommen
+            JobStore.Migrate(old, text: $$"""[{"Id":"{{Guid.NewGuid()}}","Name":"Geprüft","BeforeCommand":"net stop x"}]""");
+            Assert.Equal("net stop x", JobStore.Load().Single(j => j.Name == "Geprüft").BeforeCommand);
+        }
+        finally
+        {
+            JobStore.MigrationFailed = null;
+        }
+    }
+
+    [Fact]
+    public void SettingsAndHistoryAreCopiedOnceFromTheOldFolder()
+    {
+        string oldDir = Path.Combine(_dir, "appdata"), newDir = Path.Combine(_dir, "programdata");
+        Directory.CreateDirectory(oldDir);
+        Directory.CreateDirectory(newDir);
+        File.WriteAllText(Path.Combine(oldDir, "settings.json"), "{}");
+        File.WriteAllText(Path.Combine(oldDir, "history.json"), "[]");
+        File.WriteAllText(Path.Combine(oldDir, "jobs.json"), "[]");
+
+        AppSettings.MigrateFrom(oldDir, newDir);
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(newDir, "settings.json")));
+        Assert.Equal("[]", File.ReadAllText(Path.Combine(newDir, "history.json")));
+        Assert.False(File.Exists(Path.Combine(newDir, "jobs.json"))); // die Aufgaben nur über JobStore.MigrateFrom
+        Assert.True(File.Exists(Path.Combine(oldDir, "settings.json"))); // kopiert, nicht verschoben
+
+        // gibt es schon Einstellungen, wird nichts mehr überschrieben
+        File.WriteAllText(Path.Combine(oldDir, "settings.json"), """{"Language":2}""");
+        AppSettings.MigrateFrom(oldDir, newDir);
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(newDir, "settings.json")));
+
+        // alter Ordner als Verknüpfung: nicht folgen
+        string link = Path.Combine(_dir, "verknüpft"), fresh = Path.Combine(_dir, "neu");
+        Directory.CreateDirectory(fresh);
+        if (!Tests.Rescue.RescueSafetyTests.MakeJunction(link, oldDir)) return;
+        try
+        {
+            AppSettings.MigrateFrom(link, fresh);
+            Assert.Empty(Directory.GetFiles(fresh));
+        }
+        finally
+        {
+            Directory.Delete(link); // nur die Verknüpfung
+        }
+    }
+
+    [Fact]
+    public void OwnDataNoLongerLivesInTheUserProfile()
+    {
+        // %APPDATA% kann ein Programm ohne Adminrechte umbenennen und mit Verknüpfungen neu anlegen
+        foreach (var p in new[] { AppSettings.Folder, AppSettings.FilePath, GimboBackup.Core.Sync.SyncState.DefaultFolder })
+        {
+            Assert.StartsWith(JobStore.UserFolder, p, StringComparison.OrdinalIgnoreCase);
+            foreach (var f in new[] { Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.UserProfile })
+                Assert.False(p.StartsWith(Environment.GetFolderPath(f), StringComparison.OrdinalIgnoreCase), p);
+        }
     }
 
     [Fact]

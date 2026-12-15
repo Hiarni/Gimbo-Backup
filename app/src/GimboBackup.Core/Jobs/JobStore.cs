@@ -58,27 +58,61 @@ public static class JobStore
     /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen, samt Befehlen davor/danach. Den Ordner kann ein
     /// Konto ohne Adminrechte umbenennen und mit eigener Liste neu anlegen, und die Aufgaben laufen erhöht (auch ohne Befehle:
     /// etwa „Aktualisieren“ nach C:\Windows\System32). Darum nur, wenn Ordner und Datei den Administratoren gehören und kein
-    /// anderes Konto sie ändern darf (so von 1.1.12 und 1.1.13 abgesichert); eine andere Liste bleibt unberührt liegen.
+    /// anderes Konto sie ändern darf (so von 1.1.12 und 1.1.13 abgesichert). Eine andere Liste wird einmalig als
+    /// „jobs.json.nicht-übernommen“ beiseitegelegt, sonst gälte sie später (Ordner inzwischen abgesichert) doch als vertrauenswürdig.
+    /// Rückgabe: ihr Pfad, sonst null. Gibt es noch keine eigene Aufgabe, gilt die Liste bis zum nächsten Speichern als beschädigt,
+    /// damit die Einträge der Aufgabenplanung nicht als verwaist gelöscht werden.
     /// </summary>
-    public static void MigrateFrom(string oldFolder)
+    public static string? MigrateFrom(string oldFolder)
     {
         string old = Path.Combine(oldFolder, "jobs.json");
+        string? text = null;
         try
         {
-            if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0) return;
-            const System.Security.AccessControl.AccessControlSections acl = System.Security.AccessControl.AccessControlSections.Owner
-                                                                            | System.Security.AccessControl.AccessControlSections.Access;
-            bool trusted = Rescue.SecureFolder.OwnedByAdmins(oldFolder) && Rescue.SecureFolder.OwnedByAdmins(old)
-                           && !Rescue.SecureFolder.Writable(new DirectoryInfo(oldFolder).GetAccessControl(acl), Rescue.SecureFolder.Change)
-                           && !Rescue.SecureFolder.Writable(new FileInfo(old).GetAccessControl(acl), Rescue.SecureFolder.Change);
-            if (!trusted) return;
+            if (!Directory.Exists(oldFolder) || (File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0
+                || (!File.Exists(old) && !File.Exists(SafeFile.BackupOf(old)))) return null;
+            text = ReadIfTrusted(oldFolder, old);
         }
         catch (Exception)
         {
             // Besitzer oder Rechte nicht lesbar: wie eine fremde Liste behandeln
-            return;
         }
-        Migrate(old);
+        if (text != null)
+        {
+            Migrate(old, text: text);
+            return null;
+        }
+        string aside = old + ".nicht-übernommen";
+        try
+        {
+            // nur umbenennen: folgt keiner Verknüpfung (eine verknüpfte Datei wird selbst umbenannt)
+            foreach (var (from, to) in new[] { (old, aside), (SafeFile.BackupOf(old), SafeFile.BackupOf(aside)) })
+                if (File.Exists(from)) File.Move(from, to, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            aside = old;
+        }
+        lock (Lock)
+            if (SafeFile.Load(FilePath, Parse, out _) is not { Count: > 0 }) MigrationFailed = aside;
+        return aside;
+    }
+
+    /// <summary>
+    /// Inhalt der alten Liste, wenn Ordner und Datei nur Administratoren ändern dürfen, sonst null. Rechte, Ort und Inhalt über
+    /// denselben Griff (FileShare.Read sperrt Ersetzen und Umbenennen): zwischen Prüfen und Lesen lässt sich nichts tauschen.
+    /// </summary>
+    private static string? ReadIfTrusted(string oldFolder, string old)
+    {
+        const System.Security.AccessControl.AccessControlSections acl = System.Security.AccessControl.AccessControlSections.Owner
+                                                                        | System.Security.AccessControl.AccessControlSections.Access;
+        if (Rescue.SecureFolder.Writable(new DirectoryInfo(oldFolder).GetAccessControl(acl), Rescue.SecureFolder.Change)) return null;
+        using var fs = new FileStream(old, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (Rescue.SecureFolder.Writable(fs.GetAccessControl(), Rescue.SecureFolder.Change)
+            || Util.RedirectionGuard.FinalDirectory(oldFolder) is not { } real || !Util.RedirectionGuard.DirectlyIn(fs.SafeFileHandle, real))
+            return null;
+        using var r = new StreamReader(fs);
+        return r.ReadToEnd();
     }
 
     /// <summary>
@@ -92,7 +126,8 @@ public static class JobStore
     /// Alte Liste übernehmen; gibt es schon eine eigene (und merge), werden nur Aufgaben mit unbekannter Kennung angehängt. Die alte
     /// Datei wird nicht gelöscht, sondern als „.migriert“ beiseitegelegt.
     /// </summary>
-    internal static void Migrate(string oldFile, bool merge = true)
+    /// <param name="text">Schon gelesener Inhalt der alten Datei (dann ohne .bak), sonst wird sie hier gelesen.</param>
+    internal static void Migrate(string oldFile, bool merge = true, string? text = null)
     {
         lock (Lock)
         {
@@ -105,7 +140,8 @@ public static class JobStore
                 own = list != null;
                 // eigene Liste unlesbar: nichts darüberschreiben (Load meldet sie als beschädigt)
                 if (damaged || (own && !merge)) return;
-                var old = SafeFile.Load(oldFile, Parse, out bool oldDamaged);
+                bool oldDamaged = false;
+                var old = text == null ? SafeFile.Load(oldFile, Parse, out oldDamaged) : TryParse(text, out oldDamaged);
                 if (old == null)
                 {
                     if (oldDamaged && !own) MigrationFailed = oldFile;
@@ -130,6 +166,15 @@ public static class JobStore
     }
 
     private static List<BackupJob>? Parse(string text) => JsonSerializer.Deserialize<List<BackupJob>>(text, Json);
+
+    private static List<BackupJob>? TryParse(string text, out bool damaged)
+    {
+        List<BackupJob>? list = null;
+        try { list = Parse(text); }
+        catch (JsonException) { }
+        damaged = list == null;
+        return list;
+    }
 
     /// <summary>Die Datei war da, aber unlesbar (dann beim Speichern beiseitelegen statt überschreiben).</summary>
     public static bool LoadDamaged { get; private set; }

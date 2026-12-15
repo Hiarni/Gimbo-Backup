@@ -35,8 +35,8 @@ public sealed class SyncState
 
     public long FileCount => Tree.FileCount;
 
-    /// <summary>Standardordner: %APPDATA%\GimboBackup\state.</summary>
-    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GimboBackup", "state");
+    /// <summary>Standardordner: state im Datenordner der App (nur Administratoren: der Stand entscheidet über Löschungen).</summary>
+    public static string DefaultFolder => Path.Combine(Settings.AppSettings.Folder, "state");
 
     /// <summary>Datei für Aufgabe und Paar: &lt;Ordner&gt;\&lt;jobId&gt;-&lt;paarIndex&gt;.state.</summary>
     public static string PathFor(string folder, Guid jobId, int pairIndex) => Path.Combine(folder, $"{jobId:N}-{pairIndex}.state");
