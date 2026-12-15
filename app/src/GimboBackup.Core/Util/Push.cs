@@ -17,15 +17,19 @@ public static class Push
     public static bool Valid(string url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) =>
         Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri) && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && InOwnNetwork(uri)));
 
-    /// <summary>Loopback, *.local oder private IPv4-Adresse (10/8, 172.16/12, 192.168/16).</summary>
+    /// <summary>
+    /// Loopback, Heimnetz-Namen (*.local, *.lan, *.box, *.home.arpa), private IPv4-Adresse (10/8, 172.16/12, 192.168/16, 169.254/16)
+    /// oder IPv6 im eigenen Netz (fc00::/7, fe80::/10).
+    /// </summary>
     private static bool InOwnNetwork(Uri uri)
     {
-        if (uri.IsLoopback || uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return true;
+        if (uri.IsLoopback || new[] { ".local", ".lan", ".box", ".home.arpa" }.Any(s => uri.Host.EndsWith(s, StringComparison.OrdinalIgnoreCase))) return true;
         if (!IPAddress.TryParse(uri.DnsSafeHost, out var ip)) return false;
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
-        if (ip.AddressFamily != AddressFamily.InterNetwork) return false;
         var b = ip.GetAddressBytes();
-        return b[0] == 10 || (b[0] == 172 && (b[1] & 0xF0) == 16) || (b[0] == 192 && b[1] == 168);
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6) return ip.IsIPv6LinkLocal || (b[0] & 0xFE) == 0xFC;
+        if (ip.AddressFamily != AddressFamily.InterNetwork) return false;
+        return b[0] == 10 || (b[0] == 172 && (b[1] & 0xF0) == 16) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
     }
 
     public static async Task<string?> SendAsync(string url, string title, string text, bool problem)

@@ -18,9 +18,8 @@ public sealed partial class PairRow : ObservableObject
     [ObservableProperty] private string _source = "";
     [ObservableProperty] private string _target = "";
 
-    public string? TargetVolumeId { get; set; }
-
-    public string? SourceVolumeId { get; set; }
+    /// <summary>Das Paar wie geladen (null bei neuen): bei unverändertem Pfad bleibt seine Volume-Kennung.</summary>
+    public FolderPair? Loaded { get; init; }
 }
 
 /// <summary>Ein Laufwerk zum Ankreuzen als Abbild-Quelle.</summary>
@@ -198,9 +197,9 @@ public sealed partial class JobEditorViewModel : ObservableObject
     }
 
     /// <summary>Weiter bzw. Speichern; true, wenn das Fenster mit Speichern schließen soll.</summary>
-    public bool Next()
+    public async Task<bool> NextAsync()
     {
-        if (Validate(Step) is { } e)
+        if (await ValidateAsync(Step) is { } e)
         {
             Error = e;
             return false;
@@ -213,7 +212,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
         }
         for (int s = 1; s <= 3; s++)
         {
-            if (Validate(s) is { } err)
+            // den aktuellen Schritt nicht zweimal: am Ziel hieße das zweimal Netz und Schlüsselableitung
+            if (s != Step && await ValidateAsync(s) is { } err)
             {
                 Error = err;
                 Step = s;
@@ -442,7 +442,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
         (KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly) = (i.Retention.KeepLast, i.Retention.KeepDaily, i.Retention.KeepWeekly, i.Retention.KeepMonthly, i.Retention.KeepYearly);
 
         var s = j.Sync;
-        foreach (var p in s.Pairs) Pairs.Add(new PairRow { Source = p.Source, Target = p.Target, TargetVolumeId = p.TargetVolumeId, SourceVolumeId = p.SourceVolumeId });
+        foreach (var p in s.Pairs) Pairs.Add(new PairRow { Source = p.Source, Target = p.Target, Loaded = p });
         if (Pairs.Count == 0) Pairs.Add(new PairRow());
         _modeIndex = (int)s.Mode;
         CompareIndex = (int)s.Compare;
@@ -514,6 +514,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     if (!IsSystem && !ImageSources.Any(s => s.IsChecked)) return L.T("Bitte mindestens ein Laufwerk zum Sichern wählen.", "Please choose at least one drive to back up.");
                     if (ImageTarget.Trim().Length == 0) return L.T("Bitte ein Ziel für die Sicherung wählen.", "Please choose a target for the backup.");
                     if (!IsValidPath(ImageTarget)) return L.T("Das Ziel ist kein gültiger Ordner.", "The target is not a valid folder.");
+                    if (RunOverlap.MappedDriveProblem(ImageTarget) is { } mapped) return mapped;
                     string? targetRoot = Root(ImageTarget);
                     var sources = IsSystem ? Volumes.Where(v => v.IsSystem) : ImageSources.Where(s => s.IsChecked).Select(s => s.Volume);
                     // über die Volume-Kennung: subst-Laufwerke, „\\?\C:\…“ und „\\localhost\C$\…“ sind auch dasselbe Laufwerk
@@ -529,6 +530,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     foreach (var p in pairs)
                     {
                         if (!IsValidPath(p.Source) || !IsValidPath(p.Target)) return L.T("Bitte bei jedem Paar Quelle und Ziel als vollständigen Ordner angeben.", "Please enter source and target of every pair as a full folder path.");
+                        if ((RunOverlap.MappedDriveProblem(p.Source) ?? RunOverlap.MappedDriveProblem(p.Target)) is { } mapped) return mapped;
                         string a = Full(p.Source), b = Full(p.Target);
                         if (a.Equals(b, StringComparison.OrdinalIgnoreCase)) return L.T("Quelle und Ziel sind derselbe Ordner.", "Source and target are the same folder.");
                         if (RunOverlap.Touches([a], [b]))
@@ -564,37 +566,64 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     if (!keep && Password.Length < 8) return L.T("Das Kennwort braucht mindestens 8 Zeichen.", "The password needs at least 8 characters.");
                     if (!keep && Password != PasswordRepeat) return L.T("Die beiden Kennwörter sind verschieden.", "The two passwords differ.");
                 }
-                if (IsImage && ExistingStore() is { } store)
-                {
-                    // Verschlüsselung und Kennwort gehören dem Sicherungsspeicher: hier nur das bisherige Kennwort, kein Wechsel
-                    bool encrypted = GimboBackup.Core.Rescue.StoreFinder.IsEncrypted(store);
-                    if (encrypted && !Encrypt)
-                        return L.T("Die vorhandenen Sicherungen dieser Aufgabe sind verschlüsselt. Ausschalten geht nur mit einem neuen Ziel, sonst wären sie ohne Kennwort nicht mehr lesbar.",
-                                   "The existing backups of this task are encrypted. Turning this off needs a new target, otherwise they could no longer be read without the password.");
-                    if (!encrypted && Encrypt)
-                        return L.T("Die vorhandenen Sicherungen dieser Aufgabe sind nicht verschlüsselt. Für verschlüsselte Sicherungen bitte ein neues Ziel wählen.",
-                                   "The existing backups of this task are not encrypted. Please choose a new target for encrypted backups.");
-                    if (encrypted && Password.Length > 0)
-                    {
-                        try
-                        {
-                            using var _ = Repository.Open(store, Password);
-                        }
-                        catch (WrongPasswordException)
-                        {
-                            return L.T("Das Kennwort passt nicht zu den vorhandenen Sicherungen. Bitte das bisherige Kennwort eingeben (ein Wechsel ist hier nicht möglich).",
-                                       "The password does not match the existing backups. Please enter the previous password (it cannot be changed here).");
-                        }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or RepoException or InvalidDataException)
-                        {
-                            // Speicher gerade nicht lesbar: dann prüft der nächste Lauf das Kennwort
-                        }
-                    }
-                }
                 return null;
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// <see cref="Validate"/> und bei Abbildern dazu die Prüfungen am vorhandenen Sicherungsspeicher. Die lesen am Ziel (bei
+    /// schlafendem NAS 20–60 s) und leiten den Schlüssel ab: darum außerhalb der Oberfläche und höchstens 10 s.
+    /// </summary>
+    private async Task<string?> ValidateAsync(int step)
+    {
+        string? error = Validate(step);
+        if (error != null || step != 3 || !IsImage) return error;
+        string target = ImageTarget, name = Name.Trim(), password = Password;
+        bool encrypt = Encrypt;
+        try
+        {
+            return await Task.Run(() => StoreProblem(target, name, encrypt, password)).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        catch (TimeoutException)
+        {
+            return L.T("Das Ziel antwortet nicht (Netzwerkspeicher im Ruhezustand?). Bitte gleich noch einmal versuchen.",
+                       "The target does not respond (network storage asleep?). Please try again in a moment.");
+        }
+    }
+
+    /// <summary>Passen Verschlüsselung und Kennwort zum vorhandenen Sicherungsspeicher am Ziel? Fehler oder null; liest am Ziel.</summary>
+    private string? StoreProblem(string target, string name, bool encrypt, string password)
+    {
+        if (ExistingStore(target, name) is { } store)
+        {
+            // Verschlüsselung und Kennwort gehören dem Sicherungsspeicher: hier nur das bisherige Kennwort, kein Wechsel
+            bool encrypted = GimboBackup.Core.Rescue.StoreFinder.IsEncrypted(store);
+            if (encrypted && !encrypt)
+                return L.T("Die vorhandenen Sicherungen dieser Aufgabe sind verschlüsselt. Ausschalten geht nur mit einem neuen Ziel, sonst wären sie ohne Kennwort nicht mehr lesbar.",
+                           "The existing backups of this task are encrypted. Turning this off needs a new target, otherwise they could no longer be read without the password.");
+            if (!encrypted && encrypt)
+                return L.T("Die vorhandenen Sicherungen dieser Aufgabe sind nicht verschlüsselt. Für verschlüsselte Sicherungen bitte ein neues Ziel wählen.",
+                           "The existing backups of this task are not encrypted. Please choose a new target for encrypted backups.");
+            if (encrypted && password.Length > 0)
+            {
+                try
+                {
+                    using var _ = Repository.Open(store, password);
+                }
+                catch (WrongPasswordException)
+                {
+                    return L.T("Das Kennwort passt nicht zu den vorhandenen Sicherungen. Bitte das bisherige Kennwort eingeben (ein Wechsel ist hier nicht möglich).",
+                               "The password does not match the existing backups. Please enter the previous password (it cannot be changed here).");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or RepoException or InvalidDataException)
+                {
+                    // Speicher gerade nicht lesbar: dann prüft der nächste Lauf das Kennwort
+                }
+            }
+        }
+        return null;
     }
 
     /// <summary>Schreibt diese Aufgabe in Ordner, die eine andere beschreibt? Dann löschte die eine beim Spiegeln, was die andere ablegt.</summary>
@@ -604,14 +633,14 @@ public sealed partial class JobEditorViewModel : ObservableObject
         : null;
 
     /// <summary>Vorhandener Sicherungsspeicher dieser Aufgabe am gewählten Ziel (ohne etwas umzubenennen), sonst null.</summary>
-    private string? ExistingStore()
+    private string? ExistingStore(string imageTarget, string name)
     {
         try
         {
-            if (!IsValidPath(ImageTarget)) return null;
-            string target = Full(ImageTarget);
+            if (!IsValidPath(imageTarget)) return null;
+            string target = Full(imageTarget);
             if (!Directory.Exists(target)) return null;
-            var probe = new BackupJob { Id = _job.Id, Name = Name.Trim(), Kind = JobKind.Image };
+            var probe = new BackupJob { Id = _job.Id, Name = name, Kind = JobKind.Image };
             string folder = JobPaths.StoreFolder(probe, target, rename: false);
             return Repository.Exists(folder) ? folder : null;
         }
@@ -653,8 +682,9 @@ public sealed partial class JobEditorViewModel : ObservableObject
             i.Sources = IsSystem
                 ? [new ImageSource { Kind = ImageSourceKind.System, Label = Volumes.FirstOrDefault(v => v.IsSystem)?.Display ?? "Windows" }]
                 : ImageSources.Where(s => s.IsChecked).Select(s => new ImageSource { Kind = ImageSourceKind.Volume, Id = s.Volume.Id, Label = s.Volume.Display }).ToList();
+            string oldTarget = i.Target;
             i.Target = Full(ImageTarget);
-            i.TargetVolumeId = VolumeIdFor(i.Target);
+            i.TargetVolumeId = RunOverlap.KeepVolumeId(oldTarget, i.TargetVolumeId, i.Target, VolumeIdFor(i.Target));
             i.Compression = Math.Clamp(CompressionIndex, 0, 2);
             i.Encrypt = Encrypt;
             if (!Encrypt) i.ProtectedPassword = null;
@@ -675,8 +705,13 @@ public sealed partial class JobEditorViewModel : ObservableObject
             var s = j.Sync;
             s.Pairs = Pairs.Where(p => p.Source.Trim().Length > 0).Select(p =>
             {
-                string target = Full(p.Target);
-                return new FolderPair { Source = Full(p.Source), Target = target, TargetVolumeId = VolumeIdFor(target), SourceVolumeId = VolumeIdFor(Full(p.Source)) };
+                string source = Full(p.Source), target = Full(p.Target);
+                return new FolderPair
+                {
+                    Source = source, Target = target,
+                    TargetVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Target, p.Loaded?.TargetVolumeId, target, VolumeIdFor(target)),
+                    SourceVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Source, p.Loaded?.SourceVolumeId, source, VolumeIdFor(source)),
+                };
             }).ToList();
             s.Mode = (SyncMode)Math.Clamp(ModeIndex, 0, 2);
             s.Compare = (CompareMethod)Math.Clamp(CompareIndex, 0, 1);

@@ -713,8 +713,8 @@ public static class SyncPlanner
             string? a = _src.StoreIds.GetValueOrDefault(si);
             if (a != null && a == _dst.StoreIds.GetValueOrDefault(di)) return false;
             string rel = _src.RelativePath(si);
-            _plan.Warn(L.T($"Zwei verschiedene Gimbo-Speicher am selben Ort, nicht abgeglichen: {SyncPaths.Combine(_src.Root, rel)} ↔ {SyncPaths.Combine(_dst.Root, rel)}",
-                           $"Two different Gimbo stores at the same place, not synced: {SyncPaths.Combine(_src.Root, rel)} ↔ {SyncPaths.Combine(_dst.Root, rel)}"));
+            _plan.Warn(L.T($"Zwei verschiedene Gimbo-Speicher am selben Ort, nicht abgeglichen: {SyncPaths.Combine(_src.Root, rel)} ↔ {SyncPaths.Combine(_dst.Root, rel)}. Zum Spiegeln die alte Kopie im Ziel umbenennen oder löschen.",
+                           $"Two different Gimbo stores at the same place, not synced: {SyncPaths.Combine(_src.Root, rel)} ↔ {SyncPaths.Combine(_dst.Root, rel)}. To mirror it, rename or delete the old copy in the target."));
             return true;
         }
 

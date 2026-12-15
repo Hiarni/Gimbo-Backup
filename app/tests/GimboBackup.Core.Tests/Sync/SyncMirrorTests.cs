@@ -757,6 +757,16 @@ public class SyncMirrorTests : SyncTestBase
             "Gimbo Backup\\System\\packs\\00\\b.pack"], Files(Dst));
         Assert.Equal(RepoJson(StoreB), Read(Dst, "Gimbo Backup\\System\\gimbo-repo.json"));
         Assert.Equal("{ unlesbar", Read(Dst, "Gimbo Backup\\Kaputt\\gimbo-repo.json")); // Kennung nicht lesbar: gilt als fremd
-        Assert.Contains(Log.Lines, l => l.Text.Contains(Util.L.T("Zwei verschiedene Gimbo-Speicher", "Two different Gimbo stores")));
+        Assert.Contains(Log.Lines, l => l.Text.Contains(Util.L.T("Zwei verschiedene Gimbo-Speicher", "Two different Gimbo stores"))
+                                        && l.Text.Contains(Util.L.T("umbenennen oder löschen", "rename or delete")));
+    }
+
+    [Fact]
+    public void StoreId_OversizedConfig_IsUnknown()
+    {
+        Write(Src, "klein\\gimbo-repo.json", RepoJson(StoreA));
+        Write(Src, "gross\\gimbo-repo.json", RepoJson(StoreA) + new string(' ', 1 << 20));
+        Assert.Equal(StoreA, SyncScanner.StoreId(P(Src, "klein")));
+        Assert.Null(SyncScanner.StoreId(P(Src, "gross")));
     }
 }

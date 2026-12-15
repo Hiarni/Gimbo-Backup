@@ -106,4 +106,39 @@ public class RunOverlapTests
         img.Sources = [new ImageSource { Kind = ImageSourceKind.Volume, Id = @"\\?\Volume{00000000-0000-0000-0000-000000000000}\" }];
         Assert.False(RunOverlap.ImageTargetOnSource(img, win));
     }
+
+    [Fact]
+    public void ImageFolder_UsesTheSameSafeNameAsTheEngine()
+    {
+        Assert.Equal(@"E:\Gimbo\Fotos_ 2025", RunOverlap.ImageFolder(@"E:\Gimbo", "Fotos: 2025"));
+        Assert.Equal(@"E:\Gimbo\A_B", RunOverlap.ImageFolder(@"E:\Gimbo", "A/B"));
+        Assert.Equal("Sicherung", RunOverlap.SafeName(" .. "));
+    }
+
+    [Fact]
+    public void KeepVolumeId_OnlyNewPathTakesTheCurrentDrive()
+    {
+        const string stick = @"\\?\Volume{1}\", other = @"\\?\Volume{2}\";
+        // Stick abgesteckt (aktuell keine Kennung) oder anderer Stick mit dem alten Buchstaben: gemerkte bleibt
+        Assert.Equal(stick, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"e:\backup\", null));
+        Assert.Equal(stick, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"E:\Backup", other));
+        // neuer Pfad oder bisher keine Kennung: die aktuelle
+        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"F:\Backup", other));
+        Assert.Null(RunOverlap.KeepVolumeId(@"E:\Backup", stick, @"F:\Backup", null));
+        Assert.Equal(other, RunOverlap.KeepVolumeId(@"E:\Backup", null, @"E:\Backup", other));
+        Assert.Equal(other, RunOverlap.KeepVolumeId(null, null, @"E:\Backup", other));
+    }
+
+    [Fact]
+    public void MappedNetworkDriveLetter_IsRejectedWithHint()
+    {
+        static bool ZMapped(char c) => c == 'Z';
+        Assert.NotNull(RunOverlap.MappedDriveProblem(@"Z:\Backup", ZMapped));
+        Assert.NotNull(RunOverlap.MappedDriveProblem(@"z:\", ZMapped));
+        Assert.NotNull(RunOverlap.MappedDriveProblem(@"\\?\Z:\Backup", ZMapped));
+        Assert.Null(RunOverlap.MappedDriveProblem(@"E:\Backup", ZMapped));
+        Assert.Null(RunOverlap.MappedDriveProblem(@"\\nas\freigabe\Backup", ZMapped));
+        // ohne Vorgabe: das Windows-Laufwerk ist nie ein Netzlaufwerk
+        Assert.Null(RunOverlap.MappedDriveProblem(Environment.GetFolderPath(Environment.SpecialFolder.Windows)));
+    }
 }

@@ -30,8 +30,16 @@ public static class RunOverlap
     /// Ordner, in den ein Abbild schreibt: sein Speicherordner „Ziel\Name“, nicht das ganze Ziel. Ein Spiegel nach „E:\Dateien“
     /// neben einem Abbild nach „E:\“ stört es nicht; einer nach „E:\“ oder in den Speicherordner schon.
     /// </summary>
-    // shortcut: Name ungefiltert (die App ersetzt verbotene Zeichen, bei Namensgleichheit „Name (id)“), bei Fehlalarmen den echten Ordner übergeben
-    public static string ImageFolder(string target, string name) => target.Length == 0 ? "" : Path.Join(target, name.Trim());
+    // shortcut: bei Namensgleichheit legt die App „Name (id)“ an, das wird hier nicht nachgebildet; bei Fehlalarmen den echten Ordner übergeben
+    public static string ImageFolder(string target, string name) => target.Length == 0 ? "" : Path.Join(target, SafeName(name));
+
+    /// <summary>Ordnername des Sicherungsspeichers zum Aufgabennamen: verbotene Zeichen als „_“, ohne Punkt am Ende.</summary>
+    public static string SafeName(string name)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        string s = new string(name.Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
+        return s.Length == 0 ? "Sicherung" : s;
+    }
 
     /// <summary>
     /// Grund, warum ein Spiegel oder Zwei-Wege-Abgleich hier nicht schreiben darf (er löschte dort alles, was nicht aus der
@@ -87,6 +95,42 @@ public static class RunOverlap
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Gemerkte Volume-Kennung beim Speichern: Pfad unverändert → die gemerkte bleibt (sonst würde sie bei abgestecktem Stick
+    /// leer oder ginge an ein anderes Laufwerk, das jetzt den alten Buchstaben hat); nur ein neuer Pfad nimmt die aktuelle.
+    /// </summary>
+    public static string? KeepVolumeId(string? oldPath, string? oldId, string newPath, string? currentId) =>
+        !string.IsNullOrEmpty(oldId) && !string.IsNullOrEmpty(oldPath) && Norm(oldPath).Equals(Norm(newPath), StringComparison.OrdinalIgnoreCase) ? oldId : currentId;
+
+    /// <summary>
+    /// Hinweis, wenn der Pfad über einen Netzlaufwerk-Buchstaben (z. B. „Z:\“) geht, sonst null. Verbundene Netzlaufwerke gehören
+    /// der Anmeldung ohne Adminrechte: Gimbo Backup und geplante Läufe sehen sie meist nicht.
+    /// </summary>
+    public static string? MappedDriveProblem(string path, Func<char, bool>? isMapped = null)
+    {
+        string p = LocalForm(path.Trim());
+        if (p.Length < 2 || p[1] != ':' || !char.IsAsciiLetter(p[0])) return null;
+        if (!(isMapped ?? IsMappedLetter)(char.ToUpperInvariant(p[0]))) return null;
+        return L.T($"„{path.Trim()}“ liegt auf einem Netzlaufwerk. Netzlaufwerk-Buchstaben sieht Gimbo Backup mit Adminrechten nicht – bitte den Netzwerkpfad verwenden (\\\\server\\freigabe).",
+                   $"“{path.Trim()}” is on a mapped network drive. Gimbo Backup runs with admin rights and cannot see mapped drive letters – please use the network path (\\\\server\\share).");
+    }
+
+    // Auch die Verbindungen der normalen Anmeldung (HKCU\Network), die dieser Prozess mit Adminrechten gar nicht als Laufwerk sieht
+    private static bool IsMappedLetter(char letter)
+    {
+        try
+        {
+            var type = new DriveInfo(letter + @":\").DriveType;
+            if (type != DriveType.NoRootDirectory) return type == DriveType.Network;
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Network\" + letter);
+            return key != null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
         }
     }
 

@@ -90,7 +90,7 @@ internal static class JobPaths
     /// </summary>
     public static string StoreFolder(BackupJob job, string target, bool rename = true)
     {
-        string wanted = Path.Combine(target, SafeName(job.Name));
+        string wanted = Path.Combine(target, RunOverlap.SafeName(job.Name));
         string id = job.Id.ToString("N");
         if (Directory.Exists(wanted) && ReadMarker(wanted) == id) return wanted;
         // erst den mit dieser Aufgabe markierten Ordner suchen: sonst übernähme ein inzwischen geleerter „Ziel\Name“ die Sicherung,
@@ -126,7 +126,7 @@ internal static class JobPaths
         if (Directory.Exists(wanted) && ReadMarker(wanted) == null && Adoptable(wanted)) return wanted;
         // gehört einer anderen Aufgabe oder ist ein gewöhnlicher Ordner mit Dateien: eigener Ordner daneben
         if (Directory.Exists(wanted))
-            return Path.Combine(target, SafeName(job.Name) + " (" + id[..8] + ")");
+            return Path.Combine(target, RunOverlap.SafeName(job.Name) + " (" + id[..8] + ")");
         return wanted;
     }
 
@@ -167,13 +167,6 @@ internal static class JobPaths
         {
             return null;
         }
-    }
-
-    public static string SafeName(string name)
-    {
-        var bad = Path.GetInvalidFileNameChars();
-        string s = new string(name.Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
-        return s.Length == 0 ? "Sicherung" : s;
     }
 
     private static string? MountPointOf(string volumeGuid)

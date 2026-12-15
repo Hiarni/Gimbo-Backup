@@ -81,9 +81,11 @@ public sealed class RealMachine : IMachine
             try
             {
                 if (!d.IsReady || d.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
-                string letter = d.Name.TrimEnd('\\');
-                list.Add(new VolumeChoice(VolumeId(d.Name) ?? d.Name, letter, d.VolumeLabel, d.DriveFormat, d.TotalSize, d.AvailableFreeSpace,
-                    d.Name.Equals(sys, StringComparison.OrdinalIgnoreCase), d.DriveType == DriveType.Removable, -1));
+                string letter = d.Name.TrimEnd('\\'), id = VolumeId(d.Name) ?? d.Name;
+                bool system = d.Name.Equals(sys, StringComparison.OrdinalIgnoreCase);
+                // USB-Platten und -SSDs melden sich als „fest“, wechseln aber wie Sticks den Buchstaben: wie in der Plattenliste zählt Bus USB mit
+                bool removable = !system && (d.DriveType == DriveType.Removable || UsbCache.GetOrAdd(id, _ => OnUsb(letter)));
+                list.Add(new VolumeChoice(id, letter, d.VolumeLabel, d.DriveFormat, d.TotalSize, d.AvailableFreeSpace, system, removable, -1));
             }
             catch
             {
@@ -92,6 +94,26 @@ public sealed class RealMachine : IMachine
         }
         return list;
     }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> UsbCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Hängt das Laufwerk („E:“) an USB? Fragt die Platte darunter (STORAGE_DEVICE_DESCRIPTOR); unbekannt: nein.</summary>
+    private static bool OnUsb(string letter)
+    {
+        using var h = CreateFile(@"\\.\" + letter, 0, 7, 0, 3, 0, 0); // nur abfragen, alle Freigaben, OPEN_EXISTING
+        if (h.IsInvalid) return false;
+        var query = new byte[12]; // StorageDeviceProperty, PropertyStandardQuery
+        var desc = new byte[1024];
+        return DeviceIoControl(h, 0x002D1400, query, query.Length, desc, desc.Length, out int ret, 0) // IOCTL_STORAGE_QUERY_PROPERTY
+            && Core.Disks.DiskStructs.BusName(Core.Disks.DiskStructs.ParseDeviceDescriptor(desc.AsSpan(0, ret)).BusType) == "USB";
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, byte[] input, int inputSize, byte[] output, int outputSize, out int returned, nint overlapped);
 
     /// <summary>„\\?\Volume{…}\“ zu einem Laufwerksbuchstaben (bleibt gleich, auch wenn sich der Buchstabe ändert).</summary>
     public static string? VolumeId(string root)

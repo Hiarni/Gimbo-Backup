@@ -17,13 +17,23 @@ public partial class JobEditorWindow
 
     public Core.Jobs.BackupJob? Result { get; private set; }
 
-    private void OnNext(object sender, RoutedEventArgs e)
+    private async void OnNext(object sender, RoutedEventArgs e)
     {
-        // Eingaben mit LostFocus (Zahlenfelder) zuerst übernehmen
-        if (FocusManagerHelper.Commit(this) && _vm.Next())
+        // Die Prüfung am Ziel kann dauern (schlafendes NAS): das Fenster bleibt bedienbar, nur dieser Knopf wartet
+        var button = (UIElement)sender;
+        button.IsEnabled = false;
+        try
         {
-            Result = _vm.Build();
-            DialogResult = true;
+            // Eingaben mit LostFocus (Zahlenfelder) zuerst übernehmen; inzwischen abgebrochen: Fenster ist schon zu
+            if (FocusManagerHelper.Commit(this) && await _vm.NextAsync() && IsVisible)
+            {
+                Result = _vm.Build();
+                DialogResult = true;
+            }
+        }
+        finally
+        {
+            button.IsEnabled = true;
         }
     }
 

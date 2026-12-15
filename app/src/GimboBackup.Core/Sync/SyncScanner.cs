@@ -118,8 +118,12 @@ public static class SyncScanner
         {
             try
             {
-                var cfg = System.Text.Json.JsonSerializer.Deserialize(File.ReadAllText(SyncPaths.Long(SyncPaths.Combine(folder, name))),
-                    Repo.GimboJson.Default.RepoConfig);
+                string path = SyncPaths.Long(SyncPaths.Combine(folder, name));
+                // Link oder riesig (fremder Ordner, untergeschoben): Kennung unbekannt, statt fremden Inhalt zu lesen
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (fs.Length > 1 << 20) continue;
+                var cfg = System.Text.Json.JsonSerializer.Deserialize(fs, Repo.GimboJson.Default.RepoConfig);
                 if (cfg != null && Repo.RepoFormat.IsName(cfg.RepoId)) return cfg.RepoId;
             }
             catch
