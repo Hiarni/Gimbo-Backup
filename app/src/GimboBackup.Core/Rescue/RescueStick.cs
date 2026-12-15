@@ -211,6 +211,7 @@ public static class RescueStick
     {
         string size = diskSize > MaxFat32 + (64L << 20) ? " size=" + (MaxFat32 >> 20).ToString(CultureInfo.InvariantCulture) : "";
         return string.Join("\r\n",
+            "rescan", // diskpart kennt sonst noch die alten Partitionen und meldet bei „create partition“ zu wenig Platz
             "select disk " + number.ToString(CultureInfo.InvariantCulture),
             "create partition primary" + size,
             "format fs=fat32 quick label=" + RescueNames.StickLabel,

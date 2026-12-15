@@ -41,7 +41,7 @@ public class RescueSafetyTests
         string s = RescueStick.StickScript(3, 64L << 30, 'R');
         Assert.DoesNotContain("clean", s, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("convert", s, StringComparison.OrdinalIgnoreCase);
-        Assert.StartsWith("select disk 3\r\ncreate partition primary size=32000", s);
+        Assert.StartsWith("rescan\r\nselect disk 3\r\ncreate partition primary size=32000", s); // rescan: diskpart vergisst die alten Partitionen
         Assert.Contains("assign letter=R", s);
     }
 

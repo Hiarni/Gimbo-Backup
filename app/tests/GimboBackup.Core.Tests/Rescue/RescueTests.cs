@@ -206,6 +206,44 @@ public class RescueTests
         Assert.Equal(set, RescueBootEntry.ShouldSetMenuTimeout(current));
 
     [Fact]
+    public void FailedBootMenuReadIsNeverTakenAsUnset()
+    {
+        Assert.Equal(30, RescueBootEntry.MenuTimeout(new ToolResult(0, "Windows Boot Manager\r\ntimeout                 30\r\n")));
+        Assert.Null(RescueBootEntry.MenuTimeout(new ToolResult(0, "Windows Boot Manager\r\n")));
+        // sonst merkte das Einschalten „unset“, und das Ausschalten löschte später den Wert des Benutzers
+        Assert.Throws<IOException>(() => RescueBootEntry.MenuTimeout(new ToolResult(1, "The boot configuration data store could not be opened.")));
+    }
+
+    [Fact]
+    public void RememberedBootMenuTimeoutOnlyFromAnAdminFolder()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "gimbo-bootmenu-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "bootmenu.txt"), "30");
+            // Ordner eines normalen Kontos (wie D:\GimboRescue, von jedem anlegbar): nichts daraus lesen
+            var di = new DirectoryInfo(dir);
+            var sec = di.GetAccessControl(System.Security.AccessControl.AccessControlSections.Owner);
+            sec.SetOwner(System.Security.Principal.WindowsIdentity.GetCurrent().User!);
+            di.SetAccessControl(sec);
+            Assert.Null(RescueBootEntry.RememberedTimeout(dir));
+            Assert.Null(RescueBootEntry.RememberedTimeout(Path.Combine(dir, "fehlt")));
+
+            Assert.Equal(["/timeout", "30"], RescueBootEntry.RestoreArgs("30\r\n")!);
+            Assert.Equal(["/deletevalue", "{bootmgr}", "timeout"], RescueBootEntry.RestoreArgs("unset")!);
+            Assert.Null(RescueBootEntry.RestoreArgs("1000"));
+            Assert.Null(RescueBootEntry.RestoreArgs("-1"));
+            Assert.Null(RescueBootEntry.RestoreArgs("99999999999"));
+            Assert.Null(RescueBootEntry.RestoreArgs("30 /f"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void ProgressPartsNeverJumpBack()
     {
         var endOfCopy = RescueProgress.Part("copy", 100, 100, 0, 0.75);

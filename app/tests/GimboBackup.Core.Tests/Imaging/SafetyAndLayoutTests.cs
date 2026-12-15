@@ -656,6 +656,10 @@ public class DiskStructsTests
         Assert.Null(VhdxImaging.TargetRefusal("exFAT", 5 * GiB, 100 * GiB));
         Assert.NotNull(VhdxImaging.TargetRefusal("NTFS", 5 * GiB, 4 * GiB));
         Assert.Null(VhdxImaging.TargetRefusal("", 5 * GiB, -1)); // Netzwerk ohne Angaben: nicht vorab ablehnen
+        // echter Ordner ohne abschließenden Backslash: der freie Platz wird gelesen (sonst käme bei „zu groß“ null)
+        string tmp = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+        Assert.NotNull(VhdxImaging.TargetProblem(tmp, long.MaxValue));
+        Assert.Null(VhdxImaging.TargetProblem(tmp, 0));
     }
 
     [Fact]
@@ -664,7 +668,8 @@ public class DiskStructsTests
         var known = new VolumeInfo { FileSystem = "NTFS", MountPoints = [@"C:"], Extents = [new VolumeExtent(0, 1 << 20, 1L << 30)] };
         var unformatted = new VolumeInfo();
         var unknown = new VolumeInfo { FileSystem = "NTFS", MountPoints = [@"E:"] };
-        Assert.Null(VolumeLockSet.UnknownPlacement([known, unformatted], _ => true));
+        var emptyCardReader = new VolumeInfo { MountPoints = [@"F:"] }; // Buchstabe, aber kein Medium und kein Dateisystem
+        Assert.Null(VolumeLockSet.UnknownPlacement([known, unformatted, emptyCardReader], _ => true));
         Assert.Same(unknown, VolumeLockSet.UnknownPlacement([known, unknown], _ => true));
         Assert.Null(VolumeLockSet.UnknownPlacement([known, unknown], v => v != unknown)); // z. B. DVD-Laufwerk, laufendes Windows
     }

@@ -96,9 +96,10 @@ public sealed unsafe class VolumeLockSet : IDisposable
                 Lock(v.GuidPath, v.Display, force, log);
     }
 
-    /// <summary>Erstes Volume mit Dateisystem oder Mount-Punkt, das auf einer Platte liegen kann, dessen Lage aber nicht lesbar war (sonst null).</summary>
+    /// <summary>Erstes Volume mit Dateisystem, das auf einer Platte liegen kann, dessen Lage aber nicht lesbar war (sonst null).</summary>
+    // Nur ein eingebundenes Dateisystem kann beim Schreiben Schaden nehmen; ein leerer Kartenleser hat Buchstaben, aber keines
     internal static VolumeInfo? UnknownPlacement(IEnumerable<VolumeInfo> volumes, Func<VolumeInfo, bool> mayBeOnDisk) =>
-        volumes.FirstOrDefault(v => v.Extents.Count == 0 && (v.MountPoints.Count > 0 || v.FileSystem.Length > 0) && mayBeOnDisk(v));
+        volumes.FirstOrDefault(v => v.Extents.Count == 0 && v.FileSystem.Length > 0 && mayBeOnDisk(v));
 
     public void Dispose()
     {

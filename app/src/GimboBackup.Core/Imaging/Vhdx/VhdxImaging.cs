@@ -49,7 +49,9 @@ public static class VhdxImaging
     /// <summary>Passt eine VHDX von etwa <paramref name="need"/> Bytes in den Ordner (auch \\nas\freigabe\…)? null = ja, sonst der Grund.</summary>
     public static unsafe string? TargetProblem(string folder, long need)
     {
-        long free = Native.GetDiskFreeSpaceEx(folder, out ulong f, out _, out _) ? (long)f : -1;
+        // UNC-Pfade brauchen den abschließenden Backslash, sonst scheitert die Abfrage und der Platz bliebe ungeprüft
+        string dir = Path.EndsInDirectorySeparator(folder) ? folder : folder + "\\";
+        long free = Native.GetDiskFreeSpaceEx(dir, out ulong f, out _, out _) ? (long)f : -1;
         string fs = "";
         char* name = stackalloc char[64];
         if (Native.VolumeRootForPath(folder) is { } root && Native.GetVolumeInformation(root, null, 0, out _, out _, out _, name, 64)) fs = new string(name);

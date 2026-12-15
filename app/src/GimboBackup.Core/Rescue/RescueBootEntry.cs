@@ -208,21 +208,9 @@ public static partial class RescueBootEntry
         }
         foreach (var f in folders)
         {
-            string menu = Path.Combine(f, MenuFile);
-            // Eine Verknüpfung statt des eigenen Ordners: nichts daraus lesen, nur die Verknüpfung entfernen
-            bool link;
-            try { link = (File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0; }
-            catch { link = true; }
-            if (!link && File.Exists(menu))
-            {
-                string old = File.ReadAllText(menu).Trim();
-                int? now = await MenuTimeoutAsync(ct).ConfigureAwait(false);
-                if (now == MenuSeconds) // nur zurückstellen, wenn niemand sie inzwischen selbst geändert hat
-                {
-                    if (old == "unset") await SystemTools.RunAsync("bcdedit.exe", Args("/deletevalue", "{bootmgr}", "timeout"), Timeout, ct).ConfigureAwait(false);
-                    else if (int.TryParse(old, NumberStyles.Integer, CultureInfo.InvariantCulture, out int s)) await SystemTools.RunAsync("bcdedit.exe", Args("/timeout", s.ToString(CultureInfo.InvariantCulture)), Timeout, ct).ConfigureAwait(false);
-                }
-            }
+            // nur zurückstellen, wenn niemand die Wartezeit inzwischen selbst geändert hat
+            if (RememberedTimeout(f) is { } restore && await MenuTimeoutAsync(ct).ConfigureAwait(false) == MenuSeconds)
+                await SystemTools.RunAsync("bcdedit.exe", Args(restore), Timeout, ct).ConfigureAwait(false);
             RescueImageBuilder.TryDeleteDir(f);
         }
         if (listed) log.Info(L.T("Starteintrag entfernt.", "Boot entry removed."));
@@ -234,12 +222,39 @@ public static partial class RescueBootEntry
     /// </summary>
     internal static bool ShouldSetMenuTimeout(int? current) => current != MenuSeconds;
 
-    /// <summary>Wartezeit des Startmenüs in Sekunden (null = nicht gesetzt).</summary>
-    private static async Task<int?> MenuTimeoutAsync(CancellationToken ct)
+    /// <summary>
+    /// bcdedit-Argumente, die die gemerkte Wartezeit aus <paramref name="folder"/> zurückstellen; null = nichts tun. Gelesen wird nur aus
+    /// Ordner und Datei, die Administratoren oder SYSTEM gehören (keine Verknüpfung): auf D: o. Ä. kann jedes Konto einen Ordner anlegen.
+    /// </summary>
+    internal static string[]? RememberedTimeout(string folder)
     {
-        var r = await SystemTools.RunAsync("bcdedit.exe", Args("/enum", "{bootmgr}"), Timeout, ct).ConfigureAwait(false);
+        string menu = Path.Combine(folder, MenuFile);
+        if (!SecureFolder.OwnedByAdmins(folder) || !SecureFolder.OwnedByAdmins(menu)) return null;
+        try { return RestoreArgs(File.ReadAllText(menu)); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Inhalt von bootmenu.txt → bcdedit-Argumente: „unset“ oder 0–999 Sekunden; alles andere stellt nichts zurück.</summary>
+    internal static string[]? RestoreArgs(string remembered)
+    {
+        string old = remembered.Trim();
+        if (old == "unset") return ["/deletevalue", "{bootmgr}", "timeout"];
+        return int.TryParse(old, NumberStyles.None, CultureInfo.InvariantCulture, out int s) && s <= 999
+            ? ["/timeout", s.ToString(CultureInfo.InvariantCulture)] : null;
+    }
+
+    /// <summary>Wartezeit des Startmenüs in Sekunden (null = nicht gesetzt).</summary>
+    private static async Task<int?> MenuTimeoutAsync(CancellationToken ct) =>
+        MenuTimeout(await SystemTools.RunAsync("bcdedit.exe", Args("/enum", "{bootmgr}"), Timeout, ct).ConfigureAwait(false));
+
+    /// <summary>Scheitert bcdedit, ist die Wartezeit unbekannt, nicht „nicht gesetzt“: sonst löschte das Entfernen später den Wert des Benutzers.</summary>
+    internal static int? MenuTimeout(ToolResult r)
+    {
+        if (!r.Ok)
+            throw new IOException(L.T($"Das Startmenü ließ sich nicht lesen: {r.Tail(2)}", $"Could not read the boot menu: {r.Tail(2)}"));
         var m = TimeoutLine().Match(r.Output);
-        return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int s) ? s : null;
     }
 
     /// <summary>boot.sdi aus Windows (für UEFI und BIOS gleich).</summary>
