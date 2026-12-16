@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using GimboBackup.Core.Jobs;
@@ -89,10 +88,11 @@ public static class SyncExecutor
         private readonly DateTime _stamp;
         private readonly string[] _versionRoots = new string[2];
         private readonly bool[] _versionRootReady = new bool[2];
+        private readonly string?[] _versionFinals = new string?[2];
+        private ThreadLocal<(string Dir, SafeFileHandle Pin)?>? _heldDirs; // nur während des Kopierens, siehe HoldDir
         private readonly bool[] _fallbackLogged = new bool[2];
         private readonly object _lock = new();
         private readonly Dictionary<string, ISourceSnapshot?> _snapshots = new(StringComparer.OrdinalIgnoreCase);
-        private readonly ConcurrentDictionary<string, byte> _dirs = new(StringComparer.OrdinalIgnoreCase);
         private readonly RateLimiter? _limiter;
         private readonly IRecycler _recycler;
         private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -414,38 +414,89 @@ public static class SyncExecutor
 
         private static bool Gone(int err) => err is SyncNative.ERROR_FILE_NOT_FOUND or SyncNative.ERROR_PATH_NOT_FOUND;
 
-        private void EnsureDir(string fullDir)
-        {
-            if (_dirs.ContainsKey(fullDir)) return;
-            Own(fullDir);
-            // mit \\?\: Namen mit Punkt oder Leerzeichen am Ende würden sonst still gekürzt
-            Directory.CreateDirectory(SyncPaths.Long(fullDir));
-            _dirs.TryAdd(fullDir, 0);
-        }
-
         /// <summary>Eigene Änderung melden (vor dem Schreiben).</summary>
         private void Own(string full) => _c.OwnWrite?.Invoke(SyncPaths.Plain(full));
 
-        /// <summary>
-        /// Vor dem Löschen, Verschieben oder Ersetzen: das Element (nicht sein Ziel, falls es selbst ein Link ist) öffnen und prüfen,
-        /// dass es wirklich dort liegt, wo der Plan es sah. Tauscht ein Programm ohne Adminrechte einen Ordner auf dem Weg gegen einen
-        /// symbolischen Link (Entwicklermodus; Junctions blockt schon der RedirectionGuard), träfe Gimbo sonst mit vollen Rechten
-        /// Dateien woanders. Solange der Griff offen ist, lässt sich kein Ordner darüber umbenennen. Fehlt das Element oder ist es
-        /// nicht erreichbar, scheitert der Schritt danach von selbst.
-        /// </summary>
-        private SafeFileHandle Pin(string full)
+        /// <summary>Bereich eines Pfades (Ziel, Quelle oder ein fertiger Versionsordner, der längste passende) mit seinem wirklichen Ort.</summary>
+        private bool AreaOf(string full, out string rel, out string? final)
         {
-            var h = SyncNative.CreateFile(SyncPaths.Long(full), 0, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING,
-                SyncNative.FILE_FLAG_BACKUP_SEMANTICS | SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0);
-            if (h.IsInvalid) return h;
-            var tree = SyncPaths.TryGetRelative(_plan.Target.Root, full, out string rel) ? _plan.Target
-                : SyncPaths.TryGetRelative(_plan.Source.Root, full, out rel) ? _plan.Source : null;
+            rel = "";
+            final = null;
+            int best = -1;
+            for (int k = 0; k < 4; k++)
+            {
+                if (k >= 2 && !_versionRootReady[k - 2]) continue;
+                string root = k switch { 0 => _plan.Target.Root, 1 => _plan.Source.Root, _ => _versionRoots[k - 2] };
+                if (root.Length <= best || !SyncPaths.TryGetRelative(root, full, out string r)) continue;
+                best = root.Length;
+                rel = r;
+                final = k switch { 0 => _plan.Target.FinalRoot, 1 => _plan.Source.FinalRoot, _ => _versionFinals[k - 2] };
+            }
+            return best >= 0;
+        }
+
+        /// <summary>
+        /// Vor dem Löschen, Verschieben, Ersetzen oder Schreiben: das Element (nicht sein Ziel, falls es selbst ein Link ist) öffnen und
+        /// prüfen, dass es wirklich dort liegt, wo der Plan es sah (<see cref="RedirectionGuard.Pin"/>). Tauscht ein Programm ohne
+        /// Adminrechte einen Ordner auf dem Weg gegen einen symbolischen Link (Entwicklermodus) oder eine Junction (ohne
+        /// RedirectionGuard), träfe Gimbo sonst mit vollen Rechten Dateien woanders. Nicht zu öffnen: Fehler (Code des Öffnens).
+        /// </summary>
+        private SafeFileHandle Pin(string full, bool holdDir = false)
+        {
+            if (!AreaOf(full, out string rel, out string? final)) throw new RedirectedException();
             // shortcut: Wurzeln ohne ermittelbaren echten Pfad (manche Netz-Dateisysteme) bleiben ungeprüft, prüfen, falls dort Links möglich werden
-            if (tree is { FinalRoot: null }) return h;
-            if (tree != null && string.Equals(RedirectionGuard.FinalPath(h), SyncPaths.Combine(tree.FinalRoot!.TrimEnd('\\'), rel), StringComparison.OrdinalIgnoreCase))
-                return h;
-            h.Dispose();
-            throw new RedirectedException();
+            var h = RedirectionGuard.Pin(SyncPaths.Long(full), final == null ? null : SyncPaths.Combine(final.TrimEnd('\\'), rel), holdDir, out int err);
+            if (h != null) return h;
+            if (err == 0) throw new RedirectedException();
+            throw Win32(err, L.T("Öffnen", "Open"));
+        }
+
+        /// <summary>Wie <see cref="Pin"/>, aber null, wenn das Element schon weg ist (beim Löschen: Ziel erreicht – dann nichts mehr über den Pfad tun).</summary>
+        private SafeFileHandle? PinIfThere(string full)
+        {
+            try { return Pin(full); }
+            catch (CodedIOException e) when (Gone(e.Code)) { return null; }
+        }
+
+        /// <summary>
+        /// Ordner festhalten, in dem geschrieben wird (<see cref="Pin"/> mit holdDir). Fehlt er, Ebene für Ebene anlegen, jede unter
+        /// ihrem festgehaltenen Elternordner: so entsteht nie ein Ordner hinter einer Verknüpfung.
+        /// </summary>
+        private SafeFileHandle PinDir(string fullDir)
+        {
+            try
+            {
+                return Pin(fullDir, holdDir: true);
+            }
+            catch (CodedIOException e) when (Gone(e.Code) && ParentOf(fullDir) is var parent && parent != fullDir && AreaOf(parent, out _, out _))
+            {
+                using (PinDir(parent))
+                {
+                    Own(fullDir);
+                    // mit \\?\: Namen mit Punkt oder Leerzeichen am Ende würden sonst still gekürzt
+                    if (!SyncNative.CreateDirectory(SyncPaths.Long(fullDir), 0))
+                    {
+                        int err = SyncPaths.LastError();
+                        if (err != SyncNative.ERROR_ALREADY_EXISTS) throw Win32(err, L.T("Ordner anlegen", "Create folder"));
+                    }
+                }
+                return Pin(fullDir, holdDir: true);
+            }
+        }
+
+        /// <summary>Zielordner einer Übertragung festhalten (<see cref="PinDir"/>). Beim Kopieren bleibt je Thread der letzte offen –
+        /// die Dateien eines Ordners kommen meist nacheinander –, dann gehört der Griff dem Zwischenspeicher (Ergebnis null).</summary>
+        private SafeFileHandle? HoldDir(string dir)
+        {
+            if (_heldDirs is not { } held) return PinDir(dir);
+            if (held.Value is { } last)
+            {
+                if (string.Equals(last.Dir, dir, StringComparison.OrdinalIgnoreCase)) return null;
+                held.Value = null;
+                last.Pin.Dispose();
+            }
+            held.Value = (dir, PinDir(dir));
+            return null;
         }
 
         private sealed class RedirectedException() : IOException(L.T("Pfad führt über eine Verknüpfung", "path leads through a link"));
@@ -526,10 +577,10 @@ public static class SyncExecutor
             {
                 try
                 {
-                    using var pin = Pin(t);
-                    if (SyncVersions.DeleteFile(t)) _log.Info(L.T($"Rest einer abgebrochenen Kopie entfernt: {t}", $"Removed leftover of an interrupted copy: {t}"));
+                    using var pin = PinIfThere(t);
+                    if (pin != null && SyncVersions.DeleteFile(t)) _log.Info(L.T($"Rest einer abgebrochenen Kopie entfernt: {t}", $"Removed leftover of an interrupted copy: {t}"));
                 }
-                catch (RedirectedException ex)
+                catch (IOException ex)
                 {
                     _log.Warn(L.T($"Übersprungen ({ex.Message}): {t}", $"Skipped ({ex.Message}): {t}"));
                 }
@@ -632,16 +683,26 @@ public static class SyncExecutor
         {
             for (int k = chunk.Count - 1; k >= 0; k--)
             {
+                int i = chunk[k].Index;
                 try
                 {
-                    pins.Add(Pin(chunk[k].Full));
+                    if (PinIfThere(chunk[k].Full) is { } pin)
+                    {
+                        pins.Add(pin);
+                        continue;
+                    }
+                    Ok(i); // schon weg: Ziel erreicht
                 }
                 catch (RedirectedException ex)
                 {
-                    Skip(chunk[k].Index, Victim(chunk[k].Index).Rel, ex.Message);
-                    Processed(chunk[k].Index);
-                    chunk.RemoveAt(k);
+                    Skip(i, Victim(i).Rel, ex.Message);
                 }
+                catch (IOException ex)
+                {
+                    Fail(i, ex);
+                }
+                Processed(i);
+                chunk.RemoveAt(k);
             }
             if (chunk.Count == 0) return;
             var (firstRel, _) = Victim(chunk[0].Index);
@@ -710,7 +771,8 @@ public static class SyncExecutor
         /// <summary>Datei nach Löschregel entfernen (Papierkorb hier nicht – das macht <see cref="Deletes"/> gebündelt).</summary>
         private (OldVersion Old, string? VersionPath) RemoveFile(int side, string full, string rel, DeletionHandling handling)
         {
-            using var pin = Pin(full);
+            using var pin = PinIfThere(full);
+            if (pin == null) return (OldVersion.None, null); // schon weg
             if (handling == DeletionHandling.Permanent)
             {
                 if (!SyncVersions.DeleteFile(full)) throw Win32(SyncPaths.LastError(), L.T("Löschen", "Delete"));
@@ -743,14 +805,21 @@ public static class SyncExecutor
                 {
                     // ein leerer Ordner (eben im Auswahlfenster angelegt) zählt wie ein neuer
                     bool existed = Directory.Exists(SyncPaths.Long(root)) && Directory.EnumerateFileSystemEntries(SyncPaths.Long(root)).Any();
-                    Directory.CreateDirectory(SyncPaths.Long(root));
-                    // eigener Ordner (nicht vom Benutzer vorgegeben und schon gefüllt): markieren, damit das Aufräumen ihn kennt
-                    if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root, _c.JobId);
-                    if (string.IsNullOrWhiteSpace(_s.VersionFolder))
+                    // im Ziel bzw. in der Quelle: nur geprüft anlegen (nie über eine Verknüpfung); ein frei gewählter Ordner
+                    // außerhalb gilt wie die Wurzeln so, wie er gerade aufgelöst wird
+                    bool inside = AreaOf(root, out _, out _);
+                    if (!inside) Directory.CreateDirectory(SyncPaths.Long(root));
+                    using (var pin = inside ? PinDir(root) : null)
                     {
-                        string lp = SyncPaths.Long(root);
-                        if (SyncNative.TryStat(lp, out var d, out _) && (d.Attributes & (uint)FileAttributes.Hidden) == 0)
-                            SyncNative.SetFileAttributes(lp, d.Attributes | (uint)FileAttributes.Hidden);
+                        _versionFinals[side] = pin != null ? RedirectionGuard.FinalPath(pin) : RedirectionGuard.FinalDirectory(SyncPaths.Long(root));
+                        // eigener Ordner (nicht vom Benutzer vorgegeben und schon gefüllt): markieren, damit das Aufräumen ihn kennt
+                        if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root, _c.JobId);
+                        if (string.IsNullOrWhiteSpace(_s.VersionFolder))
+                        {
+                            string lp = SyncPaths.Long(root);
+                            if (SyncNative.TryStat(lp, out var d, out _) && (d.Attributes & (uint)FileAttributes.Hidden) == 0)
+                                SyncNative.SetFileAttributes(lp, d.Attributes | (uint)FileAttributes.Hidden);
+                        }
                     }
                     _versionRootReady[side] = true;
                     _versioningUsed = true;
@@ -764,7 +833,7 @@ public static class SyncExecutor
             string root = VersionRoot(side);
             string vp;
             lock (_lock) vp = SyncVersions.UniqueVersionPath(root, rel, _stamp); // Sperre: zwei Threads dürfen nicht denselben Namen wählen
-            EnsureDir(ParentOf(vp));
+            using var vDir = PinDir(ParentOf(vp));
             string from = SyncPaths.Long(full), to = SyncPaths.Long(vp);
             if (MoveAway(from, to, SyncNative.MOVEFILE_COPY_ALLOWED, out int err)) return vp;
             // schreibgeschützt über Laufwerksgrenzen: Original ließ sich nach dem Kopieren nicht löschen
@@ -811,8 +880,13 @@ public static class SyncExecutor
             if (SyncNative.TryStat(lp, out var d, out _) && (d.Attributes & (uint)FileAttributes.Directory) == 0)
                 throw new IOException(L.T("Es gibt dort bereits eine Datei mit diesem Namen.", "A file with this name already exists there."));
             Own(full);
-            Directory.CreateDirectory(lp); // \\?\: Punkt/Leerzeichen am Ende bleiben erhalten
-            _dirs.TryAdd(full, 0);
+            if (a.From == 0)
+            {
+                // Wurzel (fehlte beim Einlesen): anlegen wie vom Benutzer gewählt und ihren wirklichen Ort merken, darunter wird geprüft
+                Directory.CreateDirectory(lp);
+                Tree(ToSide(a)).FinalRoot ??= RedirectionGuard.FinalDirectory(lp);
+            }
+            using var pin = PinDir(full);
             var attr = from[a.From].Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly | FileAttributes.NotContentIndexed);
             if (attr != 0 && a.From != 0 && SyncNative.TryStat(lp, out d, out _)) SyncNative.SetFileAttributes(lp, d.Attributes | (uint)attr);
             Interlocked.Increment(ref _r.DirsCreatedN);
@@ -831,7 +905,12 @@ public static class SyncExecutor
                 else Skip(i, tree.RelativePath(a.To), ChangedReason()); // wie bei Dateien: nicht erreichbar heißt nicht weg
                 return;
             }
-            using var pin = Pin(full);
+            using var pin = PinIfThere(full);
+            if (pin == null)
+            {
+                Ok(i);
+                return;
+            }
             Own(full);
             if ((d.Attributes & (uint)FileAttributes.ReadOnly) != 0) SyncNative.SetFileAttributes(lp, d.Attributes & ~(uint)FileAttributes.ReadOnly);
             // nie rekursiv: liegt noch etwas darin (ausgeschlossen, neu, gesperrt), bleibt der Ordner
@@ -870,9 +949,9 @@ public static class SyncExecutor
             string oldRel = to.RelativePath(a.To);
             long size = from[a.From].Size;
             Begin(RunActivity.Move, newRel, TargetDir(side, newRel), size);
-            using var pin = Pin(orphan);
+            using var pin = PinIfThere(orphan);
 
-            bool ok = CheckTarget(orphan, to[a.To], out _) == TargetState.Same;
+            bool ok = pin != null && CheckTarget(orphan, to[a.To], out _) == TargetState.Same;
             if (ok)
             {
                 ok = (a.Flags & SyncActionFlags.VerifyContent) != 0
@@ -881,7 +960,7 @@ public static class SyncExecutor
             }
             if (ok)
             {
-                EnsureDir(ParentOf(newFull));
+                using var newDir = PinDir(ParentOf(newFull));
                 Own(orphan);
                 Own(newFull);
                 if (SyncNative.MoveFileEx(SyncPaths.Long(orphan), SyncPaths.Long(newFull), 0))
@@ -930,6 +1009,7 @@ public static class SyncExecutor
             threads = Math.Clamp(threads, 1, 64);
             int next = -1;
             var tasks = new List<Task>();
+            _heldDirs = new(trackAllValues: true);
             for (int w = 0; w < Math.Min(threads, Math.Max(1, small.Count)); w++)
             {
                 tasks.Add(Task.Factory.StartNew(() =>
@@ -964,6 +1044,12 @@ public static class SyncExecutor
                 var other = ae.Flatten().InnerExceptions.FirstOrDefault(e => e is not OperationCanceledException and not FatalException);
                 if (other != null) throw other;
                 throw new OperationCanceledException();
+            }
+            finally
+            {
+                foreach (var held in _heldDirs.Values) held?.Pin.Dispose();
+                _heldDirs.Dispose();
+                _heldDirs = null;
             }
         }
 
@@ -1113,7 +1199,7 @@ public static class SyncExecutor
             }
 
             string dir = ParentOf(toFull);
-            EnsureDir(dir);
+            using var dirPin = HoldDir(dir); // bis nach dem Einsetzen offen: so lange lässt sich der Ordner nicht gegen eine Verknüpfung tauschen
             Own(toFull);
             string tmpLong = SyncPaths.Long(SyncPaths.Combine(dir, SyncPaths.TempNameFor(SyncPaths.NameOf(toFull))));
             string readPath = srcLong;
@@ -1230,7 +1316,7 @@ public static class SyncExecutor
         private void Replace(string tmpLong, string toFull, string toRel, int side, in SyncNative.FileAttributeData old, bool keepVersion = false, ReplaceInfo? info = null)
         {
             string toLong = SyncPaths.Long(toFull);
-            Pin(toFull).Dispose(); // nur prüfen: über eine Datei mit offenem Griff lässt Windows nichts ersetzen
+            Pin(toFull).Dispose(); // nur prüfen: über eine Datei mit offenem Griff lässt Windows nichts ersetzen (den Ordner hält Transfer fest)
             bool ro = (old.Attributes & (uint)FileAttributes.ReadOnly) != 0;
             if (ro) SyncNative.SetFileAttributes(toLong, old.Attributes & ~(uint)FileAttributes.ReadOnly);
             try
@@ -1277,7 +1363,7 @@ public static class SyncExecutor
                 string root = VersionRoot(side);
                 string vp;
                 lock (_lock) vp = SyncVersions.UniqueVersionPath(root, toRel, _stamp);
-                EnsureDir(ParentOf(vp));
+                using var vDir = PinDir(ParentOf(vp));
                 string vLong = SyncPaths.Long(vp);
                 if (SyncNative.CreateHardLink(vLong, toLong, 0))
                 {
@@ -1344,13 +1430,12 @@ public static class SyncExecutor
             _current = null;
             _currentTarget = null;
             Report(RunPhase.Cleanup, null, force: true);
-            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _versionRoots[1] };
-            if (_plan.Mode == SyncMode.TwoWay) roots.Add(_versionRoots[0]);
-            foreach (var root in roots)
+            for (int side = 1; side >= 0; side--)
             {
+                if (side == 0 && (_plan.Mode != SyncMode.TwoWay || string.Equals(_versionRoots[0], _versionRoots[1], StringComparison.OrdinalIgnoreCase))) continue;
                 try
                 {
-                    var r = SyncVersions.Cleanup(root, _s.VersionKeepDays, _s.VersionKeepCount, _stamp, _log, _ct, _c.JobId);
+                    var r = SyncVersions.Cleanup(_versionRoots[side], _s.VersionKeepDays, _s.VersionKeepCount, _stamp, _log, _ct, _c.JobId, Tree(side).Root);
                     _r.VersionsRemoved += r.FilesRemoved;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

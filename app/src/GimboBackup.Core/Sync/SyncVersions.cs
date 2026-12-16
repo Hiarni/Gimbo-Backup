@@ -144,9 +144,10 @@ public static partial class SyncVersions
     /// jobId: Nennt die Merkdatei eine andere Aufgabe (frei gewählter Ordner, den sich Aufgaben teilen), räumt diese Aufgabe dort
     /// nicht auf; eine ältere Merkdatei ohne Aufgabe übernimmt die erste Aufgabe, die dort aufräumt. Unterordner mit eigener
     /// Merkdatei (Versionsordner eines anderen Paares bzw. einer anderen Aufgabe) bleiben unangetastet.
+    /// sideRoot: Ordner der Seite; liegt der Versionsordner darin, muss er wirklich dort liegen (keine Verknüpfung auf dem Weg).
     /// </summary>
     public static VersionCleanupResult Cleanup(string versionRoot, int keepDays, int keepCount, DateTime nowLocal, IRunLog? log = null, CancellationToken ct = default,
-        Guid? jobId = null)
+        Guid? jobId = null, string? sideRoot = null)
     {
         if ((keepDays <= 0 && keepCount <= 0) || !Directory.Exists(SyncPaths.Long(versionRoot))) return default;
         bool hasMarker = File.Exists(SyncPaths.Long(SyncPaths.Combine(versionRoot, MarkerName)));
@@ -163,6 +164,17 @@ public static partial class SyncVersions
         {
             log.Warn(L.T($"Der Versionsordner {SyncPaths.Plain(versionRoot)} wird nicht aufgeräumt, weil Gimbo Backup ihn nicht selbst angelegt hat. Einen neuen, leeren Ordner als Versionsordner wählen, damit alte Versionen gelöscht werden.",
                          $"The version folder {SyncPaths.Plain(versionRoot)} is not cleaned up because Gimbo Backup did not create it. Choose a new, empty folder as the version folder so old versions get deleted."));
+            return default;
+        }
+        // shortcut: ohne ermittelbaren wirklichen Ort (manche Netz-Dateisysteme) wird ungeprüft gelöscht, prüfen, falls dort Links möglich werden
+        string? finalRoot = RedirectionGuard.FinalDirectory(SyncPaths.Long(versionRoot));
+        // ist die Seite prüfbar, muss es auch der Versionsordner darin sein (sonst ließe sich die Prüfung durch einen unlesbaren Link umgehen)
+        if (sideRoot != null && SyncPaths.TryGetRelative(sideRoot, versionRoot, out string relInSide)
+            && RedirectionGuard.FinalDirectory(SyncPaths.Long(sideRoot)) is { } finalSide
+            && !string.Equals(SyncPaths.Combine(finalSide.TrimEnd('\\'), relInSide).TrimEnd('\\'), finalRoot?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        {
+            log.Warn(L.T($"Der Versionsordner {SyncPaths.Plain(versionRoot)} führt über eine Verknüpfung und wird nicht aufgeräumt.",
+                         $"The version folder {SyncPaths.Plain(versionRoot)} leads through a link and is not cleaned up."));
             return default;
         }
         if (hasMarker && markerJob == null && jobId != null)
@@ -190,37 +202,72 @@ public static partial class SyncVersions
             list.Add((f.Path, stamp, counter, f.Size));
         }
 
-        int removed = 0, errors = 0, foldersRemoved = 0;
-        long bytes = 0;
         var limit = keepDays > 0 ? nowLocal.AddDays(-keepDays) : DateTime.MinValue;
+        var old = new List<(string Path, long Size)>();
         foreach (var list in groups.Values)
         {
             list.Sort((a, b) => a.Stamp != b.Stamp ? b.Stamp.CompareTo(a.Stamp) : b.Counter.CompareTo(a.Counter));
             for (int i = 0; i < list.Count; i++)
+                if ((keepCount > 0 && i >= keepCount) || (keepDays > 0 && list[i].Stamp < limit)) old.Add((list[i].Path, list[i].Size));
+        }
+        var r = Remove(versionRoot, finalRoot, old, dirs, log);
+        if (r.FilesRemoved > 0)
+            log.Info(L.T($"{r.FilesRemoved} alte Versionen entfernt ({Fmt.Bytes(r.BytesRemoved)}).", $"Removed {r.FilesRemoved} old versions ({Fmt.Bytes(r.BytesRemoved)})."));
+        return r;
+    }
+
+    /// <summary>
+    /// Gefundene alte Versionen und danach leere Unterordner (nie den Versionsordner selbst) entfernen. Vor jedem Löschen den
+    /// Elternordner festhalten und prüfen, dass er wirklich unter finalRoot liegt: ein seit dem Einlesen gegen eine Verknüpfung
+    /// getauschter Unterordner führte sonst mit vollen Rechten zu Dateien und leeren Ordnern woanders.
+    /// </summary>
+    internal static VersionCleanupResult Remove(string versionRoot, string? finalRoot, List<(string Path, long Size)> files, List<string> dirs, IRunLog? log)
+    {
+        int removed = 0, errors = 0, foldersRemoved = 0;
+        long bytes = 0;
+        string? pinnedDir = null;
+        Microsoft.Win32.SafeHandles.SafeFileHandle? pin = null;
+        try
+        {
+            foreach (var (path, size) in files)
             {
-                var v = list[i];
-                if (!((keepCount > 0 && i >= keepCount) || (keepDays > 0 && v.Stamp < limit))) continue;
-                if (DeleteFile(v.Path))
+                // meist viele Versionen im selben Ordner: den Griff behalten, solange es derselbe ist
+                string dir = Path.GetDirectoryName(path) ?? "";
+                if (!string.Equals(dir, pinnedDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    pin?.Dispose();
+                    pin = PinDir(dir);
+                    pinnedDir = dir;
+                }
+                if (pin != null && DeleteFile(path))
                 {
                     removed++;
-                    bytes += v.Size;
+                    bytes += size;
                 }
                 else
                 {
                     errors++;
-                    log.Warn(L.T($"Alte Version ließ sich nicht entfernen: {SyncPaths.Plain(v.Path)}", $"Could not remove old version: {SyncPaths.Plain(v.Path)}"));
+                    log.Warn(L.T($"Alte Version ließ sich nicht entfernen: {SyncPaths.Plain(path)}", $"Could not remove old version: {SyncPaths.Plain(path)}"));
                 }
             }
         }
+        finally
+        {
+            pin?.Dispose(); // vor dem Entfernen der Ordner: ein offener Griff hielte den Ordner fest
+        }
 
-        // leere Ordner von unten nach oben entfernen (nur die eigenen Unterordner, nie den Versionsordner selbst)
+        // leere Ordner von unten nach oben entfernen
         dirs.Sort((a, b) => b.Length.CompareTo(a.Length));
         foreach (var d in dirs)
-            if (SyncNative.RemoveDirectory(SyncPaths.Long(d))) foldersRemoved++;
-
-        if (removed > 0)
-            log.Info(L.T($"{removed} alte Versionen entfernt ({Fmt.Bytes(bytes)}).", $"Removed {removed} old versions ({Fmt.Bytes(bytes)})."));
+        {
+            using var parent = PinDir(Path.GetDirectoryName(d) ?? "");
+            if (parent != null && SyncNative.RemoveDirectory(SyncPaths.Long(d))) foldersRemoved++;
+        }
         return new VersionCleanupResult(removed, bytes, foldersRemoved, errors);
+
+        Microsoft.Win32.SafeHandles.SafeFileHandle? PinDir(string dir) =>
+            RedirectionGuard.Pin(SyncPaths.Long(dir), finalRoot == null ? null
+                : SyncPaths.TryGetRelative(versionRoot, dir, out string rel) ? SyncPaths.Combine(finalRoot.TrimEnd('\\'), rel) : "", holdDir: true, out _);
     }
 
     private static bool HasOwnMarker(string dir) => File.Exists(Path.Combine(dir, MarkerName));

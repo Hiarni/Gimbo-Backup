@@ -565,13 +565,7 @@ public class SyncSafetyTests : SyncTestBase
         var plan = await Engine().PlanAsync(job, Log);
 
         // zwischen Plan und Löschen: x gegen einen symbolischen Link tauschen (Entwicklermodus erlaubt das jedem Konto)
-        Directory.Move(P(Dst, "x"), P(Base, "x-alt"));
-        try { Directory.CreateSymbolicLink(P(Dst, "x"), elsewhere); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // ohne Recht dafür eine Junction: gleicher Weg über einen Reparse-Punkt (blockt der RedirectionGuard sie, scheitert der Schritt)
-            if (!Tests.Rescue.RescueSafetyTests.MakeJunction(P(Dst, "x"), elsewhere)) return;
-        }
+        if (!SwapForLink(P(Dst, "x"), elsewhere)) return;
 
         var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
         {
@@ -582,6 +576,122 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Single(Directory.GetFiles(elsewhere));
         Assert.False(Exists(Dst, @"y\weg.txt")); // normaler Pfad: wird weiter gelöscht
         Assert.Equal(RunOutcome.Warning, r.Outcome);
+    }
+
+    /// <summary>Ordner wegschieben und an seiner Stelle eine Verknüpfung nach <paramref name="elsewhere"/>; false: nicht möglich.</summary>
+    private bool SwapForLink(string dir, string elsewhere)
+    {
+        Directory.Move(dir, P(Base, Guid.NewGuid().ToString("N")));
+        try { Directory.CreateSymbolicLink(dir, elsewhere); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // ohne Recht dafür eine Junction: gleicher Weg über einen Reparse-Punkt (blockt der RedirectionGuard sie, scheitert der Schritt)
+            return Tests.Rescue.RescueSafetyTests.MakeJunction(dir, elsewhere);
+        }
+        return true;
+    }
+
+    [Theory]
+    [InlineData(false, DeletionHandling.Permanent)]
+    [InlineData(true, DeletionHandling.Permanent)]
+    [InlineData(true, DeletionHandling.Versioning)]
+    public async Task FolderSwappedForLinkAfterPlanning_NothingIsWrittenBehindIt(bool update, DeletionHandling deletion)
+    {
+        Write(Src, @"x\neu.txt", "neu");
+        Write(Dst, @"x\alt.txt", "alt");
+        if (update) Write(Src, @"x\alt.txt", "neuer Inhalt", T0.AddHours(1));
+        Write(Src, @"y\normal.txt", "normal");
+        string elsewhere = P(Base, "woanders");
+        Write(elsewhere, "alt.txt", "alt"); // gleiche Größe und Zeit: der Vergleich vor dem Ersetzen bemerkt den Tausch nicht
+        var job = Job(SyncMode.Update, s => s.Deletion = deletion);
+        var plan = await Engine().PlanAsync(job, Log);
+
+        if (!SwapForLink(P(Dst, "x"), elsewhere)) return;
+        var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler() });
+
+        Assert.Equal(["alt.txt"], Directory.GetFileSystemEntries(elsewhere).Select(Path.GetFileName));
+        Assert.Equal("alt", Read(elsewhere, "alt.txt"));
+        Assert.Equal("normal", Read(Dst, @"y\normal.txt")); // normaler Pfad: wird weiter kopiert
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+    }
+
+    [Fact]
+    public void VersionSubfolderSwappedForLink_NothingBehindItIsRemoved()
+    {
+        string root = P(Dst, SyncPaths.VersionFolderName);
+        Write(root, @"sub\a 2020-01-01 120000.txt", "alt");
+        Write(root, @"ok\b 2020-01-01 120000.txt", "alt");
+        Directory.CreateDirectory(P(root, @"ok\leer"));
+        string final = Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(root))!;
+        string elsewhere = P(Base, "woanders");
+        Write(elsewhere, "a 2020-01-01 120000.txt", "fremd");
+        Directory.CreateDirectory(P(elsewhere, "leer"));
+
+        // zwischen Einlesen und Löschen getauscht: die gefundenen Pfade führen jetzt nach „woanders“
+        if (!SwapForLink(P(root, "sub"), elsewhere)) return;
+        var r = SyncVersions.Remove(root, final, [(P(root, @"sub\a 2020-01-01 120000.txt"), 3), (P(root, @"ok\b 2020-01-01 120000.txt"), 3)],
+            [P(root, @"sub\leer"), P(root, @"ok\leer")], Log);
+
+        Assert.Equal("fremd", Read(elsewhere, "a 2020-01-01 120000.txt"));
+        Assert.True(Directory.Exists(P(elsewhere, "leer")));
+        Assert.False(Exists(root, @"ok\b 2020-01-01 120000.txt")); // normaler Pfad: wird weiter aufgeräumt
+        Assert.False(DirExists(root, @"ok\leer"));
+        Assert.Equal((1, 1, 1), (r.FilesRemoved, r.Errors, r.FoldersRemoved));
+    }
+
+    [Fact]
+    public void VersionFolderThatIsALink_IsNotCleanedUp()
+    {
+        string elsewhere = P(Base, "woanders");
+        Write(elsewhere, "a 2020-01-01 120000.txt", "fremd");
+        Directory.CreateDirectory(P(elsewhere, "leer"));
+        string root = P(Dst, SyncPaths.VersionFolderName);
+        Directory.CreateDirectory(root);
+        if (!SwapForLink(root, elsewhere)) return;
+
+        var r = SyncVersions.Cleanup(root, keepDays: 1, keepCount: 0, nowLocal: DateTime.Now, log: Log, sideRoot: Dst);
+        Assert.Equal(0, r.FilesRemoved);
+        Assert.True(File.Exists(P(elsewhere, "a 2020-01-01 120000.txt")));
+        Assert.True(Directory.Exists(P(elsewhere, "leer")));
+    }
+
+    [Fact]
+    public async Task TargetAsAdminShare_StillCopiesReplacesAndDeletes()
+    {
+        string full = Path.GetFullPath(Dst);
+        string unc = $@"\\localhost\{full[0]}$\{full[3..]}";
+        if (!Directory.Exists(unc)) return; // Verwaltungsfreigabe nicht erreichbar (abgeschaltet oder ohne Rechte)
+        Write(Src, @"x\neu.txt", "neu");
+        Write(Src, @"x\geaendert.txt", "neuer Inhalt");
+        Write(Dst, @"x\geaendert.txt", "alt");
+        Write(Dst, @"weg\alt.txt", "alt");
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.Pairs[0].Target = unc; });
+        var r = await RunAsync(job, confirm: true);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("neu", Read(Dst, @"x\neu.txt"));
+        Assert.Equal("neuer Inhalt", Read(Dst, @"x\geaendert.txt"));
+        Assert.False(Exists(Dst, @"weg\alt.txt"));
+        Assert.Equal(2, VersionFiles(Dst).Count);
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("", false)]
+    [InlineData("a.txt", false)]
+    [InlineData(@"tief\b.txt", false)]
+    public void PinnedItem_BlocksRenamingTheFoldersAboveIt(string inner, bool holdDir)
+    {
+        // Grundannahme des Schutzes: solange der Abgleich einen Ordner (oder etwas darin) offen hält, lässt sich kein Ordner darüber
+        // umbenennen – also auch nicht gegen eine Verknüpfung tauschen. Den offenen Ordner selbst sperrt nur holdDir.
+        Write(Dst, @"x\a.txt", "a");
+        Write(Dst, @"x\tief\b.txt", "b");
+        using var h = Util.RedirectionGuard.Pin(SyncPaths.Long(P(P(Dst, "x"), inner).TrimEnd('\\')), null, holdDir, out _);
+        Assert.NotNull(h);
+        bool selfMoved = Record.Exception(() => Directory.Move(P(Dst, "x"), P(Dst, "y"))) == null;
+        Assert.Equal(inner.Length == 0 && !holdDir, selfMoved); // Griff ohne Lesezugriff auf den Ordner selbst: der lässt sich umbenennen
+        if (selfMoved) Directory.Move(P(Dst, "y"), P(Dst, "x"));
+        Assert.NotNull(Record.Exception(() => Directory.Move(Dst, Dst + "-alt")));
+        Assert.True(Exists(Dst, @"x\a.txt"));
     }
 
     [Fact]

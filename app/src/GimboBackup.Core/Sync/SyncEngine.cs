@@ -414,18 +414,18 @@ public sealed class SyncEngine
         {
             var p = s.Pairs[i];
             // nie auf einem fremden Laufwerk aufräumen, das gerade den gemerkten Buchstaben hat
-            var roots = new List<string>();
+            var roots = new List<(string Root, string Side)>();
             string dst = Resolve(p.Target, p.TargetVolumeId);
-            if (!WrongVolume(dst, p.TargetVolumeId)) roots.Add(SyncVersions.RootFor(dst, s.VersionFolder, i, s.Pairs.Count, s.Mode == SyncMode.TwoWay, false));
+            if (!WrongVolume(dst, p.TargetVolumeId)) roots.Add((SyncVersions.RootFor(dst, s.VersionFolder, i, s.Pairs.Count, s.Mode == SyncMode.TwoWay, false), dst));
             if (s.Mode == SyncMode.TwoWay)
             {
                 string src = Resolve(p.Source, p.SourceVolumeId);
-                if (!WrongVolume(src, p.SourceVolumeId)) roots.Add(SyncVersions.RootFor(src, s.VersionFolder, i, s.Pairs.Count, true, true));
+                if (!WrongVolume(src, p.SourceVolumeId)) roots.Add((SyncVersions.RootFor(src, s.VersionFolder, i, s.Pairs.Count, true, true), src));
             }
-            foreach (var root in roots)
+            foreach (var (root, side) in roots)
             {
                 if (!done.Add(root)) continue;
-                var r = SyncVersions.Cleanup(root, s.VersionKeepDays, s.VersionKeepCount, DateTime.Now, log, ct, job.Id);
+                var r = SyncVersions.Cleanup(root, s.VersionKeepDays, s.VersionKeepCount, DateTime.Now, log, ct, job.Id, side);
                 files += r.FilesRemoved;
                 bytes += r.BytesRemoved;
                 folders += r.FoldersRemoved;

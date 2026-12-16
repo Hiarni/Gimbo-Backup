@@ -62,6 +62,31 @@ public static unsafe partial class RedirectionGuard
     internal static bool DirectlyIn(SafeFileHandle h, string finalDir) =>
         FinalPath(h) is { } f && string.Equals(Path.GetDirectoryName(f)?.TrimEnd('\\'), finalDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Element öffnen und prüfen, dass es wirklich bei <paramref name="expected"/> liegt (wirklicher Ort der Wurzel plus relativer
+    /// Pfad; null: ungeprüft). Solange der Griff offen ist, lässt sich kein Ordner darüber umbenennen.
+    /// Ohne holdDir (Löschen, Verschieben): das Element selbst, nicht das Ziel, falls es eine Verknüpfung ist – die zu entfernen ist harmlos.
+    /// holdDir (Ordner, in dem geschrieben wird): der Verknüpfung folgen, damit sie als „woanders“ auffällt, und auch den Ordner
+    /// selbst sperren – ein Griff ohne Lesezugriff zählt bei der Freigabe-Prüfung nicht, darum mit Lesezugriff und ohne FILE_SHARE_DELETE.
+    /// null: nicht zu öffnen (error = Win32-Code) oder liegt woanders (error = 0).
+    /// </summary>
+    internal static SafeFileHandle? Pin(string longPath, string? expected, bool holdDir, out int error)
+    {
+        var h = Sync.SyncNative.CreateFile(longPath, holdDir ? 1u /* FILE_LIST_DIRECTORY */ : 0, holdDir ? 3u /* READ | WRITE */ : Sync.SyncNative.FILE_SHARE_ALL, 0,
+            Sync.SyncNative.OPEN_EXISTING, Sync.SyncNative.FILE_FLAG_BACKUP_SEMANTICS | (holdDir ? 0 : Sync.SyncNative.FILE_FLAG_OPEN_REPARSE_POINT), 0);
+        if (h.IsInvalid)
+        {
+            error = Marshal.GetLastPInvokeError();
+            h.Dispose();
+            return null;
+        }
+        error = 0;
+        // TrimEnd: eine Laufwerkswurzel endet auf \, ihr relativer Pfad ist leer
+        if (expected == null || string.Equals(FinalPath(h)?.TrimEnd('\\'), expected.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return h;
+        h.Dispose();
+        return null;
+    }
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetProcessMitigationPolicy(int policy, void* buffer, nuint length);
