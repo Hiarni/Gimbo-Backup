@@ -967,6 +967,14 @@ public partial class App
                 _vm.UpdateStatus = L.T("Du hast die neueste Version.", "You have the latest version.");
                 return;
             }
+            // ohne gültige Signatur weder anbieten noch selbst installieren (sonst jede Stunde eine Fehlermeldung)
+            if (_release.Unsigned)
+            {
+                _vm.UpdateAvailable = false;
+                _vm.UpdateStatus = L.T($"Version {_release.VersionText}: ", $"Version {_release.VersionText}: ") + AppUpdate.UnsignedText;
+                _release = null;
+                return;
+            }
             _vm.UpdateAvailable = true;
             _vm.UpdateStatus = L.T($"Neue Version {_release.VersionText} verfügbar.", $"New version {_release.VersionText} available.");
             bool canWrite = AppUpdate.CanWrite(ExePath);

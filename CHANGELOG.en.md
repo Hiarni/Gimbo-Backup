@@ -12,6 +12,11 @@
 
 </div>
 
+## 2.6.0
+
+- Updates are now signed: the app installs an update only if its checksum carries the signature made with the Gimbo key. Only the developer holds that key, so a hijacked GitHub account alone can no longer ship a fake update. An update without a valid signature is neither offered nor downloaded
+- The update to this version still runs without the signature check, because the previous version does not know it yet. From here on every update is checked
+
 ## 2.5.0
 
 - Major security update: Gimbo now writes, reads and deletes only exactly where the sync planned it. A program without admin rights can no longer use planted folder links to make Gimbo read other people's files or write to or delete in protected places. Open files are read from a shadow copy of the drive the source really lives on

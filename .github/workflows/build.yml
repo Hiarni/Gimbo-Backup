@@ -235,6 +235,10 @@ jobs:
           $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/main"
           $zip = "Gimbo-Backup-$env:VERSION.zip"
           $setup = "Gimbo-Backup-Setup-$env:VERSION.exe"
+          Copy-Item 'Gimbo-Backup.zip' $zip
+          Copy-Item 'Gimbo-Backup-Setup.exe' $setup
+          $hs = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          $hz = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           $notes = @(
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> Deutsch', ''
             $de
@@ -249,12 +253,15 @@ jobs:
             "**Install:** download and run ``$setup``. The app updates itself afterwards.", ''
             "**Without installing:** unzip all of ``$zip`` into a folder and run ``Gimbo Backup.exe`` (asks for administrator rights).", ''
             '---', ''
+            '| Datei / File | SHA-256 |', '|---|---|'
+            "| ``$setup`` | ``$hs`` |"
+            "| ``$zip`` | ``$hz`` |", ''
             "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Anleitung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Guide]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"
           ) -join "`n"
           [IO.File]::WriteAllText((Join-Path $PWD 'notes.md'), $notes, [Text.UTF8Encoding]::new($false))
-          Copy-Item 'Gimbo-Backup.zip' $zip
-          Copy-Item 'Gimbo-Backup-Setup.exe' $setup
-          # Gibt es das Release schon (z. B. erneuter Lauf), nur die Dateien ersetzen; Text und Tag bleiben unverändert.
+          # Das Release entsteht als Entwurf: veröffentlicht wird es erst, wenn die Prüfsummen am PC des Entwicklers signiert sind
+          # (GitHub-Tools\release-signing). Ohne Signatur nimmt die App das Update nicht an.
+          # Gibt es das Release schon (z. B. erneuter Lauf), Dateien ersetzen, Notizen erneuern und zurück auf Entwurf; der Tag bleibt.
           # Der Installer steht zuerst: er ist der Hauptdownload.
           $PSNativeCommandUseErrorActionPreference = $false
           gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
@@ -265,9 +272,10 @@ jobs:
             if ($tagSha -ne $env:GITHUB_SHA) { throw "Tag $env:VERSION zeigt auf $tagSha, dieser Lauf baut $env:GITHUB_SHA: Dateien nicht ersetzt" }
             "Release $env:VERSION gibt es schon: ersetze $setup und $zip"
             gh release upload "$env:VERSION" $setup $zip --clobber
+            if ($LASTEXITCODE -eq 0) { gh release edit "$env:VERSION" --notes-file notes.md --draft=true }
           } else {
             $extra = @()
             if ($env:PRERELEASE -eq 'true') { $extra += '--prerelease' }
-            gh release create "$env:VERSION" $setup $zip --target "${{ github.sha }}" --title "Gimbo Backup $env:VERSION" --notes-file notes.md @extra
+            gh release create "$env:VERSION" $setup $zip --draft --target "${{ github.sha }}" --title "Gimbo Backup $env:VERSION" --notes-file notes.md @extra
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release scheiterte (Exit-Code $LASTEXITCODE)" }

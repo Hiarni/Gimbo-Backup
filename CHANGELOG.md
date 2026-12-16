@@ -12,6 +12,11 @@
 
 </div>
 
+## 2.6.0
+
+- Updates sind jetzt signiert: Die App installiert ein Update nur, wenn seine Prüfsumme die Signatur mit dem Gimbo-Schlüssel trägt. Der Schlüssel liegt nur beim Entwickler, ein übernommenes GitHub-Konto allein kann darum kein falsches Update mehr verteilen. Ein Update ohne gültige Signatur wird weder angeboten noch geladen
+- Das Update auf diese Version läuft noch ohne Signaturprüfung, weil die bisherige Version sie nicht kennt. Ab hier ist jedes Update geprüft
+
 ## 2.5.0
 
 - Großes Sicherheits-Update: Gimbo schreibt, liest und löscht nur noch genau dort, wo der Abgleich es geplant hat. Ein Programm ohne Adminrechte kann Gimbo über untergeschobene Ordner-Verknüpfungen weder fremde Dateien lesen noch an geschützte Orte schreiben oder löschen lassen. Geöffnete Dateien liest Gimbo aus einer Schattenkopie des Laufwerks, auf dem die Quelle wirklich liegt

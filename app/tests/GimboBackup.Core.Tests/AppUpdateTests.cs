@@ -211,6 +211,51 @@ public class AppUpdateTests : IDisposable
         Assert.Null(AppUpdate.NewerThan(new Version(1, 2, 0), AppUpdate.Beta + 2, found));
     }
 
+    [Fact]
+    public async Task ParseGitHub_AcceptsOnlyAPackageSignedWithTheGimboKey()
+    {
+        using var mine = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string pub = Convert.ToBase64String(mine.ExportSubjectPublicKeyInfo());
+        const string sha = "ab12000000000000000000000000000000000000000000000000000000000000";
+        static string Sig(ECDsa k, string name, string hash) =>
+            Convert.ToBase64String(k.SignData(System.Text.Encoding.UTF8.GetBytes($"{name}\n{hash}"), HashAlgorithmName.SHA256));
+        static string Rel(string tag, string asset, string hash, string? sigLine) =>
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                tag_name = tag,
+                body = "Notizen\n\n<!-- gimbo-signature\n" + sigLine + "\n-->\n",
+                assets = new[] { new { name = asset, browser_download_url = "https://example.invalid/" + asset, digest = "sha256:" + hash } },
+            });
+        AppRelease? Parse(string json) => AppUpdate.ParseGitHub(json, publicKey: pub);
+
+        const string zip = "Gimbo-Backup-v9.0.0.zip";
+        var ok = Parse(Rel("v9.0.0", zip, sha, $"{zip} {Sig(mine, zip, sha)}"))!;
+        Assert.False(ok.Unsigned);
+        Assert.Equal(sha, ok.Sha256);
+
+        // fehlende Signatur, Signatur zu anderer Prüfsumme, fremder Schlüssel, altes signiertes Paket unter neuem Tag
+        foreach (var json in new[]
+        {
+            Rel("v9.0.0", zip, sha, null),
+            Rel("v9.0.0", zip, sha, $"{zip} {Sig(mine, zip, "cd" + sha[2..])}"),
+            Rel("v9.0.0", zip, sha, $"{zip} {Sig(other, zip, sha)}"),
+            Rel("v9.0.0", "Gimbo-Backup-v1.0.0.zip", sha, $"Gimbo-Backup-v1.0.0.zip {Sig(mine, "Gimbo-Backup-v1.0.0.zip", sha)}"),
+        })
+        {
+            var r = Parse(json)!;
+            Assert.True(r.Unsigned, json);
+            Assert.Null(r.Sha256);
+        }
+
+        // ein unsigniertes Update wird gar nicht erst geladen
+        using var http = new HttpClient(new ZipServer(Zip(AppUpdate.ExeName)));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            AppUpdate.PrepareAsync(http, Parse(Rel("v9.0.0", zip, sha, null))!, Path.Combine(_dir, AppUpdate.ExeName)));
+        Assert.Equal(AppUpdate.UnsignedText, ex.Message);
+        Assert.Empty(Directory.GetFiles(_dir));
+    }
+
     [Theory]
     [InlineData("https://ntfy.sh/thema", true)]
     [InlineData("http://ntfy.sh/thema", false)]
