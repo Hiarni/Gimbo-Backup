@@ -525,7 +525,13 @@ public static class SyncExecutor
 
         private sealed class RedirectedException() : IOException(L.T("Pfad führt über eine Verknüpfung", "path leads through a link"));
 
-        private static IOException Untrusted(string path) => new(SyncPaths.Plain(path) + Problems.UntrustedMountHint);
+        /// <summary>Weg zu einer Wurzel prüfen (<see cref="RedirectionGuard.CheckPath"/>): fremde Verknüpfung oder echter Fehler als Ausnahme.</summary>
+        private void CheckPath(string path, string? final)
+        {
+            int err = RedirectionGuard.CheckPath(path, final);
+            if (err == RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT) throw new IOException(SyncPaths.Plain(path) + Problems.UntrustedMountHint);
+            if (err != 0) throw Win32(err, SyncPaths.Plain(path));
+        }
 
         private void UpdateRecord(in SyncAction a, long size, long leftTicks, long rightTicks)
         {
@@ -830,13 +836,13 @@ public static class SyncExecutor
                     bool inside = AreaOf(root, out _, out _);
                     if (!inside)
                     {
-                        if (RedirectionGuard.ThroughUntrustedLink(root, null)) throw Untrusted(root);
+                        CheckPath(root, null);
                         Directory.CreateDirectory(SyncPaths.Long(root));
                     }
                     using (var pin = inside ? PinDir(root) : null)
                     {
                         _versionFinals[side] = pin != null ? RedirectionGuard.FinalRoot(pin) : RedirectionGuard.FinalDirectory(SyncPaths.Long(root));
-                        if (pin == null && RedirectionGuard.ThroughUntrustedLink(root, _versionFinals[side])) throw Untrusted(root);
+                        if (pin == null) CheckPath(root, _versionFinals[side]);
                         // eigener Ordner (nicht vom Benutzer vorgegeben und schon gefüllt): markieren, damit das Aufräumen ihn kennt
                         if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root, _c.JobId);
                         if (string.IsNullOrWhiteSpace(_s.VersionFolder))
@@ -909,10 +915,10 @@ public static class SyncExecutor
             {
                 // Wurzel (fehlte beim Einlesen): anlegen wie vom Benutzer gewählt und ihren wirklichen Ort merken, darunter wird geprüft
                 // vor und nach dem Anlegen: weder über eine fremde Verknüpfung anlegen noch darunter arbeiten
-                if (RedirectionGuard.ThroughUntrustedLink(lp, null)) throw Untrusted(full);
+                CheckPath(full, null);
                 Directory.CreateDirectory(lp);
                 string? final = RedirectionGuard.FinalDirectory(lp);
-                if (RedirectionGuard.ThroughUntrustedLink(lp, final)) throw Untrusted(full);
+                CheckPath(full, final);
                 Tree(ToSide(a)).FinalRoot ??= final;
             }
             using var pin = PinDir(full);
@@ -1254,6 +1260,7 @@ public static class SyncExecutor
             {
                 SyncVersions.DeleteFile(tmpLong);
                 if (_ct.IsCancellationRequested) throw new OperationCanceledException(_ct);
+                if (Gone(err) && !SyncNative.TryStat(readPath, out _, out _)) throw new CodedIOException(err, L.T("Quelle nicht mehr vorhanden", "Source no longer exists"));
                 throw Win32(err, L.T("Kopieren", "Copy"));
             }
 

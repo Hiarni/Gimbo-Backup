@@ -75,18 +75,20 @@ public static unsafe partial class RedirectionGuard
     /// Führt der Weg zu <paramref name="path"/> über eine Verknüpfung (symbolischer Link, Junction, Bereitstellungspunkt), die nicht
     /// Administratoren, SYSTEM oder TrustedInstaller gehört? Ein Programm ohne Adminrechte könnte sonst den gewählten Ordner
     /// umbenennen und an seine Stelle eine Verknüpfung etwa nach C:\Programme legen. Auch ein subst-Laufwerk wird bis zu seinem
-    /// Ordner verfolgt. Nicht prüfbar: ja. final: wirklicher Ort (<see cref="FinalDirectory"/>); gleich dem Pfad heißt keine Verknüpfung.
+    /// Ordner verfolgt. final: wirklicher Ort (<see cref="FinalDirectory"/>); gleich dem Pfad heißt keine Verknüpfung.
+    /// Liefert 0 (in Ordnung, auch wenn ein Teil noch fehlt), <see cref="ERROR_UNTRUSTED_MOUNT_POINT"/> (fremde oder nicht prüfbare
+    /// Verknüpfung) oder den Win32-Fehler, mit dem sich ein Teil des Wegs nicht öffnen ließ (kein Zugriff, nicht bereit, Netz weg).
     /// </summary>
     // shortcut: Verknüpfungen im Ziel einer Administrator-Verknüpfung und ein Tausch zwischen dieser Prüfung und dem Ermitteln
     // von final werden nicht erkannt, Ziel per FSCTL_GET_REPARSE_POINT nachgehen, falls Admins auf von Benutzern beschreibbare Orte verweisen
-    internal static bool ThroughUntrustedLink(string path, string? final)
+    internal static int CheckPath(string path, string? final)
     {
         string p = Sync.SyncPaths.Plain(path).TrimEnd('\\');
-        if (final != null && Same(Sync.SyncPaths.Plain(final), p)) return false;
+        if (final != null && Same(Sync.SyncPaths.Plain(final), p)) return 0;
         for (int substs = 0; substs < 8; substs++)
         {
             string? root = Path.GetPathRoot(p);
-            if (string.IsNullOrEmpty(root)) return true;
+            if (string.IsNullOrEmpty(root)) return ERROR_UNTRUSTED_MOUNT_POINT;
             for (int i = root.Length; i < p.Length;)
             {
                 if (p[i] == '\\')
@@ -96,30 +98,59 @@ public static unsafe partial class RedirectionGuard
                 }
                 int end = p.IndexOf('\\', i);
                 if (end < 0) end = p.Length;
-                if (!TrustedStep(p[..end])) return true;
+                int err = StepError(p[..end]);
+                if (err != 0) return err;
                 i = end;
             }
             // subst-Laufwerk („\??\C:\Ordner“): dessen Ordner ebenso prüfen; Netzlaufwerke nennen hier ein Gerät, keinen Pfad
-            if (root.Length < 2 || root[1] != ':' || Disks.Native.DosDeviceTarget(root[..2]) is not { } t || !t.StartsWith(@"\??\", StringComparison.Ordinal)) return false;
+            if (root.Length < 2 || root[1] != ':' || Disks.Native.DosDeviceTarget(root[..2]) is not { } t || !t.StartsWith(@"\??\", StringComparison.Ordinal)) return 0;
             t = t[4..];
             if (t.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase)) t = @"\\" + t[4..];
             p = (t.TrimEnd('\\') + "\\" + p[root.Length..]).TrimEnd('\\');
         }
-        return true;
+        return ERROR_UNTRUSTED_MOUNT_POINT;
     }
 
-    private static bool TrustedStep(string path)
+    private const uint MountPointTag = 0xA0000003; // IO_REPARSE_TAG_MOUNT_POINT: Junction oder Bereitstellungspunkt eines Laufwerks
+
+    private static int StepError(string path)
     {
+        bool junction;
         using (var h = Sync.SyncNative.CreateFile(Sync.SyncPaths.Long(path), 0, Sync.SyncNative.FILE_SHARE_ALL, 0, Sync.SyncNative.OPEN_EXISTING,
                    Sync.SyncNative.FILE_FLAG_BACKUP_SEMANTICS | Sync.SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0))
         {
-            // fehlt der Ordner (wird erst angelegt), kann ab hier keine Verknüpfung liegen
-            if (h.IsInvalid) return Marshal.GetLastPInvokeError() is Sync.SyncNative.ERROR_FILE_NOT_FOUND or Sync.SyncNative.ERROR_PATH_NOT_FOUND;
-            if (!Sync.SyncNative.TryReparseTag(h, out uint tag)) return false;
-            if (!Sync.SyncScanner.IsNameSurrogate(tag)) return true;
+            if (h.IsInvalid)
+            {
+                // fehlt der Ordner (wird erst angelegt), kann ab hier keine Verknüpfung liegen
+                int err = Marshal.GetLastPInvokeError();
+                return err is Sync.SyncNative.ERROR_FILE_NOT_FOUND or Sync.SyncNative.ERROR_PATH_NOT_FOUND ? 0 : err;
+            }
+            if (!Sync.SyncNative.TryReparseTag(h, out uint tag)) return ERROR_UNTRUSTED_MOUNT_POINT;
+            if (!Sync.SyncScanner.IsNameSurrogate(tag)) return 0;
+            junction = tag == MountPointTag && !IsVolumeMountPoint(h);
+        }
+        if (junction && IsOn() == true)
+        {
+            // Windows legt im Profil Junctions an, die dem Benutzer gehören („Eigene Dateien“, „Anwendungsdaten“); sie tragen das
+            // Vertrauens-Merkmal, das der eingeschaltete Schutz prüft: ihm folgen heißt, Windows vertraut ihr
+            using var t = Sync.SyncNative.CreateFile(Sync.SyncPaths.Long(path), 0, Sync.SyncNative.FILE_SHARE_ALL, 0, Sync.SyncNative.OPEN_EXISTING,
+                Sync.SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0);
+            if (!t.IsInvalid) return 0;
+            if (Marshal.GetLastPInvokeError() == ERROR_UNTRUSTED_MOUNT_POINT) return ERROR_UNTRUSTED_MOUNT_POINT;
         }
         // Besitzer nur für Verknüpfungen lesen: Rechte lesen darf man auf manchem NAS-Ordner nicht, der sonst gut geht
-        return Rescue.SecureFolder.IsTrustedOwner(LinkOwner(path), null);
+        return Rescue.SecureFolder.IsTrustedOwner(LinkOwner(path), null) ? 0 : ERROR_UNTRUSTED_MOUNT_POINT;
+    }
+
+    /// <summary>Bereitstellungspunkt eines Laufwerks („\??\Volume{…}“) statt einer Junction auf einen Ordner? Nicht lesbar: ja.</summary>
+    private static bool IsVolumeMountPoint(SafeFileHandle h)
+    {
+        const int size = 16 * 1024; // MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+        byte* buf = stackalloc byte[size]; // REPARSE_DATA_BUFFER: Kopf 8, Versatz und Länge des Zielnamens, ab 16 die Namen
+        if (!Disks.Native.DeviceIoControl(h, 0x900A8 /* FSCTL_GET_REPARSE_POINT */, null, 0, buf, size, out int got, 0) || got < 16) return true;
+        ushort offset = *(ushort*)(buf + 8), length = *(ushort*)(buf + 10);
+        return 16 + offset + length > got
+               || new ReadOnlySpan<char>(buf + 16 + offset, length / 2).StartsWith(@"\??\Volume{", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Besitzer des Eintrags selbst (bei einer Verknüpfung nicht der ihres Ziels); null, wenn nicht lesbar.</summary>

@@ -199,9 +199,16 @@ internal static unsafe partial class SyncNative
     public static bool TryReparseTag(SafeFileHandle h, out uint tag)
     {
         uint* info = stackalloc uint[2]; // FILE_ATTRIBUTE_TAG_INFO: Attribute, Kennung
-        bool ok = GetFileInformationByHandleEx(h, FileAttributeTagInfoClass, info, 8);
-        tag = ok && (info[0] & (uint)FileAttributes.ReparsePoint) != 0 ? info[1] : 0;
-        return ok;
+        tag = 0;
+        if (GetFileInformationByHandleEx(h, FileAttributeTagInfoClass, info, 8))
+        {
+            if ((info[0] & (uint)FileAttributes.ReparsePoint) != 0) tag = info[1];
+            return true;
+        }
+        // FAT32/exFAT kennen die Abfrage nicht (ungültige Funktion/Parameter, nicht unterstützt), aber auch keine Reparse-Punkte:
+        // dann genügt das Attribut; trägt ein solches Dateisystem doch eines, bleibt die Kennung unbekannt
+        return Marshal.GetLastPInvokeError() is 1 or 50 or 87
+               && GetFileInformationByHandle(h, out var basic) && (basic.Attributes & (uint)FileAttributes.ReparsePoint) == 0;
     }
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]

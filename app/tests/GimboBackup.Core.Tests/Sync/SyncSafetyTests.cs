@@ -780,13 +780,21 @@ public class SyncSafetyTests : SyncTestBase
     [Fact]
     public void UntrustedLinkOnThePath_IsFound()
     {
-        Assert.False(Util.RedirectionGuard.ThroughUntrustedLink(P(Dst, @"fehlt\noch"), null)); // wird erst angelegt: nichts umgelenkt
+        Assert.Equal(0, Util.RedirectionGuard.CheckPath(P(Dst, @"fehlt\noch"), null)); // wird erst angelegt: nichts umgelenkt
         string link = P(Base, "verknuepfung");
         if (!Tests.Rescue.RescueSafetyTests.MakeJunction(link, Dst)) return;
-        bool untrusted = !AdminMade(link);
-        Assert.Equal(untrusted, Util.RedirectionGuard.ThroughUntrustedLink(P(link, @"unter\ordner"), null));
-        Assert.Equal(untrusted, Util.RedirectionGuard.ThroughUntrustedLink(link, Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(link))));
-        Assert.False(Util.RedirectionGuard.ThroughUntrustedLink(Dst, Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(Dst))));
+        int untrusted = AdminMade(link) ? 0 : Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT;
+        Assert.Equal(untrusted, Util.RedirectionGuard.CheckPath(P(link, @"unter\ordner"), null));
+        Assert.Equal(untrusted, Util.RedirectionGuard.CheckPath(link, Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(link))));
+        Assert.Equal(0, Util.RedirectionGuard.CheckPath(Dst, Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(Dst))));
+    }
+
+    [Fact]
+    public void PathThatCannotBeOpened_ReportsTheRealError()
+    {
+        // nicht erreichbare Freigabe: ihr Netzfehler, nie der Hinweis auf eine Verknüpfung
+        int net = Util.RedirectionGuard.CheckPath(@"\\gimbo-gibt-es-nicht.invalid\freigabe\ordner", null);
+        Assert.True(net is not (0 or Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT), $"Fehler {net}");
     }
 
     [Fact]

@@ -97,7 +97,9 @@ internal static unsafe class FileCopier
                 // kein Start-Aufruf (serverseitiges Kopieren, ODX, Block-Klonen): danach am Pfad prüfen, was gelesen wurde
                 // shortcut: ein Tausch hin und vor dieser Prüfung wieder zurück bliebe unbemerkt, am Griff prüfen, falls CopyFile2 dort einen liefert
                 using var src = SyncNative.CreateFile(sourceLong, 0x80 /* FILE_READ_ATTRIBUTES */, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0);
-                if (src.IsInvalid || !Util.RedirectionGuard.IsAt(src, at)) ctx.Redirected = true;
+                // nicht zu öffnen (Quelle inzwischen weg, gesperrt): der echte Fehler, keine Verknüpfung
+                if (src.IsInvalid) return Marshal.GetLastPInvokeError();
+                if (!Util.RedirectionGuard.IsAt(src, at)) ctx.Redirected = true;
             }
             if (ctx.Redirected) return SyncNative.ERROR_REQUEST_ABORTED;
             if (ctx.FlushError != 0) return ctx.FlushError;
@@ -193,7 +195,7 @@ internal static unsafe class FileCopier
         var h = SyncNative.CreateFile(longPath, access, share, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS | SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0);
         if (h.IsInvalid) error = Marshal.GetLastPInvokeError();
         else if (!SyncNative.GetFileInformationByHandle(h, out var info)) error = Marshal.GetLastPInvokeError();
-        else if (!SyncNative.TryReparseTag(h, out uint tag)) error = Marshal.GetLastPInvokeError();
+        else if (!SyncNative.TryReparseTag(h, out uint tag)) error = SyncNative.ERROR_REQUEST_ABORTED;
         // nur echte Links ablehnen: OneDrive-Platzhalter und deduplizierte Dateien tragen auch ein Reparse-Attribut
         else if (SyncScanner.IsLinkLike(tag) || info.NumberOfLinks > 1) error = SyncNative.ERROR_REQUEST_ABORTED;
         else return h;

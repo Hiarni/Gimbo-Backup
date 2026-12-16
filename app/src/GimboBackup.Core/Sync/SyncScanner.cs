@@ -61,10 +61,10 @@ public static class SyncScanner
         tree.Items[0].Attributes = (FileAttributes)rootData.Attributes;
         tree.FinalRoot = Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(root));
         // alle späteren Prüfungen vergleichen mit diesem Ort: führt schon der Weg dorthin über eine fremde Verknüpfung, gar nicht anfassen
-        if (Util.RedirectionGuard.ThroughUntrustedLink(root, tree.FinalRoot))
+        if (Util.RedirectionGuard.CheckPath(root, tree.FinalRoot) is var linkErr and not 0)
         {
             tree.RootState = ScanRootState.Unreadable;
-            tree.RootError = Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT;
+            tree.RootError = linkErr;
             return tree;
         }
         if (filter.HasIncludes) tree.Items[0].Flags &= ~ScanFlags.InScope;
