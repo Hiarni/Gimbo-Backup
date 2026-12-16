@@ -107,6 +107,16 @@ public static class SyncScanner
         return (data.Attributes & (uint)FileAttributes.ReparsePoint) != 0 ? data.Reserved0 : 0;
     }
 
+    /// <summary>Name eines Eintrags so, wie das Dateisystem ihn gespeichert hat (Groß/klein); null, wenn es ihn nicht gibt.</summary>
+    internal static unsafe string? StoredName(string fullPath)
+    {
+        SyncNative.Win32FindData data;
+        nint h = SyncNative.FindFirstFileEx(SyncPaths.Long(fullPath), 1, &data, 0, 0, 0);
+        if (h == -1) return null;
+        SyncNative.FindClose(h);
+        return new string(data.FileName);
+    }
+
     /// <summary>Echter Link (Symlink, Junction, Mount-Punkt …) statt z. B. OneDrive-Platzhalter oder deduplizierter Datei?</summary>
     internal static bool IsNameSurrogate(uint tag) => tag != 0 && (tag & NameSurrogateBit) != 0;
 

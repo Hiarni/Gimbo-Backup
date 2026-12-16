@@ -629,6 +629,20 @@ public static class SyncExecutor
             Own(newFull);
             if (!SyncNative.MoveFileEx(SyncPaths.Long(oldFull), SyncPaths.Long(newFull), 0))
                 throw Win32(SyncPaths.LastError(), L.T("Umbenennen", "Rename"));
+            if (SyncScanner.StoredName(newFull) is string kept && kept != SyncPaths.NameOf(newFull))
+            {
+                // FAT/exFAT übernehmen eine reine Groß/klein-Änderung mancher Namen still nicht: über einen Zwischennamen
+                string via = SyncPaths.Combine(ParentOf(oldFull), $"{SyncPaths.NameOf(newFull)}.{Guid.NewGuid():N}.gimbo-case");
+                Own(via);
+                if (!SyncNative.MoveFileEx(SyncPaths.Long(newFull), SyncPaths.Long(via), 0))
+                    throw Win32(SyncPaths.LastError(), L.T("Umbenennen", "Rename"));
+                if (!SyncNative.MoveFileEx(SyncPaths.Long(via), SyncPaths.Long(newFull), 0))
+                {
+                    int err = SyncPaths.LastError();
+                    SyncNative.MoveFileEx(SyncPaths.Long(via), SyncPaths.Long(oldFull), 0); // alten Namen zurück, nichts bleibt unter dem Zwischennamen
+                    throw Win32(err, L.T("Umbenennen", "Rename"));
+                }
+            }
             Interlocked.Increment(ref _r.RenamedN);
             Note(i, JournalKind.Renamed, newRel, oldRel);
             Ok(i);
