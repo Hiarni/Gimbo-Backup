@@ -12,6 +12,40 @@
 
 </div>
 
+## 2.5.0
+
+- Großes Sicherheits-Update: Gimbo schreibt, liest und löscht nur noch genau dort, wo der Abgleich es geplant hat. Ein Programm ohne Adminrechte kann Gimbo über untergeschobene Ordner-Verknüpfungen weder fremde Dateien lesen noch an geschützte Orte schreiben oder löschen lassen. Geöffnete Dateien liest Gimbo aus einer Schattenkopie des Laufwerks, auf dem die Quelle wirklich liegt
+- Geändertes Verhalten: Eine Verknüpfung (Junction, symbolischer Link) auf dem Weg zu Quelle oder Ziel gilt nur, wenn ein Administrator oder Windows sie angelegt hat, sonst meldet Gimbo die Seite als nicht lesbar. Ist der Versionsordner selbst eine Verknüpfung, endet der Lauf mit einer Warnung und räumt dort nichts auf
+- Automatik: Ein NAS oder Netzlaufwerk darf kurz hängen, ohne dass Aufgaben ausfallen; ein BitLocker-Stick startet seine Aufgabe, sobald er entsperrt ist; wechselt eine Aufgabe auf einen anderen, schon steckenden Stick, läuft sie gleich los
+- Getestet auf echten FAT32- und exFAT-Laufwerken, mit echter Schattenkopie und mit einem Laufwerksstamm (`E:\`) als Ziel. Die Installation über winget gibt es nicht mehr, Updates kommen wie bisher direkt aus der App. Dazu weitere Fehler behoben (Liste unten)
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-17.svg" alt="17 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Auf FAT32- und exFAT-Sticks wird eine geänderte Groß-/Kleinschreibung jetzt wirklich übernommen, vorher blieb dort der alte Name stehen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Erzwingt ein NAS seine eigene Schreibweise, meldet Gimbo das als Warnung statt bei jedem Lauf erneut „angeglichen“ |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein Versionsordner in OneDrive oder auf einem Laufwerk mit Deduplizierung wird wieder aufgeräumt und wächst nicht mehr ohne Ende |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Liegt die Quelle unter einem eingehängten Laufwerk, kommen geöffnete Dateien aus der Schattenkopie des richtigen Laufwerks; das Protokoll nennt die Schattenkopie nur noch, wenn wirklich daraus gelesen wird |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Merkdatei, Berechtigungen, Zeiten und Attribute werden nie über eine untergeschobene Verknüpfung geschrieben |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Die fertig geprüfte Zwischendatei lässt sich vor dem letzten Umbenennen nicht mehr austauschen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein Versionsordner ohne Gimbo-Merkdatei wird nicht mehr übernommen, fremde Dateien darin werden nie aufgeräumt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ist ein Ordner auf dem Weg zu Quelle oder Ziel nicht erreichbar, nennt Gimbo den echten Fehler statt eines Hinweises auf eine Verknüpfung |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Verschwindet eine Datei während des Kopierens aus der Quelle, heißt es „Quelle nicht mehr vorhanden“ |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Fehlt wegen fehlender Rechte die Wurzel oder der Versionsordner, lässt sich das nicht mehr über die Ausnahme „Zugriff verweigert“ als Erfolg verbuchen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Beim Aufräumen des Speichers werden verwaiste Daten wieder freigegeben statt auf Dauer behalten, mit einem Tag Spielraum für falsch gehende Uhren |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ein NAS, das kurz nicht antwortet, gilt nicht mehr gleich als weg, wartende Aufgaben fallen nicht mehr aus |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Netzlaufwerke mit Laufwerksbuchstaben werden im Hintergrund geprüft und lassen das Fenster nicht mehr hängen |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Ein BitLocker-Stick startet seine Aufgabe auch, wenn er erst nach dem Einstecken entsperrt wird |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Konnte ein Laufwerk-Lauf wegen einer laufenden Wiederherstellung nicht starten, wird er danach nachgeholt |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Wechselt eine Aufgabe auf einen anderen, schon steckenden Stick, läuft sie gleich los |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ist die Programmdatei beim Update kurz gesperrt (z. B. vom Virenscanner), versucht Gimbo den Austausch und das Zurücknehmen mehrmals |
+
+</details>
+
 ## 1.1.17
 
 - Sicherheit: Die DLLs von WPF und WebView2 liegen jetzt neben der EXE im Programmordner statt im Temp-Ordner des Kontos, Gimbo folgt keinen Ordner-Verknüpfungen mehr, die ein Programm ohne Adminrechte untergeschoben hat, und Einstellungen, Verlauf und Protokolle liegen jetzt im geschützten Ordner `C:\ProgramData\GimboBackup` (beim ersten Start übernommen). Eine ungeschützte alte Aufgabenliste wird nicht übernommen, sondern beiseitegelegt und gemeldet. Der Installer installiert immer unter „Programme“

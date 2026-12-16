@@ -20,7 +20,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 ## Quick start
 
-1. Download the installer `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) and run it. It puts Gimbo Backup into *Program Files*, with an entry in the Start menu and under *Apps*; updates then arrive on their own. winget works too: `winget install Hiarni.GimboBackup` (once Microsoft has approved the package).
+1. Download the installer `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) and run it. It puts Gimbo Backup into *Program Files*, with an entry in the Start menu and under *Apps*; updates then arrive on their own.
    Without installing: unzip the whole ZIP into a folder and run `Gimbo Backup.exe` (the DLLs belong next to it).
    Gimbo asks for administrator rights, which images and shadow copies need.
 2. **New task**: *Windows system* or *Drive or disk* for an image, *Mirror folders* or *Folders with versions* for documents, pictures, projects.
@@ -46,7 +46,8 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Reports** | After every run a clear page: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder, permanently). For images: drives, sizes, newly stored data, verification and snapshot. Available under *Reports* and in the history, can be turned off. Opens in its own window with search, zoom, print and PDF (or in the browser if you prefer) |
 | **Exceptions** | Files in use, access denied, changes during the run, unreadable folders and a missing shadow copy can be set not to count as errors and not to lower “healthy”. The report lists them separately |
 | **Notifications** | Windows notifications, reminders for overdue backups, optionally to your phone. History of all runs with log |
-| **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), back up and restore settings and tasks in one file, command line |
+| **Security** | Settings, tasks, history and logs live in a folder only administrators can change (`C:\ProgramData\GimboBackup`). Gimbo does not follow planted folder links, never deletes in the target through links and loads its program parts only from the program folder. Updates only with a checksum, failed ones are rolled back |
+| **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic), back up and restore settings and tasks in one file (imported tasks arrive switched off), command line |
 
 **Prepare the rescue:** Under *Rescue*, set up a USB stick once (from 1 GB) or turn on the boot entry. In an emergency, boot the PC
 from it (boot menu, usually F12, F11 or F8), choose backup and restore point, confirm the target disk, done. The rescue is built on

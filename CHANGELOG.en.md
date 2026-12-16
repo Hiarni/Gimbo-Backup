@@ -12,6 +12,40 @@
 
 </div>
 
+## 2.5.0
+
+- Major security update: Gimbo now writes, reads and deletes only exactly where the sync planned it. A program without admin rights can no longer use planted folder links to make Gimbo read other people's files or write to or delete in protected places. Open files are read from a shadow copy of the drive the source really lives on
+- Changed behaviour: a link (junction, symbolic link) on the way to source or target only counts if an administrator or Windows created it, otherwise Gimbo reports that side as unreadable. If the version folder itself is a link, the run ends with a warning and nothing is cleaned up there
+- Automation: a NAS or network drive may hang for a moment without tasks failing; a BitLocker stick starts its task as soon as it is unlocked; if a task switches to another stick that is already plugged in, it starts right away
+- Tested on real FAT32 and exFAT drives, with a real shadow copy and with a drive root (`E:\`) as target. Installing via winget is gone, updates still come straight from the app. Also further issues fixed (list below)
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-17.svg" alt="17 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | On FAT32 and exFAT sticks a change in letter case is now really applied, before the old name stayed |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a NAS enforces its own letter case, Gimbo reports it as a warning instead of „adjusted“ on every run |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A version folder in OneDrive or on a drive with deduplication is cleaned up again and no longer grows without end |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If the source lies under a mounted drive, open files come from the shadow copy of the right drive; the log only mentions the shadow copy when it is really read from |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Marker file, permissions, times and attributes are never written through a planted link |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | The fully checked temporary file can no longer be swapped before the final rename |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A version folder without a Gimbo marker file is no longer taken over, other files in it are never cleaned up |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a folder on the way to source or target cannot be reached, Gimbo names the real error instead of a hint about a link |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a file vanishes from the source while it is copied, the message is „source no longer present“ |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If the root or the version folder is missing because of missing rights, the „access denied“ exception can no longer turn this into a success |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Cleaning up the store frees orphaned data again instead of keeping it forever, with one day of slack for clocks that are off |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A NAS that does not answer for a moment no longer counts as gone right away, waiting tasks no longer fail |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Network drives with a drive letter are checked in the background and no longer freeze the window |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A BitLocker stick also starts its task when it is unlocked only after being plugged in |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | If a drive run could not start because of a restore in progress, it is caught up afterwards |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | If a task switches to another stick that is already plugged in, it starts right away |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | If the program file is locked for a moment during an update (e.g. by the virus scanner), Gimbo retries the swap and the rollback |
+
+</details>
+
 ## 1.1.17
 
 - Security: the WPF and WebView2 DLLs now sit next to the EXE in the program folder instead of the account's temp folder, Gimbo no longer follows folder links planted by a program without admin rights, and settings, history and logs now live in the protected folder `C:\ProgramData\GimboBackup` (taken over on first start). An unprotected old task list is not taken over but set aside and reported. The installer always installs under Program Files

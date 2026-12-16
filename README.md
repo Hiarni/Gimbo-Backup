@@ -20,7 +20,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 ## Schnellstart
 
-1. Installer `Gimbo-Backup-Setup-….exe` aus [Releases](../../releases) laden und ausführen. Er legt Gimbo Backup unter *Programme* ab, mit Eintrag im Startmenü und unter *Apps*; Updates kommen danach von selbst. Mit winget geht es auch: `winget install Hiarni.GimboBackup` (sobald Microsoft das Paket freigegeben hat).
+1. Installer `Gimbo-Backup-Setup-….exe` aus [Releases](../../releases) laden und ausführen. Er legt Gimbo Backup unter *Programme* ab, mit Eintrag im Startmenü und unter *Apps*; Updates kommen danach von selbst.
    Ohne Installation: die ZIP vollständig in einen Ordner entpacken und `Gimbo Backup.exe` starten (die DLLs gehören daneben).
    Gimbo fragt nach Administratorrechten, die braucht es für Abbilder und Schattenkopien.
 2. **Neue Aufgabe**: *Windows-System* oder *Laufwerk oder Platte* für ein Abbild, *Ordner spiegeln* oder *Ordner mit Versionen* für Dokumente, Bilder, Projekte.
@@ -46,7 +46,8 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Berichte** | Nach jedem Lauf eine übersichtliche Seite: was neu, ersetzt, verschoben oder umbenannt (von → nach) und gelöscht wurde und wohin die alte Fassung ging (Papierkorb, Versionsordner, endgültig). Bei Abbildern Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Stand. Abrufbar unter *Berichte* und im Verlauf, abschaltbar. Öffnet sich in einem eigenen Fenster mit Suche, Zoom, Drucken und PDF (oder auf Wunsch im Browser) |
 | **Ausnahmen** | Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie zählen auf Wunsch nicht als Fehler und senken „in Ordnung“ nicht. Im Bericht stehen sie gesondert |
 | **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
-| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen, Befehlszeile |
+| **Sicherheit** | Einstellungen, Aufgaben, Verlauf und Protokolle liegen in einem Ordner, den nur Administratoren ändern dürfen (`C:\ProgramData\GimboBackup`). Gimbo folgt keinen untergeschobenen Ordner-Verknüpfungen, löscht im Ziel nie über Links und lädt seine Programmteile nur aus dem Programmordner. Updates nur mit Prüfsumme, misslungene werden zurückgenommen |
+| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen (eingespielte Aufgaben kommen ausgeschaltet an), Befehlszeile |
 
 **Rettung bereitlegen:** Unter *Rettung* einmal einen USB-Stick einrichten (ab 1 GB) oder den Starteintrag einschalten. Im Notfall
 den PC davon starten (Bootmenü, meist F12, F11 oder F8), Sicherung und Stand wählen, Zielplatte bestätigen, fertig. Die Rettung baut
