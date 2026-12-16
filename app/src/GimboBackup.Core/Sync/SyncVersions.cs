@@ -100,13 +100,19 @@ public static partial class SyncVersions
             if (File.Exists(p))
             {
                 if (!replace) return;
-                File.SetAttributes(p, FileAttributes.Normal); // versteckte Dateien lassen sich sonst nicht überschreiben
+                // den Namen selbst entfernen (bei einer Verknüpfung nur sie, nie ihr Ziel) und neu anlegen
+                File.SetAttributes(p, FileAttributes.Normal); // schreibgeschützt ließe sie sich sonst nicht löschen
+                File.Delete(p);
             }
             string text = L.T("Versionsordner von Gimbo Backup. Alte Versionen hierin werden nach den Aufbewahrungsregeln entfernt.\r\n",
                               "Version folder of Gimbo Backup. Old versions in here are removed according to the retention rules.\r\n");
             if (jobId is { } id) text += MarkerJobPrefix + id.ToString("N") + "\r\n";
-            File.WriteAllText(p, text);
-            File.SetAttributes(p, FileAttributes.Hidden);
+            // nur neu anlegen und keiner Verknüpfung folgen: ein inzwischen dort angelegter Link lenkte das Schreiben sonst woandershin
+            using var h = SyncNative.CreateFile(p, 0x40000000 /* GENERIC_WRITE */, 0, 0, 1 /* CREATE_NEW */,
+                SyncNative.FILE_FLAG_OPEN_REPARSE_POINT | (uint)FileAttributes.Hidden, 0);
+            if (h.IsInvalid) return;
+            using var fs = new FileStream(h, FileAccess.Write);
+            fs.Write(System.Text.Encoding.UTF8.GetBytes(text));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -178,7 +184,11 @@ public static partial class SyncVersions
             return default;
         }
         if (hasMarker && markerJob == null && jobId != null)
-            WriteMarker(versionRoot, jobId, replace: true); // ältere Merkdatei ohne Aufgabe: diese Aufgabe übernimmt den Ordner
+        {
+            // ältere Merkdatei ohne Aufgabe: diese Aufgabe übernimmt den Ordner; festgehalten, damit er nicht gegen einen Link getauscht wird
+            using var pin = RedirectionGuard.Pin(SyncPaths.Long(versionRoot), finalRoot, holdDir: true, out _);
+            if (pin != null) WriteMarker(versionRoot, jobId, replace: true);
+        }
         var groups = new Dictionary<string, List<(string Path, DateTime Stamp, int Counter, long Size)>>(StringComparer.OrdinalIgnoreCase);
         var dirs = new List<string>();
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };

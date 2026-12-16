@@ -471,6 +471,51 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Equal(0, SyncVersions.Cleanup(legacy, keepDays: 7, keepCount: 0, nowLocal: now, jobId: b).FilesRemoved);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VersionMarker_LinkAtItsName_TargetStaysUntouched(bool symlink)
+    {
+        string root = P(Base, "versionen");
+        Directory.CreateDirectory(root);
+        string elsewhere = P(Base, "fremd.txt");
+        File.WriteAllText(elsewhere, "fremd");
+        string marker = P(root, SyncVersions.MarkerName);
+        if (symlink)
+        {
+            try { File.CreateSymbolicLink(marker, elsewhere); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; } // ohne Recht dafür nicht prüfbar
+        }
+        else
+        {
+            // harter Link: geht ohne besondere Rechte, Schreiben über den Namen änderte die fremde Datei
+            var psi = new ProcessStartInfo("cmd.exe", $"/c mklink /H \"{marker}\" \"{elsewhere}\"") { UseShellExecute = false, CreateNoWindow = true };
+            using var proc = Process.Start(psi)!;
+            proc.WaitForExit();
+            if (proc.ExitCode != 0) return;
+        }
+
+        var id = Guid.NewGuid();
+        SyncVersions.WriteMarker(root, id, replace: true);
+
+        Assert.Equal("fremd", File.ReadAllText(elsewhere));
+        Assert.False(File.GetAttributes(marker).HasFlag(FileAttributes.ReparsePoint));
+        Assert.True(File.GetAttributes(marker).HasFlag(FileAttributes.Hidden));
+        Assert.Equal(id, SyncVersions.MarkerJob(root));
+    }
+
+    [Fact]
+    public void CopyPermissions_SourceElsewhereThanPlanned_IsNotRead()
+    {
+        Write(Src, "geplant.txt", "a");
+        Write(Src, "fremd.txt", "b");
+        Write(Dst, "kopie.txt", "a");
+        string at = SyncPaths.Long(SyncPaths.FinalPath(P(Src, "geplant.txt"))!);
+        Assert.Equal(0, FileCopier.CopyPermissions(SyncPaths.Long(P(Src, "geplant.txt")), SyncPaths.Long(P(Dst, "kopie.txt")), at));
+        // der Pfad führt inzwischen zu einer anderen Datei (wie nach einem Tausch gegen einen Link): deren Rechte kommen nicht herüber
+        Assert.Equal(SyncNative.ERROR_REQUEST_ABORTED, FileCopier.CopyPermissions(SyncPaths.Long(P(Src, "fremd.txt")), SyncPaths.Long(P(Dst, "kopie.txt")), at));
+    }
+
     [Fact]
     public async Task SourceInsideTargetViaJunction_IsExcluded()
     {

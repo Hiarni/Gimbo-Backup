@@ -87,13 +87,14 @@ public static unsafe partial class RedirectionGuard
     }
 
     /// <summary>Liegt das Element hinter dem Griff genau bei <paramref name="expected"/> (\\?\-Pfad ohne Verknüpfungen)?</summary>
-    internal static bool IsAt(SafeFileHandle h, string expected)
-    {
-        // Schattenkopien haben keinen Laufwerksbuchstaben, die DOS-Form scheitert dort: dann die NT-Form, wie sie die Kopie anspricht
-        string? f = FinalPath(h) ?? (FinalPath(h, 2 /* VOLUME_NAME_NT */) is { } nt ? @"\\?\GLOBALROOT" + nt : null);
-        // TrimEnd: eine Laufwerkswurzel endet auf \, ihr relativer Pfad ist leer
-        return string.Equals(f?.TrimEnd('\\'), expected.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsAt(SafeFileHandle h, string expected) =>
+        // Schattenkopien haben keinen Laufwerksbuchstaben: die DOS-Form scheitert dort oder nennt etwas anderes, dann zählt die
+        // NT-Form, wie sie die Kopie anspricht (\\?\GLOBALROOT\Device\…); beide nennen nur den wirklichen Ort
+        Same(FinalPath(h), expected) || (FinalPath(h, 2 /* VOLUME_NAME_NT */) is { } nt && Same(@"\\?\GLOBALROOT" + nt, expected));
+
+    // TrimEnd: eine Laufwerkswurzel endet auf \, ihr relativer Pfad ist leer
+    private static bool Same(string? f, string expected) =>
+        f != null && string.Equals(f.TrimEnd('\\'), expected.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

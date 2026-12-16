@@ -192,17 +192,25 @@ internal static unsafe class FileCopier
         return SyncNative.SetFileInformationByHandle(h, SyncNative.FileBasicInfoClass, &info, (uint)sizeof(SyncNative.FileBasicInfo)) ? 0 : Marshal.GetLastPInvokeError();
     }
 
-    /// <summary>NTFS-Berechtigungen (DACL) übernehmen; geerbte Einträge kommen vom Zielordner.</summary>
-    public static int CopyPermissions(string sourceLong, string destLong)
+    /// <summary>NTFS-Berechtigungen (DACL) übernehmen; geerbte Einträge kommen vom Zielordner.
+    /// sourceAt: wo die Quelle liegen muss (wie bei <see cref="Context.SourceAt"/>; null = ungeprüft).</summary>
+    public static int CopyPermissions(string sourceLong, string destLong, string? sourceAt)
     {
         const int SE_FILE_OBJECT = 1;
+        const uint READ_CONTROL = 0x20000;
         const uint DACL_SECURITY_INFORMATION = 0x4;
         const uint PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000;
         const uint UNPROTECTED_DACL_SECURITY_INFORMATION = 0x20000000;
         const ushort SE_DACL_PROTECTED = 0x1000;
         nint dacl = 0, sd = 0;
-        int err = SyncNative.GetNamedSecurityInfo(sourceLong, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null, null, &dacl, null, &sd);
-        if (err != 0) return err;
+        // am geprüften Griff lesen: über den Pfad brächte ein eben getauschter Link die Rechte einer fremden Datei
+        using (var src = SyncNative.CreateFile(sourceLong, READ_CONTROL, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0))
+        {
+            if (src.IsInvalid) return Marshal.GetLastPInvokeError();
+            if (sourceAt != null && !Util.RedirectionGuard.IsAt(src, sourceAt)) return SyncNative.ERROR_REQUEST_ABORTED;
+            int err = SyncNative.GetSecurityInfo(src, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null, null, &dacl, null, &sd);
+            if (err != 0) return err;
+        }
         try
         {
             uint info = DACL_SECURITY_INFORMATION;

@@ -1236,7 +1236,7 @@ public static class SyncExecutor
             {
                 if (_s.CopyPermissions)
                 {
-                    int perr = FileCopier.CopyPermissions(readPath, tmpLong);
+                    int perr = FileCopier.CopyPermissions(readPath, tmpLong, at);
                     if (perr != 0) _log.Warn(L.T($"Berechtigungen nicht übernommen ({new Win32Exception(perr).Message}): {toFull}", $"Permissions not copied ({new Win32Exception(perr).Message}): {toFull}"));
                 }
                 if (_s.VerifyCopies && !ContentComparer.SameContent(readPath, tmpLong, _ct, _c.Pause, at))
