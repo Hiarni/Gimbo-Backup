@@ -12,6 +12,11 @@
 
 </div>
 
+## 2.7.0
+
+- Changelog in der App: Unter *Einstellungen › Updates und Info* stehen alle Versionen mit ihren Neuerungen und Fehlerbehebungen, zum Aufklappen und auch ohne Internet lesbar
+- Findet Gimbo ein Update, zeigt es dessen Neuerungen gleich unter der Versionszeile, bevor du es installierst
+
 ## 2.6.0
 
 - Updates sind jetzt signiert: Die App installiert ein Update nur, wenn seine Prüfsumme die Signatur mit dem Gimbo-Schlüssel trägt. Der Schlüssel liegt nur beim Entwickler, ein übernommenes GitHub-Konto allein kann darum kein falsches Update mehr verteilen. Ein Update ohne gültige Signatur wird weder angeboten noch geladen

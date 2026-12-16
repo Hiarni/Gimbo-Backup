@@ -961,6 +961,8 @@ public partial class App
             _settings.Save();
             var current = AppUpdate.Norm(typeof(App).Assembly.GetName().Version ?? new Version(0, 0, 0));
             _release = AppUpdate.NewerThan(current, stage, found);
+            _vm.UpdateHighlights = _release is { Unsigned: false } ? ChangelogNotes.Highlights(_release.Notes, L.German) : [];
+            _vm.UpdateHighlightsTitle = _release == null ? "" : L.T($"Neuerungen in {_release.VersionText}", $"What's new in {_release.VersionText}");
             if (_release == null)
             {
                 _vm.UpdateAvailable = false;

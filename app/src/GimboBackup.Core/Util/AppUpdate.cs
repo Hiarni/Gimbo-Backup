@@ -9,7 +9,7 @@ namespace GimboBackup.Core.Util;
 
 /// <summary>Ein gefundenes Update. Stage: Vorabstufe samt Nummer (alpha &lt; beta.1 &lt; beta.2 &lt; rc &lt; fertige Version), wichtig bei gleicher Nummer.
 /// Unsigned: die Prüfsumme trägt keine gültige Gimbo-Signatur, das Update wird nicht installiert.</summary>
-public sealed record AppRelease(Version Version, Uri? ZipUrl = null, string? Sha256 = null, int Stage = AppUpdate.Final, bool Unsigned = false)
+public sealed record AppRelease(Version Version, Uri? ZipUrl = null, string? Sha256 = null, int Stage = AppUpdate.Final, bool Unsigned = false, string? Notes = null)
 {
     public string VersionText => Version.ToString(3) + AppUpdate.StageSuffix(Stage);
 }
@@ -175,7 +175,7 @@ public static partial class AppUpdate
             var notes = root.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null;
             bool signed = sha is not null && name.Contains("-" + tagName, StringComparison.OrdinalIgnoreCase)
                           && IsSigned(notes, name, sha, publicKey ?? ReleasePublicKey);
-            return new AppRelease(version, ZipUrl: uri, Sha256: signed ? sha : null, Stage: ParseStage(tagName), Unsigned: !signed);
+            return new AppRelease(version, ZipUrl: uri, Sha256: signed ? sha : null, Stage: ParseStage(tagName), Unsigned: !signed, Notes: notes);
         }
         return null;
     }

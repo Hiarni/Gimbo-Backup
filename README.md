@@ -47,7 +47,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Ausnahmen** | Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie zählen auf Wunsch nicht als Fehler und senken „in Ordnung“ nicht. Im Bericht stehen sie gesondert |
 | **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
 | **Sicherheit** | Einstellungen, Aufgaben, Verlauf und Protokolle liegen in einem Ordner, den nur Administratoren ändern dürfen (`C:\ProgramData\GimboBackup`). Gimbo folgt keinen untergeschobenen Ordner-Verknüpfungen, löscht im Ziel nie über Links und lädt seine Programmteile nur aus dem Programmordner. Updates nur mit Prüfsumme und Signatur des Gimbo-Schlüssels, misslungene werden zurückgenommen |
-| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen (eingespielte Aufgaben kommen ausgeschaltet an), Befehlszeile |
+| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch, mit Neuerungen und eingebautem Changelog), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen (eingespielte Aufgaben kommen ausgeschaltet an), Befehlszeile |
 
 **Rettung bereitlegen:** Unter *Rettung* einmal einen USB-Stick einrichten (ab 1 GB) oder den Starteintrag einschalten. Im Notfall
 den PC davon starten (Bootmenü, meist F12, F11 oder F8), Sicherung und Stand wählen, Zielplatte bestätigen, fertig. Die Rettung baut

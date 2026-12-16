@@ -23,6 +23,28 @@
             <Setter Property="MaxWidth" Value="{StaticResource ColumnWidth}" />
             <Setter Property="Margin" Value="0,4,12,24" />
         </Style>
+        <!--  Kopfzeilen im Changelog (Version zum Aufklappen), wie Gimbo Wall  -->
+        <Style x:Key="ChangelogHeaderButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Padding="6,5" Background="Transparent" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
     <Grid Margin="0,0,0,12">
         <Grid.RowDefinitions>
@@ -219,6 +241,20 @@
                                     <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding InstallUpdateNowCommand}" Content="{l:T 'Jetzt aktualisieren', 'Update now'}" Icon="{ui:SymbolIcon ArrowDownload24}" Visibility="{Binding UpdateAvailable, Converter={StaticResource Vis}}" />
                                     <ui:Button Command="{Binding CheckUpdateNowCommand}" Content="{l:T 'Nach Updates suchen', 'Check for updates'}" Icon="{ui:SymbolIcon ArrowSync24}" />
                                 </StackPanel>
+                            </c:SettingCard>
+                            <!--  Neuerungen des gefundenen Updates, aus seinen Release-Notizen (wie Gimbo Wall)  -->
+                            <c:SettingCard Header="{Binding UpdateHighlightsTitle}" Icon="Sparkle24" Sub="True" Visibility="{Binding ShowUpdateHighlights, Converter={StaticResource Vis}}" Wide="True">
+                                <ItemsControl ItemsSource="{Binding UpdateHighlights}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Margin="0,2" Text="{Binding StringFormat='✓  {0}'}" TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </c:SettingCard>
+                            <!--  Changelog aller Versionen, in die App eingebaut; gefüllt von BuildChangelog  -->
+                            <c:SettingCard Description="{l:T 'Alle Versionen, auch ohne Internet.', 'Every version, also offline.'}" Header="{l:T 'Änderungen', 'Changelog'}" Icon="DocumentBulletList24" Wide="True">
+                                <StackPanel x:Name="ChangelogPanel" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Einmal am Tag auf GitHub. Eine neue Version wird gemeldet.', 'Once a day on GitHub. A new version is announced.'}" Header="{l:T 'Automatisch nach Updates suchen', 'Check for updates automatically'}" Icon="ArrowSync24">
                                 <ui:ToggleSwitch IsChecked="{Binding UpdateCheck}" />

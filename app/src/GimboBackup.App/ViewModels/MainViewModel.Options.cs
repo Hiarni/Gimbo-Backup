@@ -12,7 +12,11 @@ namespace GimboBackup.App.ViewModels;
 public sealed partial class MainViewModel
 {
     [ObservableProperty] private string _updateStatus = "";
-    [ObservableProperty] private bool _updateAvailable;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowUpdateHighlights))] private bool _updateAvailable;
+    /// <summary>Hauptpunkte des gefundenen Updates (aus seinen Release-Notizen), leer ohne Update.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowUpdateHighlights))] private string[] _updateHighlights = [];
+    public bool ShowUpdateHighlights => UpdateAvailable && UpdateHighlights.Length > 0;
+    [ObservableProperty] private string _updateHighlightsTitle = "";
     [ObservableProperty] private bool _languageChanged;
     [ObservableProperty] private string _pushStatus = "";
 

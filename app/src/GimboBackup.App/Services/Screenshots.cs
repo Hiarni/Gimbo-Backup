@@ -138,6 +138,17 @@ internal static class Screenshots
                     win.SettingsPage.WorkScroll.ScrollToTop();
                 }
             }
+            // Updates: ein gefundenes Update mit seinen Neuerungen und der eingebaute Changelog, aufgeklappt
+            vm.SettingsTab = 3;
+            var log = Views.SettingsView.LoadChangelog();
+            vm.UpdateHighlightsTitle = L.T("Neuerungen in 9.9.9", "What's new in 9.9.9");
+            vm.UpdateHighlights = log.Count > 0 ? log[0].Points : [];
+            vm.UpdateAvailable = true;
+            win.SettingsPage.ExpandChangelogForScreenshot();
+            await Task.Delay(600);
+            App.Save(win, F("einstellungen-aenderungen.png"));
+            vm.UpdateAvailable = false;
+            vm.UpdateHighlights = [];
             vm.SettingsTab = 1;
             // Breitbild (21:9) und schmales Fenster: die Spalte bleibt mittig und lesbar breit
             win.Width = 2400;

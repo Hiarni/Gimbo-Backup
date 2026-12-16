@@ -12,6 +12,11 @@
 
 </div>
 
+## 2.7.0
+
+- Changelog in the app: *Settings › Updates and about* lists every version with its new features and fixes, foldable and readable offline
+- When Gimbo finds an update, it shows what is new right below the version line, before you install it
+
 ## 2.6.0
 
 - Updates are now signed: the app installs an update only if its checksum carries the signature made with the Gimbo key. Only the developer holds that key, so a hijacked GitHub account alone can no longer ship a fake update. An update without a valid signature is neither offered nor downloaded
