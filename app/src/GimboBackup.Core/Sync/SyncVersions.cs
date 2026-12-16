@@ -196,10 +196,10 @@ public static partial class SyncVersions
         var dirs = new List<string>();
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
         var files = new FileSystemEnumerable<(string Path, string Name, bool Dir, long Size, bool Link)>(SyncPaths.Long(versionRoot),
-            (ref FileSystemEntry e) => (e.ToFullPath(), e.FileName.ToString(), e.IsDirectory, e.Length, (e.Attributes & FileAttributes.ReparsePoint) != 0), opts)
+            (ref FileSystemEntry e) => (e.ToFullPath(), e.FileName.ToString(), e.IsDirectory, e.Length, IsLink(ref e)), opts)
         {
             // nicht in Verknüpfungen und nicht in Versionsordner mit eigener Merkdatei (gehören einem anderen Paar/einer anderen Aufgabe)
-            ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0 && !HasOwnMarker(e.ToFullPath()),
+            ShouldRecursePredicate = (ref FileSystemEntry e) => !IsLink(ref e) && !HasOwnMarker(e.ToFullPath()),
         };
         foreach (var f in files)
         {
@@ -282,6 +282,10 @@ public static partial class SyncVersions
             RedirectionGuard.Pin(SyncPaths.Long(dir), finalRoot == null ? null
                 : SyncPaths.TryGetRelative(versionRoot, dir, out string rel) ? SyncPaths.Combine(finalRoot.TrimEnd('\\'), rel) : "", holdDir: true, out _);
     }
+
+    // nur echte Links (Kennung unlesbar: wie ein Link): OneDrive-Platzhalter und deduplizierte Dateien tragen auch ein Reparse-Attribut
+    private static bool IsLink(ref FileSystemEntry e) =>
+        (e.Attributes & FileAttributes.ReparsePoint) != 0 && SyncScanner.ReparseTag(e.ToFullPath()) is var tag && (tag == 0 || SyncScanner.IsLinkLike(tag));
 
     private static bool HasOwnMarker(string dir) => File.Exists(Path.Combine(dir, MarkerName));
 

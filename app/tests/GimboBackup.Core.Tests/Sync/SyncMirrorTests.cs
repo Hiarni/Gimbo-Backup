@@ -863,4 +863,229 @@ public class SyncMirrorTests : SyncTestBase
             SubstExe($"{drive[..2]} /d");
         }
     }
+
+    /// <summary>Ergebnis und Protokoll eines Laufs als Text (für Meldungen fehlgeschlagener Prüfungen).</summary>
+    private string Describe(SyncResult r) =>
+        $"{r.Outcome} c={r.Copied} u={r.Updated} d={r.Deleted} m={r.Moved} ren={r.Renamed} conf={r.Conflicts} sk={r.Skipped} f={r.Failed} vr={r.VersionsRemoved} {r.Message} | "
+        + string.Join(" | ", r.Errors) + " | " + string.Join(" | ", Log.Lines.Select(l => l.Text));
+
+    [Theory]
+    [InlineData(DeletionHandling.RecycleBin, false)]
+    [InlineData(DeletionHandling.RecycleBin, true)]
+    [InlineData(DeletionHandling.Versioning, true)]
+    public async Task Mirror_DriveRootAsTarget_RecyclesMovesAndRenamesCase(DeletionHandling deletion, bool verifyAndPermissions)
+    {
+        string folder = P(Base, "stick");
+        Directory.CreateDirectory(folder);
+        if (Subst(folder) is not { } drive) return;
+        try
+        {
+            Write(Src, "neu.txt", "neu");
+            Write(Src, "geaendert.txt", "neuer Inhalt", T0.AddHours(1));
+            Write(Src, "Gross.txt", "case");
+            WriteBytes(Src, "umbenannt.bin", 200_000, 7);
+            WriteBytes(Src, @"Ordner2\x.bin", 100_000, 8);
+            Directory.CreateDirectory(P(Src, "leer"));
+            Write(folder, "geaendert.txt", "alt");
+            Write(folder, "gross.txt", "case");
+            WriteBytes(folder, "alt.bin", 200_000, 7);
+            WriteBytes(folder, @"Ordner1\x.bin", 100_000, 8);
+            Write(folder, "weg.txt", "weg");
+            Write(folder, @"altsub\c.txt", "c");
+            var rec = new FakeRecycler(P(Base, "papierkorb"));
+            var job = Job(SyncMode.Mirror, s =>
+            {
+                s.Deletion = deletion;
+                s.Pairs[0].Target = drive;
+                s.CopyPermissions = s.VerifyCopies = verifyAndPermissions;
+                s.VersionKeepCount = 1;
+            });
+            var r = await RunAsync(job, Engine(rec), confirm: true);
+            Assert.True(r.Outcome == RunOutcome.Success, Describe(r));
+            Assert.Equal(["geaendert.txt", "Gross.txt", "neu.txt", @"Ordner2\x.bin", "umbenannt.bin"], Files(folder));
+            Assert.Equal("Gross.txt", Path.GetFileName(Directory.GetFiles(folder, "gross.txt")[0]));
+            Assert.True(DirExists(folder, "leer"));
+            Assert.False(DirExists(folder, "altsub"));
+            Assert.False(DirExists(folder, "Ordner1"));
+            Assert.Equal((1, 1), (r.Renamed, r.Updated));
+            Assert.True(r.Moved >= 1, Describe(r));
+
+            // zweiter Lauf ersetzt wieder (Versionen über der Grenze werden aufgeräumt)
+            Write(Src, "geaendert.txt", "dritte", T0.AddHours(2));
+            var r2 = await RunAsync(job, Engine(rec), confirm: true);
+            Assert.True(r2.Outcome == RunOutcome.Success, Describe(r2));
+            Assert.Equal("dritte", Read(folder, "geaendert.txt"));
+        }
+        finally
+        {
+            SubstExe($"{drive[..2]} /d");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CustomVersionFolderOnDriveRoot_KeepsOnlyTheNewest(bool twoWay)
+    {
+        string vfolder = P(Base, "versionen-stick");
+        Directory.CreateDirectory(vfolder);
+        if (Subst(vfolder) is not { } vdrive) return;
+        try
+        {
+            Write(Src, "a.txt", "1", T0.AddHours(1));
+            Write(Dst, "a.txt", "0");
+            var job = Job(twoWay ? SyncMode.TwoWay : SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionFolder = vdrive; s.VersionKeepCount = 1; });
+            for (int k = 1; k < 5; k++)
+            {
+                Write(Src, "a.txt", k.ToString(), T0.AddHours(k));
+                var r = await RunAsync(job, confirm: true);
+                Assert.True(r.Outcome == RunOutcome.Success, Describe(r));
+            }
+            Assert.Equal("4", Read(Dst, "a.txt"));
+            var versions = Directory.GetFiles(vfolder, "a *.txt", SearchOption.AllDirectories);
+            Assert.True(versions.Length == 1, string.Join(", ", versions)); // Läufe in derselben Sekunde: welche bleibt, entscheidet der Zähler
+        }
+        finally
+        {
+            SubstExe($"{vdrive[..2]} /d");
+        }
+    }
+
+    [Fact]
+    public async Task TwoWay_BothSidesDriveRoots_ConflictKeepsBoth()
+    {
+        string lf = P(Base, "L"), rf = P(Base, "R");
+        Directory.CreateDirectory(lf);
+        Directory.CreateDirectory(rf);
+        if (Subst(lf) is not { } l) return;
+        string? rr = null;
+        try
+        {
+            if ((rr = Subst(rf)) == null) return;
+            Write(lf, "k.txt", "basis");
+            var job = Job(SyncMode.TwoWay, s => { s.Pairs[0].Source = l; s.Pairs[0].Target = rr; });
+            var r = await RunAsync(job);
+            Assert.True(r.Outcome == RunOutcome.Success, Describe(r));
+            Write(lf, "k.txt", "links", T0.AddHours(1));
+            Write(rf, "k.txt", "rechts!", T0.AddHours(2));
+            WriteBytes(lf, "gross.bin", (int)SyncExecutor.LargeFileThreshold + 1000, 3);
+            var r2 = await RunAsync(job);
+            Assert.True(r2.Outcome is RunOutcome.Success or RunOutcome.Warning, Describe(r2));
+            Assert.Equal(1, r2.Conflicts);
+            Assert.Equal(Files(lf), Files(rf));
+            Assert.Equal(3, Files(lf).Count); // gross.bin, k.txt und die zweite Fassung von k.txt
+            Assert.Equal(["links", "rechts!"], Files(lf).Where(f => f.StartsWith('k')).Select(f => Read(lf, f)).Order());
+        }
+        finally
+        {
+            SubstExe($"{l[..2]} /d");
+            if (rr != null) SubstExe($"{rr[..2]} /d");
+        }
+    }
+
+    [Fact]
+    public async Task Mirror_DriveRootAsSource_WithVerifyAndPermissions()
+    {
+        string sf = P(Base, "S");
+        Directory.CreateDirectory(sf);
+        if (Subst(sf) is not { } s0) return;
+        try
+        {
+            Write(sf, "a.txt", "a");
+            Write(sf, @"d\b.txt", "b");
+            var job = Job(SyncMode.Mirror, s => { s.Pairs[0].Source = s0; s.VerifyCopies = true; s.CopyPermissions = true; });
+            var r = await RunAsync(job, confirm: true);
+            Assert.True(r.Outcome == RunOutcome.Success, Describe(r));
+            Assert.Equal(["a.txt", @"d\b.txt"], Files(Dst));
+        }
+        finally
+        {
+            SubstExe($"{s0[..2]} /d");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task JunctionAboveTarget_IsUsedOnlyIfAnAdminMadeIt(bool viaSubst)
+    {
+        string real = P(Base, "echt");
+        Directory.CreateDirectory(P(real, "Backup"));
+        string j = P(Base, "j");
+        if (!Tests.Rescue.RescueSafetyTests.MakeJunction(j, real)) return;
+        string? drive = viaSubst ? Subst(j) : null;
+        if (viaSubst && drive == null) return;
+        try
+        {
+            string target = drive ?? P(j, "Backup");
+            string realTarget = viaSubst ? real : P(real, "Backup");
+            Write(Src, "a.txt", "1", T0.AddHours(1));
+            Write(realTarget, "a.txt", "0");
+            Write(realTarget, "weg.txt", "w");
+            var job = Job(SyncMode.Mirror, s => s.Pairs[0].Target = target);
+            var r = await RunAsync(job, confirm: true);
+
+            // auch hinter einem subst-Laufwerk: nur eine Junction von Administratoren gilt
+            if (AdminMade(j))
+            {
+                Assert.True(r.Outcome == RunOutcome.Success, Describe(r));
+                Assert.Equal("1", Read(realTarget, "a.txt"));
+                Assert.False(Exists(realTarget, "weg.txt"));
+            }
+            else
+            {
+                Assert.Equal(RunOutcome.Failed, r.Outcome);
+                Assert.Equal("0", Read(realTarget, "a.txt"));
+                Assert.True(Exists(realTarget, "weg.txt"));
+            }
+        }
+        finally
+        {
+            if (drive != null) SubstExe($"{drive[..2]} /d");
+            Directory.Delete(j); // nur die Verknüpfung
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EmptyReadOnlyAndAlternateStream_AreCopied(bool verifyAndPermissions)
+    {
+        File.WriteAllBytes(P(Src, "leer.txt"), []);
+        File.SetLastWriteTimeUtc(P(Src, "leer.txt"), T0);
+        Write(Src, "ro.txt", "ro");
+        File.SetAttributes(P(Src, "ro.txt"), FileAttributes.ReadOnly);
+        Write(Src, "ads.txt", "haupt");
+        File.WriteAllText(P(Src, "ads.txt") + ":zone", "x");
+        File.SetLastWriteTimeUtc(P(Src, "ads.txt"), T0);
+        File.WriteAllBytes(P(Dst, "wird-leer.txt"), [1]);
+        File.WriteAllBytes(P(Src, "wird-leer.txt"), []);
+        File.SetLastWriteTimeUtc(P(Src, "wird-leer.txt"), T0.AddHours(1));
+        var job = Job(SyncMode.Mirror, s => s.CopyPermissions = s.VerifyCopies = verifyAndPermissions);
+        var r = await RunAsync(job, confirm: true);
+        Assert.True(r.Outcome == RunOutcome.Success, Describe(r));
+        Assert.Equal(0, new FileInfo(P(Dst, "leer.txt")).Length);
+        Assert.Equal(0, new FileInfo(P(Dst, "wird-leer.txt")).Length);
+        Assert.True((File.GetAttributes(P(Dst, "ro.txt")) & FileAttributes.ReadOnly) != 0);
+        Assert.Equal("x", File.ReadAllText(P(Dst, "ads.txt") + ":zone"));
+    }
+
+    [Fact]
+    public async Task HardLinkedFiles_AreCopiedAndReplaced()
+    {
+        // feste Links in der Quelle (zwei Namen, ein Inhalt) und im Ziel (die ersetzte Datei hat einen zweiten Namen)
+        Write(Src, @"a\eins.txt", "inhalt");
+        Directory.CreateDirectory(P(Src, "b"));
+        Directory.CreateDirectory(P(Dst, "y"));
+        Write(Dst, @"x\alt.txt", "alt");
+        if (!SyncNative.CreateHardLink(SyncPaths.Long(P(Src, @"b\zwei.txt")), SyncPaths.Long(P(Src, @"a\eins.txt")), 0)
+            || !SyncNative.CreateHardLink(SyncPaths.Long(P(Dst, @"y\alt2.txt")), SyncPaths.Long(P(Dst, @"x\alt.txt")), 0)) return;
+        Write(Src, @"x\alt.txt", "neu", T0.AddHours(1));
+        var job = Job(SyncMode.Mirror, s => { s.VerifyCopies = true; s.CopyPermissions = true; });
+        var r = await RunAsync(job, confirm: true);
+        Assert.True(r.Outcome == RunOutcome.Success, Describe(r));
+        Assert.Equal("inhalt", Read(Dst, @"b\zwei.txt"));
+        Assert.Equal("neu", Read(Dst, @"x\alt.txt"));
+        Assert.False(Exists(Dst, @"y\alt2.txt"));
+    }
 }

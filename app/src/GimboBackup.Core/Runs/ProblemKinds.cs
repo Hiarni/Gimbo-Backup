@@ -43,8 +43,8 @@ public static class Problems
 
     /// <summary>Anhang an Meldungen zu <see cref="RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT"/> (Junction eines normalen Kontos).</summary>
     public static string UntrustedMountHint => L.T(
-        " – Ordner-Verknüpfung (Junction) eines normalen Kontos: bitte den echten Ordner angeben oder die Junction in einer Eingabeaufforderung als Administrator neu anlegen",
-        " – folder link (junction) created by a standard account: please enter the real folder or recreate the junction in a command prompt run as administrator");
+        " – führt über eine Verknüpfung (Junction, symbolischer Link), die nicht von einem Administrator angelegt wurde: bitte den echten Ordner angeben oder die Verknüpfung in einer Eingabeaufforderung als Administrator neu anlegen",
+        " – leads through a link (junction, symbolic link) that was not created by an administrator: please enter the real folder or recreate the link in a command prompt run as administrator");
 
     /// <summary>Meldung einer Ausnahme, bei Fehler 448 mit Erklärung.</summary>
     public static string Explain(Exception ex) =>

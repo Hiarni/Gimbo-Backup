@@ -81,6 +81,9 @@ public abstract class SyncTestBase : IDisposable
         File.SetLastWriteTimeUtc(p, mtimeUtc ?? T0);
     }
 
+    /// <summary>Gehört die Verknüpfung selbst Administratoren oder SYSTEM? Ohne Adminrechte angelegt nicht, erhöht (CI) schon.</summary>
+    protected static bool AdminMade(string link) => Core.Rescue.SecureFolder.IsTrustedOwner(Core.Util.RedirectionGuard.LinkOwner(link), null);
+
     protected static string Read(string root, string rel) => File.ReadAllText(SyncPaths.Long(Path.Combine(root, rel)), Encoding.UTF8);
 
     protected static bool Exists(string root, string rel) => File.Exists(SyncPaths.Long(Path.Combine(root, rel)));

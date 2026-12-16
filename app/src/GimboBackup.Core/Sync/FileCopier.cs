@@ -92,7 +92,13 @@ internal static unsafe class FileCopier
                 CallbackContext = GCHandle.ToIntPtr(handle),
             };
             int hr = SyncNative.CopyFile2(sourceLong, destLong, &p);
-            if (hr >= 0 && ctx.SourceAt != null) ctx.Redirected = true; // ohne Prüfung (kein Start-Aufruf) nicht übernehmen
+            if (hr >= 0 && ctx.SourceAt is { } at)
+            {
+                // kein Start-Aufruf (serverseitiges Kopieren, ODX, Block-Klonen): danach am Pfad prüfen, was gelesen wurde
+                // shortcut: ein Tausch hin und vor dieser Prüfung wieder zurück bliebe unbemerkt, am Griff prüfen, falls CopyFile2 dort einen liefert
+                using var src = SyncNative.CreateFile(sourceLong, 0x80 /* FILE_READ_ATTRIBUTES */, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0);
+                if (src.IsInvalid || !Util.RedirectionGuard.IsAt(src, at)) ctx.Redirected = true;
+            }
             if (ctx.Redirected) return SyncNative.ERROR_REQUEST_ABORTED;
             if (ctx.FlushError != 0) return ctx.FlushError;
             if (hr >= 0)
@@ -187,10 +193,41 @@ internal static unsafe class FileCopier
         var h = SyncNative.CreateFile(longPath, access, share, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS | SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0);
         if (h.IsInvalid) error = Marshal.GetLastPInvokeError();
         else if (!SyncNative.GetFileInformationByHandle(h, out var info)) error = Marshal.GetLastPInvokeError();
-        else if ((info.Attributes & (uint)FileAttributes.ReparsePoint) != 0 || info.NumberOfLinks > 1) error = SyncNative.ERROR_REQUEST_ABORTED;
+        else if (!SyncNative.TryReparseTag(h, out uint tag)) error = Marshal.GetLastPInvokeError();
+        // nur echte Links ablehnen: OneDrive-Platzhalter und deduplizierte Dateien tragen auch ein Reparse-Attribut
+        else if (SyncScanner.IsLinkLike(tag) || info.NumberOfLinks > 1) error = SyncNative.ERROR_REQUEST_ABORTED;
         else return h;
         h.Dispose();
         return new SafeFileHandle();
+    }
+
+    /// <summary>
+    /// Fertige Zwischendatei an den Platz bringen, über ihren Griff statt den Namen: wer im Zielordner schreiben darf, könnte sonst
+    /// zwischen Prüfen und Umbenennen die Zwischendatei gegen einen Link tauschen, und der landete mit vollen Rechten im Ziel.
+    /// Den Ordner hält der Aufrufer fest. Liefert 0 oder einen Win32-Fehlercode (ERROR_ALREADY_EXISTS ohne replace).
+    /// </summary>
+    // shortcut: wer die Zwischendatei selbst beschreiben darf, kann ihren Inhalt noch ändern, Rechte der Zwischendatei sperren, falls nötig
+    public static int PlaceTemp(string tmpLong, string toLong, bool replace)
+    {
+        using var h = OpenOwnTemp(tmpLong, 0x10000 /* DELETE */, SyncNative.FILE_SHARE_ALL, out int err);
+        if (h.IsInvalid) return err;
+        int nameBytes = toLong.Length * sizeof(char);
+        var buf = new byte[sizeof(SyncNative.FileRenameInfo) + nameBytes];
+        fixed (byte* b = buf)
+        fixed (char* name = toLong)
+        {
+            var info = (SyncNative.FileRenameInfo*)b;
+            info->FileNameLength = (uint)nameBytes;
+            Buffer.MemoryCopy(name, &info->FileName, nameBytes, nameBytes);
+            if (replace)
+            {
+                // POSIX: ersetzt auch ein Ziel, das gerade (mit Löschfreigabe) offen ist; nicht jedes Dateisystem kann das
+                info->Flags = 0x1 /* REPLACE_IF_EXISTS */ | 0x2 /* POSIX_SEMANTICS */;
+                if (SyncNative.SetFileInformationByHandle(h, SyncNative.FileRenameInfoExClass, b, (uint)buf.Length)) return 0;
+                info->Flags = 1; // ReplaceIfExists
+            }
+            return SyncNative.SetFileInformationByHandle(h, SyncNative.FileRenameInfoClass, b, (uint)buf.Length) ? 0 : Marshal.GetLastPInvokeError();
+        }
     }
 
     /// <summary>Zeiten und Attribute der Zwischendatei in einem Aufruf setzen (geht auch bei schreibgeschützten Dateien).</summary>

@@ -45,6 +45,9 @@ internal static unsafe partial class SyncNative
     public const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
     public const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
     public const int FileBasicInfoClass = 0;
+    public const int FileRenameInfoClass = 3;
+    public const int FileAttributeTagInfoClass = 9;
+    public const int FileRenameInfoExClass = 22;
 
     public const uint DRIVE_REMOVABLE = 2;
     public const uint DRIVE_FIXED = 3;
@@ -96,6 +99,16 @@ internal static unsafe partial class SyncNative
         public long LastWriteTime;
         public long ChangeTime;
         public uint FileAttributes;
+    }
+
+    /// <summary>FILE_RENAME_INFO; der Name folgt ab FileName (Puffer entsprechend größer anlegen).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileRenameInfo
+    {
+        public uint Flags;
+        public nint RootDirectory;
+        public uint FileNameLength;
+        public char FileName;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -177,6 +190,19 @@ internal static unsafe partial class SyncNative
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetFileInformationByHandle(SafeFileHandle handle, out ByHandleFileInformation info);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetFileInformationByHandleEx(SafeFileHandle handle, int infoClass, void* info, uint size);
+
+    /// <summary>Reparse-Kennung am offenen Griff (0 = kein Reparse-Punkt); false, wenn nicht abfragbar.</summary>
+    public static bool TryReparseTag(SafeFileHandle h, out uint tag)
+    {
+        uint* info = stackalloc uint[2]; // FILE_ATTRIBUTE_TAG_INFO: Attribute, Kennung
+        bool ok = GetFileInformationByHandleEx(h, FileAttributeTagInfoClass, info, 8);
+        tag = ok && (info[0] & (uint)FileAttributes.ReparsePoint) != 0 ? info[1] : 0;
+        return ok;
+    }
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
     public static partial uint GetFinalPathNameByHandle(SafeFileHandle handle, char* path, uint pathSize, uint flags);

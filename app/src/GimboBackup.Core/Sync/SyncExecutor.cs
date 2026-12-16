@@ -525,6 +525,8 @@ public static class SyncExecutor
 
         private sealed class RedirectedException() : IOException(L.T("Pfad führt über eine Verknüpfung", "path leads through a link"));
 
+        private static IOException Untrusted(string path) => new(SyncPaths.Plain(path) + Problems.UntrustedMountHint);
+
         private void UpdateRecord(in SyncAction a, long size, long leftTicks, long rightTicks)
         {
             var recs = _plan.StateRecords;
@@ -826,10 +828,15 @@ public static class SyncExecutor
                     // im Ziel bzw. in der Quelle: nur geprüft anlegen (nie über eine Verknüpfung); ein frei gewählter Ordner
                     // außerhalb gilt wie die Wurzeln so, wie er gerade aufgelöst wird
                     bool inside = AreaOf(root, out _, out _);
-                    if (!inside) Directory.CreateDirectory(SyncPaths.Long(root));
+                    if (!inside)
+                    {
+                        if (RedirectionGuard.ThroughUntrustedLink(root, null)) throw Untrusted(root);
+                        Directory.CreateDirectory(SyncPaths.Long(root));
+                    }
                     using (var pin = inside ? PinDir(root) : null)
                     {
-                        _versionFinals[side] = pin != null ? RedirectionGuard.FinalPath(pin) : RedirectionGuard.FinalDirectory(SyncPaths.Long(root));
+                        _versionFinals[side] = pin != null ? RedirectionGuard.FinalRoot(pin) : RedirectionGuard.FinalDirectory(SyncPaths.Long(root));
+                        if (pin == null && RedirectionGuard.ThroughUntrustedLink(root, _versionFinals[side])) throw Untrusted(root);
                         // eigener Ordner (nicht vom Benutzer vorgegeben und schon gefüllt): markieren, damit das Aufräumen ihn kennt
                         if (!existed && !string.IsNullOrWhiteSpace(_s.VersionFolder)) SyncVersions.WriteMarker(root, _c.JobId);
                         if (string.IsNullOrWhiteSpace(_s.VersionFolder))
@@ -901,8 +908,12 @@ public static class SyncExecutor
             if (a.From == 0)
             {
                 // Wurzel (fehlte beim Einlesen): anlegen wie vom Benutzer gewählt und ihren wirklichen Ort merken, darunter wird geprüft
+                // vor und nach dem Anlegen: weder über eine fremde Verknüpfung anlegen noch darunter arbeiten
+                if (RedirectionGuard.ThroughUntrustedLink(lp, null)) throw Untrusted(full);
                 Directory.CreateDirectory(lp);
-                Tree(ToSide(a)).FinalRoot ??= RedirectionGuard.FinalDirectory(lp);
+                string? final = RedirectionGuard.FinalDirectory(lp);
+                if (RedirectionGuard.ThroughUntrustedLink(lp, final)) throw Untrusted(full);
+                Tree(ToSide(a)).FinalRoot ??= final;
             }
             using var pin = PinDir(full);
             var attr = from[a.From].Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly | FileAttributes.NotContentIndexed);
@@ -1285,9 +1296,9 @@ public static class SyncExecutor
                 {
                     // ohne REPLACE_EXISTING: taucht das Ziel inzwischen auf, wird es nicht überschrieben.
                     // Kein WRITE_THROUGH: Umbenennen im selben Ordner, das kostete je Datei ~20 % ohne Gewinn.
-                    if (!SyncNative.MoveFileEx(tmpLong, toLong, 0))
+                    int merr = FileCopier.PlaceTemp(tmpLong, toLong, replace: false);
+                    if (merr != 0)
                     {
-                        int merr = SyncPaths.LastError();
                         if (merr is SyncNative.ERROR_ALREADY_EXISTS or SyncNative.ERROR_FILE_EXISTS)
                         {
                             SyncVersions.DeleteFile(tmpLong);
@@ -1364,9 +1375,9 @@ public static class SyncExecutor
                         try { r = _recycler.Recycle([toFull]); } catch { r = [false]; }
                         if (r[0] || !SyncNative.TryStat(toLong, out _, out _))
                         {
-                            if (!SyncNative.MoveFileEx(tmpLong, toLong, 0))
+                            int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: false);
+                            if (e != 0)
                             {
-                                int e = SyncPaths.LastError();
                                 SyncNative.MoveFileEx(asideLong, toLong, 0); // alte Fassung zurück (liegt zusätzlich im Papierkorb)
                                 throw Win32(e, L.T("Ersetzen", "Replace"));
                             }
@@ -1381,8 +1392,8 @@ public static class SyncExecutor
                 }
                 if (handling == DeletionHandling.Permanent)
                 {
-                    if (!SyncNative.MoveFileEx(tmpLong, toLong, SyncNative.MOVEFILE_REPLACE_EXISTING))
-                        throw Win32(SyncPaths.LastError(), L.T("Ersetzen", "Replace"));
+                    int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: true);
+                    if (e != 0) throw Win32(e, L.T("Ersetzen", "Replace"));
                     if (info != null) info.Old = OldVersion.Permanent;
                     ro = false;
                     return;
@@ -1396,9 +1407,9 @@ public static class SyncExecutor
                 string vLong = SyncPaths.Long(vp);
                 if (SyncNative.CreateHardLink(vLong, toLong, 0))
                 {
-                    if (!SyncNative.MoveFileEx(tmpLong, toLong, SyncNative.MOVEFILE_REPLACE_EXISTING))
+                    int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: true);
+                    if (e != 0)
                     {
-                        int e = SyncPaths.LastError();
                         SyncNative.DeleteFile(vLong);
                         throw Win32(e, L.T("Ersetzen", "Replace"));
                     }
@@ -1408,9 +1419,9 @@ public static class SyncExecutor
                     // ohne feste Links (FAT, anderes Laufwerk): erst verschieben, dann einsetzen, bei Fehler zurück
                     if (!MoveAway(toLong, vLong, SyncNative.MOVEFILE_COPY_ALLOWED, out int me))
                         throw Win32(me, L.T("In den Versionsordner verschieben", "Move to version folder"));
-                    if (!SyncNative.MoveFileEx(tmpLong, toLong, 0))
+                    int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: false);
+                    if (e != 0)
                     {
-                        int e = SyncPaths.LastError();
                         SyncNative.MoveFileEx(vLong, toLong, SyncNative.MOVEFILE_COPY_ALLOWED);
                         throw Win32(e, L.T("Ersetzen", "Replace"));
                     }

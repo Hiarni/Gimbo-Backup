@@ -539,8 +539,14 @@ public class SyncSafetyTests : SyncTestBase
             var job = Job(SyncMode.Mirror, s => s.MaxDeletePercent = 0);
             job.Sync!.Pairs[0].Source = link;
             var r = await RunAsync(job, confirm: true);
-            Assert.NotEqual(RunOutcome.Failed, r.Outcome);
             Assert.True(Exists(Dst, "sub\\wichtig.txt"));
+            if (!AdminMade(link))
+            {
+                // Junction ohne Adminrechte angelegt (lokal): Quelle gar nicht gelesen
+                Assert.Equal(RunOutcome.Failed, r.Outcome);
+                return;
+            }
+            Assert.NotEqual(RunOutcome.Failed, r.Outcome);
             Assert.Equal("nicht löschen", Read(Dst, "wichtig.txt")); // Inhalt der Quelle kam ins Ziel
 
             // Zwei-Wege: abgelehnt
@@ -739,18 +745,120 @@ public class SyncSafetyTests : SyncTestBase
         Assert.True(Exists(Dst, @"x\a.txt"));
     }
 
-    [Fact]
-    public async Task TargetRootThatIsALink_StillDeletes()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TargetRootThatIsALink_IsUsedOnlyIfAnAdminMadeIt(bool symlink)
     {
         string real = P(Base, "echtes-ziel");
         Write(real, @"x\weg.txt", "alt");
         string link = P(Base, "ziel-link");
-        try { Directory.CreateSymbolicLink(link, real); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        if (symlink)
+        {
+            try { Directory.CreateSymbolicLink(link, real); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        }
+        else if (!Tests.Rescue.RescueSafetyTests.MakeJunction(link, real)) return;
         var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Permanent; s.Pairs[0].Target = link; });
         var r = await RunAsync(job, confirm: true);
-        Assert.False(Exists(real, @"x\weg.txt"));
-        Assert.Equal(0, r.Skipped);
+
+        // ein Programm ohne Adminrechte könnte das Ziel sonst gegen eine Verknüpfung nach C:\Programme tauschen; ohne Adminrechte
+        // angelegt (lokal) wird abgelehnt, erhöht angelegt (CI) gilt die Verknüpfung wie bisher
+        if (AdminMade(link))
+        {
+            Assert.False(Exists(real, @"x\weg.txt"));
+            Assert.Equal(0, r.Skipped);
+        }
+        else
+        {
+            Assert.Equal(RunOutcome.Failed, r.Outcome);
+            Assert.Contains(Problems.UntrustedMountHint, r.Message);
+            Assert.True(Exists(real, @"x\weg.txt"));
+        }
+    }
+
+    [Fact]
+    public void UntrustedLinkOnThePath_IsFound()
+    {
+        Assert.False(Util.RedirectionGuard.ThroughUntrustedLink(P(Dst, @"fehlt\noch"), null)); // wird erst angelegt: nichts umgelenkt
+        string link = P(Base, "verknuepfung");
+        if (!Tests.Rescue.RescueSafetyTests.MakeJunction(link, Dst)) return;
+        bool untrusted = !AdminMade(link);
+        Assert.Equal(untrusted, Util.RedirectionGuard.ThroughUntrustedLink(P(link, @"unter\ordner"), null));
+        Assert.Equal(untrusted, Util.RedirectionGuard.ThroughUntrustedLink(link, Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(link))));
+        Assert.False(Util.RedirectionGuard.ThroughUntrustedLink(Dst, Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(Dst))));
+    }
+
+    [Fact]
+    public void IsAt_FallsBackToTheRootsNtForm()
+    {
+        // manche Dateisysteme (WinFsp/rclone, Google Drive, altes SMB) nennen die DOS-Form nur für die Wurzel
+        string dos, nt;
+        using (var h = SyncNative.CreateFile(SyncPaths.Long(Dst), 0, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0))
+        {
+            dos = Util.RedirectionGuard.FinalRoot(h)!;
+            nt = Util.RedirectionGuard.FinalPath(h, 2)!;
+        }
+        string expected = SyncPaths.Combine(dos.TrimEnd('\\'), @"a\b.txt");
+        Assert.True(Util.RedirectionGuard.Matches(null, nt + @"\a\b.txt", expected));
+        Assert.False(Util.RedirectionGuard.Matches(null, nt + @"\fremd\b.txt", expected));
+        Assert.False(Util.RedirectionGuard.Matches(dos + @"\fremd\b.txt", nt + @"\fremd\b.txt", expected));
+        // Schattenkopie (keine Wurzel gemerkt): weiter nur die genaue NT-Form
+        Assert.False(Util.RedirectionGuard.Matches(null, @"\Device\HarddiskVolumeShadowCopy9\fremd\b.txt", @"\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy9\x\b.txt"));
+        // gar kein Ort ermittelbar: ungeprüft wie eine Wurzel ohne wirklichen Ort, statt alles zu überspringen
+        Assert.True(Util.RedirectionGuard.Matches(null, null, expected));
+    }
+
+    [Fact]
+    public void HoldDir_FolderWithoutListRight_IsStillHeld()
+    {
+        // Ablage auf dem NAS, in die man nur schreiben darf: Festhalten mit Durchqueren statt Auflisten
+        string drop = P(Dst, "ablage");
+        Directory.CreateDirectory(drop);
+        string expected = SyncPaths.Combine(Util.RedirectionGuard.FinalDirectory(SyncPaths.Long(Dst))!.TrimEnd('\\'), "ablage");
+        using (AccessDenier.Deny(drop))
+        {
+            using var h = Util.RedirectionGuard.Pin(SyncPaths.Long(drop), expected, holdDir: true, out int err);
+            Assert.True(h != null, $"Fehler {err}");
+            Assert.NotNull(Record.Exception(() => Directory.Move(drop, drop + "-alt")));
+            Assert.NotNull(Record.Exception(() => Directory.Move(Dst, Dst + "-alt")));
+        }
+    }
+
+    /// <summary>Reparse-Punkt mit fremder Kennung ohne Link-Bit, wie OneDrive-Platzhalter oder deduplizierte Dateien; false: nicht möglich.</summary>
+    private static unsafe bool MarkAsNonLinkReparsePoint(string file)
+    {
+        using var h = SyncNative.CreateFile(SyncPaths.Long(file), 0x40000000 /* GENERIC_WRITE */, 0, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0);
+        if (h.IsInvalid) return false;
+        byte* buf = stackalloc byte[24]; // REPARSE_GUID_DATA_BUFFER ohne Daten
+        new Span<byte>(buf, 24).Clear();
+        *(uint*)buf = 0x1234;
+        Guid.NewGuid().TryWriteBytes(new Span<byte>(buf + 8, 16));
+        return Disks.Native.DeviceIoControl(h, 0x900A4 /* FSCTL_SET_REPARSE_POINT */, buf, 24, null, 0, out _, 0);
+    }
+
+    [Fact]
+    public void TempFileWithNonLinkReparsePoint_GetsTimesAndIsPlaced()
+    {
+        string tmp = P(Dst, ".a.txt" + SyncPaths.TempSuffix);
+        Write(Dst, Path.GetFileName(tmp), "inhalt");
+        if (!MarkAsNonLinkReparsePoint(tmp)) return;
+        long t = T0.AddYears(-1).Ticks;
+        Assert.Equal(0, FileCopier.SetTimesAndAttributes(SyncPaths.Long(tmp), t, t, FileAttributes.Archive));
+        Assert.Equal(0, FileCopier.PlaceTemp(SyncPaths.Long(tmp), SyncPaths.Long(P(Dst, "a.txt")), replace: false));
+        Assert.True(File.Exists(P(Dst, "a.txt")));
+        Assert.False(File.Exists(tmp));
+    }
+
+    [Fact]
+    public void VersionWithNonLinkReparsePoint_IsCleanedUp()
+    {
+        string root = P(Dst, SyncPaths.VersionFolderName);
+        Write(root, @"sub\a 2020-01-01 120000.txt", "alt");
+        SyncVersions.WriteMarker(root);
+        if (!MarkAsNonLinkReparsePoint(P(root, @"sub\a 2020-01-01 120000.txt"))) return;
+        var r = SyncVersions.Cleanup(root, keepDays: 1, keepCount: 0, nowLocal: DateTime.Now, log: Log, sideRoot: Dst);
+        Assert.Equal((1, 0), (r.FilesRemoved, r.Errors));
     }
 
     [Fact]
@@ -882,6 +990,9 @@ public class SyncSafetyTests : SyncTestBase
         Assert.NotEqual(0, FileCopier.CopyPermissions(SyncPaths.Long(src.FullName), SyncPaths.Long(tmp), null));
         long old = T0.AddYears(-5).Ticks;
         Assert.NotEqual(0, FileCopier.SetTimesAndAttributes(SyncPaths.Long(tmp), old, old, FileAttributes.Hidden | FileAttributes.ReadOnly));
+        // auch nicht an den Platz: im Ziel läge sonst ein Link bzw. ein zweiter Name der fremden Datei
+        Assert.NotEqual(0, FileCopier.PlaceTemp(SyncPaths.Long(tmp), SyncPaths.Long(P(Dst, "kopie.txt")), replace: true));
+        Assert.False(File.Exists(P(Dst, "kopie.txt")));
         Assert.Equal(dacl, Dacl(victim));
         Assert.Equal(T0, File.GetLastWriteTimeUtc(victim));
         Assert.Equal(FileAttributes.Archive, File.GetAttributes(victim) & (FileAttributes.Archive | FileAttributes.Hidden | FileAttributes.ReadOnly));
