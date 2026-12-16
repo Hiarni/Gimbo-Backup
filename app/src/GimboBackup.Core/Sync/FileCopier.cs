@@ -176,11 +176,28 @@ internal static unsafe class FileCopier
         }
     }
 
-    /// <summary>Zeiten und Attribute in einem Aufruf setzen (geht auch bei schreibgeschützten Dateien).</summary>
+    /// <summary>
+    /// Eigene Zwischendatei öffnen, ohne einem Link zu folgen. Der Zielordner kann für Benutzer beschreibbar sein: wer die
+    /// Zwischendatei nach dem Kopieren gegen einen symbolischen oder harten Link tauscht, ließe Gimbo mit vollen Rechten Zeiten
+    /// oder Berechtigungen einer fremden Datei (etwa eines Dienstprogramms) setzen. Ungültig: Fehlercode in error.
+    /// </summary>
+    private static SafeFileHandle OpenOwnTemp(string longPath, uint access, uint share, out int error)
+    {
+        error = 0;
+        var h = SyncNative.CreateFile(longPath, access, share, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS | SyncNative.FILE_FLAG_OPEN_REPARSE_POINT, 0);
+        if (h.IsInvalid) error = Marshal.GetLastPInvokeError();
+        else if (!SyncNative.GetFileInformationByHandle(h, out var info)) error = Marshal.GetLastPInvokeError();
+        else if ((info.Attributes & (uint)FileAttributes.ReparsePoint) != 0 || info.NumberOfLinks > 1) error = SyncNative.ERROR_REQUEST_ABORTED;
+        else return h;
+        h.Dispose();
+        return new SafeFileHandle();
+    }
+
+    /// <summary>Zeiten und Attribute der Zwischendatei in einem Aufruf setzen (geht auch bei schreibgeschützten Dateien).</summary>
     public static int SetTimesAndAttributes(string longPath, long createTicks, long writeTicks, FileAttributes attributes)
     {
-        using var h = SyncNative.CreateFile(longPath, SyncNative.FILE_WRITE_ATTRIBUTES, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, SyncNative.FILE_FLAG_BACKUP_SEMANTICS, 0);
-        if (h.IsInvalid) return Marshal.GetLastPInvokeError();
+        using var h = OpenOwnTemp(longPath, SyncNative.FILE_WRITE_ATTRIBUTES, SyncNative.FILE_SHARE_ALL, out int openErr);
+        if (h.IsInvalid) return openErr;
         const FileAttributes keep = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Archive | FileAttributes.NotContentIndexed;
         uint attr = (uint)(attributes & keep);
         var info = new SyncNative.FileBasicInfo
@@ -216,6 +233,10 @@ internal static unsafe class FileCopier
             uint info = DACL_SECURITY_INFORMATION;
             if (SyncNative.GetSecurityDescriptorControl(sd, out ushort control, out _))
                 info |= (control & SE_DACL_PROTECTED) != 0 ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
+            // über den Namen, weil nur so die geerbten Einträge des Zielordners dazukommen; der Griff mit Lesezugriff ohne
+            // Löschfreigabe hält ihn so lange fest, dass der Name genau diese Datei meint
+            using var dest = OpenOwnTemp(destLong, 1 /* FILE_READ_DATA */, 3 /* READ | WRITE */, out int openErr);
+            if (dest.IsInvalid) return openErr;
             return SyncNative.SetNamedSecurityInfo(destLong, SE_FILE_OBJECT, info, 0, 0, dacl, 0);
         }
         finally

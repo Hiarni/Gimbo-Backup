@@ -769,4 +769,98 @@ public class SyncMirrorTests : SyncTestBase
         Assert.Equal(StoreA, SyncScanner.StoreId(P(Src, "klein")));
         Assert.Null(SyncScanner.StoreId(P(Src, "gross")));
     }
+
+    /// <summary>Ordner als eigenes Laufwerk (subst, geht ohne Adminrechte) – höchster freier Buchstabe; null: nicht möglich.</summary>
+    private static string? Subst(string folder)
+    {
+        var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
+        for (char c = 'Z'; c >= 'G'; c--)
+        {
+            if (used.Contains(c) || Directory.Exists(c + ":\\")) continue;
+            if (SubstExe($"{c}: \"{folder}\"") && Directory.Exists(c + ":\\")) return c + ":\\";
+            return null;
+        }
+        return null;
+    }
+
+    private static bool SubstExe(string args)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("subst.exe", args) { CreateNoWindow = true, UseShellExecute = false })!;
+            return p.WaitForExit(10000) && p.ExitCode == 0;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    [Theory]
+    [InlineData(DeletionHandling.Versioning)]
+    [InlineData(DeletionHandling.Permanent)]
+    public async Task Mirror_DriveRootAsTarget_CopiesReplacesAndDeletes(DeletionHandling deletion)
+    {
+        // USB-Stick „E:\“ als Ziel: Dateien direkt in der Wurzel, neue Ordner und der Versionsordner auf der Wurzel
+        string folder = P(Base, "stick");
+        Directory.CreateDirectory(folder);
+        if (Subst(folder) is not { } drive) return;
+        try
+        {
+            Write(Src, "neu.txt", "neu");
+            Write(Src, "geaendert.txt", "neuer Inhalt", T0.AddHours(1));
+            Write(Src, @"sub\b.txt", "b");
+            Write(folder, "geaendert.txt", "alt");
+            Write(folder, "weg.txt", "weg");
+            Write(folder, @"altsub\c.txt", "c");
+            var job = Job(SyncMode.Mirror, s => { s.Deletion = deletion; s.Pairs[0].Target = drive; });
+            var r = await RunAsync(job, confirm: true);
+            Assert.Equal(RunOutcome.Success, r.Outcome);
+            Assert.Equal(["geaendert.txt", "neu.txt", @"sub\b.txt"], Files(folder));
+            Assert.Equal("neuer Inhalt", Read(folder, "geaendert.txt"));
+            Assert.Equal((2, 1, 2), (r.Copied, r.Updated, r.Deleted));
+            if (deletion == DeletionHandling.Versioning)
+            {
+                Assert.True(Directory.Exists(drive + SyncPaths.VersionFolderName));
+                Assert.Equal(3, VersionFiles(folder).Count);
+            }
+            else
+            {
+                Assert.Empty(VersionFiles(folder));
+            }
+        }
+        finally
+        {
+            SubstExe($"{drive[..2]} /d");
+        }
+    }
+
+    [Fact]
+    public async Task TwoWay_DriveRootAsLeftSide_CopiesAndVersionsOnTheRoot()
+    {
+        string folder = P(Base, "stick");
+        Directory.CreateDirectory(folder);
+        if (Subst(folder) is not { } drive) return;
+        try
+        {
+            Write(folder, "links.txt", "L");
+            Write(folder, "weg.txt", "w");
+            Write(Dst, @"neu\rechts.txt", "R");
+            var job = Job(SyncMode.TwoWay, s => s.Pairs[0].Source = drive);
+            Assert.Equal(RunOutcome.Success, (await RunAsync(job)).Outcome);
+            Assert.Equal(["links.txt", @"neu\rechts.txt", "weg.txt"], Files(folder));
+            Assert.Equal(Files(folder), Files(Dst));
+
+            File.Delete(P(Dst, "weg.txt"));
+            Write(Dst, "links.txt", "rechts geändert", T0.AddHours(1));
+            Assert.Equal(RunOutcome.Success, (await RunAsync(job)).Outcome);
+            Assert.False(Exists(folder, "weg.txt"));
+            Assert.Equal("rechts geändert", Read(folder, "links.txt"));
+            Assert.Equal(2, VersionFiles(folder).Count);
+        }
+        finally
+        {
+            SubstExe($"{drive[..2]} /d");
+        }
+    }
 }

@@ -142,6 +142,9 @@ public static partial class SyncVersions
         SyncPaths.NameOf(SyncPaths.Plain(versionRoot).TrimEnd('\\')).Equals(SyncPaths.VersionFolderName, StringComparison.OrdinalIgnoreCase)
         || File.Exists(SyncPaths.Long(SyncPaths.Combine(versionRoot, MarkerName)));
 
+    // Versionsordner führt über eine Verknüpfung: zählt wie ein Fehler, damit der Lauf eine Warnung zeigt
+    private static readonly VersionCleanupResult Refused = new(0, 0, 0, 1);
+
     /// <summary>
     /// Alte Versionen entfernen: älter als keepDays (0 = nie) und mehr als keepCount je Datei (0 = ohne Grenze; die neuesten
     /// bleiben). Fremde Dateien im Versionsordner bleiben unangetastet; leere Unterordner werden entfernt.
@@ -170,7 +173,7 @@ public static partial class SyncVersions
         {
             log.Warn(L.T($"Der Versionsordner {SyncPaths.Plain(versionRoot)} wird nicht aufgeräumt, weil Gimbo Backup ihn nicht selbst angelegt hat. Einen neuen, leeren Ordner als Versionsordner wählen, damit alte Versionen gelöscht werden.",
                          $"The version folder {SyncPaths.Plain(versionRoot)} is not cleaned up because Gimbo Backup did not create it. Choose a new, empty folder as the version folder so old versions get deleted."));
-            return default;
+            return default; // auch ein eben gewählter, noch leerer Ordner: keine Warnung im Ergebnis
         }
         // shortcut: ohne ermittelbaren wirklichen Ort (manche Netz-Dateisysteme) wird ungeprüft gelöscht, prüfen, falls dort Links möglich werden
         string? finalRoot = RedirectionGuard.FinalDirectory(SyncPaths.Long(versionRoot));
@@ -181,7 +184,7 @@ public static partial class SyncVersions
         {
             log.Warn(L.T($"Der Versionsordner {SyncPaths.Plain(versionRoot)} führt über eine Verknüpfung und wird nicht aufgeräumt.",
                          $"The version folder {SyncPaths.Plain(versionRoot)} leads through a link and is not cleaned up."));
-            return default;
+            return Refused;
         }
         if (hasMarker && markerJob == null && jobId != null)
         {

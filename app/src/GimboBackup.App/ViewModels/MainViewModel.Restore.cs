@@ -198,7 +198,7 @@ public sealed partial class MainViewModel
             }
             SelectedSnapshot = Snapshots.FirstOrDefault();
             if (Snapshots.Count == 0)
-                RestoreStatus = AutoTriggers.TargetPresent(job.Job)
+                RestoreStatus = AutoTriggers.TargetPresent(job.Job, unknownShare: true)
                     ? L.T("Für diese Aufgabe gibt es noch keinen Sicherungsstand.", "There is no backup for this task yet.")
                     : L.T($"Das Ziel {job.Job.Image.Target} ist nicht erreichbar. Schließe die Platte an.", $"The target {job.Job.Image.Target} is not reachable. Connect the drive.");
         }

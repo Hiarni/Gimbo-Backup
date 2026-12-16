@@ -70,6 +70,15 @@ public static class SyncExecutor
     public static Task<SyncResult> ExecuteAsync(SyncPlan plan, SyncSettings settings, SyncRunContext? context = null, CancellationToken ct = default) =>
         Task.Run(() => new Exec(plan, settings, context ?? new SyncRunContext(), ct).Run(), CancellationToken.None);
 
+    /// <summary>Elternordner eines vollständigen Pfads (auch \\?\…); die Wurzel ist ihr eigener Elternordner.</summary>
+    internal static string ParentOf(string full)
+    {
+        int i = full.LastIndexOf('\\');
+        if (i <= 0) return full;
+        // Laufwerkswurzel behält ihren Trenner: „E:“ allein ist kein Ordner und passt zu keinem Bereich
+        return full[i - 1] == ':' ? full[..(i + 1)] : full[..i];
+    }
+
     private enum Status : byte { Pending, Done, Failed, Skipped }
 
     private enum TargetState { Same, Missing, Changed }
@@ -505,13 +514,16 @@ public static class SyncExecutor
             return null;
         }
 
-        private sealed class RedirectedException() : IOException(L.T("Pfad führt über eine Verknüpfung", "path leads through a link"));
-
-        private static string ParentOf(string full)
+        /// <summary>Fertiger Kopier-Thread gibt seinen Ordner sofort frei: sonst ließe er sich (bei Zwei-Wege auch ein Ordner des
+        /// Benutzers) bis zum Ende aller Kopien – mit großen Dateien Stunden – nicht umbenennen oder löschen.</summary>
+        private void ReleaseHeldDir()
         {
-            int i = full.LastIndexOf('\\');
-            return i <= 0 ? full : full[..i];
+            if (_heldDirs?.Value is not { } last) return;
+            _heldDirs.Value = null;
+            last.Pin.Dispose();
         }
+
+        private sealed class RedirectedException() : IOException(L.T("Pfad führt über eine Verknüpfung", "path leads through a link"));
 
         private void UpdateRecord(in SyncAction a, long size, long leftTicks, long rightTicks)
         {
@@ -1027,6 +1039,7 @@ public static class SyncExecutor
                         Checkpoint();
                         Guarded(small[k], CopyAction);
                     }
+                    ReleaseHeldDir();
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
             }
             if (large.Count > 0)
@@ -1039,6 +1052,7 @@ public static class SyncExecutor
                         Checkpoint();
                         Guarded(i, CopyAction);
                     }
+                    ReleaseHeldDir();
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
             }
             try
@@ -1452,10 +1466,14 @@ public static class SyncExecutor
                 {
                     var r = SyncVersions.Cleanup(_versionRoots[side], _s.VersionKeepDays, _s.VersionKeepCount, _stamp, _log, _ct, _c.JobId, Tree(side).Root);
                     _r.VersionsRemoved += r.FilesRemoved;
+                    // abgelehnt (Verknüpfung, fremder Ordner) oder Reste: sonst wüchse der Versionsordner unbemerkt
+                    if (r.Errors > 0)
+                        _r.AddError(SyncPaths.Plain(_versionRoots[side]), L.T("Versionen nicht vollständig aufgeräumt (siehe Protokoll)", "Versions not fully cleaned up (see log)"));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     _log.Warn(L.T($"Aufräumen der Versionen nicht möglich: {ex.Message}", $"Could not clean up versions: {ex.Message}"));
+                    _r.AddError(SyncPaths.Plain(_versionRoots[side]), L.T($"Aufräumen der Versionen nicht möglich: {ex.Message}", $"Could not clean up versions: {ex.Message}"));
                 }
             }
         }

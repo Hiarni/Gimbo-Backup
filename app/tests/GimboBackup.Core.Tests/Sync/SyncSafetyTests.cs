@@ -695,7 +695,7 @@ public class SyncSafetyTests : SyncTestBase
         if (!SwapForLink(root, elsewhere)) return;
 
         var r = SyncVersions.Cleanup(root, keepDays: 1, keepCount: 0, nowLocal: DateTime.Now, log: Log, sideRoot: Dst);
-        Assert.Equal(0, r.FilesRemoved);
+        Assert.Equal((0, 1), (r.FilesRemoved, r.Errors));
         Assert.True(File.Exists(P(elsewhere, "a 2020-01-01 120000.txt")));
         Assert.True(Directory.Exists(P(elsewhere, "leer")));
     }
@@ -833,5 +833,96 @@ public class SyncSafetyTests : SyncTestBase
 
             public void Dispose() => owner.Disposed = true;
         }
+    }
+
+    [Theory]
+    [InlineData(@"E:\a.txt", @"E:\")]
+    [InlineData(@"E:\", @"E:\")]
+    [InlineData(@"E:\a\b.txt", @"E:\a")]
+    [InlineData(@"\\?\E:\a.txt", @"\\?\E:\")]
+    [InlineData(@"\\?\E:\", @"\\?\E:\")]
+    [InlineData(@"\\?\UNC\s\sh\a.txt", @"\\?\UNC\s\sh")]
+    public void ParentOf_KeepsDriveRoot(string full, string parent)
+    {
+        Assert.Equal(parent, SyncExecutor.ParentOf(full));
+        // der Elternordner liegt wieder im Bereich der Wurzel (Laufwerk bzw. Freigabe)
+        string root = SyncPaths.NormalizeRoot(full.Contains("UNC") ? @"\\s\sh\" : @"E:\");
+        Assert.True(SyncPaths.TryGetRelative(root, SyncExecutor.ParentOf(full), out _));
+    }
+
+    private static string Dacl(string path) => new FileInfo(path).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TempFileSwappedForLink_OtherFileKeepsPermissionsAndTimes(bool symlink)
+    {
+        // eigene Rechte der Quelle: kämen beim Übernehmen mit
+        Write(Src, "quelle.txt", "q");
+        var src = new FileInfo(P(Src, "quelle.txt"));
+        var acl = src.GetAccessControl();
+        acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinGuestsSid, null), FileSystemRights.ReadData, AccessControlType.Allow));
+        src.SetAccessControl(acl);
+        string victim = P(Base, "opfer.txt");
+        Write(Base, "opfer.txt", "opfer");
+        string dacl = Dacl(victim);
+        string tmp = P(Dst, ".kopie.txt" + SyncPaths.TempSuffix);
+        if (symlink)
+        {
+            try { File.CreateSymbolicLink(tmp, victim); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; } // ohne Recht dafür nicht prüfbar
+        }
+        else
+        {
+            using var proc = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /H \"{tmp}\" \"{victim}\"") { UseShellExecute = false, CreateNoWindow = true })!;
+            proc.WaitForExit();
+            if (proc.ExitCode != 0) return;
+        }
+
+        Assert.NotEqual(0, FileCopier.CopyPermissions(SyncPaths.Long(src.FullName), SyncPaths.Long(tmp), null));
+        long old = T0.AddYears(-5).Ticks;
+        Assert.NotEqual(0, FileCopier.SetTimesAndAttributes(SyncPaths.Long(tmp), old, old, FileAttributes.Hidden | FileAttributes.ReadOnly));
+        Assert.Equal(dacl, Dacl(victim));
+        Assert.Equal(T0, File.GetLastWriteTimeUtc(victim));
+        Assert.Equal(FileAttributes.Archive, File.GetAttributes(victim) & (FileAttributes.Archive | FileAttributes.Hidden | FileAttributes.ReadOnly));
+    }
+
+    [Fact]
+    public async Task CopyPermissions_ExplicitFromSource_InheritedFromTargetFolder()
+    {
+        var guests = new SecurityIdentifier(WellKnownSidType.BuiltinGuestsSid, null);
+        var world = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+        Write(Src, "a.txt", "inhalt");
+        var src = new FileInfo(P(Src, "a.txt"));
+        var acl = src.GetAccessControl();
+        acl.AddAccessRule(new FileSystemAccessRule(guests, FileSystemRights.ReadData, AccessControlType.Allow));
+        src.SetAccessControl(acl);
+        var dst = new DirectoryInfo(Dst);
+        var dacl = dst.GetAccessControl();
+        dacl.AddAccessRule(new FileSystemAccessRule(world, FileSystemRights.ReadData, InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        dst.SetAccessControl(dacl);
+
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.CopyPermissions = true));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.DoesNotContain(Log.Lines, l => l.Level == LogLevel.Warning);
+        var rules = new FileInfo(P(Dst, "a.txt")).GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
+        Assert.Contains(rules, x => x.IdentityReference.Equals(guests) && !x.IsInherited);
+        Assert.Contains(rules, x => x.IdentityReference.Equals(world) && x.IsInherited);
+    }
+
+    [Fact]
+    public async Task VersionFolderThatIsALink_RunEndsWithWarning()
+    {
+        string elsewhere = P(Base, "woanders");
+        Write(elsewhere, "a 2020-01-01 120000.txt", "fremd");
+        string root = P(Dst, SyncPaths.VersionFolderName);
+        Directory.CreateDirectory(root);
+        if (!SwapForLink(root, elsewhere)) return;
+        Write(Src, "neu.txt", "neu");
+
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.VersionKeepDays = 1));
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+        Assert.Equal("neu", Read(Dst, "neu.txt"));
+        Assert.True(File.Exists(P(elsewhere, "a 2020-01-01 120000.txt")));
     }
 }
