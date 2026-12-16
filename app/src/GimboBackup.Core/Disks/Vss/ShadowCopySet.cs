@@ -40,7 +40,7 @@ public sealed class ShadowCopySet : IDisposable
     public IReadOnlyList<ShadowCopy> Copies => _copies;
 
     /// <summary>
-    /// Legt für jedes Volume (GUID-Pfad, „C:“ oder „C:\“) eine Schattenkopie an. Schlägt eine fehl, werden die schon angelegten
+    /// Legt für jedes Volume (GUID-Pfad, „C:“, „C:\“ oder ein Ordner darauf) eine Schattenkopie an. Schlägt eine fehl, werden die schon angelegten
     /// wieder gelöscht und die Ausnahme geworfen.
     /// </summary>
     public static async Task<ShadowCopySet> CreateAsync(IEnumerable<string> volumes, string workDir, IRunLog? log = null, CancellationToken ct = default)
@@ -63,12 +63,12 @@ public sealed class ShadowCopySet : IDisposable
         }
     }
 
-    private static string NormalizeVolume(string v)
+    internal static string NormalizeVolume(string v)
     {
         v = v.Trim();
         if (v.Length == 2 && v[1] == ':') v += "\\";
         if (!v.EndsWith('\\')) v += "\\";
-        // Laufwerksbuchstaben in GUID-Pfad wandeln, damit For() eindeutig vergleicht
+        // Laufwerksbuchstaben und Ordner in den GUID-Pfad des Volumes wandeln, auf dem sie wirklich liegen; For() vergleicht dann eindeutig
         if (!v.StartsWith(@"\\?\Volume", StringComparison.OrdinalIgnoreCase) && Native.VolumeGuidForPath(v) is { } g) v = g;
         return v;
     }
@@ -205,16 +205,16 @@ public sealed class ShadowCopySet : IDisposable
 
     /// <summary>
     /// Pfad einer Datei in der Schattenkopie („C:\Users\x\a.pst“ → „\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy12\Users\x\a.pst“),
-    /// um gesperrte Dateien zu lesen. Liegt das Volume nicht im Satz, kommt der Pfad unverändert zurück.
+    /// um gesperrte Dateien zu lesen. Liegt das Volume nicht im Satz: null (sonst läse man wieder das gesperrte Original).
     /// </summary>
-    public string MapPath(string originalPath)
+    public string? MapPath(string originalPath)
     {
         string full = Path.GetFullPath(originalPath);
         string? root = Native.VolumeRootForPath(full);
-        if (root == null) return originalPath;
+        if (root == null) return null;
         string? guid = Native.VolumeGuidForPath(root);
         var copy = guid != null ? For(guid) : null;
-        return copy == null ? originalPath : MapPath(full, root, copy.DeviceObject);
+        return copy == null ? null : MapPath(full, root, copy.DeviceObject);
     }
 
     /// <summary>Reine Abbildung: Pfad unterhalb des Mount-Punkts <paramref name="volumeRoot"/> auf das Schattenkopie-Gerät.</summary>

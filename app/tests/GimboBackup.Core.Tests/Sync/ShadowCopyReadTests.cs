@@ -33,7 +33,7 @@ public class ShadowCopyReadTests : SyncTestBase
         using var set = await ShadowCopySet.CreateAsync([Path.GetPathRoot(Path.GetFullPath(Src))!], WorkDir, Log, cts.Token);
         // wie der Abgleich: wirklicher Ort der Quelle, auf die Kopie abgebildet
         string at = SyncPaths.Long(SyncPaths.FinalPath(P(Src, "postfach.pst"))!);
-        string mapped = SyncPaths.Long(set.MapPath(SyncPaths.Plain(at)));
+        string mapped = SyncPaths.Long(set.MapPath(SyncPaths.Plain(at)) ?? "");
         Assert.StartsWith(@"\\?\GLOBALROOT\Device\", mapped, StringComparison.OrdinalIgnoreCase);
         Write(Src, "postfach.pst", "danach geändert"); // gelesen wird also wirklich aus der Kopie
 
@@ -94,8 +94,8 @@ public class ShadowCopyReadTests : SyncTestBase
         {
             public string? Map(string originalFullPath)
             {
-                string m = set.MapPath(originalFullPath);
-                if (m != originalFullPath) owner.Mapped++;
+                string? m = set.MapPath(originalFullPath);
+                if (m != null) owner.Mapped++;
                 return m;
             }
 

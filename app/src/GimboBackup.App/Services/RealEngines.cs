@@ -254,7 +254,8 @@ internal sealed class VssSnapshots : ISourceSnapshotProvider
     public ISourceSnapshot? CreateSnapshot(string sourceRoot, IRunLog? log, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) return null;
-        string? volume = Path.GetPathRoot(sourceRoot);
+        // der Ordner selbst, nicht sein Laufwerksbuchstabe: CreateAsync nimmt das Volume, auf dem er wirklich liegt (Mount-Ordner, Verknüpfung)
+        string volume = sourceRoot;
         if (string.IsNullOrEmpty(volume) || volume.StartsWith(@"\\", StringComparison.Ordinal)) return null;
         try
         {
