@@ -35,7 +35,7 @@ public static unsafe partial class RedirectionGuard
     }
 
     /// <summary>Wirklicher Ort hinter einem Griff (alle Verknüpfungen aufgelöst, mit \\?\ davor); null, wenn nicht ermittelbar.</summary>
-    internal static string? FinalPath(SafeFileHandle h)
+    internal static string? FinalPath(SafeFileHandle h, uint flags = 0)
     {
         // Ist der Puffer zu klein, nennt Windows die nötige Größe: einmal damit nachfassen (lange Pfade, manche NAS)
         uint size = 1024;
@@ -43,7 +43,7 @@ public static unsafe partial class RedirectionGuard
         {
             var buf = new char[size];
             uint n;
-            fixed (char* p = buf) n = Sync.SyncNative.GetFinalPathNameByHandle(h, p, size, 0);
+            fixed (char* p = buf) n = Sync.SyncNative.GetFinalPathNameByHandle(h, p, size, flags);
             if (n == 0) return null;
             if (n < size) return new string(buf, 0, (int)n);
             size = n;
@@ -81,10 +81,18 @@ public static unsafe partial class RedirectionGuard
             return null;
         }
         error = 0;
-        // TrimEnd: eine Laufwerkswurzel endet auf \, ihr relativer Pfad ist leer
-        if (expected == null || string.Equals(FinalPath(h)?.TrimEnd('\\'), expected.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return h;
+        if (expected == null || IsAt(h, expected)) return h;
         h.Dispose();
         return null;
+    }
+
+    /// <summary>Liegt das Element hinter dem Griff genau bei <paramref name="expected"/> (\\?\-Pfad ohne Verknüpfungen)?</summary>
+    internal static bool IsAt(SafeFileHandle h, string expected)
+    {
+        // Schattenkopien haben keinen Laufwerksbuchstaben, die DOS-Form scheitert dort: dann die NT-Form, wie sie die Kopie anspricht
+        string? f = FinalPath(h) ?? (FinalPath(h, 2 /* VOLUME_NAME_NT */) is { } nt ? @"\\?\GLOBALROOT" + nt : null);
+        // TrimEnd: eine Laufwerkswurzel endet auf \, ihr relativer Pfad ist leer
+        return string.Equals(f?.TrimEnd('\\'), expected.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
     }
 
     [LibraryImport("kernel32.dll", SetLastError = true)]

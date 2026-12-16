@@ -443,12 +443,18 @@ public static class SyncExecutor
         /// </summary>
         private SafeFileHandle Pin(string full, bool holdDir = false)
         {
-            if (!AreaOf(full, out string rel, out string? final)) throw new RedirectedException();
-            // shortcut: Wurzeln ohne ermittelbaren echten Pfad (manche Netz-Dateisysteme) bleiben ungeprüft, prüfen, falls dort Links möglich werden
-            var h = RedirectionGuard.Pin(SyncPaths.Long(full), final == null ? null : SyncPaths.Combine(final.TrimEnd('\\'), rel), holdDir, out int err);
+            var h = RedirectionGuard.Pin(SyncPaths.Long(full), At(full), holdDir, out int err);
             if (h != null) return h;
             if (err == 0) throw new RedirectedException();
             throw Win32(err, L.T("Öffnen", "Open"));
+        }
+
+        /// <summary>Wo ein Pfad laut Plan wirklich liegt (wirklicher Ort seines Bereichs plus relativer Pfad, \\?\…).</summary>
+        private string? At(string full)
+        {
+            if (!AreaOf(full, out string rel, out string? final)) throw new RedirectedException();
+            // shortcut: Wurzeln ohne ermittelbaren echten Pfad (manche Netz-Dateisysteme) bleiben ungeprüft, prüfen, falls dort Links möglich werden
+            return final == null ? null : SyncPaths.Combine(final.TrimEnd('\\'), rel);
         }
 
         /// <summary>Wie <see cref="Pin"/>, aber null, wenn das Element schon weg ist (beim Löschen: Ziel erreicht – dann nichts mehr über den Pfad tun).</summary>
@@ -955,8 +961,8 @@ public static class SyncExecutor
             if (ok)
             {
                 ok = (a.Flags & SyncActionFlags.VerifyContent) != 0
-                    ? ContentComparer.SameContent(fromFull, orphan, _ct, _c.Pause)
-                    : ContentComparer.LikelySameContent(fromFull, orphan, _ct);
+                    ? ContentComparer.SameContent(fromFull, orphan, _ct, _c.Pause, At(fromFull), At(orphan))
+                    : ContentComparer.LikelySameContent(fromFull, orphan, _ct, At(fromFull), At(orphan));
             }
             if (ok)
             {
@@ -1203,16 +1209,20 @@ public static class SyncExecutor
             Own(toFull);
             string tmpLong = SyncPaths.Long(SyncPaths.Combine(dir, SyncPaths.TempNameFor(SyncPaths.NameOf(toFull))));
             string readPath = srcLong;
-            err = CopyToTemp(readPath, tmpLong, sd, out bool creationSet);
+            // nur lesen, was wirklich am geplanten Ort liegt (geprüft am Griff des Kopierens)
+            string? at = At(fromFull);
+            err = CopyToTemp(readPath, tmpLong, sd, out bool creationSet, at);
             if (err is SyncNative.ERROR_SHARING_VIOLATION or SyncNative.ERROR_LOCK_VIOLATION && _s.UseShadowCopy && _c.Snapshots != null)
             {
-                string? mapped = GetSnapshot(fromRoot)?.Map(SyncPaths.Plain(fromFull));
+                // über den wirklichen Ort abbilden: eine in die Kopie geratene Verknüpfung (auch eine relative darin) fällt dann am Griff auf
+                string? mapped = GetSnapshot(fromRoot)?.Map(SyncPaths.Plain(at ?? fromFull));
                 if (mapped != null && SyncNative.TryStat(SyncPaths.Long(mapped), out var md, out _))
                 {
                     _log.Info(L.T($"Datei gesperrt, wird aus der Schattenkopie gelesen: {fromFull}", $"File locked, reading from the shadow copy: {fromFull}"));
                     readPath = SyncPaths.Long(mapped);
+                    if (at != null) at = readPath;
                     sd = md;
-                    err = CopyToTemp(readPath, tmpLong, sd, out creationSet);
+                    err = CopyToTemp(readPath, tmpLong, sd, out creationSet, at);
                 }
             }
             if (err != 0)
@@ -1229,7 +1239,7 @@ public static class SyncExecutor
                     int perr = FileCopier.CopyPermissions(readPath, tmpLong);
                     if (perr != 0) _log.Warn(L.T($"Berechtigungen nicht übernommen ({new Win32Exception(perr).Message}): {toFull}", $"Permissions not copied ({new Win32Exception(perr).Message}): {toFull}"));
                 }
-                if (_s.VerifyCopies && !ContentComparer.SameContent(readPath, tmpLong, _ct, _c.Pause))
+                if (_s.VerifyCopies && !ContentComparer.SameContent(readPath, tmpLong, _ct, _c.Pause, at))
                     throw new IOException(L.T("Prüfung nach dem Kopieren fehlgeschlagen (Inhalt verschieden)", "Verification after copy failed (content differs)"));
                 if (!creationSet)
                 {
@@ -1290,23 +1300,28 @@ public static class SyncExecutor
             return (srcW, dstW, sd.Size);
         }
 
-        private int CopyToTemp(string srcLong, string tmpLong, in SyncNative.FileAttributeData sd, out bool creationSet)
+        private int CopyToTemp(string srcLong, string tmpLong, in SyncNative.FileAttributeData sd, out bool creationSet, string? at)
         {
             long size = sd.Size, create = SyncNative.TicksFromFileTime(sd.Creation);
-            var ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create };
+            var ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create, SourceAt = at };
             int err = FileCopier.Copy(srcLong, tmpLong, size, ctx);
             if (err is SyncNative.ERROR_FILE_EXISTS or SyncNative.ERROR_ALREADY_EXISTS)
             {
                 // Rest eines abgebrochenen Laufs unter demselben Zwischennamen
                 SyncVersions.DeleteFile(tmpLong);
                 Interlocked.Add(ref _bytesDone, -ctx.Reported);
-                ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create };
+                ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create, SourceAt = at };
                 err = FileCopier.Copy(srcLong, tmpLong, size, ctx);
             }
             if (err != 0)
             {
                 Interlocked.Add(ref _bytesDone, -ctx.Reported); // Fortschritt der fehlgeschlagenen Kopie zurücknehmen
                 if (ctx.CallbackError != null) _log.Warn(ctx.CallbackError.Message);
+            }
+            if (ctx.Redirected)
+            {
+                SyncVersions.DeleteFile(tmpLong);
+                throw new RedirectedException();
             }
             creationSet = ctx.CreationSet;
             return err;

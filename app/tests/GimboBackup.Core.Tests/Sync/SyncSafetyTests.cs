@@ -708,6 +708,66 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Equal(0, r.Skipped);
     }
 
+    [Fact]
+    public async Task SourceFolderSwappedForLinkAfterPlanning_NothingBehindItIsCopied()
+    {
+        Write(Src, @"x\geheim.txt", "harmlos");
+        Write(Src, @"y\normal.txt", "normal");
+        string elsewhere = P(Base, "fremd");
+        Write(elsewhere, "geheim.txt", "GEHEIM"); // z. B. Dateien eines anderen Kontos, die nur Gimbo mit vollen Rechten lesen kann
+        var job = Job(SyncMode.Mirror, s => s.VerifyCopies = true);
+        var plan = await Engine().PlanAsync(job, Log);
+
+        if (!SwapForLink(P(Src, "x"), elsewhere)) return;
+        var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler() });
+
+        Assert.False(Exists(Dst, @"x\geheim.txt"));
+        Assert.Empty(Directory.GetFiles(P(Dst, "x"))); // auch keine Zwischendatei
+        Assert.Equal("normal", Read(Dst, @"y\normal.txt")); // normaler Pfad: wird weiter kopiert
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+        Assert.Equal(1, r.Skipped);
+    }
+
+    [Fact]
+    public async Task LockedSource_LinkInTheSnapshot_IsNotRead()
+    {
+        Write(Src, @"x\geheim.txt", "harmlos");
+        string snapRoot = P(Base, "schattenkopie");
+        Directory.CreateDirectory(P(snapRoot, "x"));
+        string elsewhere = P(Base, "fremd");
+        Write(elsewhere, "geheim.txt", "GEHEIM");
+        var job = Job(SyncMode.Mirror, s => s.UseShadowCopy = true);
+        var plan = await Engine().PlanAsync(job, Log);
+
+        // vor dem Anlegen der Schattenkopie getauscht: darin führt x woanders hin (ein relativer Link bliebe sogar in der Kopie)
+        if (!SwapForLink(P(snapRoot, "x"), elsewhere)) return;
+        SyncResult r;
+        using (new FileStream(P(Src, @"x\geheim.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler(), Snapshots = new FakeSnapshots(Src, snapRoot) });
+
+        Assert.False(Exists(Dst, @"x\geheim.txt"));
+        Assert.Equal(RunOutcome.Warning, r.Outcome);
+    }
+
+    [Fact]
+    public async Task ReadOnlyFolderSwappedForLinkAfterPlanning_TargetKeepsItsAttributes()
+    {
+        // Grundannahme: SetFileAttributes ändert bei einer Verknüpfung am Ende nur sie selbst, nie ihr Ziel
+        Directory.CreateDirectory(P(Dst, "leer"));
+        string elsewhere = P(Base, "fremd");
+        Directory.CreateDirectory(elsewhere);
+        File.SetAttributes(elsewhere, FileAttributes.Directory | FileAttributes.ReadOnly);
+        var job = Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.Permanent);
+        var plan = await Engine().PlanAsync(job, Log);
+
+        if (!SwapForLink(P(Dst, "leer"), elsewhere)) return;
+        File.SetAttributes(P(Dst, "leer"), FileAttributes.Directory | FileAttributes.ReadOnly); // die Verknüpfung selbst: Entfernen hebt den Schutz auf
+        await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler() });
+
+        Assert.True(Directory.Exists(elsewhere));
+        Assert.True(File.GetAttributes(elsewhere).HasFlag(FileAttributes.ReadOnly));
+    }
+
     private sealed class FakeSnapshots(string sourceRoot, string snapRoot) : ISourceSnapshotProvider
     {
         public int Created { get; private set; }
@@ -722,8 +782,9 @@ public class SyncSafetyTests : SyncTestBase
 
         private sealed class Snap(FakeSnapshots owner, string sourceRoot, string snapRoot) : ISourceSnapshot
         {
+            // wie die echte Schattenkopie: der Abgleich fragt mit dem wirklichen Ort, das Ergebnis enthält keine Kurznamen (RUNNER~1)
             public string? Map(string originalFullPath) =>
-                SyncPaths.TryGetRelative(sourceRoot, originalFullPath, out string rel) ? Path.Combine(snapRoot, rel) : null;
+                SyncPaths.TryGetRelative(SyncPaths.FinalPath(sourceRoot)!, originalFullPath, out string rel) ? Path.Combine(SyncPaths.FinalPath(snapRoot)!, rel) : null;
 
             public void Dispose() => owner.Disposed = true;
         }

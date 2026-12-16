@@ -67,6 +67,12 @@ internal static unsafe class FileCopier
 
         /// <summary>Win32-Fehler beim Auf-die-Platte-Schreiben der Kopie (0 = keiner).</summary>
         public int FlushError;
+
+        /// <summary>Wo die Quelle laut Plan liegt (\\?\-Pfad ohne Verknüpfungen); null = ungeprüft bzw. schon geprüft.</summary>
+        public string? SourceAt;
+
+        /// <summary>Quelle lag woanders (ein Ordner auf dem Weg wurde gegen eine Verknüpfung getauscht): abgebrochen, bevor gelesen wurde.</summary>
+        public bool Redirected;
     }
 
     /// <summary>Kopiert; liefert 0 oder einen Win32-Fehlercode (ERROR_REQUEST_ABORTED bei Abbruch).</summary>
@@ -86,6 +92,8 @@ internal static unsafe class FileCopier
                 CallbackContext = GCHandle.ToIntPtr(handle),
             };
             int hr = SyncNative.CopyFile2(sourceLong, destLong, &p);
+            if (hr >= 0 && ctx.SourceAt != null) ctx.Redirected = true; // ohne Prüfung (kein Start-Aufruf) nicht übernehmen
+            if (ctx.Redirected) return SyncNative.ERROR_REQUEST_ABORTED;
             if (ctx.FlushError != 0) return ctx.FlushError;
             if (hr >= 0)
             {
@@ -115,7 +123,18 @@ internal static unsafe class FileCopier
         {
             ctx = (Context)GCHandle.FromIntPtr(context).Target!;
             if (ctx.Ct.IsCancellationRequested) return SyncNative.COPYFILE2_PROGRESS_CANCEL;
-            if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_FINISHED && msg->StreamNumber == 1 && msg->DestinationFile != 0)
+            if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_STARTED && msg->StreamNumber == 1 && ctx.SourceAt is { } at)
+            {
+                // am Griff, den CopyFile2 liest: Gimbo liest mit vollen Rechten, eine getauschte Verknüpfung brächte sonst fremde Dateien ins Ziel
+                using var src = new SafeFileHandle(msg->SourceFile, ownsHandle: false);
+                if (!Util.RedirectionGuard.IsAt(src, at))
+                {
+                    ctx.Redirected = true;
+                    return SyncNative.COPYFILE2_PROGRESS_CANCEL;
+                }
+                ctx.SourceAt = null;
+            }
+            else if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_FINISHED && msg->StreamNumber == 1 && msg->DestinationFile != 0)
             {
                 // Daten auf die Platte zwingen, bevor die Zwischendatei umbenannt wird: sonst kann nach Stromausfall das Ziel
                 // mit richtiger Größe und Zeit, aber Nullen dastehen – und wird nie mehr repariert
@@ -205,16 +224,17 @@ public static class ContentComparer
 
     /// <summary>true = gleicher Inhalt. Lesefehler gelten als „verschieden“ (für Prüfungen nach dem Kopieren und vor dem
     /// Verschieben: dann wird nichts als gleich angenommen).</summary>
-    public static bool SameContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null) =>
-        CompareContent(pathA, pathB, ct, pause) == true;
+    public static bool SameContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null, string? atA = null, string? atB = null) =>
+        CompareContent(pathA, pathB, ct, pause, atA, atB) == true;
 
-    /// <summary>true = gleicher Inhalt, false = verschieden, null = nicht lesbar (unbekannt).</summary>
-    public static bool? CompareContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null)
+    /// <summary>true = gleicher Inhalt, false = verschieden, null = nicht lesbar (unbekannt) oder liegt nicht bei atA/atB
+    /// (\\?\-Pfad ohne Verknüpfungen, null = ungeprüft).</summary>
+    public static bool? CompareContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null, string? atA = null, string? atB = null)
     {
         byte[] a = ArrayPool<byte>.Shared.Rent(BlockSize), b = ArrayPool<byte>.Shared.Rent(BlockSize);
         try
         {
-            using SafeFileHandle ha = Open(pathA), hb = Open(pathB);
+            using SafeFileHandle ha = Open(pathA, atA), hb = Open(pathB, atB);
             long len = RandomAccess.GetLength(ha);
             if (len != RandomAccess.GetLength(hb)) return false;
             long pos = 0;
@@ -247,20 +267,20 @@ public static class ContentComparer
     /// Schnelle Stichprobe vor dem Verschieben: kleine Dateien ganz, große Anfang und Ende (je 64 KB). Fängt Fehlzuordnungen
     /// ab, ohne den Vorteil des Verschiebens (nichts kopieren) aufzugeben.
     /// </summary>
-    public static bool LikelySameContent(string pathA, string pathB, CancellationToken ct = default)
+    public static bool LikelySameContent(string pathA, string pathB, CancellationToken ct = default, string? atA = null, string? atB = null)
     {
         const int Part = 64 * 1024;
         byte[] a = ArrayPool<byte>.Shared.Rent(Part), b = ArrayPool<byte>.Shared.Rent(Part);
         try
         {
-            using SafeFileHandle ha = Open(pathA), hb = Open(pathB);
+            using SafeFileHandle ha = Open(pathA, atA), hb = Open(pathB, atB);
             long len = RandomAccess.GetLength(ha);
             if (len != RandomAccess.GetLength(hb)) return false;
             if (len <= 2 * Part)
             {
                 ha.Dispose();
                 hb.Dispose();
-                return SameContent(pathA, pathB, ct);
+                return SameContent(pathA, pathB, ct, null, atA, atB);
             }
             foreach (long offset in new[] { 0, len - Part })
             {
@@ -281,8 +301,13 @@ public static class ContentComparer
         }
     }
 
-    private static SafeFileHandle Open(string path) =>
-        File.OpenHandle(SyncPaths.Long(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.SequentialScan);
+    private static SafeFileHandle Open(string path, string? at)
+    {
+        var h = File.OpenHandle(SyncPaths.Long(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.SequentialScan);
+        if (at == null || Util.RedirectionGuard.IsAt(h, at)) return h;
+        h.Dispose();
+        throw new IOException(Util.L.T("Pfad führt über eine Verknüpfung", "path leads through a link"));
+    }
 
     private static int ReadFully(SafeFileHandle h, Memory<byte> buffer, long offset)
     {
@@ -314,7 +339,7 @@ public static class ContentComparer
         Parallel.ForEach(pairs, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallelism), CancellationToken = ct }, p =>
         {
             string a = left.FullPath(p.Left), b = right.FullPath(p.Right);
-            bool? same = CompareContent(a, b, ct, pause);
+            bool? same = CompareContent(a, b, ct, pause, At(left, p.Left), At(right, p.Right));
             if (same == false)
                 lock (differs) differs.Add(SyncPlanner.ContentKey(p.Left, p.Right));
             else if (same == null)
@@ -330,5 +355,7 @@ public static class ContentComparer
                 progress.Report(new RunProgress(RunPhase.Compare, d, total, n, pairs.Count, a, now > 0 ? d * 1000.0 / now : 0));
         });
         return differs;
+
+        static string? At(ScanTree t, int i) => t.FinalRoot is { } f ? SyncPaths.Combine(f.TrimEnd('\\'), t.RelativePath(i)) : null;
     }
 }

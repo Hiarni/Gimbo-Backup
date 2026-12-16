@@ -33,6 +33,7 @@ internal static unsafe partial class SyncNative
     public const uint COPY_FILE_NO_BUFFERING = 0x1000;
 
     public const int COPYFILE2_CALLBACK_CHUNK_FINISHED = 2;
+    public const int COPYFILE2_CALLBACK_STREAM_STARTED = 3;
     public const int COPYFILE2_CALLBACK_STREAM_FINISHED = 4;
     public const int COPYFILE2_CALLBACK_POLL_CONTINUE = 5;
     public const int COPYFILE2_PROGRESS_CONTINUE = 0;
@@ -62,12 +63,13 @@ internal static unsafe partial class SyncNative
         public nint CallbackContext;
     }
 
-    /// <summary>Nur die Felder, die gebraucht werden (Kopf + ChunkFinished/StreamFinished, gleiche Lage).</summary>
+    /// <summary>Nur die Felder, die gebraucht werden (Kopf + StreamStarted/ChunkFinished/StreamFinished, gleiche Lage).</summary>
     [StructLayout(LayoutKind.Explicit)]
     public struct CopyFile2Message
     {
         [FieldOffset(0)] public int Type;
         [FieldOffset(8)] public uint StreamNumber;
+        [FieldOffset(16)] public nint SourceFile;
         [FieldOffset(24)] public nint DestinationFile;
         [FieldOffset(72)] public ulong TotalBytesTransferred;
         [FieldOffset(64)] public ulong TotalFileSize;
