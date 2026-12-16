@@ -35,10 +35,12 @@ public class FatDriveTests : SyncTestBase
             Write(Src, "neu.txt", "neu");
             Write(Src, "geaendert.txt", "neuer Inhalt", T0.AddHours(3)); // nicht genau 1 h: das gälte auf FAT als Zeitumstellung
             Write(Src, "Gross.txt", "case");
+            Write(Src, @"Mappe\a.txt", "mappe");
             WriteBytes(Src, "umbenannt.bin", 200_000, 7);
             WriteBytes(Src, @"Ordner2\x.bin", 100_000, 8);
             Write(root, "geaendert.txt", "alt");
             Write(root, "gross.txt", "case");
+            Write(root, @"mappe\a.txt", "mappe");
             WriteBytes(root, "alt.bin", 200_000, 7);
             WriteBytes(root, @"Ordner1\x.bin", 100_000, 8);
             Write(root, "weg.txt", "weg");
@@ -53,9 +55,10 @@ public class FatDriveTests : SyncTestBase
             Assert.Equal("neu", Read(root, "neu.txt"));
             Assert.Equal("neuer Inhalt", Read(root, "geaendert.txt"));
             Assert.Equal("Gross.txt", Path.GetFileName(Directory.GetFiles(root, "gross.txt")[0]));
+            Assert.Equal("Mappe", Path.GetFileName(Directory.GetDirectories(root, "mappe")[0]));
             Assert.True(Exists(root, "umbenannt.bin") && Exists(root, @"Ordner2\x.bin"));
             Assert.False(Exists(root, "alt.bin") || DirExists(root, "Ordner1") || Exists(root, "weg.txt"));
-            Assert.Equal((1, 1), (r.Renamed, r.Updated));
+            Assert.Equal((2, 1), (r.Renamed, r.Updated)); // Datei und Ordner in neuer Schreibweise
             Assert.True(r.Moved >= 1, Describe(r));
             Assert.Equal(2, VersionFiles(root).Count); // alte Fassung von geaendert.txt und weg.txt
 

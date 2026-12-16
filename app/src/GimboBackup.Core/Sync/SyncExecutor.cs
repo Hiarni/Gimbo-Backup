@@ -530,6 +530,8 @@ public static class SyncExecutor
         {
             int err = RedirectionGuard.CheckPath(path, final);
             if (err == RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT) throw new IOException(SyncPaths.Plain(path) + Problems.UntrustedMountHint);
+            // 5 nicht als „Zugriff verweigert“ einordnen: das ließe sich als Ausnahme abschalten, obwohl dann Wurzel oder Versionsordner fehlen
+            if (err == 5) throw new IOException($"{SyncPaths.Plain(path)}: {new System.ComponentModel.Win32Exception(5).Message}");
             if (err != 0) throw Win32(err, SyncPaths.Plain(path));
         }
 
@@ -632,7 +634,9 @@ public static class SyncExecutor
             if (SyncScanner.StoredName(newFull) is string kept && kept != SyncPaths.NameOf(newFull))
             {
                 // FAT/exFAT übernehmen eine reine Groß/klein-Änderung mancher Namen still nicht: über einen Zwischennamen
-                string via = SyncPaths.Combine(ParentOf(oldFull), $"{SyncPaths.NameOf(newFull)}.{Guid.NewGuid():N}.gimbo-case");
+                // shortcut: bricht der Lauf genau zwischen den beiden Schritten ab, bleibt der Inhalt unter dem Zwischennamen liegen; erst bei Meldungen dazu beim Einlesen zurückbenennen
+                string name = SyncPaths.NameOf(newFull), tag = $"{Guid.NewGuid():N}.gimbo-case";
+                string via = SyncPaths.Combine(ParentOf(oldFull), name.Length + tag.Length < 255 ? $"{name}.{tag}" : tag);
                 Own(via);
                 if (!SyncNative.MoveFileEx(SyncPaths.Long(newFull), SyncPaths.Long(via), 0))
                     throw Win32(SyncPaths.LastError(), L.T("Umbenennen", "Rename"));
@@ -641,6 +645,13 @@ public static class SyncExecutor
                     int err = SyncPaths.LastError();
                     SyncNative.MoveFileEx(SyncPaths.Long(via), SyncPaths.Long(oldFull), 0); // alten Namen zurück, nichts bleibt unter dem Zwischennamen
                     throw Win32(err, L.T("Umbenennen", "Rename"));
+                }
+                if (SyncScanner.StoredName(newFull) is string still && still != name)
+                {
+                    // manche NAS (Samba ohne Groß/klein-Erhalt) erzwingen ihre Schreibweise: ehrlich melden statt bei jedem Lauf erneut „angeglichen“
+                    _log.Warn(L.T($"Das Ziel-Dateisystem behält die Schreibweise „{still}“ statt „{name}“.", $"The target file system keeps the letter case \"{still}\" instead of \"{name}\"."));
+                    Ok(i);
+                    return;
                 }
             }
             Interlocked.Increment(ref _r.RenamedN);
