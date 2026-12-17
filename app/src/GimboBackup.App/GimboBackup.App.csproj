@@ -14,7 +14,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>GimboBackup</AssemblyName>
     <RootNamespace>GimboBackup.App</RootNamespace>
-    <Version>2.7.2</Version>
+    <Version>2.7.3</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Gimbo Backup</Product>

@@ -12,6 +12,10 @@
 
 </div>
 
+## 2.7.3
+
+- Die Neuerungen eines gefundenen Updates stehen jetzt in derselben Schriftfarbe wie der Changelog, im hellen und dunklen Design
+
 ## 2.7.2
 
 - Berichte öffnen sich wieder: Das Berichtsfenster blieb seit 1.1.17 leer und meldete „Das Datenverzeichnis konnte nicht erstellt werden“. Seine Browser-Daten liegen jetzt wieder unter `%LOCALAPPDATA%\GimboBackup\WebView2`

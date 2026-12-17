@@ -12,6 +12,10 @@
 
 </div>
 
+## 2.7.3
+
+- What's new in a found update now uses the same text colour as the changelog, in light and dark mode
+
 ## 2.7.2
 
 - Reports open again: since 1.1.17 the report window stayed empty and said "The data directory could not be created". Its browser data is now kept in `%LOCALAPPDATA%\GimboBackup\WebView2` again

@@ -247,7 +247,7 @@
                                 <ItemsControl ItemsSource="{Binding UpdateHighlights}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Margin="0,2" Text="{Binding StringFormat='✓  {0}'}" TextWrapping="Wrap" />
+                                            <TextBlock Margin="0,2" FontSize="12.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding StringFormat='✓  {0}'}" TextWrapping="Wrap" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
