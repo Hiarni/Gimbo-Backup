@@ -27,7 +27,7 @@ public class ChangelogNotesTests
         Assert.Equal(4, v250.Points.Length);
         Assert.Equal(17, v250.Fixes.Length);
         // ohne Markdown: kein Fettdruck, keine Backticks, keine Tabellenreste
-        Assert.All(de.SelectMany(e => e.Points.Concat(e.Fixes)), t => Assert.DoesNotMatch(@"\*\*|`|<picture>|^\|", t));
+        Assert.All(de.SelectMany(e => e.Points.Concat(e.Fixes)), t => Assert.DoesNotMatch(@"\*|`|<picture>|^\|", t));
     }
 
     [Fact]
@@ -36,8 +36,8 @@ public class ChangelogNotesTests
         const string notes = """
             ### <img src="x" alt="DE"> Deutsch
 
-            - Erster **Punkt** mit `Code`
-            - Zweiter Punkt, [Link](https://example.invalid)
+            * Erster **Punkt** mit `Code`
+            * Zweiter Punkt, [Link](https://example.invalid)
 
             | <picture>x</picture> | eine Fehlerbehebung |
 

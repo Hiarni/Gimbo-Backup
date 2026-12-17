@@ -48,11 +48,13 @@ public static partial class ChangelogNotes
         var section = Regex.Match(notes, $@"^#{{1,6}}[^\r\n]*\b{wanted}\b[^\r\n]*\r?\n(?<notes>.*?)(?=^#{{1,6}}[^\r\n]*\b{other}\b|\z)",
                                   RegexOptions.Singleline | RegexOptions.Multiline);
         var text = section.Success ? section.Groups["notes"].Value : notes;
-        return [.. text.Split('\n').Where(l => l.StartsWith("- ", StringComparison.Ordinal)).Select(l => Clean(l[2..])).Where(l => l.Length > 0).Take(4)];
+        // der Bau schreibt die Punkte als „* “ (Changelog: „- “)
+        return [.. text.Split('\n').Where(l => l.StartsWith("- ", StringComparison.Ordinal) || l.StartsWith("* ", StringComparison.Ordinal))
+                       .Select(l => Clean(l[2..])).Where(l => l.Length > 0).Take(4)];
     }
 
     private static string Clean(string line) =>
-        LinkRx().Replace(line, "$1").Replace("**", "").Replace("`", "").Trim();
+        LinkRx().Replace(line, "$1").Replace("*", "").Replace("`", "").Trim(); // auch Kursiv „*…*“
 
     [GeneratedRegex(@"^\|\s*<picture>.*?</picture>\s*\|(?<text>.*)\|\s*$")]
     private static partial Regex FixRowRx();

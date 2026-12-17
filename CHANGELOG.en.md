@@ -15,6 +15,7 @@
 ## 2.7.1
 
 - New app icon without the small G, matching the whole Gimbo family. After the update Windows reloads the icons once, so the Start menu and taskbar show the new one right away
+- What's new in a found update now really shows below the version line (2.7.0 did not read it from the release notes)
 
 ## 2.7.0
 

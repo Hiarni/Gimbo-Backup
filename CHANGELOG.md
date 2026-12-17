@@ -15,6 +15,7 @@
 ## 2.7.1
 
 - Neues App-Icon ohne das kleine G, passend zur ganzen Gimbo-Familie. Nach dem Update lädt Windows die Symbole einmal neu, damit Startmenü und Taskleiste gleich das neue zeigen
+- Die Neuerungen eines gefundenen Updates erscheinen jetzt wirklich unter der Versionszeile (2.7.0 las sie aus den Release-Notizen nicht)
 
 ## 2.7.0
 
