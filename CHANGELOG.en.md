@@ -12,6 +12,10 @@
 
 </div>
 
+## 2.7.2
+
+- Reports open again: since 1.1.17 the report window stayed empty and said "The data directory could not be created". Its browser data is now kept in `%LOCALAPPDATA%\GimboBackup\WebView2` again
+
 ## 2.7.1
 
 - New app icon without the small G, matching the whole Gimbo family. After the update Windows reloads the icons once, so the Start menu and taskbar show the new one right away

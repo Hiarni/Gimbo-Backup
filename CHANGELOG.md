@@ -12,6 +12,10 @@
 
 </div>
 
+## 2.7.2
+
+- Berichte öffnen sich wieder: Das Berichtsfenster blieb seit 1.1.17 leer und meldete „Das Datenverzeichnis konnte nicht erstellt werden“. Seine Browser-Daten liegen jetzt wieder unter `%LOCALAPPDATA%\GimboBackup\WebView2`
+
 ## 2.7.1
 
 - Neues App-Icon ohne das kleine G, passend zur ganzen Gimbo-Familie. Nach dem Update lädt Windows die Symbole einmal neu, damit Startmenü und Taskleiste gleich das neue zeigen

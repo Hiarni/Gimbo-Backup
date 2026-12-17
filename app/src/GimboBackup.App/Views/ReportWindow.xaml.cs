@@ -36,10 +36,11 @@ public partial class ReportWindow : FluentWindow
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(8) };
 
     /// <summary>
-    /// Ordner für die Browser-Daten des Berichtsfensters (Zoom, Zwischenspeicher); nicht neben der EXE in Programme. Der Browser
-    /// läuft erhöht: nicht in einem Ordner des Kontos, das ihn sonst per Verknüpfung umlenken könnte. Demo: unter Temp.
+    /// Ordner für die Browser-Daten des Berichtsfensters (Zoom, Zwischenspeicher); nicht neben der EXE in Programme. WebView2 startet
+    /// seinen Browser auch aus einem erhöhten Programm ohne Adminrechte, der geschützte Ordner unter ProgramData bliebe ihm verschlossen
+    /// („Datenverzeichnis konnte nicht erstellt werden“). Demo: unter Temp.
     /// </summary>
-    internal static string DataFolder { get; set; } = Path.Combine(GimboBackup.Core.Jobs.JobStore.UserFolder, "WebView2");
+    internal static string DataFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GimboBackup", "WebView2");
 
     /// <summary>Ist die WebView2-Runtime da (in Windows 11 immer, in Windows 10 meist mit Edge)?</summary>
     public static bool Available
