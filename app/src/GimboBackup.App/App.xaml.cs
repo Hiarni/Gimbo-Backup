@@ -327,6 +327,7 @@ public partial class App
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         // erst danach: bis dahin wartet das alte Programm und braucht die .old, um das Update zurückzunehmen
         if (!demo) AppUpdate.CleanupOld(ExePath);
+        if (!demo) IconCache.RefreshOnce(_settings, MainViewModel.AppVersion);
     }
 
     /// <summary>

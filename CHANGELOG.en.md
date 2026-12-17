@@ -12,6 +12,10 @@
 
 </div>
 
+## 2.7.1
+
+- New app icon without the small G, matching the whole Gimbo family. After the update Windows reloads the icons once, so the Start menu and taskbar show the new one right away
+
 ## 2.7.0
 
 - Changelog in the app: *Settings › Updates and about* lists every version with its new features and fixes, foldable and readable offline

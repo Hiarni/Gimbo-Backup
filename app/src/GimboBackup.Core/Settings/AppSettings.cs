@@ -139,6 +139,9 @@ public sealed class AppSettings
 
     public DateTime LastUpdateCheck { get; set; }
 
+    /// <summary>Für diese Version hat Windows die Programmsymbole schon neu geladen (siehe IconCache).</summary>
+    public string? IconsRefreshedFor { get; set; }
+
     // ---------------- Rettung ----------------
 
     /// <summary>Eintrag „Gimbo Backup Rettung“ im Startmenü von Windows (Bootmenü) eingerichtet.</summary>
