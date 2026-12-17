@@ -34,20 +34,20 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | Bereich | Was es tut |
 |---|---|
 | **System-Abbild** | Sichert Windows im laufenden Betrieb über Schattenkopien: EFI, Windows, Wiederherstellung, auf Wunsch weitere Laufwerke oder ganze Platten. Nur belegte Bereiche, gelöschte Dateien und Auslagerungsdatei bleiben draußen |
-| **Sicherungsspeicher** | Jeder Stand ist vollständig, gespeichert wird aber nur, was neu ist. Komprimiert, auf Wunsch mit Kennwort verschlüsselt (AES). Alte Stände räumt die Aufbewahrung auf (letzte, täglich, wöchentlich, monatlich, jährlich), wichtige lassen sich anheften |
+| **Sicherungsspeicher** | Jeder Stand ist vollständig, gespeichert wird aber nur, was neu ist. Komprimiert, auf Wunsch mit Kennwort verschlüsselt (AES). Alte Stände räumt die Aufbewahrung auf (letzte, täglich, wöchentlich, monatlich, jährlich), wichtige lassen sich anheften. Ein beschädigter Stand macht die anderen nicht unbrauchbar, eine abgebrochene Sicherung macht beim nächsten Mal dort weiter |
 | **Prüfung** | Nach jeder Sicherung werden die neuen Daten geprüft, in einstellbarem Abstand der ganze Speicher |
-| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen, mehrere Ordnerpaare je Aufgabe, Filter. Gelöschtes und Überschriebenes kommt erst in den Versionsordner. Geöffnete Dateien werden über eine Schattenkopie gelesen |
+| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen, mehrere Ordnerpaare je Aufgabe, Filter. Gelöschtes und Überschriebenes kommt erst in den Versionsordner. Erkennt verschobene Dateien, vergleicht auf Wunsch den Inhalt, kopiert NTFS-Berechtigungen mit und bremst sich auf ein Tempo (MB/s). Geöffnete Dateien werden über eine Schattenkopie gelesen |
 | **Sicherheitsbremse** | Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach. Ein automatischer Lauf ändert dann nichts |
 | **Rettung** | Rettungsstick oder Starteintrag „Gimbo Backup Rettung“ im Bootmenü: startet eine schlanke Windows-Umgebung, findet die Sicherungen auf allen Platten (auch im Netzwerk, BitLocker-Laufwerke lassen sich entsperren) und schreibt Windows zurück, auch auf eine neue Platte |
 | **Zurückholen** | Einen Stand als Laufwerk einbinden und Dateien einzeln herauskopieren, eine Partition oder ganze Platte zurückschreiben (mit Sicherheitsprüfung vorher und Prüfung danach) oder als VHDX ausgeben. Ältere Fassungen von Ordnern öffnen |
-| **Automatik** | Täglich, wöchentlich, monatlich, alle paar Stunden, beim Anmelden, im Leerlauf, in Echtzeit oder sobald das Ziel angeschlossen wird. Über die Windows-Aufgabenplanung ohne Rückfrage nach Administratorrechten, verpasste Termine werden nachgeholt |
-| **Schonend** | Automatische Läufe mit niedriger Priorität, Pause im Akkubetrieb, bei Vollbild oder solange jemand am PC arbeitet, mehrere Aufgaben gleichzeitig oder nacheinander, danach auf Wunsch Energiesparen oder Herunterfahren |
+| **Automatik** | Täglich, wöchentlich, monatlich, alle paar Stunden, beim Anmelden, im Leerlauf, in Echtzeit oder sobald das Ziel angeschlossen wird. Über die Windows-Aufgabenplanung ohne Rückfrage nach Administratorrechten, verpasste Termine werden nachgeholt, auf Wunsch weckt Gimbo den PC dafür. Ein BitLocker-Stick startet seine Aufgabe nach dem Entsperren, ein NAS darf kurz hängen |
+| **Schonend** | Automatische Läufe mit niedriger Priorität, Pause im Akkubetrieb, bei Vollbild oder solange jemand am PC arbeitet, angehaltene Läufe lassen sich von Hand fortsetzen. Mehrere Aufgaben gleichzeitig oder nacheinander, danach auf Wunsch Energiesparen oder Herunterfahren |
 | **Lauf-Feld** | Zeigt während eines Laufs Schritt für Schritt, was gerade geschieht: welche Datei kopiert, ersetzt, verschoben oder gelöscht wird und wohin, farbig je Art, dazu was noch übrig ist (Änderungen je Art, Datenmenge, Zeit). In Übersicht, Aufgaben und Infobereich |
 | **Berichte** | Nach jedem Lauf eine übersichtliche Seite: was neu, ersetzt, verschoben oder umbenannt (von → nach) und gelöscht wurde und wohin die alte Fassung ging (Papierkorb, Versionsordner, endgültig). Bei Abbildern Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Stand. Abrufbar unter *Berichte* und im Verlauf, abschaltbar. Öffnet sich in einem eigenen Fenster mit Suche, Zoom, Drucken und PDF (oder auf Wunsch im Browser) |
 | **Ausnahmen** | Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie zählen auf Wunsch nicht als Fehler und senken „in Ordnung“ nicht. Im Bericht stehen sie gesondert |
 | **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
 | **Sicherheit** | Einstellungen, Aufgaben, Verlauf und Protokolle liegen in einem Ordner, den nur Administratoren ändern dürfen (`C:\ProgramData\GimboBackup`). Gimbo folgt keinen untergeschobenen Ordner-Verknüpfungen, löscht im Ziel nie über Links und lädt seine Programmteile nur aus dem Programmordner. Updates nur mit Prüfsumme und Signatur des Gimbo-Schlüssels, misslungene werden zurückgenommen |
-| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch, mit Neuerungen und eingebautem Changelog), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen (eingespielte Aufgaben kommen ausgeschaltet an), Befehlszeile |
+| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch, mit Neuerungen und eingebautem Changelog), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen (eingespielte Aufgaben kommen ausgeschaltet an), Befehle vor und nach einer Aufgabe, Befehlszeile |
 
 **Rettung bereitlegen:** Unter *Rettung* einmal einen USB-Stick einrichten (ab 1 GB) oder den Starteintrag einschalten. Im Notfall
 den PC davon starten (Bootmenü, meist F12, F11 oder F8), Sicherung und Stand wählen, Zielplatte bestätigen, fertig. Die Rettung baut
@@ -79,7 +79,7 @@ bitte den Stick nehmen. Ein Stick reicht für mehrere PCs: Die Rettung zeigt bei
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/bericht-fenster.png" alt="Bericht im eigenen Fenster"><br><sub><b>Bericht im eigenen Fenster · Suche, Zoom, Drucken, PDF</b></sub></td>
-<td width="50%"></td>
+<td width="50%"><img src="docs/screenshots/einstellungen-aenderungen.png" alt="Changelog"><br><sub><b>Eingebauter Changelog · alle Versionen, auch offline</b></sub></td>
 </tr>
 </table>
 
