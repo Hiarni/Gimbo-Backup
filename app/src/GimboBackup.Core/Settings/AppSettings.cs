@@ -73,7 +73,7 @@ public sealed class AppSettings
 
     public bool ReportInApp { get; set; } = true;
 
-    /// <summary>Leer = %APPDATA%\GimboBackup\reports.</summary>
+    /// <summary>Leer = „reports“ im Datenordner (ProgramData\GimboBackup\SID des Kontos).</summary>
     public string? ReportFolder { get; set; }
 
     /// <summary>0 = nie.</summary>
