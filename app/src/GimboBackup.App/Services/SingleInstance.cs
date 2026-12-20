@@ -18,10 +18,14 @@ public sealed class SingleInstance : IDisposable
     // Gimbo legt die Sperre mit Administratoren als Besitzer an, was ein Konto ohne Adminrechte nicht kann; hat eine schon
     // bestehende einen anderen Besitzer, ist sie untergeschoben und es gibt einen neuen Schlüssel. Name und Datei stehen auch
     // in GimboBackup.iss.
+    // Ebenso die drei Signale an das laufende Programm (gleicher Schlüssel, gleiche Rechte): mit festem Namen könnte ein
+    // Programm ohne Adminrechte sie vorher anlegen, jemanden aussperren (dann ginge kein Auftrag mehr durch, jeder geplante
+    // Lauf über --run scheiterte) oder die Signale selbst abfangen (dann wartete ein zweiter Start ewig).
     private const string MutexPrefix = @"Local\GimboBackup.Instanz.";
-    private const string ShowName = @"Local\GimboBackup.Anzeigen";
-    private const string AutoName = @"Local\GimboBackup.Automatik";
-    private const string CommandName = @"Local\GimboBackup.Auftrag";
+    private const string ShowPrefix = @"Local\GimboBackup.Anzeigen.";
+    private const string AutoPrefix = @"Local\GimboBackup.Automatik.";
+    private const string CommandPrefix = @"Local\GimboBackup.Auftrag.";
+    private const string NoKey = "ohne-schluessel";
     // über alle Sitzungen (Benutzerwechsel): der Installer darf ein Gimbo einer anderen Sitzung nicht hart beenden, dort kann
     // gerade eine Wiederherstellung laufen. Nur sein Dasein zählt, darum nie besessen; der Name steht auch in GimboBackup.iss.
     private const string RunningName = @"Global\GimboBackup.Laeuft";
@@ -36,7 +40,7 @@ public sealed class SingleInstance : IDisposable
 
     public SingleInstance(TimeSpan wait = default)
     {
-        _mutex = CreateMutex();
+        (_mutex, _show, _auto, _command) = CreateHandles();
         try
         {
             _owner = _mutex.WaitOne(wait);
@@ -54,16 +58,6 @@ public sealed class SingleInstance : IDisposable
             {
                 // schon von jemand anderem angelegt (dann meldet der Installer ohnehin „läuft“): ohne weiter
             }
-        try
-        {
-            _show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName);
-            _auto = new EventWaitHandle(false, EventResetMode.AutoReset, AutoName);
-            _command = new EventWaitHandle(false, EventResetMode.AutoReset, CommandName);
-        }
-        catch
-        {
-            // ohne Benachrichtigung weiter
-        }
     }
 
     private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
@@ -74,55 +68,98 @@ public sealed class SingleInstance : IDisposable
         "instanz-" + System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".id");
 
     /// <summary>
-    /// Die Sperre öffnen oder anlegen: nur für Administratoren und SYSTEM, Besitzer Administratoren (beide Starts laufen
-    /// erhöht). Ist sie untergeschoben, mit neuem Schlüssel noch einmal.
+    /// Die Sperre und die drei Signale öffnen oder anlegen, alle mit demselben Schlüssel im Namen: nur für Administratoren und
+    /// SYSTEM, Besitzer Administratoren (beide Starts laufen erhöht). Ist eines davon untergeschoben, mit neuem Schlüssel noch
+    /// einmal. Der zweite Start liest denselben Schlüssel und öffnet so die Signale des ersten.
     /// </summary>
-    private static Mutex CreateMutex()
+    private static (Mutex, EventWaitHandle?, EventWaitHandle?, EventWaitHandle?) CreateHandles()
     {
-        var security = new MutexSecurity();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.SetOwner(Admins);
+        var mutexSecurity = new MutexSecurity();
+        mutexSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        mutexSecurity.SetOwner(Admins);
+        var eventSecurity = new EventWaitHandleSecurity();
+        eventSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        eventSecurity.SetOwner(Admins);
         foreach (var sid in new[] { Admins, SystemSid })
-            security.AddAccessRule(new MutexAccessRule(sid, MutexRights.FullControl, AccessControlType.Allow));
+        {
+            mutexSecurity.AddAccessRule(new MutexAccessRule(sid, MutexRights.FullControl, AccessControlType.Allow));
+            eventSecurity.AddAccessRule(new EventWaitHandleAccessRule(sid, EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        }
         string? discard = null;
-        string name = MutexPrefix + "ohne-schluessel";
+        string suffix = NoKey;
         for (int attempt = 0; attempt < 3; attempt++)
         {
             string? key = Key(discard);
-            name = MutexPrefix + (key ?? "ohne-schluessel");
+            suffix = key ?? NoKey;
+            var made = new List<WaitHandle>();
             try
             {
-                var m = MutexAcl.Create(false, name, out bool createdNew, security);
-                if (createdNew || OwnedByAdmins(m)) return m;
-                m.Dispose();
+                var m = MutexAcl.Create(false, MutexPrefix + suffix, out bool createdNew, mutexSecurity);
+                made.Add(m);
+                if (createdNew || OwnedByAdmins(m.GetAccessControl))
+                {
+                    var events = new EventWaitHandle[3];
+                    bool ok = true;
+                    string[] prefixes = [ShowPrefix, AutoPrefix, CommandPrefix];
+                    for (int i = 0; i < prefixes.Length && ok; i++)
+                    {
+                        var e = EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, prefixes[i] + suffix, out bool newEvent, eventSecurity);
+                        made.Add(e);
+                        events[i] = e;
+                        ok = newEvent || OwnedByAdmins(e.GetAccessControl);
+                    }
+                    if (ok) return (m, events[0], events[1], events[2]);
+                }
             }
             catch (IOException ex) when (ex.HResult == unchecked((int)0x8007051B))
             {
-                break; // Administratoren nicht als Besitzer setzbar (ohne Adminrechte gestartet): wie früher
+                // Administratoren nicht als Besitzer setzbar (ohne Adminrechte gestartet): wie früher
+                DisposeAll(made);
+                break;
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or IOException)
             {
                 // angelegt von jemand anderem, der uns aussperrt (oder als anderer Objekttyp): ebenfalls untergeschoben
             }
+            DisposeAll(made);
             if (key == null) break;
             discard = key;
         }
         // Schlüsseldatei nicht nutzbar oder dreimal untergeschoben: wie früher über den Namen allein
+        Mutex mutex;
         try
         {
-            return new Mutex(false, name);
+            mutex = new Mutex(false, MutexPrefix + suffix);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or IOException)
         {
-            return new Mutex(false); // lieber ohne Sperre als ohne Sicherung
+            mutex = new Mutex(false); // lieber ohne Sperre als ohne Sicherung
+        }
+        return (mutex, PlainEvent(ShowPrefix + suffix), PlainEvent(AutoPrefix + suffix), PlainEvent(CommandPrefix + suffix));
+
+        static EventWaitHandle? PlainEvent(string name)
+        {
+            try
+            {
+                return new EventWaitHandle(false, EventResetMode.AutoReset, name);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or IOException)
+            {
+                return null; // ohne Benachrichtigung weiter
+            }
+        }
+
+        static void DisposeAll(List<WaitHandle> handles)
+        {
+            foreach (var h in handles) h.Dispose();
         }
     }
 
-    private static bool OwnedByAdmins(Mutex m)
+    private static bool OwnedByAdmins(Func<NativeObjectSecurity> security)
     {
         try
         {
-            var owner = m.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+            var owner = security().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
             return owner == Admins || owner == SystemSid;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidOperationException)
