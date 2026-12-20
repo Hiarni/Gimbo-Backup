@@ -255,7 +255,9 @@ public sealed partial class Repository
         using var reader = new ChunkReader(this, idx, uncached: true);
         var live = new HashSet<ChunkId>();
         var bad = new HashSet<ChunkId>();
-        // Pro Stand die Blocklisten lesen und jeden Verweis im Index nachsehen.
+        var expanded = new HashSet<ChunkId>();
+        // Pro Stand die Blocklisten lesen und jeden Verweis im Index nachsehen. Schon gelesene Teile nicht noch einmal: ihre Blöcke
+        // sind in live und nachgesehen; braucht ein späterer Stand darunter einen fehlerhaften, findet ihn der zweite Durchgang unten.
         int mi = 0;
         foreach (var (id, m, _) in manifests)
         {
@@ -277,10 +279,12 @@ public sealed partial class Repository
                     affected.Add(id);
                     continue;
                 }
+                var fresh = NotExpanded(part.BlockList, expanded);
+                if (fresh.Count == 0) continue;
                 IReadOnlyList<BlockRef> blocks;
                 try
                 {
-                    blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
+                    blocks = await ReadBlockListPartsAsync(reader, fresh, expanded, ct).ConfigureAwait(false);
                 }
                 catch (RepoCorruptException ex)
                 {
@@ -301,6 +305,7 @@ public sealed partial class Repository
 
         // Packs mit benötigten Blöcken: vorhanden und lang genug?
         var byPack = new Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>>();
+        var shortPacks = new HashSet<int>();
         foreach (var c in live)
         {
             if (bad.Contains(c) || !idx.TryGet(c, out var loc)) continue;
@@ -323,11 +328,12 @@ public sealed partial class Repository
                 result.Problems.Add(new VerifyProblem(L.T("Pack-Datei ist kürzer als erwartet", "Pack file is shorter than expected"), Pack: pack.Name));
                 foreach (var c in list.Where(c => c.Loc.EntryEnd > fi.Length)) bad.Add(c.Id);
                 list.RemoveAll(c => c.Loc.EntryEnd > fi.Length);
+                shortPacks.Add(pno);
             }
         }
 
         if (level == VerifyLevel.Full)
-            await VerifyChunksAsync(idx, reader, byPack, result, bad, progress, onlySnapshotId == null, onlyNewSinceLastFullVerify, ct).ConfigureAwait(false);
+            await VerifyChunksAsync(idx, reader, byPack, live, shortPacks, result, bad, progress, onlySnapshotId == null, onlyNewSinceLastFullVerify, ct).ConfigureAwait(false);
         else
             result.ChunksChecked = live.Count;
 
@@ -383,25 +389,51 @@ public sealed partial class Repository
     }
 
     private async Task VerifyChunksAsync(ChunkIndex idx, ChunkReader reader, Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>> byPack,
-        VerifyResult result, HashSet<ChunkId> bad, IProgress<RunProgress>? progress, bool wholeRepo, bool onlyNew, CancellationToken ct)
+        HashSet<ChunkId> live, HashSet<int> shortPacks, VerifyResult result, HashSet<ChunkId> bad, IProgress<RunProgress>? progress,
+        bool wholeRepo, bool onlyNew, CancellationToken ct)
     {
         var previous = LoadVerifyState();
         var skip = onlyNew && previous != null
             ? new HashSet<string>(previous.VerifiedPacks, StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var work = new List<(string Name, List<(ChunkId Id, ChunkLocation Loc)> Chunks)>();
+        var workPacks = new Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>>();
         long totalBytes = 0, skipped = 0;
         foreach (var (pno, list) in byPack)
         {
-            var name = idx.GetPack(pno).Name;
-            if (skip.Contains(name))
+            if (skip.Contains(idx.GetPack(pno).Name))
             {
                 skipped += list.Count;
                 continue;
             }
+            workPacks[pno] = list;
+        }
+
+        // Ein Pack gilt nur als geprüft, wenn alle seine maßgeblichen Einträge gelesen wurden: „nur Neues prüfen“ überspringt es
+        // danach ganz. Darum auch die Einträge mitlesen, die die geprüften Stände nicht brauchen (andere Stände, Packs eines
+        // abgebrochenen Laufs, gegen die spätere Sicherungen entdoppeln). Nicht gelesene (fehlt im Index, Länge falsch, hinter dem
+        // Ende einer zu kurzen Pack-Datei) lassen das Pack ungeprüft.
+        var incomplete = new HashSet<int>(shortPacks);
+        if (workPacks.Count > 0)
+        {
+            idx.ForEach((id, loc, canonical) =>
+            {
+                if (!canonical || !workPacks.TryGetValue(loc.Pack, out var list)) return;
+                // benötigter Block: steht schon in der Liste (maßgeblicher Ort), außer er ist als fehlerhaft bekannt
+                if (live.Contains(id))
+                {
+                    if (bad.Contains(id)) incomplete.Add(loc.Pack);
+                }
+                else if (!shortPacks.Contains(loc.Pack))
+                    list.Add((id, loc));
+            });
+        }
+
+        var work = new List<(int No, string Name, List<(ChunkId Id, ChunkLocation Loc)> Chunks)>();
+        foreach (var (pno, list) in workPacks)
+        {
             list.Sort((a, b) => a.Loc.Offset.CompareTo(b.Loc.Offset));
-            work.Add((name, list));
+            work.Add((pno, idx.GetPack(pno).Name, list));
             foreach (var c in list) totalBytes += RepoFormat.EntryHeaderSize + c.Loc.StoredLength;
         }
         work.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -452,14 +484,14 @@ public sealed partial class Repository
                     progress.Report(new RunProgress(RunPhase.Verify, b, totalBytes, n, totalChunks, w.Name,
                         sw.Elapsed.TotalSeconds > 0 ? b / sw.Elapsed.TotalSeconds : 0));
             }
-            if (packOk)
+            if (packOk && !incomplete.Contains(w.No))
                 lock (gate) okPacks.Add(w.Name);
         }).ConfigureAwait(false);
 
         result.ChunksChecked = doneChunks;
         result.BytesRead = doneBytes;
 
-        // Nur Packs merken, die es noch gibt und deren benötigte Blöcke alle in Ordnung waren; auch nach einer Prüfung nur des
+        // Nur Packs merken, die es noch gibt und deren Einträge alle gelesen und in Ordnung waren; auch nach einer Prüfung nur des
         // Neuen, sonst liest „neue Blöcke prüfen“ bis zur nächsten vollständigen Prüfung jedes Mal alles seitdem erneut.
         var existing = new HashSet<string>(idx.GetPacks().Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
         var verified = new HashSet<string>(okPacks, StringComparer.OrdinalIgnoreCase);
@@ -972,6 +1004,7 @@ public sealed partial class Repository
         HashSet<ChunkId> live, CancellationToken ct)
     {
         var missing = new HashSet<ChunkId>();
+        var expanded = new HashSet<ChunkId>();
         bool listMissing = false;
         using var reader = new ChunkReader(this, idx);
         foreach (var (id, m, _) in manifests)
@@ -994,10 +1027,14 @@ public sealed partial class Repository
                     listMissing = true;
                     continue;
                 }
+                // Teile, die ein früherer Stand schon geliefert hat, haben dieselben Blöcke (gleicher Schlüssel, gleicher Inhalt):
+                // bei „für immer inkrementell“ ist das fast alles, sonst läse das Aufräumen jede Blockliste je Stand neu.
+                var fresh = NotExpanded(part.BlockList, expanded);
+                if (fresh.Count == 0) continue;
                 IReadOnlyList<BlockRef> blocks;
                 try
                 {
-                    blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
+                    blocks = await ReadBlockListPartsAsync(reader, fresh, expanded, ct).ConfigureAwait(false);
                 }
                 catch (RepoCorruptException ex)
                 {
@@ -1012,6 +1049,34 @@ public sealed partial class Repository
             }
         }
         return (missing, listMissing);
+    }
+
+    /// <summary>Gelesene Teile von Blocklisten beim Prüfen und Aufräumen (für Tests).</summary>
+    internal long BlockListPartsRead => Interlocked.Read(ref _blockListPartsRead);
+
+    private long _blockListPartsRead;
+
+    /// <summary>Teile einer Blockliste, die noch nicht gelesen wurden (Reihenfolge bleibt).</summary>
+    private static List<ChunkRef> NotExpanded(List<ChunkRef> parts, HashSet<ChunkId> expanded)
+    {
+        var fresh = new List<ChunkRef>(parts.Count);
+        foreach (var r in parts)
+            if (!expanded.Contains(r.Id)) fresh.Add(r);
+        return fresh;
+    }
+
+    /// <summary>
+    /// Liest Teile einer Blockliste und merkt sie sich erst danach als gelesen (ein unlesbarer wird beim nächsten Stand wieder
+    /// versucht und gemeldet). Jeder Teil steht für sich (siehe <see cref="BlockListCodec"/>): die Blöcke einer Liste sind die
+    /// ihrer Teile, darum darf ein schon gelesener Teil wegfallen.
+    /// </summary>
+    private async Task<IReadOnlyList<BlockRef>> ReadBlockListPartsAsync(ChunkReader reader, List<ChunkRef> fresh, HashSet<ChunkId> expanded,
+        CancellationToken ct)
+    {
+        Interlocked.Add(ref _blockListPartsRead, fresh.Count);
+        var blocks = await reader.ReadBlockListAsync(fresh, ct).ConfigureAwait(false);
+        foreach (var r in fresh) expanded.Add(r.Id);
+        return blocks;
     }
 
     /// <summary>Je Pack die maßgeblichen Einträge (ohne Doppel); Packs ohne solche fallen weg.</summary>
