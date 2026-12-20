@@ -242,8 +242,12 @@ public class HookCommandTests : IDisposable
         // ein einzelnes Anführungszeichen nach /c: kein Absturz
         Programs("cmd /c \"", tools);
         Programs($"cmd /c \"{exe}", tools);
-        // das Ziel eines Kopierens ist kein Aufruf, auch wenn es schon da ist
-        Assert.Equal([(pwsh, true)], Programs($"powershell -c \"Copy-Item '{exe}' '{target}'\"", tools));
+        // im Befehlstext zählt jede vorhandene Programmdatei, auch nach Start-Process
+        Assert.Contains((exe, true), Programs($"powershell -NoProfile -c \"Start-Process {exe} -Wait\"", tools));
+        Assert.Contains((exe, true), Programs($"powershell -c \"Start-Process {exe}\"", tools));
+        // was nach dem Befehlstext steht, ist kein Schalter von powershell
+        Assert.Equal([(pwsh, true)], Programs("powershell -NoProfile -Command robocopy C:\\Daten D:\\Sicherung /E", tools));
+        Assert.Equal([(pwsh, true)], Programs("powershell -ExecutionPolicy Bypass -WindowStyle Hidden -c \"Stop-Service X\" -en", tools));
         // ein Aufruf mit & im Befehlstext, auch wenn das Argument auf .exe endet
         Assert.Contains((exe, true), Programs($"powershell -c \"& {exe}\"", tools));
         // ohne -File: nach dem Skript können weitere Befehle folgen

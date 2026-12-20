@@ -158,33 +158,15 @@ public static partial class HookCommand
             return;
         }
         if (!Interpreters.Contains(name)) return;
-        bool powershell = name.Equals("powershell", StringComparison.OrdinalIgnoreCase) || name.Equals("pwsh", StringComparison.OrdinalIgnoreCase);
-        if (powershell && seg.Skip(1).Any(t => !t.Quoted && IsEncodedSwitch(t.Text)))
+        if (name.Equals("powershell", StringComparison.OrdinalIgnoreCase) || name.Equals("pwsh", StringComparison.OrdinalIgnoreCase))
         {
-            list.Add((first, false)); // verschlüsselter Befehlstext: nicht prüfbar
+            Powershell(seg, first, name.Equals("pwsh", StringComparison.OrdinalIgnoreCase), workDir, pathVar, pathExt, list);
             return;
         }
-        // ohne -NoProfile lädt powershell das Profil aus „Dokumente“ (darf jedes Programm des Kontos schreiben); nur vorhandene zählen
-        if (powershell && !seg.Skip(1).Any(t => !t.Quoted && t.Text.Length >= 4 && "-noprofile".StartsWith(t.Text.Replace('/', '-'), StringComparison.OrdinalIgnoreCase)))
-            foreach (var profile in UserProfiles(name.Equals("pwsh", StringComparison.OrdinalIgnoreCase)))
-                if (File.Exists(profile) && !list.Contains((profile, true))) list.Add((profile, true));
-        // das Skript: erstes Argument, das eine vorhandene Datei ist (Schalter wie -File übersprungen; rundll32: Datei vor dem Komma).
-        // Bei powershell steht nach -File das Skript; fehlt es, ist das nicht prüfbar, und was danach kommt, gehört dem Skript
-        bool byFile = false;
-        for (int i = 1; i < seg.Count; i++)
+        // das Skript: erstes Argument, das eine vorhandene Datei ist (Schalter übersprungen; rundll32: Datei vor dem Komma)
+        foreach (var (arg, argQuoted, _) in seg.Skip(1))
         {
-            var (arg, argQuoted, _) = seg[i];
-            if (!argQuoted && (arg.StartsWith('/') || arg.StartsWith('-')))
-            {
-                if (powershell && (arg.Equals("-File", StringComparison.OrdinalIgnoreCase) || arg.Equals("-f", StringComparison.OrdinalIgnoreCase)) && i + 1 < seg.Count)
-                {
-                    byFile = true;
-                    string f = seg[i + 1].Text;
-                    list.Add(Full(f, workDir) is { } p && File.Exists(p) ? (p, true) : (f, false));
-                    break;
-                }
-                continue;
-            }
+            if (!argQuoted && (arg.StartsWith('/') || arg.StartsWith('-'))) continue;
             string file = name.Equals("rundll32", StringComparison.OrdinalIgnoreCase) && arg.IndexOf(',') is var comma and > 0 ? arg[..comma] : arg;
             if (Full(file, workDir) is { } script && File.Exists(script))
             {
@@ -192,30 +174,75 @@ public static partial class HookCommand
                 break;
             }
         }
-        // powershell -Command "& 'C:\x.ps1'": vorhandene Skripte und Programme, die der Befehlstext aufruft – nur an Aufrufstellen
-        // (am Anfang oder nach & . ; | { ( ), nicht als Argument wie das Ziel eines Kopierens. Wörter mit Leerzeichen in
-        // Anführungszeichen bleiben ganz; Platzhalter und Adressen zählen nicht. Ohne Schalter ist das erste Wort bei powershell
-        // der Befehlstext (-Command), dahinter können weitere Befehle stehen
-        if (powershell && !byFile)
+    }
+
+    /// <summary>
+    /// powershell/pwsh: Schalter stehen vor dem Befehlstext bzw. vor -File; was danach kommt, gehört dem Befehl oder Skript
+    /// (ein /E von robocopy ist kein -EncodedCommand). Im Befehlstext zählt jede vorhandene Programm- oder Skriptdatei, die er
+    /// nennt – auch nach Start-Process oder als Argument; lieber einmal zu streng als ein ungeprüfter Start mit vollen Rechten.
+    /// </summary>
+    private static void Powershell(List<Word> seg, string first, bool pwsh, string workDir, string pathVar, string pathExt, List<(string, bool)> list)
+    {
+        int start = 1;
+        bool byFile = false;
+        for (; start < seg.Count; start++)
         {
-            var exts = pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Concat([".ps1", ".psm1"]).ToArray();
-            foreach (var (arg, argQuoted, _) in seg.Skip(1))
+            var t = seg[start];
+            string x = t.Quoted ? "" : t.Text.Replace('/', '-');
+            if (!x.StartsWith('-'))
             {
-                // ein Argument in Anführungszeichen kann selbst ein Pfad mit Leerzeichen sein; nicht vorhandene fallen unten weg
-                IEnumerable<string> words = (argQuoted ? [arg] : Array.Empty<string>())
-                    .Concat(PsWord().Matches(arg).Where(m => AtCall(arg, m.Index)).Select(m => m.Value.Trim('\'', '"')));
-                foreach (var w in words)
-                {
-                    if (w.Contains("://") || w.IndexOfAny(['*', '?']) >= 0 || !exts.Any(e => w.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
-                    // ohne Pfad sucht powershell nur in PATH (nicht im Arbeitsordner); nicht gefunden: ein Befehl von powershell selbst
-                    string? hit = w.IndexOfAny(['\\', '/', ':']) >= 0
-                        ? Full(w, workDir) is { } p && File.Exists(p) ? p : null
-                        : Resolve(w, workDir, pathVar, pathExt);
-                    if (hit != null && !list.Contains((hit, true))) list.Add((hit, true));
-                }
+                if (start > 1 && !seg[start - 1].Quoted && TakesValue(seg[start - 1].Text.Replace('/', '-'))) continue;
+                break; // erstes Wort des Befehlstexts
+            }
+            if (IsPrefix(x, "-file")) { byFile = true; start++; break; }
+            if (IsPrefix(x, "-command")) { start++; break; }
+        }
+        var switches = seg.Take(Math.Min(start, seg.Count)).Skip(1).Where(t => !t.Quoted).Select(t => t.Text.Replace('/', '-')).ToList();
+        if (switches.Any(IsEncodedSwitch))
+        {
+            list.Add((first, false)); // verschlüsselter Befehlstext: nicht prüfbar
+            return;
+        }
+        // ohne -NoProfile lädt powershell das Profil aus „Dokumente“ (darf jedes Programm des Kontos schreiben); nur vorhandene zählen
+        if (!switches.Any(x => x.Length >= 4 && IsPrefix(x, "-noprofile")))
+            foreach (var profile in UserProfiles(pwsh))
+                if (File.Exists(profile) && !list.Contains((profile, true))) list.Add((profile, true));
+        if (byFile)
+        {
+            if (start < seg.Count)
+            {
+                string f = seg[start].Text;
+                list.Add(Full(f, workDir) is { } p && File.Exists(p) ? (p, true) : (f, false));
+            }
+            return;
+        }
+        // Befehlstext: ein Argument in Anführungszeichen kann selbst ein Pfad mit Leerzeichen sein; sonst die Wörter darin
+        // (Wörter mit Leerzeichen in Anführungszeichen bleiben ganz). Platzhalter und Adressen zählen nicht
+        var exts = pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Concat([".ps1", ".psm1"]).ToArray();
+        foreach (var (arg, argQuoted, _) in seg.Skip(start))
+        {
+            IEnumerable<string> words = (argQuoted ? [arg] : Array.Empty<string>())
+                .Concat(PsWord().Matches(arg).Select(m => m.Value.Trim('\'', '"')));
+            foreach (var w in words)
+            {
+                if (w.Contains("://") || w.IndexOfAny(['*', '?']) >= 0 || !exts.Any(e => w.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
+                // ohne Pfad sucht powershell nur in PATH (nicht im Arbeitsordner); nicht gefunden: ein Befehl von powershell selbst
+                string? hit = w.IndexOfAny(['\\', '/', ':']) >= 0
+                    ? Full(w, workDir) is { } p && File.Exists(p) ? p : null
+                    : Resolve(w, workDir, pathVar, pathExt);
+                if (hit != null && !list.Contains((hit, true))) list.Add((hit, true));
             }
         }
     }
+
+    private static bool IsPrefix(string x, string full) => x.Length >= 2 && full.StartsWith(x, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Schalter von powershell/pwsh, denen ein Wert folgt (-ExecutionPolicy Bypass, -WindowStyle Hidden …).</summary>
+    private static bool TakesValue(string x) =>
+        x.Equals("-ep", StringComparison.OrdinalIgnoreCase) || x.Equals("-ex", StringComparison.OrdinalIgnoreCase)
+        || new[] { "-executionpolicy", "-windowstyle", "-workingdirectory", "-version", "-psconsolefile", "-inputformat", "-outputformat",
+                   "-configurationname", "-configurationfile", "-settingsfile", "-custompipename", "-encodedcommand", "-encodedarguments" }
+            .Any(f => IsPrefix(x, f));
 
     private const string AutoRunKey = @"HKCU\Software\Microsoft\Command Processor\AutoRun";
 
@@ -247,14 +274,6 @@ public static partial class HookCommand
         string x = text.Replace('/', '-');
         return x.Length >= 2 && x[0] == '-' && ("-encodedcommand".StartsWith(x, StringComparison.OrdinalIgnoreCase)
                                                || x.Equals("-ec", StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>Steht das Wort ab at im powershell-Befehlstext an einer Aufrufstelle (Anfang oder nach &amp; . ; | { ( )?</summary>
-    private static bool AtCall(string text, int at)
-    {
-        int i = at - 1;
-        while (i >= 0 && char.IsWhiteSpace(text[i])) i--;
-        return i < 0 || text[i] is '&' or '.' or ';' or '|' or '{' or '(';
     }
 
     /// <summary>

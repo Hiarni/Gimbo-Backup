@@ -541,12 +541,18 @@ public sealed partial class MainViewModel : ObservableObject
         if (file.EndsWith("profile.ps1", StringComparison.OrdinalIgnoreCase))
             return german ? "Abhilfe: powershell mit -NoProfile aufrufen."
                           : "To fix this, call powershell with -NoProfile.";
-        // kein vollständiger Pfad: nicht gefunden oder nicht prüfbar (if, for, cd, verschlüsselt …)
-        if (!Path.IsPathFullyQualified(file))
+        // nicht gefunden oder nicht prüfbar (if, for, cd, verschlüsselt …): kein Pfad, keine Datei oder eine geschützte Datei
+        if (!Path.IsPathFullyQualified(file) || !File.Exists(file) || !WritableByUsers(file))
             return german ? "Abhilfe: Befehl vereinfachen oder als Skript in einen geschützten Ordner wie „C:\\Program Files“ legen und dieses aufrufen."
                           : "To fix this, simplify the command, or put it as a script in a protected folder such as “C:\\Program Files” and call that.";
         return german ? "Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen."
                       : "To fix this, put the file in a protected folder such as “C:\\Program Files”.";
+    }
+
+    private static bool WritableByUsers(string file)
+    {
+        try { return GimboBackup.Core.Rescue.SecureFolder.UserWritable(file); }
+        catch (Exception) { return false; }
     }
 
     /// <summary>
