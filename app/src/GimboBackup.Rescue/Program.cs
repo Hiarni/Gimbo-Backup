@@ -8,10 +8,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Rescue;
 
-/// <summary>
-/// Gimbo Backup Rettung. Ohne Argumente die Vollbild-Oberfläche (so startet es in der Rettungsumgebung). Für Tests und Fachleute
-/// gibt es Befehle: --self-test, --list, --restore (siehe <see cref="Usage"/>).
-/// </summary>
+/// <summary>Ohne Argumente die Vollbild-Oberfläche (so startet es in der Rettungsumgebung), für Tests und Fachleute Befehle (<see cref="Usage"/>).</summary>
 internal static class Program
 {
     public static RescueConfig? Config { get; private set; }

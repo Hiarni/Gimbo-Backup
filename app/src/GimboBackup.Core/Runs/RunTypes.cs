@@ -1,11 +1,6 @@
 namespace GimboBackup.Core.Runs;
 
-/// <summary>
-/// Fortschritt eines Laufs. Done/Total in Bytes (Total 0 = noch unbekannt), Items/ItemsTotal in Dateien oder Blöcken,
-/// Current: was gerade bearbeitet wird (Dateipfad, „C: · Block 1234“), Speed in Bytes je Sekunde (0 = unbekannt).
-/// Activity: was mit <see cref="Current"/> geschieht, Target: wohin (Zielordner, „Papierkorb“ …), CurrentBytes: Größe der
-/// Datei, Tally: erledigte und geplante Änderungen je Art (nur beim Ordner-Abgleich).
-/// </summary>
+/// <summary>Done/Total in Bytes (Total 0 = unbekannt), Items in Dateien oder Blöcken, Current: Dateipfad oder „C: · Block 1234“, Speed in Bytes/s (0 = unbekannt), Activity/Target: was mit Current geschieht und wohin, Tally nur beim Ordner-Abgleich.</summary>
 public sealed record RunProgress(string Phase, long Done, long Total, long Items = 0, long ItemsTotal = 0, string? Current = null, double Speed = 0,
     RunActivity Activity = RunActivity.None, string? Target = null, long CurrentBytes = 0, RunTally? Tally = null)
 {
@@ -51,10 +46,7 @@ public static class RunPhase
     public const string Done = "done";
 }
 
-/// <summary>
-/// Pause für laufende Arbeit: Arbeiter rufen an sicheren Stellen <see cref="WaitAsync"/> auf und warten, solange pausiert ist.
-/// Thread-sicher; Pause/Resume dürfen von jedem Thread kommen.
-/// </summary>
+/// <summary>Pause: Arbeiter rufen an sicheren Stellen <see cref="WaitAsync"/> auf; thread-sicher, Pause/Resume von jedem Thread.</summary>
 public sealed class PauseGate
 {
     private readonly object _lock = new();
@@ -154,7 +146,6 @@ public sealed class MemoryRunLog : IRunLog
     }
 }
 
-/// <summary>Ergebnis eines Laufs, wie es im Verlauf und in Benachrichtigungen erscheint.</summary>
 public enum RunOutcome
 {
     Success,
@@ -168,9 +159,6 @@ public enum RunOutcome
 
 public static class RunOutcomes
 {
-    /// <summary>
-    /// Der Lauf hat seinen Zweck erfüllt: gelungen, mit Warnungen oder es war nichts zu tun (ein Abgleich ohne Änderungen ist
-    /// genauso aktuell wie einer mit Kopien). Zählt für „zuletzt gesichert“, Exitcode und die Aktion danach.
-    /// </summary>
+    /// <summary>Zweck erfüllt (auch mit Warnungen oder ohne Änderungen, denn dann ist alles genauso aktuell); zählt für „zuletzt gesichert“, Exitcode und die Aktion danach.</summary>
     public static bool IsOk(this RunOutcome o) => o is RunOutcome.Success or RunOutcome.Warning or RunOutcome.Skipped;
 }

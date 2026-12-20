@@ -3,12 +3,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Disks;
 
-/// <summary>
-/// Echtes Gerät: \\.\PhysicalDriveN, ein Volume („\\?\Volume{…}“) oder eine Schattenkopie
-/// („\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopyN“). Ungepuffert (FILE_FLAG_NO_BUFFERING): große Anforderungen gehen ohne
-/// Umweg über den Dateicache direkt an die Platte und verdrängen nichts aus dem Cache. Nicht ausgerichtete Puffer gehen über
-/// einen internen, ausgerichteten Zwischenpuffer.
-/// </summary>
+/// <summary>Echtes Gerät (PhysicalDriveN, Volume oder Schattenkopie), ungepuffert (FILE_FLAG_NO_BUFFERING), damit große Anforderungen den Dateicache nicht verdrängen; nicht ausgerichtete Puffer gehen über einen Zwischenpuffer.</summary>
 public sealed unsafe class WindowsBlockDevice : IBlockDevice
 {
     private readonly SafeFileHandle _handle;

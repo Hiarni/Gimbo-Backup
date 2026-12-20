@@ -6,7 +6,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>Ergebnis eines Windows-Werkzeugs (dism, bcdedit, diskpart).</summary>
 public sealed record ToolResult(int ExitCode, string Output)
 {
     public bool Ok => ExitCode == 0;
@@ -92,10 +91,7 @@ public static partial class SystemTools
         }
     }
 
-    /// <summary>
-    /// Standard-Tastaturbelegung des Benutzers (KLID wie „00000407“), leer wenn unbekannt. Nicht die gerade aktive: wer
-    /// zwischen Belegungen wechselt, bekäme sonst eine zufällige, und jeder Wechsel erzwänge einen neuen Bau der Rettung.
-    /// </summary>
+    /// <summary>Standard-Tastaturbelegung des Benutzers (KLID), leer wenn unbekannt; nicht die aktive, sonst bekäme man beim Wechseln eine zufällige und jeder Wechsel erzwänge einen neuen Bau.</summary>
     public static unsafe string KeyboardLayout()
     {
         try

@@ -54,10 +54,7 @@ public sealed class LayoutPartition
     public ulong Attributes { get; set; }
 }
 
-/// <summary>
-/// Windows-Strukturen als Bytepuffer mit festen Offsets (x64 und x86 gleich, da nur 4/8-Byte-Felder): rein, ohne Marshalling,
-/// in Tests prüfbar.
-/// </summary>
+/// <summary>Windows-Strukturen als Bytepuffer mit festen Offsets (x64 und x86 gleich, nur 4/8-Byte-Felder): ohne Marshalling, in Tests prüfbar.</summary>
 public static class DiskStructs
 {
     // DRIVE_LAYOUT_INFORMATION_EX: PartitionStyle@0, PartitionCount@4, Union(MBR/GPT, 40 Bytes)@8, Einträge ab 48

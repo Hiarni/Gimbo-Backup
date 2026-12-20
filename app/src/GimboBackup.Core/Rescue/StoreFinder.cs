@@ -4,16 +4,10 @@ using GimboBackup.Core.Repo;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>
-/// Ein gefundener Sicherungsspeicher. <paramref name="Machine"/> und <paramref name="Latest"/> (PC und Zeit des neuesten Stands) sind nur
-/// bei unverschlüsselten Speichern bekannt; sie unterscheiden gleichnamige Aufgaben mehrerer PCs auf einem Laufwerk.
-/// </summary>
+/// <summary>Gefundener Sicherungsspeicher; <paramref name="Machine"/> und <paramref name="Latest"/> nur bei unverschlüsselten bekannt, sie unterscheiden gleichnamige Aufgaben mehrerer PCs.</summary>
 public sealed record FoundStore(string Folder, string Name, bool Encrypted, bool Known, string? Machine = null, DateTime? Latest = null);
 
-/// <summary>
-/// Findet Sicherungsspeicher in der Rettungsumgebung: zuerst die bekannten (über die Seriennummer ihres Volumes, denn die
-/// Laufwerksbuchstaben sind dort andere), dann alle Laufwerke bis in geringe Tiefe.
-/// </summary>
+/// <summary>Findet Sicherungsspeicher in der Rettungsumgebung: zuerst bekannte über die Seriennummer ihres Volumes (Buchstaben sind dort andere), dann alle Laufwerke bis in geringe Tiefe.</summary>
 public static partial class StoreFinder
 {
     /// <summary>So tief wird auf jedem Laufwerk gesucht (Gimbo legt „Ziel\Gimbo Backup\Aufgabe“ an, das Ziel kann „D:\Users\x\Documents“ sein).</summary>
@@ -144,10 +138,7 @@ public static partial class StoreFinder
         return new FoundStore(folder, name, false, known, machine, latest);
     }
 
-    /// <summary>
-    /// Liest PC-Namen und Zeit (UTC) aus dem neuesten Stand eines unverschlüsselten Speichers, ohne ihn zu öffnen.
-    /// Ist der neueste beschädigt, gilt der nächstältere; verschlüsselte Stände geben nichts preis.
-    /// </summary>
+    /// <summary>PC-Name und Zeit (UTC) des neuesten Stands eines unverschlüsselten Speichers, ohne ihn zu öffnen; ist er beschädigt, gilt der nächstältere.</summary>
     internal static (string? Machine, DateTime? Created) PeekLatest(string folder)
     {
         try
@@ -222,10 +213,7 @@ public static partial class StoreFinder
         return GetVolumeInformation(root, null, 0, out uint serial, out _, out _, null, 0) ? serial : 0;
     }
 
-    /// <summary>
-    /// Wurzel des Volumes, auf dem der Ordner liegt, und der Pfad darunter. Liegt das Volume in einem Mount-Ordner
-    /// („C:\Mounts\USB\“), zählt dieser, sonst fände die Rettung den Speicher über Seriennummer und Pfad nicht.
-    /// </summary>
+    /// <summary>Volume-Wurzel des Ordners und Pfad darunter; ein Mount-Ordner („C:\Mounts\USB\“) zählt als Wurzel, sonst fände die Rettung den Speicher über Seriennummer und Pfad nicht.</summary>
     public static (string Root, string Relative) VolumeOf(string folder) => SplitAtVolume(folder, Disks.Native.VolumeRootForPath(folder));
 
     internal static (string Root, string Relative) SplitAtVolume(string folder, string? mountPoint)

@@ -6,15 +6,12 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>
-/// Eintrag „Gimbo Backup Rettung“ im Startmenü von Windows: lädt das Rettungs-Abbild als RAM-Laufwerk. Das Abbild liegt in einem
-/// versteckten Ordner auf einem unverschlüsselten NTFS-Laufwerk (meist C:). Feste Kennungen, damit nur der eigene Eintrag angefasst wird.
-/// </summary>
+/// <summary>Startmenü-Eintrag „Gimbo Backup Rettung“: lädt das Abbild als RAM-Laufwerk aus einem versteckten Ordner auf unverschlüsseltem NTFS (meist C:); feste Kennungen, damit nur der eigene Eintrag angefasst wird.</summary>
 public static partial class RescueBootEntry
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
 
-    /// <summary>So lange zeigt Windows das Startmenü, wenn Gimbo die Wartezeit verkürzt hat (vorher meist 30 Sekunden).</summary>
+    /// <summary>Verkürzte Wartezeit des Startmenüs (ab Werk meist 30 Sekunden).</summary>
     public const int MenuSeconds = 5;
 
     private const string MenuFile = "bootmenu.txt";
@@ -27,8 +24,7 @@ public static partial class RescueBootEntry
     public static async Task<bool> ExistsAsync(CancellationToken ct = default) =>
         Listed(await EnumEntryAsync(ct).ConfigureAwait(false));
 
-    // bcdedit meldet bei einem fehlenden Eintrag nicht immer einen Fehlercode, darum zählt nur, ob die GUID ausgegeben wird.
-    // /v zeigt echte GUIDs statt Kürzeln wie {default}.
+    // bcdedit meldet einen fehlenden Eintrag nicht immer per Fehlercode, darum zählt nur die ausgegebene GUID; /v zeigt echte GUIDs statt {default}.
     private static Task<ToolResult> EnumEntryAsync(CancellationToken ct) =>
         SystemTools.RunAsync("bcdedit.exe", Args("/enum", RescueNames.BootEntryId, "/v"), Timeout, ct);
 
@@ -45,10 +41,7 @@ public static partial class RescueBootEntry
     internal static string? HostLetter(string enumOutput) =>
         RamdiskPath().Match(enumOutput) is { Success: true } m ? m.Groups[1].Value.ToUpperInvariant() : null;
 
-    /// <summary>
-    /// Warnung zu einem vorhandenen Eintrag: Ist das Laufwerk mit dem Abbild inzwischen mit BitLocker verschlüsselt, kann der
-    /// Startmanager es vor Windows nicht lesen und der Eintrag startet nicht mehr. null = nichts zu melden.
-    /// </summary>
+    /// <summary>Warnung, wenn das Laufwerk mit dem Abbild inzwischen BitLocker hat (der Startmanager kann es vor Windows nicht lesen); null = nichts zu melden.</summary>
     public static string? HostWarning(DiskCatalogSnapshot catalog, string? hostLetter, Func<int, long, bool>? isBitLocker = null)
     {
         if (hostLetter == null) return null;
@@ -59,15 +52,11 @@ public static partial class RescueBootEntry
                    $"Drive {hostLetter} is now encrypted with BitLocker, so the rescue cannot start from it at startup. Please switch off the boot entry and use the rescue stick.");
     }
 
-    /// <summary>
-    /// Laufwerk für das Abbild: unverschlüsseltes NTFS auf einer internen Platte mit genug Platz, das Windows-Laufwerk zuerst.
-    /// BitLocker-Laufwerke kann der Startmanager vor Windows nicht lesen. null mit Begründung, wenn keines passt.
-    /// </summary>
+    /// <summary>Laufwerk für das Abbild: unverschlüsseltes NTFS auf interner Platte mit genug Platz, Windows-Laufwerk zuerst (BitLocker kann der Startmanager vor Windows nicht lesen); null mit Begründung.</summary>
     public static VolumeInfo? ChooseHost(DiskCatalogSnapshot catalog, long need, out string reason)
     {
         reason = "";
-        // Mit BitLocker auf dem Windows-Laufwerk kann jede Änderung am Startmenü beim nächsten Start nach dem Wiederherstellungsschlüssel
-        // fragen. Das soll die Rettung nie auslösen: dort bleibt es beim Stick.
+        // Mit BitLocker auf dem Windows-Laufwerk kann jede Änderung am Startmenü beim nächsten Start nach dem Wiederherstellungsschlüssel fragen: dann nur der Stick.
         if (catalog.Volumes.FirstOrDefault(v => v.IsWindows) is { } win && catalog.Locate(win) is { } wl && IsBitLocker(wl.Disk.Number, wl.Partition.Offset))
         {
             reason = L.T("Windows ist mit BitLocker verschlüsselt. Ein zusätzlicher Starteintrag könnte dann beim Einschalten nach dem Wiederherstellungsschlüssel fragen. Nimm bitte den Rettungsstick.",
@@ -116,10 +105,7 @@ public static partial class RescueBootEntry
     // Kennung von BitLocker in FAT32/exFAT-Laufwerken (BitLocker To Go), wie sie im Startsektor steht (GUID 4967D63B-2E29-4AD8-8399-F6A339E3D001)
     private static ReadOnlySpan<byte> BitLockerFatGuid => [0x3B, 0xD6, 0x67, 0x49, 0x29, 0x2E, 0xD8, 0x4A, 0x83, 0x99, 0xF6, 0xA3, 0x39, 0xE3, 0xD0, 0x01];
 
-    /// <summary>
-    /// Startsektor eines BitLocker-Laufwerks? NTFS trägt „-FVE-FS-“ als Kennung; FAT32 und exFAT (Sticks) behalten „MSWIN4.1“ und
-    /// tragen dafür die BitLocker-GUID an Stelle 160 (ab Windows 7) oder 424 (BitLocker To Go).
-    /// </summary>
+    /// <summary>BitLocker-Startsektor? NTFS trägt „-FVE-FS-“; FAT32/exFAT behalten „MSWIN4.1“ und tragen die BitLocker-GUID an Stelle 160 (ab Windows 7) oder 424 (BitLocker To Go).</summary>
     internal static bool IsBitLockerBootSector(ReadOnlySpan<byte> sector)
     {
         if (sector.Length >= 11 && sector.Slice(3, 8).SequenceEqual("-FVE-FS-"u8)) return true;
@@ -203,8 +189,7 @@ public static partial class RescueBootEntry
         if (listed)
         {
             var del = await SystemTools.RunAsync("bcdedit.exe", Args("/delete", RescueNames.BootEntryId, "/cleanup"), Timeout, ct).ConfigureAwait(false);
-            // Scheitert das Löschen, bleibt alles, wie es ist: ohne Abbild und mit zurückgestellter Wartezeit wäre der Eintrag
-            // sonst kaputt, und gemeldet würde „entfernt“. Gilt nur, wenn er danach wirklich noch gelistet ist.
+            // Scheitert das Löschen, bleibt alles, wie es ist (ohne Abbild und mit alter Wartezeit wäre der Eintrag kaputt, gemeldet aber „entfernt“); nur, wenn er noch gelistet ist.
             if (!del.Ok && Listed(await EnumEntryAsync(ct).ConfigureAwait(false)))
                 throw new IOException(L.T($"Der Starteintrag ließ sich nicht entfernen: {del.Tail(2)}", $"The boot entry could not be removed: {del.Tail(2)}"));
         }
@@ -233,17 +218,10 @@ public static partial class RescueBootEntry
         if (listed) log.Info(L.T("Starteintrag entfernt.", "Boot entry removed."));
     }
 
-    /// <summary>
-    /// Wartezeit anpassen? Jeder andere Wert als <see cref="MenuSeconds"/> wird gesetzt und gemerkt: länger kürzt Gimbo,
-    /// 0 (Menü wird übersprungen) würde den Eintrag nie zeigen. Beim Entfernen kommt der alte Wert zurück.
-    /// </summary>
+    /// <summary>Jeder Wert außer <see cref="MenuSeconds"/> wird gesetzt und gemerkt: länger kürzt Gimbo, 0 (Menü übersprungen) zeigte den Eintrag nie.</summary>
     internal static bool ShouldSetMenuTimeout(int? current) => current != MenuSeconds;
 
-    /// <summary>
-    /// bcdedit-Argumente, die die gemerkte Wartezeit aus <paramref name="folder"/> zurückstellen; null = nichts tun. Gelesen wird nur aus
-    /// einem Ordner, in den allein Administratoren schreiben dürfen, oder aus Ordner und Datei, die Administratoren oder SYSTEM gehören
-    /// (keine Verknüpfung): auf D: o. Ä. kann jedes Konto einen Ordner anlegen.
-    /// </summary>
+    /// <summary>bcdedit-Argumente zum Zurückstellen der gemerkten Wartezeit, null = nichts tun; gelesen nur aus einem Ordner, in den allein Administratoren schreiben, oder aus Ordner und Datei im Besitz von Administratoren/SYSTEM (keine Verknüpfung), denn auf D: o. Ä. kann jedes Konto Ordner anlegen.</summary>
     internal static string[]? RememberedTimeout(string folder)
     {
         string menu = Path.Combine(folder, MenuFile);

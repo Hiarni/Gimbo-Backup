@@ -5,13 +5,9 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>Wo die Windows-Wiederherstellungsumgebung (winre.wim) dieses PCs liegt.</summary>
 public sealed record WinReInfo(bool Found, bool Enabled, string? WimPath, long Size, string Note);
 
-/// <summary>
-/// Sucht die Windows-Wiederherstellungsumgebung. Sie bringt alles mit, was die Rettung braucht (Treiber dieses PCs, bcdboot,
-/// Netzwerk) und wird von Windows Update aktuell gehalten. Gimbo baut auf einer Kopie auf und ändert das Original nie.
-/// </summary>
+/// <summary>Sucht die Windows-Wiederherstellungsumgebung: sie bringt Treiber, bcdboot und Netzwerk mit und wird von Windows Update aktuell gehalten; Gimbo ändert nur eine Kopie.</summary>
 public static class WinRe
 {
     public static WinReInfo Locate(DiskCatalogSnapshot? catalog = null)
@@ -41,11 +37,7 @@ public static class WinRe
         }
     }
 
-    /// <summary>
-    /// Eingeschaltet gilt der Ort aus ReAgent.xml: eine liegengebliebene Winre.wim in System32\Recovery kann nach einem
-    /// Funktionsupdate veraltet sein. Ausgeschaltet liegt die gültige in System32\Recovery.
-    /// <paramref name="fromReAgent"/> liest die Plattenliste und wird nur gefragt, wenn es auf diesen Ort ankommt.
-    /// </summary>
+    /// <summary>Eingeschaltet gilt der Ort aus ReAgent.xml (eine liegengebliebene Winre.wim in System32\Recovery kann veraltet sein), ausgeschaltet System32\Recovery; <paramref name="fromReAgent"/> wird nur bei Bedarf gefragt.</summary>
     internal static string? Prefer(bool enabled, Func<string?> fromReAgent, string? local) =>
         enabled ? fromReAgent() ?? local : local ?? fromReAgent();
 

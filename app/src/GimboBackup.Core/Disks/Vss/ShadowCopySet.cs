@@ -4,7 +4,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Disks.Vss;
 
-/// <summary>Eine Schattenkopie eines Volumes.</summary>
 public sealed class ShadowCopy
 {
     public required string Id { get; init; }
@@ -18,12 +17,7 @@ public sealed class ShadowCopy
     public DateTime Created { get; init; }
 }
 
-/// <summary>
-/// Schattenkopien (VSS) mehrerer Volumes über WMI (Win32_ShadowCopy.Create, Kontext „ClientAccessible“). Nur im laufenden
-/// Windows; dieser Ordner (Disks/Vss) ist der einzige Teil, der WMI braucht, und fehlt in der Rettungsumgebung.
-/// Die Kopien entstehen je Volume nacheinander (WMI kann keinen gemeinsamen Satz), jede in sich stimmig.
-/// Dispose löscht sie; nach einem Absturz räumt <see cref="CleanupStale"/> beim nächsten Start auf (Merkdatei im Arbeitsordner).
-/// </summary>
+/// <summary>VSS-Schattenkopien über WMI (Win32_ShadowCopy.Create, „ClientAccessible“), je Volume nacheinander (WMI kann keinen gemeinsamen Satz); nur dieser Ordner braucht WMI und fehlt in der Rettungsumgebung. Nach Absturz räumt <see cref="CleanupStale"/> auf.</summary>
 public sealed class ShadowCopySet : IDisposable
 {
     private readonly string _workDir;
@@ -39,10 +33,7 @@ public sealed class ShadowCopySet : IDisposable
 
     public IReadOnlyList<ShadowCopy> Copies => _copies;
 
-    /// <summary>
-    /// Legt für jedes Volume (GUID-Pfad, „C:“, „C:\“ oder ein Ordner darauf) eine Schattenkopie an. Schlägt eine fehl, werden die schon angelegten
-    /// wieder gelöscht und die Ausnahme geworfen.
-    /// </summary>
+    /// <summary>Je Volume (GUID-Pfad, „C:“, „C:\“ oder Ordner darauf) eine Schattenkopie; scheitert eine, werden die schon angelegten wieder gelöscht.</summary>
     public static async Task<ShadowCopySet> CreateAsync(IEnumerable<string> volumes, string workDir, IRunLog? log = null, CancellationToken ct = default)
     {
         var set = new ShadowCopySet(workDir, log);
@@ -203,10 +194,7 @@ public sealed class ShadowCopySet : IDisposable
         return _copies.FirstOrDefault(c => string.Equals(c.Volume, v, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>
-    /// Pfad einer Datei in der Schattenkopie („C:\Users\x\a.pst“ → „\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy12\Users\x\a.pst“),
-    /// um gesperrte Dateien zu lesen. Liegt das Volume nicht im Satz: null (sonst läse man wieder das gesperrte Original).
-    /// </summary>
+    /// <summary>Pfad in der Schattenkopie zum Lesen gesperrter Dateien („C:\x\a.pst“ → „\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy12\x\a.pst“); Volume nicht im Satz: null, sonst läse man das gesperrte Original.</summary>
     public string? MapPath(string originalPath)
     {
         string full = Path.GetFullPath(originalPath);
@@ -228,10 +216,7 @@ public sealed class ShadowCopySet : IDisposable
         return deviceObject.TrimEnd('\\') + "\\" + path[root.Length..];
     }
 
-    /// <summary>
-    /// Entfernt Schattenkopien aus der Merkdatei, deren Prozess nicht mehr läuft (Absturz, Stromausfall). Liefert die Anzahl
-    /// gelöschter Kopien. Fehler werden protokolliert, nicht geworfen.
-    /// </summary>
+    /// <summary>Entfernt Schattenkopien aus der Merkdatei, deren Prozess nicht mehr läuft; liefert die Anzahl, protokolliert Fehler statt zu werfen.</summary>
     public static int CleanupStale(string workDir, IRunLog? log = null)
     {
         int deleted = 0;

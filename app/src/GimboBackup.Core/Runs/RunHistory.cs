@@ -8,7 +8,6 @@ using GimboBackup.Core.Settings;
 
 namespace GimboBackup.Core.Runs;
 
-/// <summary>Ein Lauf im Verlauf.</summary>
 public sealed record RunRecord
 {
     public Guid JobId { get; init; }
@@ -109,11 +108,7 @@ public static class RunHistory
         Changed?.Invoke();
     }
 
-    /// <summary>
-    /// Protokolle verdrängter Läufe löschen: sonst blieben bei einem Echtzeit-Abgleich Hunderttausende Dateien im Jahr liegen, die
-    /// niemand mehr öffnet und die jeder Start beim Kürzen durchgeht. Nur eigene Protokolle im Protokollordner, die kein
-    /// verbliebener Lauf nennt.
-    /// </summary>
+    /// <summary>Protokolle verdrängter Läufe löschen (ein Echtzeit-Abgleich hinterließe sonst Hunderttausende im Jahr); nur eigene im Protokollordner, die kein verbliebener Lauf nennt.</summary>
     private static void DeleteLogs(List<JsonElement> evicted, List<JsonElement> kept)
     {
         static string? LogOf(JsonElement e) =>
@@ -179,10 +174,7 @@ public sealed class RunLogFile : IRunLog, IDisposable
     {
     }
 
-    /// <param name="flushInterval">
-    /// Spätestens nach dieser Zeit landen auch Info-Zeilen in der Datei (Warnungen und Fehler sofort). So fehlen nach einem harten
-    /// Ende (Absturz, Strom weg) höchstens die letzten Sekunden, ohne dass jede der vielen Info-Zeilen einzeln auf die Platte muss.
-    /// </param>
+    /// <param name="flushInterval">Spätestens dann landen auch Info-Zeilen in der Datei (Warnungen und Fehler sofort): nach hartem Ende fehlen höchstens die letzten Sekunden.</param>
     internal RunLogFile(string path, string header, TimeSpan? flushInterval = null)
     {
         try
@@ -247,10 +239,7 @@ public sealed class RunLogFile : IRunLog, IDisposable
         }
     }
 
-    /// <summary>
-    /// Löscht ein Protokoll, wenn es wirklich in einem Aufgaben-Ordner direkt unter dem Protokollordner liegt (*.log). Verknüpfungen
-    /// wird nicht gefolgt: zeigt der Aufgaben-Ordner woanders hin oder ist die Datei selbst eine, bleibt das Ziel unberührt.
-    /// </summary>
+    /// <summary>Löscht ein *.log nur, wenn es wirklich in einem Aufgaben-Ordner direkt unter dem Protokollordner liegt; Verknüpfungen wird nicht gefolgt.</summary>
     internal static bool DeleteOwn(string path)
     {
         try
@@ -273,10 +262,7 @@ public sealed class RunLogFile : IRunLog, IDisposable
         }
     }
 
-    /// <summary>
-    /// Protokolle älter als <paramref name="days"/> Tage löschen. Unbegrenzt (0): keine, auch Wiederherstellungs-Protokolle (nie im
-    /// Verlauf) und die nach „Verlauf leeren“ bleiben; die einer gelöschten Aufgabe räumt das Löschen der Aufgabe weg.
-    /// </summary>
+    /// <summary>Protokolle älter als <paramref name="days"/> Tage löschen; 0 = keine (auch Wiederherstellungs-Protokolle und die nach „Verlauf leeren“ bleiben).</summary>
     public static void Prune(int days)
     {
         if (days <= 0 || !Directory.Exists(Folder)) return;

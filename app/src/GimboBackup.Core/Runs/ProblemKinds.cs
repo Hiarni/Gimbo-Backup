@@ -3,17 +3,13 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Runs;
 
-/// <summary>
-/// Erwartbare Probleme, die der Nutzer als Ausnahme einstellen kann: sie stehen weiter in Bericht und Protokoll, gelten aber
-/// nicht als Fehler (der Lauf zählt als erfolgreich).
-/// </summary>
+/// <summary>Erwartbare Probleme, die als Ausnahme einstellbar sind: weiter in Bericht und Protokoll, aber nicht als Fehler.</summary>
 [Flags]
 public enum ProblemKinds
 {
     None = 0,
     /// <summary>Datei in Benutzung oder gesperrt (ein anderes Programm hält sie offen).</summary>
     InUse = 1,
-    /// <summary>Zugriff verweigert (fehlende Rechte).</summary>
     AccessDenied = 2,
     /// <summary>Datei während des Laufs verschwunden (gelöscht oder umbenannt).</summary>
     Vanished = 4,
@@ -59,7 +55,6 @@ public static class Problems
         _ => ProblemKinds.None,
     };
 
-    /// <summary>Kurzer Name einer Art für Bericht und Protokoll.</summary>
     public static string Name(ProblemKinds k) => k switch
     {
         ProblemKinds.InUse => L.T("Datei in Benutzung", "File in use"),

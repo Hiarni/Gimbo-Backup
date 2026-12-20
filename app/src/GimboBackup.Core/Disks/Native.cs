@@ -4,10 +4,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Disks;
 
-/// <summary>
-/// Windows-Aufrufe für Platten und Volumes. Nur LibraryImport mit einfachen Typen: läuft unverändert unter NativeAOT
-/// (Rettungsumgebung). Strukturen werden als Bytepuffer mit festen Offsets gelesen (siehe <see cref="DiskStructs"/>).
-/// </summary>
+/// <summary>Windows-Aufrufe für Platten und Volumes: nur LibraryImport mit einfachen Typen (läuft unter NativeAOT in der Rettungsumgebung), Strukturen als Bytepuffer (<see cref="DiskStructs"/>).</summary>
 internal static unsafe partial class Native
 {
     public const uint GENERIC_READ = 0x80000000;
@@ -167,8 +164,6 @@ internal static unsafe partial class Native
     [LibraryImport("ntdll.dll")]
     public static partial int NtQueryVolumeInformationFile(SafeFileHandle h, IO_STATUS_BLOCK* iosb, void* info, int len, int infoClass);
 
-    // ---------------- Rechte ----------------
-
     [StructLayout(LayoutKind.Sequential)]
     private struct LUID { public uint Low; public int High; }
 
@@ -263,10 +258,7 @@ internal static unsafe partial class Native
     [LibraryImport("virtdisk.dll")]
     private static partial int GetStorageDependencyInformation(SafeFileHandle h, int flags, int size, byte* info, out int used);
 
-    /// <summary>
-    /// Volumes, auf denen die Datei(en) einer eingebundenen virtuellen Platte liegen (HostVolumeName, auch die Eltern einer
-    /// differenzierenden Platte); null, wenn nicht ermittelbar oder keine dateibasierte Platte.
-    /// </summary>
+    /// <summary>Volumes mit den Dateien einer eingebundenen virtuellen Platte (HostVolumeName, auch Eltern einer differenzierenden Platte); null, wenn nicht ermittelbar oder nicht dateibasiert.</summary>
     public static List<string>? VirtualDiskHostVolumes(int disk)
     {
         using var h = CreateFile(@"\\.\PhysicalDrive" + disk, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
@@ -302,9 +294,7 @@ internal static unsafe partial class Native
     public static SafeFileHandle OpenQuery(string path) =>
         CreateFile(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);
 
-    /// <summary>
-    /// DeviceIoControl mit wachsendem Ausgabepuffer (für Antworten variabler Länge). Liefert die Antwort oder null samt Fehlercode.
-    /// </summary>
+    /// <summary>DeviceIoControl mit wachsendem Ausgabepuffer; liefert die Antwort oder null samt Fehlercode.</summary>
     public static byte[]? QueryVariable(SafeFileHandle h, uint code, ReadOnlySpan<byte> input, out int error, int initial = 4096, int max = 16 << 20)
     {
         int size = initial;

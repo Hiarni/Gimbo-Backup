@@ -2,8 +2,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Disks;
 
-// Beschreibung der Platten als reine Daten: Planung und Sicherheitsprüfungen arbeiten nur damit und sind so ohne echte
-// Platten testbar. Gefüllt von DiskCatalog (echt) oder von Tests.
+// Platten als reine Daten: Planung und Sicherheitsprüfungen sind so ohne echte Platten testbar.
 
 public enum DiskStyle
 {
@@ -16,11 +15,9 @@ public enum PartitionRole
 {
     /// <summary>Normale Datenpartition (auch die Windows-Partition).</summary>
     Basic,
-    /// <summary>EFI-Systempartition (Bootlader).</summary>
     Efi,
     /// <summary>Microsoft Reserved (ohne Dateisystem).</summary>
     Msr,
-    /// <summary>Windows-Wiederherstellung (WinRE).</summary>
     Recovery,
     /// <summary>MBR-Erweiterte Partition (nur Behälter für logische Laufwerke).</summary>
     Extended,
@@ -31,7 +28,6 @@ public enum PartitionRole
     Other,
 }
 
-/// <summary>Bekannte Partitionstypen und ihre Rollen.</summary>
 public static class PartitionTypes
 {
     public static readonly Guid Efi = new("c12a7328-f81f-11d2-ba4b-00a0c93ec93b");
@@ -89,7 +85,6 @@ public static class PartitionTypes
         _ => PartitionRole.Other,
     };
 
-    /// <summary>Anzeigename der Rolle („EFI-Systempartition“).</summary>
     public static string RoleText(PartitionRole role) => role switch
     {
         PartitionRole.Efi => L.T("EFI-Systempartition", "EFI system partition"),
@@ -103,7 +98,6 @@ public static class PartitionTypes
     };
 }
 
-/// <summary>Ein Volume (Dateisystem), wie Windows es kennt.</summary>
 public sealed class VolumeInfo
 {
     /// <summary>„\\?\Volume{…}\“.</summary>
@@ -131,7 +125,6 @@ public sealed class VolumeInfo
     /// <summary>Hier läuft das aktuelle Windows.</summary>
     public bool IsWindows { get; set; }
 
-    /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
     public bool HasPageFile { get; set; }
 
     /// <summary>Startpartition (EFI bzw. aktive Partition), von der das laufende Windows gestartet wurde.</summary>
@@ -194,10 +187,7 @@ public sealed class PartitionInfo
 /// <summary>Merkmale, mit denen eine Platte vor dem Schreiben noch einmal wiedererkannt wird (Nummern können sich ändern).</summary>
 public sealed record DiskIdentity(int Number, long Size, string Model, string Serial, DiskStyle Style, Guid DiskId, uint Signature)
 {
-    /// <summary>
-    /// Ist die Platte im Katalog noch dieselbe wie beim Auswählen? Nummer, Größe, Modell, Seriennummer und – bei bekannter
-    /// Partitionstabelle – Stil und Datenträger-GUID bzw. -Signatur (gleiche Merkmale wie die Prüfung beim Öffnen).
-    /// </summary>
+    /// <summary>Noch dieselbe Platte wie beim Auswählen? Nummer, Größe, Modell, Seriennummer, bei bekannter Tabelle auch Stil und GUID bzw. Signatur (wie die Prüfung beim Öffnen).</summary>
     public bool Describes(DiskInfo d)
     {
         if (d.Number != Number || d.Size != Size || d.Model != Model || d.Serial.Trim() != Serial.Trim()) return false;
@@ -241,7 +231,6 @@ public sealed class DiskInfo
     /// <summary>Auf dieser Platte läuft das aktuelle Windows.</summary>
     public bool IsSystem { get; set; }
 
-    /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
     public bool HasPageFile { get; set; }
 
     /// <summary>Hier liegt die Startpartition (EFI bzw. aktive Partition) des laufenden Windows.</summary>
@@ -279,7 +268,6 @@ public sealed class DiskInfo
     public string Display => $"{(Model.Length > 0 ? Model : L.T("Platte", "Disk"))} · {Fmt.Bytes(Size)}" + (Bus.Length > 0 ? $" · {Bus}" : "");
 }
 
-/// <summary>Stand aller Platten und Volumes zu einem Zeitpunkt.</summary>
 public sealed class DiskCatalogSnapshot
 {
     public List<DiskInfo> Disks { get; set; } = new();

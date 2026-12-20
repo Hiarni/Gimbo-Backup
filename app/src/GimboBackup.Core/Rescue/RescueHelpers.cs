@@ -17,22 +17,14 @@ public static class RescueProgress
     }
 }
 
-/// <summary>
-/// Ordner, in die nur Administratoren und SYSTEM schreiben dürfen (Starteintrag auf C:, Arbeitsordner unter ProgramData). Sonst
-/// könnte ein normales Konto das Rettungs-Abbild austauschen, das später mit vollen Rechten startet.
-/// </summary>
+/// <summary>Ordner, in die nur Administratoren und SYSTEM schreiben dürfen, sonst könnte ein normales Konto das später mit vollen Rechten startende Rettungs-Abbild austauschen.</summary>
 public static partial class SecureFolder
 {
     private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
     private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
     private static readonly SecurityIdentifier TrustedInstaller = new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
 
-    /// <summary>
-    /// Sichert jeden Ordner unterhalb von <paramref name="trustedBase"/> bis einschließlich <paramref name="dir"/> mit
-    /// <see cref="AdminOnly"/> ab, von oben nach unten. Sonst könnte ein normales Konto einen Elternordner (etwa
-    /// ProgramData\GimboBackup) vorher anlegen und darin den abgesicherten Ordner umbenennen oder austauschen.
-    /// Liegt <paramref name="dir"/> nicht unter <paramref name="trustedBase"/>, wird nur er selbst abgesichert.
-    /// </summary>
+    /// <summary>Sichert jeden Ordner unterhalb <paramref name="trustedBase"/> bis <paramref name="dir"/> von oben nach unten ab, sonst könnte ein normales Konto einen Elternordner vorher anlegen und darin den abgesicherten austauschen; außerhalb nur <paramref name="dir"/> selbst.</summary>
     public static void AdminOnlyBelow(string trustedBase, string dir)
     {
         foreach (var d in Chain(trustedBase, dir)) AdminOnly(d);
@@ -50,20 +42,13 @@ public static partial class SecureFolder
         return list;
     }
 
-    /// <summary>
-    /// Legt den Ordner an (falls nötig) und setzt Besitzer und Zugriffsliste: nur Administratoren und SYSTEM, nichts geerbt.
-    /// Einträge darin, die einem anderen Konto (oder, war der Ordner noch nicht abgesichert, dem eigenen) gehören oder
-    /// Verknüpfungen sind, werden gelöscht. Ist der Ordner selbst eine
-    /// Verknüpfung (Junction, symbolischer Link), wird abgelehnt: Rechte setzen und Löschen würden sonst dem Ziel folgen.
-    /// </summary>
+    /// <summary>Legt den Ordner an, setzt Besitzer und Zugriffsliste (nur Administratoren und SYSTEM, nichts geerbt) und löscht darin fremde (bei noch offenem Ordner auch eigene) Einträge und Verknüpfungen; ist er selbst eine Verknüpfung, wird abgelehnt (Rechte und Löschen folgten sonst dem Ziel).</summary>
     public static void AdminOnly(string dir)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
         var di = new DirectoryInfo(full);
         RejectLink(full);
-        // Dateien, die dem eigenen Konto gehören, hat nur dann sicher dieses erhöhte Programm geschrieben, wenn der Ordner schon
-        // vorher abgesichert war: in einen offenen Ordner legt sie jeder nicht erhöhte Prozess desselben Kontos (erhöht gehört Neues
-        // meist den Administratoren)
+        // Eigene Dateien stammen nur sicher von diesem erhöhten Programm, wenn der Ordner schon abgesichert war: in einen offenen legt sie jeder nicht erhöhte Prozess desselben Kontos.
         SecurityIdentifier? me = null;
         try
         {
@@ -104,11 +89,7 @@ public static partial class SecureFolder
         PurgeForeign(full, me);
     }
 
-    /// <summary>
-    /// Datenordner der App (%APPDATA%\GimboBackup, Einstellungen, Verlauf, Protokolle): dort schreiben nur Administratoren und
-    /// SYSTEM, das Konto selbst darf nur noch lesen. Kein Schutz für Ausführbares: das Konto kann den Ordner umbenennen und neu
-    /// anlegen, darum liegen Aufgaben und Aufträge unter ProgramData. Anders als <see cref="AdminOnly"/> wird nichts gelöscht.
-    /// </summary>
+    /// <summary>App-Datenordner: nur Administratoren und SYSTEM schreiben, das Konto liest; kein Schutz für Ausführbares (das Konto kann den Ordner umbenennen), darum liegen Aufgaben und Aufträge unter ProgramData. Löscht nichts.</summary>
     public static void AdminWriteUserRead(string dir)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
@@ -231,17 +212,11 @@ public static partial class SecureFolder
         return sec;
     }
 
-    /// <summary>
-    /// Besitzer, den ein normales Konto nicht setzen kann: Administratoren, SYSTEM, TrustedInstaller (Dateien von DISM), dazu
-    /// <paramref name="me"/> (das eigene Konto, nur in einem schon vorher abgesicherten Ordner). null = unbekannt, gilt als fremd.
-    /// </summary>
+    /// <summary>Besitzer, den ein normales Konto nicht setzen kann (Administratoren, SYSTEM, TrustedInstaller für DISM-Dateien), dazu <paramref name="me"/> nur in schon abgesicherten Ordnern; null gilt als fremd.</summary>
     internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? me) =>
         owner != null && (owner == Admins || owner == SystemSid || owner == TrustedInstaller || owner == me);
 
-    /// <summary>
-    /// Gehört der Ordner bzw. die Datei Administratoren oder SYSTEM? Ein normales Konto kann diesen Besitzer nicht setzen. Fehlt
-    /// der Pfad oder ist er eine Verknüpfung (der Besitzer wäre der des Ziels): false.
-    /// </summary>
+    /// <summary>Gehört der Pfad Administratoren oder SYSTEM (kann ein normales Konto nicht setzen)? Fehlt er oder ist eine Verknüpfung (Besitzer wäre der des Ziels): false.</summary>
     public static bool OwnedByAdmins(string path)
     {
         FileSystemInfo e = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
@@ -250,11 +225,7 @@ public static partial class SecureFolder
         return owner == Admins || owner == SystemSid;
     }
 
-    /// <summary>
-    /// Kann ein Konto ohne Administratorrechte die EXE austauschen (oder eine DLL daneben legen)? Ja, wenn EXE oder Ordner nicht
-    /// Administratoren, SYSTEM oder TrustedInstaller gehören oder ein anderes Konto dort schreiben darf, oder wenn es einen
-    /// Ordner darüber umbenennen kann. Für Einträge der Aufgabenplanung, die mit höchsten Rechten starten.
-    /// </summary>
+    /// <summary>Kann ein Konto ohne Adminrechte die EXE austauschen oder eine DLL daneben legen (fremder Besitzer, fremdes Schreibrecht oder umbenennbarer Ordner darüber)? Für Aufgabenplanung mit höchsten Rechten.</summary>
     public static bool UserWritable(string exe)
     {
         var file = new FileInfo(Path.GetFullPath(exe));
@@ -268,10 +239,7 @@ public static partial class SecureFolder
         return false;
     }
 
-    /// <summary>
-    /// Das eigene Konto, wenn es keinen Prozess ohne Administratorrechte haben kann: dieser Prozess läuft erhöht und ohne gefilterten
-    /// Zwilling (TokenElevationTypeDefault, also eingebautes Administrator-Konto oder UAC aus). Sonst (geteiltes Token, normales Konto) null.
-    /// </summary>
+    /// <summary>Das eigene Konto, wenn es keinen Prozess ohne Adminrechte haben kann (TokenElevationTypeDefault: eingebauter Administrator oder UAC aus), sonst null.</summary>
     internal static SecurityIdentifier? UnsplitAdmin()
     {
         try
@@ -350,10 +318,7 @@ public static partial class RescuePlatform
               "Gimbo Backup cannot create a rescue on PCs with an ARM processor yet: boot manager and rescue tool only exist for x64 PCs so far. Backing up and restoring from Windows still work.")
         : null;
 
-    /// <summary>
-    /// Architektur von Windows selbst. Die App läuft auf ARM64-PCs als x64 in Emulation; IsWow64Process2 nennt dann trotzdem
-    /// die echte Maschine.
-    /// </summary>
+    /// <summary>Architektur von Windows selbst: auf ARM64 läuft die App als x64 emuliert, IsWow64Process2 nennt trotzdem die echte Maschine.</summary>
     private static Architecture OsArchitecture()
     {
         try

@@ -9,11 +9,7 @@ public readonly record struct ClusterRange(long Start, long Count)
     public long End => Start + Count;
 }
 
-/// <summary>
-/// Belegung eines Dateisystems: welche Cluster benutzt sind. Cluster 0 beginnt <see cref="DataOffset"/> Bytes nach dem
-/// Partitionsanfang (NTFS: 0; FAT: hinter Bootsektor und FAT-Tabellen). Alles davor und alles hinter dem letzten Cluster
-/// (z. B. der NTFS-Sicherungs-Bootsektor) gehört nicht zur Bitmap und muss immer mitgesichert werden.
-/// </summary>
+/// <summary>Belegte Cluster eines Dateisystems; Cluster 0 liegt <see cref="DataOffset"/> Bytes nach dem Partitionsanfang (NTFS 0, FAT hinter Bootsektor und FATs), alles davor und dahinter (z. B. NTFS-Sicherungs-Bootsektor) wird immer gesichert.</summary>
 public interface IVolumeAllocation
 {
     int ClusterSize { get; }
@@ -22,10 +18,7 @@ public interface IVolumeAllocation
 
     long DataOffset { get; }
 
-    /// <summary>
-    /// Liest die Belegung ab <paramref name="startCluster"/> (Vielfaches von 8) nach <paramref name="dest"/>: Bit i von Byte j
-    /// steht für Cluster startCluster + 8·j + i (1 = belegt). Liefert die Zahl gültiger Cluster (am Ende weniger).
-    /// </summary>
+    /// <summary>Belegung ab <paramref name="startCluster"/> (Vielfaches von 8): Bit i von Byte j = Cluster startCluster + 8·j + i (1 = belegt); liefert die Zahl gültiger Cluster (am Ende weniger).</summary>
     long ReadBitmap(long startCluster, Span<byte> dest);
 }
 
@@ -45,11 +38,7 @@ public sealed class BitmapAllocation : IVolumeAllocation
     /// <summary>Größte Bitmap, die <see cref="Capture"/> in den Speicher holt (64 MiB = 512 Mio. Cluster).</summary>
     public const long MaxCaptureBytes = 64L << 20;
 
-    /// <summary>
-    /// Liest die ganze Belegung einmal in den Speicher. Für Volumes, die ohne Schattenkopie direkt gelesen werden: Bestimmen
-    /// der zu sichernden Blöcke und das Nullen freier Cluster beim Lesen sehen so dieselbe Bitmap, auch wenn sich das Volume
-    /// dazwischen ändert. null, wenn die Bitmap größer als <paramref name="maxBytes"/> wäre.
-    /// </summary>
+    /// <summary>Ganze Belegung einmal in den Speicher, damit bei direkt gelesenen Volumes Blockauswahl und Nullen freier Cluster dieselbe Bitmap sehen, auch wenn sich das Volume ändert; null über <paramref name="maxBytes"/>.</summary>
     public static BitmapAllocation? Capture(IVolumeAllocation source, long maxBytes = MaxCaptureBytes)
     {
         long bytes = (source.ClusterCount + 7) / 8;
@@ -120,10 +109,7 @@ public sealed class BitmapAllocation : IVolumeAllocation
     }
 }
 
-/// <summary>
-/// Belegung eines echten Volumes (auch einer Schattenkopie) über FSCTL_GET_VOLUME_BITMAP, stückweise gelesen (auch bei mehr
-/// als 2^32 Clustern). Clustergröße über NtQueryVolumeInformationFile, Lage von Cluster 0 über FSCTL_GET_RETRIEVAL_POINTER_BASE.
-/// </summary>
+/// <summary>Belegung eines echten Volumes über FSCTL_GET_VOLUME_BITMAP, stückweise (auch über 2^32 Cluster); Clustergröße über NtQueryVolumeInformationFile, Cluster 0 über FSCTL_GET_RETRIEVAL_POINTER_BASE.</summary>
 public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposable
 {
     private readonly SafeFileHandle _volume;
@@ -164,12 +150,7 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
         return FromHandle(h, devicePath);
     }
 
-    /// <summary>
-    /// Für eingehängte Volumes ohne Schattenkopie (FAT/exFAT), die direkt von der Platte gelesen werden: Das Volume wird
-    /// gesperrt (dann ändert sich bis zum Dispose nichts und der Stand ist stimmig; Sperren gelingt nur, wenn keine Datei offen
-    /// ist). Geht das nicht, wird wenigstens Zwischengespeichertes auf die Platte geschrieben (FlushFileBuffers).
-    /// Bitmap und Sperre laufen über dasselbe Handle: ein zweites eigenes Handle verhinderte die Sperre.
-    /// </summary>
+    /// <summary>Für direkt gelesene Volumes ohne Schattenkopie (FAT/exFAT): sperren (geht nur ohne offene Dateien), sonst wenigstens FlushFileBuffers; Bitmap und Sperre über dasselbe Handle, ein zweites verhinderte die Sperre.</summary>
     public static WindowsVolumeAllocation OpenForLiveRead(string devicePath, out LiveVolumeState state)
     {
         Native.EnsureBackupPrivileges();
@@ -219,8 +200,7 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
             if (!Native.DeviceIoControl(h, Native.FSCTL_GET_RETRIEVAL_POINTER_BASE, null, 0, &baseSectors, 8, out _, 0))
             {
                 int err = Marshal.GetLastPInvokeError();
-                // nicht unterstützt (z. B. ReFS): bei NTFS/ReFS beginnt Cluster 0 am Volume-Anfang. Bei FAT/exFAT liegt er hinter
-                // den FAT-Tabellen, eine Annahme wäre dort still falsch: dann lieber ohne Belegung (jeder Sektor) sichern.
+                // nicht unterstützt (z. B. ReFS): NTFS/ReFS beginnen bei 0; bei FAT/exFAT wäre die Annahme still falsch, dann ohne Belegung (jeder Sektor) sichern.
                 if (err is not (Native.ERROR_INVALID_FUNCTION or Native.ERROR_NOT_SUPPORTED or Native.ERROR_INVALID_PARAMETER)
                     || !ClusterZeroAtVolumeStart(QueryFileSystemName(h)))
                     throw Native.Error(err, devicePath + ": FSCTL_GET_RETRIEVAL_POINTER_BASE");
@@ -317,17 +297,13 @@ public enum LiveVolumeState
     Locked,
     /// <summary>Nicht sperrbar (Dateien offen), aber Zwischengespeichertes auf die Platte geschrieben.</summary>
     Flushed,
-    /// <summary>Weder gesperrt noch geleert.</summary>
     Unprotected,
 }
 
 /// <summary>Lage einer Datei auf dem Volume (FSCTL_GET_RETRIEVAL_POINTERS), z. B. pagefile.sys in einer Schattenkopie.</summary>
 public static unsafe class FileExtents
 {
-    /// <summary>
-    /// Cluster-Bereiche der Datei. null: Datei gibt es nicht; leere Liste: Datei ohne eigene Cluster (leer/resident).
-    /// Wirft bei anderen Fehlern (Zugriff verweigert …).
-    /// </summary>
+    /// <summary>Cluster-Bereiche der Datei; null: gibt es nicht, leer: ohne eigene Cluster (leer/resident); wirft bei anderen Fehlern.</summary>
     public static List<ClusterRange>? Query(string path)
     {
         Native.EnsureBackupPrivileges();

@@ -6,21 +6,13 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>
-/// Richtet einen USB-Stick als Rettungsstick ein: löschen, eine FAT32-Partition (startet auf jedem UEFI-PC), Startmanager von
-/// diesem Windows, eigenes Startmenü mit nur dem Rettungs-Eintrag, das Rettungs-Abbild. Danach wird das Abbild vom Stick
-/// zurückgelesen und verglichen.
-/// </summary>
+/// <summary>Richtet einen Rettungsstick ein: löschen, eine FAT32-Partition (startet auf jedem UEFI-PC), Startmanager dieses Windows, eigenes Startmenü, Abbild; danach Abbild zurücklesen und vergleichen.</summary>
 public static class RescueStick
 {
     /// <summary>Darüber formatiert Windows kein FAT32: größere Sticks bekommen eine Partition dieser Größe.</summary>
     private const long MaxFat32 = 32000L << 20;
 
-    /// <summary>
-    /// Größere Platten sind keine Sticks, sondern meist Sicherungsplatten: nie anbieten und nie löschen. Dezimal gerechnet wie auf
-    /// der Packung: „256 GB“-Sticks passen, die kleinsten USB-Platten („320 GB“) nicht mehr. Den eigentlichen Schutz der
-    /// Sicherungsplatten leistet <see cref="BackupRefusal"/>, die Grenze fängt nur Platten ab, die Gimbo nicht kennt.
-    /// </summary>
+    /// <summary>Größere Platten sind meist Sicherungsplatten: nie anbieten, nie löschen. Dezimal wie auf der Packung („256 GB“ passt, „320 GB“-USB-Platten nicht); eigentlicher Schutz ist <see cref="BackupRefusal"/>, die Grenze fängt nur Unbekanntes ab.</summary>
     public const long MaxStickSize = 300_000_000_000L;
 
     /// <summary>Kleinere Platten tauchen gar nicht erst in der Auswahl auf (das Rettungs-Abbild braucht etwa 700 MB).</summary>
@@ -39,12 +31,7 @@ public static class RescueStick
         return null;
     }
 
-    /// <summary>
-    /// Liegt auf der Platte etwas, das nie gelöscht werden darf: das Ziel einer Aufgabe (<paramref name="jobVolumes"/>, Volume-Kennungen
-    /// „\\?\Volume{…}\“) oder ein Sicherungsspeicher von Gimbo Backup? null = nein, sonst der Grund.
-    /// Ein gesperrtes BitLocker-Laufwerk lässt sich nicht durchsuchen und gilt darum nie als leer.
-    /// <paramref name="hasStore"/> und <paramref name="isBitLocker"/> nur für Tests (sonst <see cref="StoreFinder.HasStore"/> und <see cref="RescueBootEntry.IsBitLocker"/>).
-    /// </summary>
+    /// <summary>Liegt auf der Platte ein Aufgabenziel (<paramref name="jobVolumes"/>, „\\?\Volume{…}\“) oder ein Sicherungsspeicher? null = nein, sonst der Grund; gesperrtes BitLocker gilt nie als leer. <paramref name="hasStore"/> und <paramref name="isBitLocker"/> nur für Tests.</summary>
     public static string? BackupRefusal(DiskInfo disk, IReadOnlyCollection<string> jobVolumes, Func<string, bool>? hasStore = null, Func<int, long, bool>? isBitLocker = null)
     {
         hasStore ??= root => StoreFinder.HasStore(root);
@@ -78,10 +65,7 @@ public static class RescueStick
     public static List<DiskInfo> Candidates(DiskCatalogSnapshot catalog) =>
         catalog.Disks.Where(d => d.Size >= MinStickSize && Refusal(d, 0) == null).OrderBy(d => d.Number).ToList();
 
-    /// <summary>
-    /// Wie <see cref="Candidates(DiskCatalogSnapshot)"/>, aber ohne Platten mit Sicherungen (<see cref="BackupRefusal"/>). Diese
-    /// kommen mit Grund in <paramref name="refused"/>, damit die Seite sagen kann, warum sie fehlen.
-    /// </summary>
+    /// <summary>Wie <see cref="Candidates(DiskCatalogSnapshot)"/>, ohne Platten mit Sicherungen; die kommen mit Grund in <paramref name="refused"/>, damit die Seite sagen kann, warum sie fehlen.</summary>
     public static List<DiskInfo> Candidates(DiskCatalogSnapshot catalog, IReadOnlyCollection<string> jobVolumes, out List<(DiskInfo Disk, string Reason)> refused, Func<string, bool>? hasStore = null, Func<int, long, bool>? isBitLocker = null)
     {
         var ok = new List<DiskInfo>();
@@ -193,10 +177,7 @@ public static class RescueStick
         return letter;
     }
 
-    /// <summary>
-    /// Leert den Stick selbst, über ein Handle mit geprüfter Identität: diskpart wählt nur nach Nummer, und die kann zwischen Prüfung
-    /// und Löschen eine andere Platte bekommen. Wie „clean“ erstes und letztes MiB nullen (auch die GPT-Kopie am Ende), dann leere MBR-Tabelle.
-    /// </summary>
+    /// <summary>Leert den Stick über ein Handle mit geprüfter Identität (diskpart wählt nur nach Nummer, die sich ändern kann): wie „clean“ erstes und letztes MiB nullen (auch GPT-Kopie), dann leere MBR-Tabelle.</summary>
     private static unsafe void Erase(DiskIdentity expected, IRunLog? log)
     {
         using var h = Imaging.PhysicalDiskTarget.OpenDiskForWrite(expected);
@@ -213,10 +194,7 @@ public static class RescueStick
         Native.DeviceIoControl(h, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
     }
 
-    /// <summary>
-    /// diskpart-Skript für den schon geleerten Stick. Bewusst ohne „clean“: hat inzwischen eine andere, nicht leere Platte diese
-    /// Nummer, scheitert „create partition“ am fehlenden Platz, statt sie zu löschen.
-    /// </summary>
+    /// <summary>diskpart-Skript für den geleerten Stick, bewusst ohne „clean“: hat inzwischen eine andere, volle Platte diese Nummer, scheitert „create partition“, statt sie zu löschen.</summary>
     internal static string StickScript(int number, long diskSize, char letter)
     {
         string size = diskSize > MaxFat32 + (64L << 20) ? " size=" + (MaxFat32 >> 20).ToString(CultureInfo.InvariantCulture) : "";
@@ -257,9 +235,7 @@ public static class RescueStick
 
     private sealed record EfiSource(string Folder, string BootManager, bool FromEsp);
 
-    /// <summary>
-    /// Startmanager, mit dem dieser PC gerade startet (EFI-Partition): passt sicher zu seinem Secure Boot. Sonst der aus Windows\Boot\EFI.
-    /// </summary>
+    /// <summary>Startmanager, mit dem dieser PC gerade startet (passt sicher zu seinem Secure Boot), sonst der aus Windows\Boot\EFI.</summary>
     private static EfiSource? EfiBootSource(DiskCatalogSnapshot catalog)
     {
         foreach (var d in catalog.Disks.Where(d => d.IsSystem))
@@ -324,10 +300,7 @@ public static class RescueStick
         $"The stick did not store part of the rescue image correctly: reading it back, {r.BadMegabytes} MB came out different from what was written (first at {Fmt.Bytes(r.FirstBad)}). " +
         "Small files may still work on such a stick, but it is not reliable for the rescue. Please use another stick.");
 
-    /// <summary>
-    /// Vergleicht die Quelle Block für Block mit der Kopie, die am Zwischenspeicher vorbei vom Gerät gelesen wird
-    /// (FILE_FLAG_NO_BUFFERING): so zählt, was wirklich auf dem Stick steht, und die Meldung kann sagen, wie viel und wo.
-    /// </summary>
+    /// <summary>Vergleicht die Quelle blockweise mit der am Cache vorbei (FILE_FLAG_NO_BUFFERING) gelesenen Kopie: so zählt, was wirklich auf dem Stick steht.</summary>
     internal static unsafe VerifyResult CompareUncached(string source, string copy, Action<long, long> progress, CancellationToken ct)
     {
         const int Chunk = 4 << 20, Mb = 1 << 20;
@@ -380,11 +353,7 @@ public static class RescueStick
 
     private static string? FreeLetter() => ChooseLetter(Native.GetLogicalDrives(), SavedNetworkDrives());
 
-    /// <summary>
-    /// Freier Buchstabe für den Stick. Die erhöhte App sieht die Netzlaufwerke der normalen Sitzung nicht: gespeicherte
-    /// (<paramref name="network"/>) fallen darum aus, und gesucht wird ab der Mitte (K bis W, dann J bis D, X bis Z zuletzt),
-    /// weil Netzlaufwerke meist hinten im Alphabet liegen und Windows neue Geräte vorne einordnet.
-    /// </summary>
+    /// <summary>Freier Buchstabe: die erhöhte App sieht die Netzlaufwerke der normalen Sitzung nicht, darum fallen gespeicherte (<paramref name="network"/>) aus und gesucht wird K–W, dann J–D, X–Z zuletzt (Netzlaufwerke liegen meist hinten, neue Geräte vorne).</summary>
     internal static string? ChooseLetter(uint used, IEnumerable<char> network)
     {
         var taken = new HashSet<char>(network.Select(char.ToUpperInvariant));

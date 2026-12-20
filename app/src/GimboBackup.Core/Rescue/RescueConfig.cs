@@ -3,10 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>
-/// Was das Rettungswerkzeug beim Start wissen soll: Sprache und wo die Sicherungsspeicher dieses PCs liegen. Liegt als
-/// <c>\Gimbo\rescue.json</c> in der Rettungsumgebung. Laufwerksbuchstaben sind dort andere, darum zählt die Seriennummer des Volumes.
-/// </summary>
+/// <summary>Startangaben des Rettungswerkzeugs (<c>\Gimbo\rescue.json</c>): Sprache und Sicherungsspeicher; Laufwerksbuchstaben sind dort andere, darum zählt die Seriennummer des Volumes.</summary>
 public sealed class RescueConfig
 {
     public int Format { get; set; } = 1;
@@ -24,10 +21,7 @@ public sealed class RescueConfig
     /// <summary>Zeitzone des PCs (die Rettungsumgebung kennt sie nicht und zeigt Zeiten sonst verschoben).</summary>
     public string TimeZone { get; set; } = "";
 
-    /// <summary>
-    /// Tastaturbelegung des PCs (KLID wie „00000407“). Die Rettung ersetzt das Wiederherstellungsmenü samt dessen Belegungs-Auswahl,
-    /// Kennwörter und Pfade würden sonst mit der Belegung von WinRE getippt. Leer (ältere Rettungen) = nichts ändern.
-    /// </summary>
+    /// <summary>Tastaturbelegung des PCs (KLID wie „00000407“): die Rettung ersetzt das Wiederherstellungsmenü samt Belegungs-Auswahl, sonst tippte man Kennwörter mit der Belegung von WinRE; leer = nichts ändern.</summary>
     public string KeyboardLayout { get; set; } = "";
 
     public List<RescueStoreHint> Stores { get; set; } = new();
@@ -45,7 +39,6 @@ public sealed class RescueConfig
         klid is { Length: 8 } && klid.All(char.IsAsciiHexDigit) ? klid[4..] + ":" + klid : null;
 }
 
-/// <summary>Ein bekannter Sicherungsspeicher (Abbild-Aufgabe).</summary>
 public sealed class RescueStoreHint
 {
     public string JobName { get; set; } = "";
@@ -86,7 +79,6 @@ public sealed class RescueBuildStamp
     public string WinloadExe { get; set; } = "";
 }
 
-/// <summary>Feste Namen in und um die Rettungsumgebung.</summary>
 public static class RescueNames
 {
     /// <summary>Ordner im Abbild (X:\Gimbo).</summary>
