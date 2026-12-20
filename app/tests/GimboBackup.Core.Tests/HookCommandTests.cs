@@ -330,8 +330,8 @@ public class HookCommandTests : IDisposable
     public void UnsafeNamesWritableOrMissingFiles()
     {
         string pre = Touch(@"skripte\vorher.cmd");
-        // %TEMP% darf das eigene Konto ändern: so ein Skript liefe sonst bei jedem geplanten Lauf mit vollen Rechten
-        Assert.Equal(pre, HookCommand.Unsafe($"\"{pre}\"", _work));
+        // ohne eigene Prüfung gilt SecureFolder.UserWritable; ob %TEMP% dabei zählt, hängt vom Konto ab (ohne UAC gehört es einem Administrator)
+        Assert.Equal(GimboBackup.Core.Rescue.SecureFolder.UserWritable(pre) ? pre : null, HookCommand.Unsafe($"\"{pre}\"", _work));
         Assert.Equal(pre, HookCommand.Unsafe($"net stop x & {pre}", _work, f => f == pre));
         Assert.Null(HookCommand.Unsafe($"\"{pre}\"", _work, _ => false));
         Assert.Equal("fehlt.exe", HookCommand.Unsafe("fehlt.exe", _work, _ => false));
