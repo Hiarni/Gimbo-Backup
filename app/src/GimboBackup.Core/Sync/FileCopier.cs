@@ -356,7 +356,18 @@ public static class ContentComparer
                 pause?.Wait(ct);
                 int want = (int)Math.Min(BlockSize, len - pos);
                 var tb = Task.Run(() => ReadFully(hb, b.AsMemory(0, want), pos));
-                int ra = ReadFully(ha, a.AsMemory(0, want), pos);
+                int ra;
+                try
+                {
+                    ra = ReadFully(ha, a.AsMemory(0, want), pos);
+                }
+                catch
+                {
+                    // B liest womöglich noch in Puffer b: erst abwarten, bevor er in den Pool zurückgeht. Sonst bekäme ihn der
+                    // nächste Vergleich (FindDifferences läuft parallel), B schriebe hinein und der sähe „verschieden“
+                    try { tb.Wait(); } catch (AggregateException) { }
+                    throw;
+                }
                 int rb = tb.GetAwaiter().GetResult();
                 if (ra != want || rb != want) return false;
                 if (!a.AsSpan(0, want).SequenceEqual(b.AsSpan(0, want))) return false;

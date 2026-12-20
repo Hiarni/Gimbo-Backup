@@ -556,7 +556,132 @@ public class SyncSafetyTests : SyncTestBase
         }
     }
 
-    /// <summary>Legt in den Papierkorb und sperrt danach die fertige Zwischendatei, damit das Einsetzen scheitert.</summary>
+    [Fact]
+    public async Task RecycleBin_PlacingFailsWithTargetNameFree_OldVersionComesBack()
+    {
+        Write(Src, "a.txt", "neu", T0.AddHours(2));
+        Write(Dst, "a.txt", "alt", T0);
+        var job = Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.RecycleBin);
+        string bin = P(Base, "papierkorb");
+        var linking = new LinkingRecycler(bin, P(Base, "zweiter-name.txt"));
+        // die alte Fassung liegt im Papierkorb, der Name a.txt ist frei, aber die Zwischendatei hat einen zweiten Namen bekommen:
+        // Einsetzen über den eigenen Griff wird abgelehnt, die alte Fassung muss zurück an ihren Platz
+        var r = await RunAsync(job, Engine(linking));
+        if (!linking.Linked) return; // Zwischendatei ließ sich nicht verlinken: hier nicht prüfbar
+        Assert.Equal(1, r.Failed);
+        Assert.Equal("alt", Read(Dst, "a.txt")); // das Ziel fehlt nie
+        Assert.Equal(["a.txt"], Files(Dst)); // keine Zwischendatei, kein beiseitegelegter Rest
+        var r2 = await RunAsync(job, Engine(new FakeRecycler(bin)));
+        Assert.Equal(RunOutcome.Success, r2.Outcome);
+        Assert.Equal("neu", Read(Dst, "a.txt"));
+    }
+
+    [Fact]
+    public void PlaceTempByHandle_SecondLinkToTheCopy_IsRefused()
+    {
+        string tmp = P(Dst, ".kopie.txt" + SyncPaths.TempSuffix);
+        Write(Dst, Path.GetFileName(tmp), "kopie");
+        using (var own = SyncNative.CreateFile(SyncPaths.Long(tmp), 0x10000 /* DELETE */, SyncNative.FILE_SHARE_ALL, 0, SyncNative.OPEN_EXISTING, 0, 0))
+        {
+            Assert.False(own.IsInvalid);
+            // ein zweiter Name der Kopie, angelegt, während Gimbo sie noch offen hält
+            Assert.True(SyncNative.CreateHardLink(SyncPaths.Long(P(Base, "zweiter-name.txt")), SyncPaths.Long(tmp), 0));
+            Assert.Equal(SyncNative.ERROR_REQUEST_ABORTED, FileCopier.PlaceTemp(own, SyncPaths.Long(P(Dst, "kopie.txt")), replace: false));
+            Assert.False(File.Exists(P(Dst, "kopie.txt")));
+            Assert.True(File.Exists(tmp));
+            // ohne zweiten Namen geht es über denselben Griff
+            File.Delete(P(Base, "zweiter-name.txt"));
+            Assert.Equal(0, FileCopier.PlaceTemp(own, SyncPaths.Long(P(Dst, "kopie.txt")), replace: false));
+        }
+        Assert.Equal("kopie", Read(Dst, "kopie.txt"));
+    }
+
+    [Fact]
+    public void CompareContent_ReadingAFails_DoesNotSpoilTheNextComparison()
+    {
+        // A ist in einem Bereich gesperrt: das Lesen von A scheitert, während B im Hintergrund noch in seinen Puffer liest. Der
+        // Puffer darf erst danach in den Pool zurück, sonst schriebe B in den Puffer des nächsten Vergleichs und der sähe „verschieden“
+        const int size = 1024 * 1024;
+        WriteBytes(Base, "gesperrt.bin", size, seed: 1);
+        WriteBytes(Base, "b.bin", size, seed: 2);
+        WriteBytes(Base, "x.bin", size, seed: 3);
+        WriteBytes(Base, "y.bin", size, seed: 3);
+        using var locker = new FileStream(P(Base, "gesperrt.bin"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        locker.Lock(0, size);
+        for (int k = 0; k < 500; k++)
+        {
+            Assert.Null(ContentComparer.CompareContent(P(Base, "gesperrt.bin"), P(Base, "b.bin")));
+            Assert.True(ContentComparer.CompareContent(P(Base, "x.bin"), P(Base, "y.bin")), $"Durchgang {k}: gleiche Dateien als verschieden gesehen");
+        }
+        locker.Unlock(0, size);
+    }
+
+    [Theory]
+    [InlineData(SyncMode.Mirror, false)]
+    [InlineData(SyncMode.TwoWay, false)]
+    [InlineData(SyncMode.TwoWay, true)]
+    public async Task GroupedFlush_OnTheReceivingSide_BeforeTheCopiesGetTheirNames(SyncMode mode, bool toLeft)
+    {
+        const int n = 5;
+        string from = toLeft ? Dst : Src, to = toLeft ? Src : Dst;
+        for (int k = 0; k < n; k++) Write(from, $"d{k}.txt", $"inhalt {k}");
+        var job = Job(mode, s => s.Threads = 1); // nacheinander: beim k-ten Leeren liegen genau k-1 Kopien unter ihrem Namen
+        var plan = await Engine().PlanAsync(job, Log);
+        var problems = new List<string>();
+        VolumeFlusher? receiving = null;
+        receiving = new VolumeFlusher(() =>
+        {
+            var names = Directory.GetFiles(to).Select(f => Path.GetFileName(f)).ToList();
+            int temps = names.Count(f => f.EndsWith(SyncPaths.TempSuffix));
+            // die gerade fertige Kopie steht noch unter ihrem Zwischennamen: erst nach dem Leeren wird umbenannt
+            if (temps != 1 || names.Count - temps != receiving!.VolumeFlushes) problems.Add(string.Join(", ", names));
+            return true;
+        });
+        var sending = new VolumeFlusher(() =>
+        {
+            problems.Add("auf der Seite der Quelle geleert");
+            return true;
+        });
+        string receivingRoot = SyncPaths.FinalPath(to)!;
+        var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
+        {
+            Log = Log,
+            Recycler = new NoRecycler(),
+            OpenFlusher = root => string.Equals(SyncPaths.FinalPath(root), receivingRoot, StringComparison.OrdinalIgnoreCase) ? receiving : sending,
+        });
+
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Empty(problems);
+        Assert.Equal(n, receiving.VolumeFlushes); // jede Kopie über das gebündelte Leeren der empfangenden Seite
+        Assert.Equal(0, sending.VolumeFlushes);
+        for (int k = 0; k < n; k++) Assert.Equal($"inhalt {k}", Read(to, $"d{k}.txt"));
+        Assert.DoesNotContain(Directory.GetFiles(to), f => f.EndsWith(SyncPaths.TempSuffix));
+    }
+
+    /// <summary>Legt in den Papierkorb und gibt danach der fertigen Zwischendatei einen zweiten Namen (fester Link).</summary>
+    private sealed class LinkingRecycler(string bin, string secondName) : IRecycler
+    {
+        public bool Linked { get; private set; }
+
+        public bool CanRecycle(string fullPath) => true;
+
+        public bool[] Recycle(IReadOnlyList<string> fullPaths)
+        {
+            Directory.CreateDirectory(bin);
+            var r = new bool[fullPaths.Count];
+            for (int i = 0; i < fullPaths.Count; i++)
+            {
+                string p = fullPaths[i];
+                File.Move(SyncPaths.Long(p), Path.Combine(bin, Guid.NewGuid().ToString("N") + "_" + Path.GetFileName(p)));
+                string tmp = Path.Combine(Path.GetDirectoryName(p)!, SyncPaths.TempNameFor(Path.GetFileName(p)));
+                Linked = SyncNative.CreateHardLink(SyncPaths.Long(secondName), SyncPaths.Long(tmp), 0);
+                r[i] = true;
+            }
+            return r;
+        }
+    }
+
+    /// <summary>Legt in den Papierkorb und speichert danach eine fremde Datei unter dem Namen, damit das Einsetzen scheitert.</summary>
     private sealed class RacingRecycler(string bin) : IRecycler
     {
         public bool CanRecycle(string fullPath) => true;

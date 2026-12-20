@@ -11,22 +11,17 @@ internal static unsafe partial class SyncNative
     public const int ERROR_PATH_NOT_FOUND = 3;
     public const int ERROR_ACCESS_DENIED = 5;
     public const int ERROR_NOT_SAME_DEVICE = 17;
-    public const int ERROR_NOT_READY = 21;
     public const int ERROR_SHARING_VIOLATION = 32;
     public const int ERROR_LOCK_VIOLATION = 33;
     public const int ERROR_HANDLE_DISK_FULL = 39;
-    public const int ERROR_BAD_NETPATH = 53;
-    public const int ERROR_BAD_NET_NAME = 67;
     public const int ERROR_FILE_EXISTS = 80;
     public const int ERROR_DISK_FULL = 112;
     public const int ERROR_DIR_NOT_EMPTY = 145;
     public const int ERROR_ALREADY_EXISTS = 183;
     public const int ERROR_REQUEST_ABORTED = 1235;
-    public const int ERROR_CANCELLED = 1223;
 
     public const uint MOVEFILE_REPLACE_EXISTING = 0x1;
     public const uint MOVEFILE_COPY_ALLOWED = 0x2;
-    public const uint MOVEFILE_WRITE_THROUGH = 0x8;
 
     public const uint COPY_FILE_FAIL_IF_EXISTS = 0x1;
     public const uint COPY_FILE_ALLOW_DECRYPTED_DESTINATION = 0x8;
@@ -35,7 +30,6 @@ internal static unsafe partial class SyncNative
     public const int COPYFILE2_CALLBACK_CHUNK_FINISHED = 2;
     public const int COPYFILE2_CALLBACK_STREAM_STARTED = 3;
     public const int COPYFILE2_CALLBACK_STREAM_FINISHED = 4;
-    public const int COPYFILE2_CALLBACK_POLL_CONTINUE = 5;
     public const int COPYFILE2_PROGRESS_CONTINUE = 0;
     public const int COPYFILE2_PROGRESS_CANCEL = 1;
 
@@ -240,9 +234,6 @@ internal static unsafe partial class SyncNative
     [LibraryImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetDiskFreeSpaceEx(string directoryName, out ulong freeBytesAvailable, out ulong totalBytes, out ulong totalFreeBytes);
-
-    [LibraryImport("advapi32.dll", EntryPoint = "GetNamedSecurityInfoW", StringMarshalling = StringMarshalling.Utf16)]
-    public static partial int GetNamedSecurityInfo(string objectName, int objectType, uint securityInfo, nint* owner, nint* group, nint* dacl, nint* sacl, nint* securityDescriptor);
 
     [LibraryImport("advapi32.dll")]
     public static partial int GetSecurityInfo(SafeFileHandle handle, int objectType, uint securityInfo, nint* owner, nint* group, nint* dacl, nint* sacl, nint* securityDescriptor);

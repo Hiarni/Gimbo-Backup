@@ -46,6 +46,9 @@ public sealed class SyncRunContext
 
     /// <summary>Probleme, die nicht als Fehler zählen (Ausnahmen des Nutzers).</summary>
     public ProblemKinds IgnoredProblems { get; init; }
+
+    /// <summary>Gebündeltes Leeren für die Wurzel einer Seite öffnen (für Tests); Standard: <see cref="VolumeFlusher.TryOpen"/>.</summary>
+    internal Func<string, VolumeFlusher?>? OpenFlusher { get; init; }
 }
 
 /// <summary>
@@ -1071,7 +1074,8 @@ public static class SyncExecutor
             int next = -1;
             var tasks = new List<Task>();
             _heldDirs = new(trackAllValues: true);
-            _flushers = [_plan.Mode == SyncMode.TwoWay ? VolumeFlusher.TryOpen(_plan.Source.Root) : null, VolumeFlusher.TryOpen(_plan.Target.Root)];
+            var open = _c.OpenFlusher ?? VolumeFlusher.TryOpen;
+            _flushers = [_plan.Mode == SyncMode.TwoWay ? open(_plan.Source.Root) : null, open(_plan.Target.Root)];
             for (int w = 0; w < Math.Min(threads, Math.Max(1, small.Count)); w++)
             {
                 tasks.Add(Task.Factory.StartNew(() =>
