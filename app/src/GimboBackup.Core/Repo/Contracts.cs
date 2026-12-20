@@ -4,8 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace GimboBackup.Core.Repo;
 
-// Vertrag zwischen dem Image-Kern (Lesen der Laufwerke, Wiederherstellen) und dem Speicher der Sicherungen (Repository).
-// Alles hier muss auch in der Rettungsumgebung (NativeAOT, ohne Reflection) laufen: JSON nur über GimboJson (Source Generator).
+// Alles hier läuft auch in der Rettungsumgebung (NativeAOT, ohne Reflection): JSON nur über GimboJson (Source Generator).
 
 /// <summary>Inhaltsschlüssel eines Datenblocks: 128-Bit-Hash des unverschlüsselten, unkomprimierten Inhalts.</summary>
 [JsonConverter(typeof(ChunkIdJsonConverter))]
@@ -66,8 +65,7 @@ public readonly record struct BlockRef(long Index, ChunkId Id, int Length);
 /// <summary>Ziel für neue Blöcke während einer Sicherung. Thread-sicher: mehrere Arbeiter rufen gleichzeitig auf.</summary>
 public interface IChunkSink
 {
-    /// <summary>Speichert den Inhalt (oder erkennt, dass er schon vorhanden ist) und liefert den Verweis. Der Speicher von
-    /// <paramref name="data"/> darf nach der Rückkehr wiederverwendet werden.</summary>
+    /// <summary>Speichert den Inhalt oder erkennt ihn wieder; <paramref name="data"/> darf danach wiederverwendet werden.</summary>
     ValueTask<ChunkRef> PutAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default);
 
     /// <summary>Blockliste einer Partition speichern (aufsteigend nach Index). Liefert die Verweise auf die Listen-Teile.</summary>
@@ -77,8 +75,7 @@ public interface IChunkSink
 /// <summary>Lesen gespeicherter Blöcke. Thread-sicher, beliebige Reihenfolge.</summary>
 public interface IChunkSource
 {
-    /// <summary>Liest den Originalinhalt nach <paramref name="dest"/> (mindestens <see cref="ChunkRef.Length"/> groß) und prüft ihn
-    /// gegen den Schlüssel. Wirft <see cref="RepoCorruptException"/>, wenn der Block fehlt oder beschädigt ist.</summary>
+    /// <summary>Liest nach <paramref name="dest"/> (mindestens <see cref="ChunkRef.Length"/>) und prüft gegen den Schlüssel; fehlt oder beschädigt: <see cref="RepoCorruptException"/>.</summary>
     ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default);
 
     ValueTask<IReadOnlyList<BlockRef>> ReadBlockListAsync(IReadOnlyList<ChunkRef> parts, CancellationToken ct = default);
@@ -95,13 +92,10 @@ public sealed class RepoCorruptException(string message, Exception? inner = null
 /// <summary>Aufräumen abgebrochen, weil der Index unlesbar ist oder ihm benötigte Blöcke fehlen (ein Neuaufbau kann helfen).</summary>
 public sealed class RepoIndexDamagedException(string message) : RepoException(message);
 
-/// <summary>Falsches Kennwort für eine verschlüsselte Sicherung.</summary>
 public sealed class WrongPasswordException(string message) : RepoException(message);
 
 /// <summary>Eine andere Sicherung schreibt gerade in denselben Ordner.</summary>
 public sealed class RepoLockedException(string message) : RepoException(message);
-
-// ---------------- Beschreibung einer Sicherung (Snapshot) ----------------
 
 /// <summary>Ein Sicherungsstand. Wird als JSON in snapshots\&lt;Id&gt;.json gespeichert (Source Generator: GimboJson).</summary>
 public sealed class SnapshotManifest
@@ -201,7 +195,6 @@ public sealed class PartitionImage
     /// <summary>GPT-Name („Basic data partition“).</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>GPT-Attribute.</summary>
     public ulong Attributes { get; set; }
 
     /// <summary>„Efi“, „Msr“, „Recovery“, „Basic“, „Other“.</summary>
@@ -238,10 +231,7 @@ public sealed class PartitionImage
 /// <summary>Kurzinfo eines Sicherungsstands für Listen (ohne Blocklisten zu laden).</summary>
 public sealed record SnapshotInfo(string Id, DateTime Created, string JobName, long TotalBytes, long StoredBytes, bool Pinned, string? Note, string Machine = "");
 
-/// <summary>
-/// Aufbewahrung nach dem Großvater-Vater-Sohn-Prinzip: die letzten <see cref="KeepLast"/>, dazu je Tag/Woche/Monat/Jahr der
-/// jeweils neueste Stand für die angegebene Zahl von Zeiträumen. 0 = diese Stufe nicht nutzen. Angeheftete Stände bleiben immer.
-/// </summary>
+/// <summary>Großvater-Vater-Sohn: die letzten <see cref="KeepLast"/> plus je Tag/Woche/Monat/Jahr der neueste Stand; 0 = Stufe aus, angeheftete bleiben immer.</summary>
 public sealed class RetentionPolicy
 {
     public int KeepLast { get; set; } = 3;

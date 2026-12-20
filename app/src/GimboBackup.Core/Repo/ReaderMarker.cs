@@ -3,14 +3,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Lesemarke: Solange ein Vorgang Stände liest (Wiederherstellen, Durchsuchen, Prüfen), liegt unter „locks\readers“ eine
-/// offen gehaltene Datei (nur Lesen geteilt, DeleteOnClose). Aufräumen und Aufbewahrung lassen dann alles stehen, was ein
-/// Leser noch brauchen könnte, und holen es beim nächsten Mal nach. Endet der Prozess, verschwindet die Datei von selbst;
-/// bleibt sie nach einem Stromausfall liegen, lässt sie sich löschen und gilt damit als verwaist. Das Löschen scheitert nur,
-/// solange irgendwer (auch ein anderer Rechner über die Freigabe) sie offen hält.
-/// Ältere Versionen kennen den Ordner nicht und lassen ihn in Ruhe.
-/// </summary>
+/// <summary>Lesemarke: offen gehaltene Datei unter „locks\readers“ (DeleteOnClose); solange sie lebt, lassen Aufräumen und Aufbewahrung alles stehen. Nach einem Stromausfall lässt sie sich löschen und gilt damit als verwaist.</summary>
 internal sealed class ReaderMarker : IDisposable
 {
     private readonly FileStream _fs;
@@ -55,11 +48,7 @@ internal sealed class ReaderMarker : IDisposable
         }
     }
 
-    /// <summary>
-    /// Zahl der lebenden Lesemarken. Verwaiste (von niemandem mehr offen gehalten) werden dabei gelöscht. Eine Datei, deren
-    /// Löschen schon schwebt oder die sich mangels Rechten nicht löschen lässt, zählt nur, solange sie jünger ist als
-    /// <see cref="DeniedMaxAge"/>.
-    /// </summary>
+    /// <summary>Zahl lebender Lesemarken, verwaiste werden gelöscht. Nicht löschbare zählen nur bis <see cref="DeniedMaxAge"/>.</summary>
     public static int CountLive(string repoFolder)
     {
         string dir = Folder(repoFolder);
@@ -94,9 +83,7 @@ internal sealed class ReaderMarker : IDisposable
             }
             catch (UnauthorizedAccessException)
             {
-                // Keine Rechte (Marke eines anderen PCs auf der Freigabe) oder Löschen schwebt: als lebend zählen, sonst räumte
-                // das Aufräumen Packs weg, die dort gerade zurückgeschrieben werden. Marken werden nicht aufgefrischt, darum
-                // gilt erst eine sehr alte als Rest; ein einziger Rest blockiert so nicht für immer.
+                // Keine Rechte (Marke eines anderen PCs) oder Löschen schwebt: als lebend zählen, sonst räumte das Aufräumen Packs weg, die gerade gelesen werden; erst eine sehr alte gilt als Rest.
                 try
                 {
                     if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < DeniedMaxAge) live++;

@@ -3,12 +3,7 @@ using System.Runtime.ExceptionServices;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Ein Pack im Entstehen. Einträge werden in einen großen Puffer kopiert; ist er voll, schreibt ein Hintergrund-Task ihn
-/// am Stück (gut für NAS/SMB), während der zweite Puffer weiter gefüllt wird. Nicht thread-sicher: der Aufrufer hält eine
-/// Sperre. Ein Schreibfehler bleibt haften: jeder spätere Aufruf und vor allem <see cref="Seal"/> wirft ihn erneut, damit
-/// nie ein Pack mit verlorenen Daten als fertig gilt.
-/// </summary>
+/// <summary>Pack im Entstehen mit Doppelpuffer (am Stück schreiben, gut für NAS), nicht thread-sicher. Ein Schreibfehler bleibt haften und kommt spätestens bei <see cref="Seal"/>, damit nie ein Pack mit verlorenen Daten als fertig gilt.</summary>
 internal sealed class PackAppender : IDisposable
 {
     private readonly FileStream _fs;

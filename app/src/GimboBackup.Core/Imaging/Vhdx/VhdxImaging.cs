@@ -29,16 +29,10 @@ public sealed class MountedVhdx : IDisposable
     public void Dispose() => _disk.Dispose();
 }
 
-/// <summary>
-/// Sicherungen als VHDX: eine gesicherte Platte in eine neue VHDX wiederherstellen (mit neuen IDs, damit sie neben dem Original
-/// eingebunden werden kann; in Hyper-V startbar) und eine VHDX schreibgeschützt einbinden bzw. trennen.
-/// </summary>
+/// <summary>Gesicherte Platte in eine neue VHDX wiederherstellen (neue IDs, damit sie neben dem Original eingebunden werden kann) und VHDX schreibgeschützt einbinden.</summary>
 public static class VhdxImaging
 {
-    /// <summary>
-    /// Ungefährer Platz, den die VHDX einer gesicherten Platte belegt: jeder gespeicherte Block auf ganze VHDX-Blöcke gerundet,
-    /// dazu Verwaltung und Partitionstabelle.
-    /// </summary>
+    /// <summary>Ungefährer Platz der VHDX: jeder gespeicherte Block auf ganze VHDX-Blöcke gerundet, dazu Verwaltung und Partitionstabelle.</summary>
     public static long SpaceNeeded(DiskImage d)
     {
         long vb = VirtualDisk.BlockBytes;
@@ -70,10 +64,7 @@ public static class VhdxImaging
         return null;
     }
 
-    /// <summary>
-    /// Stellt die Platte aus dem Sicherungsstand in eine neue, dynamische VHDX wieder her. Auch Teil-Abbilder (einzelne
-    /// Partitionen) gehen: sie liegen an ihren Original-Offsets. Bei einem Fehler wird die halbfertige Datei gelöscht.
-    /// </summary>
+    /// <summary>Stellt in eine neue, dynamische VHDX wieder her; Teil-Abbilder liegen an ihren Original-Offsets. Bei einem Fehler wird die halbe Datei gelöscht.</summary>
     public static async Task<RestoreResult> RestoreToNewVhdxAsync(string vhdxPath, SnapshotManifestRef src, IChunkSource source, RestoreOptions options,
         IProgress<RunProgress>? progress = null, PauseGate? pause = null, IRunLog? log = null, CancellationToken ct = default)
     {
@@ -134,20 +125,14 @@ public static class VhdxImaging
         }
     }
 
-    /// <summary>
-    /// Laufwerke einer eingebundenen VHDX, das Volume der gesuchten Partition zuerst. Die Partitionen liegen in der VHDX an ihren
-    /// Original-Offsets (die Platte wird nicht verkleinert), daher passt der Offset aus dem Sicherungsstand. Ohne Treffer: wie gefunden.
-    /// </summary>
+    /// <summary>Laufwerke einer eingebundenen VHDX, das der gesuchten Partition zuerst (Offsets wie im Original, da nicht verkleinert); ohne Treffer wie gefunden.</summary>
     public static IReadOnlyList<string> OrderRoots(IEnumerable<VolumeInfo> volumes, long? partitionOffset) =>
         volumes.Where(v => v.Letter != null)
             .OrderBy(v => partitionOffset is long o && v.Extents.Any(e => e.Offset == o) ? 0 : 1)
             .Select(v => v.Letter + "\\")
             .ToList();
 
-    /// <summary>
-    /// Haben alle Datenvolumes (Offsets der Basisdaten-Partitionen; null = unbekannt, dann alle) einen Buchstaben? EFI und
-    /// Wiederherstellung bekommen nie einen, auf sie zu warten kostete jedes Mal die vollen 10 s.
-    /// </summary>
+    /// <summary>Haben alle Datenvolumes (null = alle) einen Buchstaben? EFI und Wiederherstellung bekommen nie einen; auf sie zu warten kostete jedes Mal 10 s.</summary>
     internal static bool VolumesReady(IReadOnlyList<VolumeInfo> volumes, IReadOnlySet<long>? dataOffsets) =>
         volumes.Count > 0 && volumes.All(v => v.MountPoints.Count > 0 || v.FileSystem.Length == 0
                                               || (dataOffsets != null && !v.Extents.Any(e => dataOffsets.Contains(e.Offset))));

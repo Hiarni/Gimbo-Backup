@@ -6,11 +6,8 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-// Prüfen, Aufbewahrung, Aufräumen (Prune), Index neu aufbauen, Kennzahlen.
 public sealed partial class Repository
 {
-    // ---------------- Kennzahlen ----------------
-
     public RepoStats GetStats()
     {
         ThrowIfDisposed();
@@ -24,21 +21,13 @@ public sealed partial class Repository
         return new RepoStats(snaps.Count, packs.Count, idx.UniqueCount, stored, original);
     }
 
-    // ---------------- Aufbewahrung ----------------
-
-    /// <summary>
-    /// Wendet die Aufbewahrungsregeln auf die Stände dieses PCs an (Auswahl: <see cref="Retention.Select"/>, Tage in der Zeitzone des Rechners) und löscht
-    /// die übrigen Stände. Vor jedem Löschen wird der Stand erneut gelesen: inzwischen angeheftete bleiben. Platz gibt erst
-    /// <see cref="PruneAsync"/> frei. Liest gerade ein anderer Vorgang, wird nichts gelöscht (<see cref="RetentionResult.SkippedForReaders"/>).
-    /// </summary>
+    /// <summary>Löscht nach den Aufbewahrungsregeln Stände dieses PCs (Tage in Ortszeit); jeder wird vorher neu gelesen, inzwischen angeheftete bleiben. Platz gibt erst <see cref="PruneAsync"/> frei; liest gerade jemand, nichts.</summary>
     public Task<RetentionResult> ApplyRetentionAsync(RetentionPolicy policy, IProgress<RunProgress>? progress = null,
         CancellationToken ct = default, bool dryRun = false, TimeZoneInfo? zone = null)
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(policy);
-        // Nur Stände dieses PCs (und namenlose): sichern zwei PCs in denselben Speicher, darf einer nie den Verlauf des anderen
-        // ausdünnen. Jede Regel „verlassener PC“ nach Alter kippt, weil die Aufbewahrung selbst die ältesten Stände verschiebt;
-        // Stände fremder PC-Namen bleiben darum, bis jemand sie in der Speicherliste löscht.
+        // Nur Stände dieses PCs (und namenlose): ein PC darf nie den Verlauf eines anderen ausdünnen; eine Altersregel für „verlassene PCs“ kippt, weil die Aufbewahrung selbst die ältesten verschiebt.
         var all = ListSnapshots();
         var mine = all.Where(s => s.Machine.Length == 0 || s.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).ToList();
         var plan = Retention.Select(mine, policy, DateTime.UtcNow, zone ?? TimeZoneInfo.Local);
@@ -89,8 +78,6 @@ public sealed partial class Repository
         }, ct);
     }
 
-    // ---------------- Gemeinsame Helfer ----------------
-
     /// <summary>Alle Manifeste frisch von der Platte; unlesbare als (Id, null, Fehler).</summary>
     private List<(string Id, SnapshotManifest? Manifest, string? Error)> ReadAllManifests(string? only = null)
     {
@@ -126,11 +113,7 @@ public sealed partial class Repository
             .ToArray();
     }
 
-    /// <summary>
-    /// Schreibt neue Indexdateien für genau diese Packs (dauerhaft) und löscht danach die alten. true nur, wenn alle alten
-    /// gelöscht sind – erst dann dürfen Packs verschwinden, die nur in alten Dateien standen, sonst würde der Index auf
-    /// gelöschte Daten zeigen und eine spätere Sicherung dagegen entdoppeln.
-    /// </summary>
+    /// <summary>Neue Indexdateien dauerhaft schreiben, dann die alten löschen. true nur, wenn alle alten weg sind: erst dann dürfen Packs verschwinden, die nur dort standen.</summary>
     private bool RewriteIndex(IEnumerable<IndexPack> packs, IEnumerable<string> oldFiles, ref int filesWritten)
     {
         var written = new List<string>();
@@ -162,14 +145,7 @@ public sealed partial class Repository
         return allGone;
     }
 
-    // ---------------- Prüfen ----------------
-
-    /// <summary>
-    /// Prüft die Sicherung. Quick: Index, Stände, Blocklisten, jeder benötigte Block im Index, Packs vorhanden und lang genug.
-    /// Full: zusätzlich jeden benötigten Block lesen und gegen seinen Schlüssel prüfen (Pack für Pack in Dateireihenfolge).
-    /// Das Ergebnis nennt betroffene Stände. Schreibt nur verified.json (bei Full) und nimmt nachweislich beschädigte Blöcke
-    /// aus dem Index (<see cref="ForgetCorrupt"/>).
-    /// </summary>
+    /// <summary>Quick prüft die Struktur, Full liest zusätzlich jeden benötigten Block (Pack für Pack). Schreibt nur verified.json (Full) und nimmt nachweislich beschädigte Blöcke aus dem Index (<see cref="ForgetCorrupt"/>).</summary>
     public async Task<VerifyResult> VerifyAsync(VerifyLevel level = VerifyLevel.Quick, IProgress<RunProgress>? progress = null,
         CancellationToken ct = default, string? onlySnapshotId = null, bool onlyNewSinceLastFullVerify = false)
     {
@@ -181,8 +157,7 @@ public sealed partial class Repository
         for (int attempt = 0; ; attempt++)
         {
             var result = await VerifyOnceAsync(level, progress, ct, onlySnapshotId, onlyNewSinceLastFullVerify).ConfigureAwait(false);
-            // Fehler, und inzwischen steht ein anderer Index auf dem Ziel (ein Aufräumen, das vor unserer Lesemarke begann, hat
-            // umgepackt oder Packs gelöscht)? Dann einmal mit dem neuen Index prüfen statt falschen Alarm zu melden.
+            // Fehler, aber inzwischen ein anderer Index (ein früher begonnenes Aufräumen hat umgepackt): einmal mit dem neuen prüfen statt Fehlalarm.
             if (result.Ok || attempt > 0 || !RefreshIndexIfChanged())
             {
                 ForgetCorrupt(result);
@@ -191,12 +166,7 @@ public sealed partial class Repository
         }
     }
 
-    /// <summary>
-    /// Indexeinträge, deren Inhalt beim Prüfen nachweislich beschädigt war, unter der Sperre aus dem Index nehmen: sonst
-    /// entdoppelte jede weitere Sicherung dagegen. Die nächste Sicherung speichert die Blöcke neu (gleicher Inhalt, gleicher
-    /// Schlüssel), damit werden auch ältere Stände wieder lesbar. Lesefehler und fehlende Packs zählen nicht (vielleicht nur
-    /// kurz weg). Geht es gerade nicht (Sperre belegt, Ziel schreibgeschützt), bei der nächsten Prüfung.
-    /// </summary>
+    /// <summary>Nachweislich beschädigte Einträge unter der Sperre aus dem Index nehmen, sonst entdoppelte jede Sicherung dagegen; die nächste speichert sie neu. Lesefehler zählen nicht; geht es gerade nicht, bei der nächsten Prüfung.</summary>
     private void ForgetCorrupt(VerifyResult result)
     {
         if (result.Corrupt.Count == 0) return;
@@ -256,8 +226,7 @@ public sealed partial class Repository
         var live = new HashSet<ChunkId>();
         var bad = new HashSet<ChunkId>();
         var expanded = new HashSet<ChunkId>();
-        // Pro Stand die Blocklisten lesen und jeden Verweis im Index nachsehen. Schon gelesene Teile nicht noch einmal: ihre Blöcke
-        // sind in live und nachgesehen; braucht ein späterer Stand darunter einen fehlerhaften, findet ihn der zweite Durchgang unten.
+        // Je Stand Blocklisten lesen und jeden Verweis nachsehen; schon gelesene Teile nicht erneut (ein späterer fehlerhafter fällt im zweiten Durchgang auf).
         int mi = 0;
         foreach (var (id, m, _) in manifests)
         {
@@ -409,10 +378,7 @@ public sealed partial class Repository
             workPacks[pno] = list;
         }
 
-        // Ein Pack gilt nur als geprüft, wenn alle seine maßgeblichen Einträge gelesen wurden: „nur Neues prüfen“ überspringt es
-        // danach ganz. Darum auch die Einträge mitlesen, die die geprüften Stände nicht brauchen (andere Stände, Packs eines
-        // abgebrochenen Laufs, gegen die spätere Sicherungen entdoppeln). Nicht gelesene (fehlt im Index, Länge falsch, hinter dem
-        // Ende einer zu kurzen Pack-Datei) lassen das Pack ungeprüft.
+        // Ein Pack gilt nur als geprüft, wenn alle maßgeblichen Einträge gelesen wurden („nur Neues“ überspringt es danach): darum auch fremde Einträge lesen; nicht gelesene lassen es ungeprüft.
         var incomplete = new HashSet<int>(shortPacks);
         var partial = new HashSet<int>(); // fremde Einträge bewusst nicht gelesen: weder geprüft noch fehlgeschlagen
         var problemPacks = new HashSet<int>();
@@ -428,8 +394,7 @@ public sealed partial class Repository
                 }
                 else if (!shortPacks.Contains(loc.Pack))
                 {
-                    // Prüfung eines einzelnen Stands: fremde Einträge nicht lesen (ihr Schaden beträfe diesen Stand nicht und
-                    // ließe die Prüfung fälschlich scheitern); das Pack bleibt dafür ungeprüft
+                    // Prüfung eines einzelnen Stands: fremde Einträge nicht lesen (ihr Schaden beträfe ihn nicht); das Pack bleibt dafür ungeprüft
                     if (onlyNew || wholeRepo) list.Add((id, loc));
                     else partial.Add(loc.Pack);
                 }
@@ -500,8 +465,7 @@ public sealed partial class Repository
         result.ChunksChecked = doneChunks;
         result.BytesRead = doneBytes;
 
-        // Nur Packs merken, die es noch gibt und deren Einträge alle gelesen und in Ordnung waren; auch nach einer Prüfung nur des
-        // Neuen, sonst liest „neue Blöcke prüfen“ bis zur nächsten vollständigen Prüfung jedes Mal alles seitdem erneut.
+        // Nur vorhandene, vollständig fehlerfrei gelesene Packs merken, auch bei „nur Neues“, sonst läse jede solche Prüfung alles seit der letzten vollständigen erneut.
         var existing = new HashSet<string>(idx.GetPacks().Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
         var verified = new HashSet<string>(okPacks, StringComparer.OrdinalIgnoreCase);
         // nur teilweise gelesene Packs ohne Fehler zählen nicht als fehlgeschlagen: ein früheres „geprüft“ bleibt
@@ -551,8 +515,6 @@ public sealed partial class Repository
             // schreibgeschütztes Ziel (z. B. Rettungsumgebung): nur ein Merkzettel
         }
     }
-
-    // ---------------- Aufräumen ----------------
 
     /// <summary>Für Tests: die Sperre des laufenden Aufräumens bzw. Neuaufbaus (sonst null).</summary>
     internal RepoLock? MaintenanceLock { get; private set; }
@@ -620,11 +582,7 @@ public sealed partial class Repository
         }
     }
 
-    /// <summary>
-    /// Packs abgebrochener Läufe, die stehen bleiben sollen: alle aus den Merkdateien, solange die jüngste jünger ist als
-    /// <paramref name="keepFor"/> (wiederholt scheiternde Versuche halten so auch die Packs der früheren). Sonst leer; die
-    /// abgelaufenen Merkdateien werden dann gelöscht (nicht bei <paramref name="dryRun"/>).
-    /// </summary>
+    /// <summary>Packs aus allen Merkdateien, solange die jüngste jünger als <paramref name="keepFor"/> ist (so halten wiederholte Fehlversuche auch frühere); sonst leer und abgelaufene Merkdateien weg (nicht bei <paramref name="dryRun"/>).</summary>
     private HashSet<string> UnfinishedPacks(TimeSpan keepFor, bool dryRun)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -665,18 +623,7 @@ public sealed partial class Repository
         return set;
     }
 
-    /// <summary>
-    /// Gibt Platz frei: lebende Blöcke aus allen verbleibenden Ständen (inkl. Blocklisten) bestimmen; Packs ohne Lebendes
-    /// löschen; Packs mit wenig Lebendem umpacken (neue Packs + Index dauerhaft schreiben, erst dann alte löschen);
-    /// unvollständige Packs ohne Index und Temp-Dateien ab <see cref="PruneOptions.OrphanMinAge"/> löschen (als Erstes: das
-    /// braucht keinen neuen Index und hilft auch bei vollem Ziel). Packs abgebrochener Läufe bleiben für den nächsten Versuch
-    /// (<see cref="PruneOptions.KeepUnfinishedFor"/>). Bricht ohne jede Löschung ab, wenn ein Index oder Stand unlesbar ist oder
-    /// ein benötigter Block fehlt (mit <see cref="PruneOptions.RebuildDamagedIndex"/>: erst Index neu aufbauen; fehlt er auch nach
-    /// einem vollständigen Neuaufbau, wird er als verloren gemeldet und aufgeräumt). Liest gerade
-    /// ein anderer Vorgang (Lesemarke, auch kurz vor dem Löschen erneut geprüft), bleiben die Packs, wie sie sind
-    /// (<see cref="PruneResult.SkippedForReaders"/>, nachgeholt über <see cref="PrunePending"/>). Vor jedem Schritt, der Index
-    /// oder Packs verändert, wird geprüft, ob die Sperre noch gilt.
-    /// </summary>
+    /// <summary>Löscht Packs ohne lebende Blöcke, packt fast leere um und entfernt Reste ohne Index; Packs abgebrochener Läufe bleiben. Bricht ohne Löschen ab, wenn Index oder Stand unlesbar ist oder ein Block fehlt (optional erst Neuaufbau); bei Lesern bleiben die Packs (<see cref="PrunePending"/>). Vor jeder Änderung wird die Sperre geprüft.</summary>
     public async Task<PruneResult> PruneAsync(PruneOptions? options = null, IProgress<RunProgress>? progress = null, CancellationToken ct = default)
     {
         ThrowIfDisposed();
@@ -738,9 +685,7 @@ public sealed partial class Repository
                     state.LostChunks = missingIds.ToList();
                     SaveVerifyState(state);
                 }
-                // Hat der Neuaufbau eben (oder bei einem früheren Aufräumen) jedes Pack ganz gelesen, gibt es diese Blöcke nirgends
-                // mehr: melden und trotzdem aufräumen, statt jedes Mal abzubrechen und nie Platz freizugeben. Fehlt aber ein Teil einer
-                // Blockliste, ist unbekannt, welche Blöcke sie braucht: dann nie weiter, sonst fiele deren Inhalt dem Aufräumen zum Opfer.
+                // Hat ein Neuaufbau jedes Pack ganz gelesen, gibt es diese Blöcke nirgends mehr: melden und trotzdem aufräumen. Fehlt aber ein Blocklisten-Teil, ist unbekannt, was er braucht: dann nie weiter.
                 if (missing > 0 && !listMissing && (rebuilt || missingIds.IsSubsetOf(state?.LostChunks ?? [])))
                     result.Problems.Add(L.T($"{missing} benötigte Blöcke sind in keinem Pack mehr vorhanden und verloren; betroffene Stände lassen sich nicht vollständig wiederherstellen. Bitte die Sicherung prüfen.",
                         $"{missing} needed blocks no longer exist in any pack and are lost; affected backups cannot be fully restored. Please verify the backup."));
@@ -801,11 +746,7 @@ public sealed partial class Repository
         // Unvollständige Packs (ohne Index) und Temp-Dateien
         var cutoff = DateTime.UtcNow - options.OrphanMinAge;
         var orphans = new List<string>();
-        // Nach einem Neuaufbau in diesem Lauf sind Packs außerhalb des Index die, die der Scan verworfen hat (auch nach erneutem
-        // Lesen falsch, vielleicht nur ein Aussetzer des NAS). Solange Blöcke als verloren gelten, könnten genau sie darin stehen:
-        // dann bleiben die Packs außerhalb des Index, bis ein Neuaufbau sie wieder aufnimmt oder die Blöcke nicht mehr gebraucht werden.
-        // Verworfen haben kann sie nur ein Neuaufbau: jüngere sind Reste abgebrochener Sicherungen und dürfen weg, sonst
-        // sammelten sich bis dahin Gigabytes an (ohne Zeitpunkt des Neuaufbaus bleiben alle).
+        // Nach einem Neuaufbau könnten verlorene Blöcke in von ihm verworfenen Packs stehen (vielleicht nur ein NAS-Aussetzer): die bleiben, solange Blöcke als verloren gelten; jüngere sind Reste und dürfen weg.
         DateTime? keepUpTo = LoadVerifyState()?.LostChunks.Count > 0 ? LastAutoRebuild ?? DateTime.MaxValue : null;
         foreach (var f in result.IndexRebuild == null ? AllPackFiles() : [])
         {
@@ -842,8 +783,7 @@ public sealed partial class Repository
         }
         ct.ThrowIfCancellationRequested();
 
-        // Liest gerade ein anderer Vorgang? Dann keine Packs anrühren (sein Stand könnte gerade überzählig geworden sein) und
-        // das Aufräumen beim nächsten Lauf nachholen.
+        // Liest gerade ein anderer Vorgang? Dann keine Packs anrühren (sein Stand könnte gerade überzählig sein) und beim nächsten Lauf nachholen.
         bool DeferForReaders()
         {
             if (LiveReaders() == 0) return false;
@@ -857,8 +797,7 @@ public sealed partial class Repository
             return true;
         }
 
-        // 2b. Reste zuerst: braucht keinen neuen Index und schafft Platz (bei vollem Ziel scheitert sonst schon das Schreiben
-        //    der Indexdatei, und es würde nie etwas frei).
+        // 2b. Reste zuerst: braucht keinen neuen Index und schafft Platz (bei vollem Ziel scheiterte sonst schon die Indexdatei).
         Report(L.T("Reste entfernen", "Removing leftovers"));
         lk.EnsureHeld();
         // Packs außerhalb des Index nur ohne Leser: ein Leser mit älterem Index liest vielleicht gerade daraus
@@ -1007,10 +946,7 @@ public sealed partial class Repository
         return result;
     }
 
-    /// <summary>
-    /// Sammelt alle benötigten Blöcke (Blocklisten und deren Inhalt) und liefert die, die im Index fehlen, und ob dabei ein Teil
-    /// einer Blockliste fehlte (deren Inhalt ist dann unbekannt). Eine solche Blockliste wird nicht gelesen. Unlesbare Blocklisten → Abbruch.
-    /// </summary>
+    /// <summary>Sammelt alle benötigten Blöcke; liefert die im Index fehlenden und ob ein Blocklisten-Teil fehlte (Inhalt dann unbekannt). Unlesbare Blocklisten: Abbruch.</summary>
     private async Task<(HashSet<ChunkId> Missing, bool ListMissing)> CollectLiveAsync(ChunkIndex idx, List<(string Id, SnapshotManifest? Manifest, string? Error)> manifests,
         HashSet<ChunkId> live, CancellationToken ct)
     {
@@ -1038,8 +974,7 @@ public sealed partial class Repository
                     listMissing = true;
                     continue;
                 }
-                // Teile, die ein früherer Stand schon geliefert hat, haben dieselben Blöcke (gleicher Schlüssel, gleicher Inhalt):
-                // bei „für immer inkrementell“ ist das fast alles, sonst läse das Aufräumen jede Blockliste je Stand neu.
+                // Schon gelieferte Teile haben dieselben Blöcke: bei „für immer inkrementell“ fast alles, sonst läse das Aufräumen jede Blockliste je Stand neu.
                 var fresh = NotExpanded(part.BlockList, expanded);
                 if (fresh.Count == 0) continue;
                 IReadOnlyList<BlockRef> blocks;
@@ -1076,11 +1011,7 @@ public sealed partial class Repository
         return fresh;
     }
 
-    /// <summary>
-    /// Liest Teile einer Blockliste und merkt sie sich erst danach als gelesen (ein unlesbarer wird beim nächsten Stand wieder
-    /// versucht und gemeldet). Jeder Teil steht für sich (siehe <see cref="BlockListCodec"/>): die Blöcke einer Liste sind die
-    /// ihrer Teile, darum darf ein schon gelesener Teil wegfallen.
-    /// </summary>
+    /// <summary>Merkt Teile erst nach dem Lesen als gelesen (ein unlesbarer wird beim nächsten Stand erneut versucht); jeder Teil steht für sich (<see cref="BlockListCodec"/>).</summary>
     private async Task<IReadOnlyList<BlockRef>> ReadBlockListPartsAsync(ChunkReader reader, List<ChunkRef> fresh, HashSet<ChunkId> expanded,
         CancellationToken ct)
     {
@@ -1098,11 +1029,7 @@ public sealed partial class Repository
         return packs.Select((p, i) => new IndexPack(p.Name, p.Length, lists[i])).Where(p => p.Entries.Count > 0).ToList();
     }
 
-    /// <summary>
-    /// Je Pack (Nummer wie in <paramref name="packs"/>) die maßgeblichen Einträge. Fehlt die Datei des maßgeblichen Packs
-    /// (Virenscanner, gelöscht), wird ein Doppel in einem vorhandenen Pack maßgeblich: sonst fiele dessen Pack als „nur Doppel“
-    /// weg und der Block wäre ganz verloren. Rescued = so umgesetzte Blöcke.
-    /// </summary>
+    /// <summary>Maßgebliche Einträge je Pack. Fehlt das maßgebliche Pack, wird ein Doppel in einem vorhandenen maßgeblich, sonst wäre der Block verloren; Rescued = so umgesetzte.</summary>
     private (List<IndexEntry>[] Lists, int Rescued) CanonicalEntries(ChunkIndex idx, List<PackInfo> packs)
     {
         var lists = new List<IndexEntry>[packs.Count];
@@ -1137,10 +1064,7 @@ public sealed partial class Repository
         }
     }
 
-    /// <summary>
-    /// Lebende Blöcke der Packs in neue Packs kopieren (unverändert, nach Prüfung). Liefert die neuen, dauerhaft geschriebenen
-    /// Packs und die Nummern der vollständig umgepackten alten. Ein Pack mit Lesefehlern bleibt, wie es ist.
-    /// </summary>
+    /// <summary>Kopiert lebende Blöcke geprüft in neue Packs; liefert die dauerhaft geschriebenen neuen und die ganz umgepackten alten. Packs mit Lesefehlern bleiben.</summary>
     private async Task<(List<IndexPack> NewPacks, List<int> Done)> RepackAsync(ChunkIndex idx, List<PackInfo> packs, List<IndexEntry>[] perPack,
         List<int> repack, HashSet<ChunkId> live, PruneResult result, IProgress<RunProgress>? progress, CancellationToken ct)
     {
@@ -1214,17 +1138,7 @@ public sealed partial class Repository
         }
     }
 
-    // ---------------- Index neu aufbauen ----------------
-
-    /// <summary>
-    /// Baut alle Indexdateien aus den Packs neu auf (liest und prüft jeden Eintrag). Für fehlende oder beschädigte
-    /// Indexdateien. Abgerissene Enden und beschädigte Einträge werden übersprungen und gemeldet; hinter einem beschädigten
-    /// Eintragskopf wird der nächste gültige gesucht. Ließ sich ein Pack nicht vollständig lesen (Lesefehler, unlesbarer
-    /// Pack-Kopf), kommen Einträge aus lesbaren alten Indexdateien dazu – nur für Stellen, die der Scan nicht lesen konnte, und
-    /// nur, wenn der Eintrag sich jetzt prüfen lässt oder gar nicht lesbar ist (nie einer, der als beschädigt erkannt wurde).
-    /// Unlesbare alte Indexdateien bleiben dann liegen (das Aufräumen wartet, statt das Pack für unvollständig zu halten und zu
-    /// löschen). Nicht vollständig gelesene Packs gelten danach als ungeprüft (verified.json).
-    /// </summary>
+    /// <summary>Baut alle Indexdateien aus den Packs neu (jeder Eintrag geprüft, Beschädigtes übersprungen). Für nicht ganz lesbare Packs kommen ungelesene Stellen aus alten Indexdateien; unlesbare alte bleiben dann liegen, damit das Aufräumen das Pack nicht löscht.</summary>
     public async Task<RebuildIndexResult> RebuildIndexAsync(IProgress<RunProgress>? progress = null, CancellationToken ct = default,
         bool takeOverForeignLock = false)
     {
@@ -1308,8 +1222,7 @@ public sealed partial class Repository
         result.Complete = incompletePacks.Values.All(u => u == long.MaxValue) && oldUnreadable.Count == 0;
         result.ChunksIndexed = packs.Sum(p => (long)p.Entries.Count);
 
-        // Unlesbare alte Indexdateien nur löschen, wenn jedes Pack vollständig gelesen wurde: sonst stünde in ihnen vielleicht
-        // das Einzige, was über ein Pack noch bekannt ist.
+        // Unlesbare alte Indexdateien nur löschen, wenn jedes Pack ganz gelesen wurde: sonst steht darin vielleicht das Einzige über ein Pack.
         var delete = new List<string>(oldReadable);
         if (incompletePacks.Count == 0) delete.AddRange(oldUnreadable);
         else if (oldUnreadable.Count > 0)
@@ -1335,12 +1248,7 @@ public sealed partial class Repository
         return result;
     }
 
-    /// <summary>
-    /// Einträge eines alten Index zu einem gescannten Pack hinzufügen: nur unbekannte, die ins Pack passen und an einer Stelle
-    /// liegen, die der Scan nicht lesen konnte (ab <paramref name="unreadFrom"/>). Was der Scan gelesen und verworfen hat, kommt
-    /// nie zurück (spätere Sicherungen würden sonst gegen einen beschädigten Block entdoppeln). Jeder Kandidat wird gelesen und
-    /// geprüft; nur wenn er sich gar nicht lesen lässt (Lesefehler), wird er ungeprüft übernommen.
-    /// </summary>
+    /// <summary>Übernimmt aus einem alten Index nur Einträge ab <paramref name="unreadFrom"/>, wo der Scan nichts lesen konnte, geprüft; Verworfenes kommt nie zurück (sonst Entdoppelung gegen Beschädigtes), Unlesbares ungeprüft.</summary>
     private int MergeOldEntries(Dictionary<string, IndexPack> scanned, IndexPack old, string path, long fileLength, long unreadFrom,
         List<string> problems)
     {
@@ -1424,12 +1332,7 @@ public sealed partial class Repository
         }
     }
 
-    /// <summary>
-    /// Liest ein Pack von vorn nach hinten und sammelt alle gültigen Einträge. incomplete: nicht alles ließ sich lesen
-    /// (Lesefehler, beschädigter Kopf oder Eintrag); ein nur abgerissenes Ende nach einem Absturz zählt nicht dazu.
-    /// unreadFrom: ab hier konnte der Scan nichts mehr lesen (Lesefehler, unlesbarer Pack-Kopf); long.MaxValue = alles gelesen,
-    /// auch wenn dabei beschädigte Einträge verworfen wurden. Bei einem Lesefehler bleiben die bis dahin gefundenen Einträge erhalten.
-    /// </summary>
+    /// <summary>Sammelt alle gültigen Einträge eines Packs. incomplete: nicht alles lesbar (ein abgerissenes Ende zählt nicht); unreadFrom: ab hier nichts gelesen, long.MaxValue = alles.</summary>
     private IndexPack? ScanPack(string path, List<string> problems, CancellationToken ct, out bool incomplete, out long unreadFrom)
     {
         string name = Path.GetFileNameWithoutExtension(path);
@@ -1522,8 +1425,7 @@ public sealed partial class Repository
         return entries.Count > 0 ? new IndexPack(name, length, entries) : null;
     }
 
-    /// <summary>Liest den Inhalt eines beim ersten Mal falschen Eintrags erneut am Zwischenspeicher vorbei; null = wieder falsch.
-    /// Ein Lesefehler dabei geht als IOException weiter (der Scan gilt dann ab hier als ungelesen).</summary>
+    /// <summary>Liest einen beim ersten Mal falschen Eintrag erneut ungepuffert; null = wieder falsch, Lesefehler als IOException.</summary>
     private ChunkId? Reread(ChunkReader reader, string pack, long pos, EntryHeader h, byte[] buf, int len, byte[] dest)
     {
         BeforeReread?.Invoke();

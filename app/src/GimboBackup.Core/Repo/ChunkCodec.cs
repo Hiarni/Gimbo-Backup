@@ -8,9 +8,7 @@ namespace GimboBackup.Core.Repo;
 /// <summary>Daten eines Eintrags passen nicht (Prüfsumme, Länge, Entschlüsselung). Wird zu RepoCorruptException mit Ort.</summary>
 internal sealed class ChunkDataException(string message) : Exception(message);
 
-/// <summary>
-/// Inhaltsschlüssel, Kompression und Verschlüsselung eines Blocks. Thread-sicher: zstd-Kontexte und AES-GCM je Thread.
-/// </summary>
+/// <summary>Inhaltsschlüssel, Kompression und Verschlüsselung; thread-sicher (zstd und AES-GCM je Thread).</summary>
 internal sealed class ChunkCodec(RepoKeys keys)
 {
     [ThreadStatic] private static Compressor? t_comp;
@@ -35,10 +33,7 @@ internal sealed class ChunkCodec(RepoKeys keys)
         return new ChunkId((ulong)(h >> 64), (ulong)h);
     }
 
-    /// <summary>
-    /// Baut Eintragskopf + Nutzdaten in einen geliehenen Puffer (Rückgabe an ArrayPool.Shared durch den Aufrufer).
-    /// Lohnt Kompression nicht (Ersparnis unter 3 %), werden die Daten roh gespeichert.
-    /// </summary>
+    /// <summary>Kopf + Nutzdaten in einen ArrayPool.Shared-Puffer (Rückgabe durch den Aufrufer); unter 3 % Ersparnis roh.</summary>
     public byte[] Encode(ReadOnlySpan<byte> data, ChunkId id, int zstdLevel, out int length, out EntryHeader header)
     {
         int bound = Compressor.GetCompressBound(data.Length);
@@ -107,10 +102,7 @@ internal sealed class ChunkCodec(RepoKeys keys)
         }
     }
 
-    /// <summary>
-    /// Entpackt einen Eintrag (Kopf + Nutzdaten) nach <paramref name="dest"/> und prüft den Inhaltsschlüssel.
-    /// expected null (RebuildIndex): Schlüssel nur berechnen. Liefert den Schlüssel des Inhalts.
-    /// </summary>
+    /// <summary>Entpackt nach <paramref name="dest"/> und liefert den Inhaltsschlüssel; expected null (RebuildIndex): nur berechnen, sonst prüfen.</summary>
     public ChunkId DecodeVerified(ReadOnlySpan<byte> entry, in EntryHeader h, ChunkId? expected, Span<byte> dest)
     {
         if (h.Encrypted != Keys.Encrypted)

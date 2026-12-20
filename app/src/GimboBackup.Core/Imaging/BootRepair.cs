@@ -6,11 +6,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Imaging;
 
-/// <summary>
-/// Windows-Start nach einer Wiederherstellung mit neuen IDs reparieren: Der Startmanager (BCD) verweist über Datenträger- und
-/// Partitions-GUIDs auf die Windows-Partition; mit neuen IDs findet er sie nicht mehr. bcdboot legt die Starteinträge auf der
-/// EFI-Partition (GPT) bzw. der aktiven Partition (MBR) neu an. Läuft auch in der Rettungsumgebung (bcdboot ist dort enthalten).
-/// </summary>
+/// <summary>Mit neuen IDs findet der Startmanager (BCD) Windows nicht mehr: bcdboot legt die Starteinträge auf der EFI- bzw. aktiven Partition neu an (auch in der Rettungsumgebung).</summary>
 public static class BootRepair
 {
     /// <summary>Repariert, wenn die Platte ein Windows enthält. Gescheitert heißt: Windows liegt darauf, startet aber so nicht (Grund im Protokoll).</summary>
@@ -57,10 +53,7 @@ public static class BootRepair
         }
     }
 
-    /// <summary>
-    /// Ergebnis der Wiederherstellung samt Startreparatur: Ist sie gescheitert, sind die Daten zwar vollständig, die Platte bzw. VHDX
-    /// startet aber nicht (der Startmanager zeigt auf die alten IDs). Das darf nicht als „Fertig, alles gleich“ erscheinen.
-    /// </summary>
+    /// <summary>Gescheiterte Startreparatur: Daten vollständig, aber die Platte startet nicht; darf nicht als „Fertig, alles gleich“ erscheinen.</summary>
     public static RestoreResult Apply(RestoreResult result, BootRepairOutcome outcome, bool vhdx = false)
     {
         if (outcome != BootRepairOutcome.Failed || result.Outcome == RunOutcome.Failed) return result;
@@ -111,13 +104,11 @@ public static class BootRepair
     }
 }
 
-/// <summary>Ausgang der Startreparatur.</summary>
 public enum BootRepairOutcome
 {
     /// <summary>Kein Windows auf der Platte, nichts zu tun.</summary>
     NotNeeded,
 
-    /// <summary>Starteinträge neu angelegt.</summary>
     Repaired,
 
     /// <summary>Windows liegt darauf, die Starteinträge ließen sich aber nicht anlegen.</summary>

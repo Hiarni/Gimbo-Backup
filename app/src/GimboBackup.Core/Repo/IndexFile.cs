@@ -9,12 +9,7 @@ internal readonly record struct IndexEntry(ChunkId Id, uint Offset, int StoredLe
 /// <summary>Ein fertiges Pack mit seinen Einträgen (für Indexdateien).</summary>
 internal sealed record IndexPack(string Name, long Length, IReadOnlyList<IndexEntry> Entries);
 
-/// <summary>
-/// Indexdatei: „GIMBOIDX“, Version u16, Flags u16 (1 = verschlüsselt), dann der Inhalt (verschlüsselt: Nonce + Chiffrat +
-/// Tag, Kopf als AAD), am Ende XxHash64 über alles davor. Inhalt: Anzahl Packs u32, je Pack Name (16 Byte), Länge u64,
-/// Anzahl u32 und Einträge zu 28 Byte (ChunkId 16, Offset u32, gespeicherte Länge u32, Rohlänge u32).
-/// Mehrere Packs je Datei: auf langsamen Zielen (NAS) sind wenige große Dateien viel schneller als viele kleine.
-/// </summary>
+/// <summary>„GIMBOIDX“, Version u16, Flags u16 (1 = verschlüsselt: Nonce + Chiffrat + Tag, Kopf als AAD), Inhalt, XxHash64 über alles davor. Inhalt: Anzahl Packs u32, je Pack Name (16 Byte), Länge u64, Anzahl u32 und Einträge zu 28 Byte (ChunkId 16, Offset, gespeicherte Länge, Rohlänge je u32). Mehrere Packs je Datei: auf dem NAS viel schneller.</summary>
 internal static class IndexFile
 {
     private const int HeaderSize = 12;

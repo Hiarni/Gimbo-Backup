@@ -6,10 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Imaging;
 
-/// <summary>
-/// Echte Zielplatte. Öffnen prüft, dass hinter \\.\PhysicalDriveN wirklich die erwartete Platte steckt (Nummer, Größe, Modell,
-/// Seriennummer, Datenträger-ID) – Nummern ändern sich beim An- und Abstecken. Erst danach wird gesperrt und geschrieben.
-/// </summary>
+/// <summary>Öffnen prüft Nummer, Größe, Modell, Seriennummer und Datenträger-ID (Nummern ändern sich beim An- und Abstecken); erst dann wird gesperrt und geschrieben.</summary>
 public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
 {
     private readonly SafeFileHandle _handle;
@@ -121,10 +118,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
         _prepared = true;
     }
 
-    /// <summary>
-    /// Hebt die Attribute „offline“ und „schreibgeschützt“ für diese Sitzung auf (nicht dauerhaft). Rückgabe: die aufgehobenen
-    /// Attribute (0 = nichts zu tun), damit sie nach einem Fehler mit <see cref="RestoreAttributes"/> wieder gesetzt werden können.
-    /// </summary>
+    /// <summary>Hebt „offline“ und „schreibgeschützt“ nur für diese Sitzung auf; liefert die aufgehobenen Attribute für <see cref="RestoreAttributes"/> nach einem Fehler.</summary>
     internal static ulong ClearReadOnlyOffline(SafeFileHandle h, string name, IRunLog? log)
     {
         // GET_DISK_ATTRIBUTES: Version@0, Reserved@4, Attributes@8
@@ -203,9 +197,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
             throw new IOException(L.T($"{Name}: Die Partitionstabelle wurde nicht wie gewünscht übernommen ({diff}).",
                                       $"{Name}: The partition table was not applied as requested ({diff})."));
 
-        // Neue Volumes tauchen kurz nach dem Layout auf, teils mehrmals hintereinander. Hängt Windows dabei ein Dateisystem
-        // ein, schreibt es (Protokoll, Kennzeichen) mitten in die Wiederherstellung. Darum ist die Platte beim Schreiben und
-        // Prüfen offline (nur für diese Sitzung): dann gibt es keine Volumes, und Rohzugriffe auf die Platte gehen weiter.
+        // Hängt Windows neue Volumes ein, schreibt es mitten in die Wiederherstellung: darum beim Schreiben und Prüfen offline (nur diese Sitzung), Rohzugriffe gehen weiter.
         if (!TakeOffline(log))
         {
             // Offline nicht möglich: Volumes sperren, auch solche, die Windows danach noch einmal neu anlegt
@@ -215,8 +207,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
                 _locks.LockDisk(_identity.Number, true, log, beforeWrite: false);
             }
         }
-        // Alte Startsektoren in den neuen Partitionen löschen: bricht die Wiederherstellung ab, erkennt Windows dort kein
-        // halb altes, halb neues Dateisystem (der eigene Startsektor jeder Partition kommt erst ganz zum Schluss)
+        // Alte Startsektoren löschen: nach einem Abbruch hängt Windows kein halb altes, halb neues Dateisystem ein (die eigenen kommen zuletzt).
         RestoreRegions.ClearStarts(Device, layout.Partitions.Select(p => (p.Offset, p.Length)));
         return actual;
     }
@@ -381,16 +372,12 @@ public sealed class PhysicalPartitionTarget : IRestorePartitionTarget
     }
 }
 
-/// <summary>Hilfen für Zielbereiche beim Wiederherstellen.</summary>
 public static class RestoreRegions
 {
     /// <summary>So viel wird am Anfang jeder Zielpartition genullt (Startsektor und frühe Kopfdaten des Dateisystems).</summary>
     public const int ClearBytes = 64 * 1024;
 
-    /// <summary>
-    /// Nullt die ersten <see cref="ClearBytes"/> jeder Partition (höchstens ihre Länge, auf Sektoren abgerundet), bevor Daten
-    /// geschrieben werden. So bleibt nach einem Abbruch kein alter Startsektor stehen, mit dem Windows ein Gemisch einhängen würde.
-    /// </summary>
+    /// <summary>Nullt vor dem Schreiben den Anfang jeder Partition, damit nach einem Abbruch kein alter Startsektor ein Gemisch einhängen lässt.</summary>
     public static void ClearStarts(IBlockDevice device, IEnumerable<(long Offset, long Length)> partitions)
     {
         int sec = Math.Max(512, device.SectorSize);
@@ -408,10 +395,7 @@ public static class RestoreRegions
     }
 }
 
-/// <summary>
-/// Wiederherstellung im laufenden Windows bzw. in der Rettungsumgebung: frischer Katalog, Sicherheitsprüfung, Identitätsprüfung,
-/// dann Schreiben. Das ist der Weg, den die App aufruft.
-/// </summary>
+/// <summary>Weg der App: frischer Katalog, Sicherheits- und Identitätsprüfung, dann Schreiben.</summary>
 public static class WindowsRestore
 {
     /// <summary>Prüfen wie unmittelbar vor dem Schreiben (für die Anzeige in der Oberfläche).</summary>
@@ -444,10 +428,7 @@ public static class WindowsRestore
         };
     }
 
-    /// <summary>
-    /// Orte, die beim Wiederherstellen nicht überschrieben werden dürfen, weil Gimbo Backup sie gerade braucht: Programmordner,
-    /// Einstellungen samt Arbeitsordner (Schattenkopien, eingebundene Sicherungen). Zwangsweises Aushängen träfe sonst das laufende Programm.
-    /// </summary>
+    /// <summary>Orte, die Gimbo Backup gerade braucht (Programm, Einstellungen, Arbeitsordner): zwangsweises Aushängen träfe sonst das laufende Programm.</summary>
     public static IReadOnlyList<string> ProgramPaths()
     {
         var list = new List<string>();

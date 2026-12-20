@@ -49,7 +49,6 @@ public sealed class RestoreResult
     public string Summary { get; init; } = "";
 }
 
-/// <summary>Die Wiederherstellung wurde verweigert (Sicherheitsprüfung).</summary>
 public sealed class RestoreRefusedException(IReadOnlyList<SafetyIssue> issues)
     : Exception(string.Join(Environment.NewLine, issues.Where(i => i.Severity == SafetySeverity.Blocker).Select(i => i.Text)))
 {
@@ -87,12 +86,7 @@ public interface IRestorePartitionTarget : IRestoreTarget
     long Length { get; }
 }
 
-/// <summary>
-/// Schreibt gesicherte Blöcke zurück: Blocklisten werden vor dem ersten Schreibzugriff vollständig geladen (beschädigtes
-/// Repository fällt auf, bevor das Ziel verändert ist), N Arbeiter laden Blöcke parallel, ein Schreiber schreibt in
-/// aufsteigender Reihenfolge (gut für Festplatten). Der erste Block jeder Partition (Bootsektor) kommt zuletzt, damit Windows
-/// kein halb geschriebenes Dateisystem einhängt. Freie Blöcke werden nicht geschrieben (außer mit <see cref="RestoreOptions.ZeroFree"/>).
-/// </summary>
+/// <summary>Lädt erst alle Blocklisten (Schaden fällt auf, bevor das Ziel verändert ist), N Arbeiter lesen parallel, ein Schreiber schreibt aufsteigend; der Bootsektor jeder Partition kommt zuletzt, damit Windows kein halbes Dateisystem einhängt.</summary>
 public sealed class ImageRestoreEngine
 {
     private readonly IChunkSource _source;
@@ -351,7 +345,6 @@ public sealed class ImageRestoreEngine
 
         if (hashes == null) return (written, 0, 0);
 
-        // ---- Zurücklesen und vergleichen ----
         long verified = 0;
         int errors = 0;
         var vsw = Stopwatch.StartNew();

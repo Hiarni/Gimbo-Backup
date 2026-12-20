@@ -2,10 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// JSON aller Formate des Sicherungsspeichers über den Source Generator: läuft ohne Reflection, auch in der
-/// Rettungsumgebung (NativeAOT). Benutzung: <c>JsonSerializer.Serialize(m, GimboJson.Default.SnapshotManifest)</c>.
-/// </summary>
+/// <summary>JSON über den Source Generator: ohne Reflection, auch in der Rettungsumgebung (NativeAOT).</summary>
 [JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(SnapshotManifest))]
 [JsonSerializable(typeof(RepoConfig))]
@@ -78,7 +75,6 @@ public sealed class VerifyState
     /// <summary>Packs, deren benötigte Blöcke vollständig gelesen und fehlerfrei waren.</summary>
     public List<string> VerifiedPacks { get; set; } = new();
 
-    /// <summary>Als beschädigt aus dem Index genommene Blöcke, die ein Stand noch braucht: Aufräumen meldet sie als verloren
-    /// statt als Indexschaden (sonst bräche jedes Aufräumen ab, solange der alte Stand bleibt).</summary>
+    /// <summary>Als beschädigt aus dem Index genommene, noch gebrauchte Blöcke: Aufräumen meldet sie als verloren statt als Indexschaden (sonst bräche es jedes Mal ab).</summary>
     public List<ChunkId> LostChunks { get; set; } = new();
 }

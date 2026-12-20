@@ -1,6 +1,5 @@
 namespace GimboBackup.Core.Repo;
 
-/// <summary>Einstellungen beim Anlegen einer Sicherung.</summary>
 public sealed class RepoCreateOptions
 {
     /// <summary>0 schnell (zstd 1), 1 normal (zstd 3), 2 stark (zstd 9).</summary>
@@ -97,14 +96,10 @@ public sealed class PruneOptions
     /// <summary>Unvollständige Packs (ohne Index) und Temp-Dateien erst ab diesem Alter löschen.</summary>
     public TimeSpan OrphanMinAge { get; init; } = TimeSpan.FromHours(1);
 
-    /// <summary>
-    /// Packs abgebrochener Sicherungen (mit Index, aber ohne Stand) bleiben für den nächsten Versuch stehen, solange der letzte
-    /// abgebrochene Versuch jünger ist als das und seither kein Stand erfolgreich gespeichert wurde.
-    /// </summary>
+    /// <summary>So lange bleiben Packs abgebrochener Sicherungen (mit Index, ohne Stand) für den nächsten Versuch, sofern seither kein Stand gelang.</summary>
     public TimeSpan KeepUnfinishedFor { get; init; } = TimeSpan.FromDays(7);
 
-    /// <summary>Ist der Index unlesbar oder fehlen ihm benötigte Blöcke: unter derselben Sperre neu aufbauen und dann aufräumen
-    /// (höchstens einmal je <see cref="AutoRebuildEvery"/>, denn der Neuaufbau liest die ganze Sicherung).</summary>
+    /// <summary>Index unlesbar oder unvollständig: unter derselben Sperre neu aufbauen und aufräumen (höchstens einmal je <see cref="AutoRebuildEvery"/>, liest die ganze Sicherung).</summary>
     public bool RebuildDamagedIndex { get; init; }
 
     public TimeSpan AutoRebuildEvery { get; init; } = TimeSpan.FromDays(7);
@@ -162,7 +157,6 @@ public sealed class RebuildIndexResult
     public bool Complete { get; set; }
 }
 
-/// <summary>Kennzahlen einer Sicherung.</summary>
 /// <param name="StoredBytes">Belegter Platz der Packs auf dem Ziel.</param>
 /// <param name="TotalOriginalBytes">Summe der gesicherten Bytes aller Stände.</param>
 public sealed record RepoStats(int SnapshotCount, int PackCount, long ChunkCount, long StoredBytes, long TotalOriginalBytes)

@@ -17,10 +17,8 @@ public enum SafetySeverity
 /// <summary>Ergebnis einer Prüfung: stabiler Code (Tests, Oberfläche) und verständlicher Text.</summary>
 public sealed record SafetyIssue(string Code, SafetySeverity Severity, string Text);
 
-/// <summary>Was wiederhergestellt werden soll und wohin.</summary>
 public sealed class RestoreSafetyRequest
 {
-    /// <summary>Gesicherte Platte.</summary>
     public required DiskImage Image { get; init; }
 
     /// <summary>Nur diese Partition (null = ganze Platte).</summary>
@@ -35,7 +33,6 @@ public sealed class RestoreSafetyRequest
     /// <summary>Ziel ist eine eben angelegte, eigene VHDX (dann sind Teil-Abbilder erlaubt).</summary>
     public bool TargetIsNewVhdx { get; init; }
 
-    /// <summary>Alte Datenträger-/Partitions-IDs behalten.</summary>
     public bool KeepIds { get; init; }
 
     /// <summary>MBR-Platte mit erweiterten Partitionen (aus dem Sicherungsstand).</summary>
@@ -51,10 +48,7 @@ public sealed class RestoreSafetyRequest
     public IReadOnlyCollection<VolumeExtent> ProgramExtents { get; init; } = Array.Empty<VolumeExtent>();
 }
 
-/// <summary>
-/// Sicherheitsprüfungen vor jedem Schreiben auf eine Platte (rein, ohne Zugriff auf Geräte: in Tabellen-Tests geprüft).
-/// Wird von der Oberfläche zur Anzeige und unmittelbar vor dem Schreiben mit frischem Katalog noch einmal aufgerufen.
-/// </summary>
+/// <summary>Reine Prüfungen vor jedem Schreiben auf eine Platte; die Oberfläche ruft sie zur Anzeige und unmittelbar vor dem Schreiben mit frischem Katalog erneut auf.</summary>
 public static class RestoreSafety
 {
     public static bool IsAllowed(IEnumerable<SafetyIssue> issues) => !issues.Any(i => i.Severity == SafetySeverity.Blocker);
@@ -75,8 +69,7 @@ public static class RestoreSafety
         string name = $"{t.Display} (Nr. {t.Number})";
         string nameEn = $"{t.Display} (no. {t.Number})";
 
-        // Ganze Platte: alles darauf wird ersetzt, also darf nichts darauf liegen, was gerade gebraucht wird.
-        // Einzelne Partition: dasselbe nur für die Zielpartition selbst (Prüfungen in CheckPartition).
+        // Ganze Platte: nichts darauf darf gerade gebraucht werden; einzelne Partition: nur die Zielpartition (CheckPartition).
         if (r.Partition == null)
         {
             if (t.IsSystem)
@@ -123,7 +116,6 @@ public static class RestoreSafety
         if (r.Image.Partial && !r.TargetIsNewVhdx)
             Block("partial", "Diese Sicherung enthält nur einzelne Partitionen der Platte; eine ganze Platte lässt sich daraus nicht wiederherstellen.",
                   "This backup only contains some partitions of the disk; a whole disk cannot be restored from it.");
-        // Layout (Größe, MBR-Grenzen, Sektorgröße schon oben)
         if (t.SectorSize == r.Image.SectorSize && list.All(i => i.Code != "partial"))
         {
             try { RestoreLayout.Plan(r.Image, t.Size, t.SectorSize, newIds: !r.KeepIds, r.MbrExtended); }
@@ -145,7 +137,6 @@ public static class RestoreSafety
                 Block("id-collision", $"Die Originalplatte ({others[0].Display}) ist noch angeschlossen. Mit den alten IDs gäbe es zwei gleiche Platten; bitte „neue IDs“ wählen.",
                       $"The original disk ({others[0].Display}) is still connected. Keeping the old IDs would create two identical disks; please choose “new IDs”.");
         }
-        // Was verloren geht
         var withData = t.Partitions.Where(p => p.Volume != null).Select(p => p.Volume!).ToList();
         if (withData.Count > 0 || t.Partitions.Count > 0)
         {
@@ -186,16 +177,12 @@ public static class RestoreSafety
         if (tp.Length < src.Length)
             Block("partition-too-small", $"Die Zielpartition ist zu klein: gebraucht {Fmt.Bytes(src.Length)} ({src.Length:N0} Bytes), vorhanden {Fmt.Bytes(tp.Length)} ({tp.Length:N0} Bytes).",
                   $"The target partition is too small: {Fmt.Bytes(src.Length)} ({src.Length:N0} bytes) needed, it has {Fmt.Bytes(tp.Length)} ({tp.Length:N0} bytes).");
-        // Keine Prüfung auf doppelte IDs: Beim Zurückschreiben einer Partition bleibt die Partitionstabelle des Ziels unberührt,
-        // die Zielpartition behält ihre eigene GUID (auch mit „alte IDs behalten“). Es kann also nichts doppelt werden.
+        // Keine Prüfung auf doppelte IDs: die Partitionstabelle des Ziels bleibt unberührt, die Zielpartition behält ihre GUID.
         string what = tp.Volume != null ? (tp.Volume.Used > 0 ? $"{tp.Volume.Display} · {Fmt.Bytes(tp.Volume.Used)}" : tp.Volume.Display) : PartitionTypes.RoleText(tp.Role);
         Warn("data-loss", $"Die Partition {what} auf {name} wird überschrieben.", $"Partition {what} on {nameEn} will be overwritten.");
     }
 
-    /// <summary>
-    /// Vorschlag für „alte IDs behalten“: ja, wenn die Originalplatte nicht (mehr) angeschlossen ist oder das Ziel selbst ist
-    /// (Rettungsumgebung, Platte getauscht) – dann startet Windows ohne Reparatur. Sonst neue IDs (Kollision vermeiden).
-    /// </summary>
+    /// <summary>„Alte IDs behalten“ vorschlagen, wenn die Originalplatte fehlt oder selbst das Ziel ist (dann startet Windows ohne Reparatur); sonst neue IDs.</summary>
     public static bool SuggestKeepIds(DiskImage image, DiskCatalogSnapshot catalog, int targetDisk)
     {
         var style = RestoreLayout.ParseStyle(image.Style);

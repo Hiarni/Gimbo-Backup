@@ -4,8 +4,7 @@ using System.Security.Cryptography;
 
 namespace GimboBackup.Core.Repo;
 
-// Dateiformat des Sicherungsspeichers (Format 1). Kurzbeschreibung:
-//
+// Dateiformat des Sicherungsspeichers (Format 1):
 //   gimbo-repo.json (+ .bak)   Konfiguration: Format, Repo-Id, Kompression, Pack-Größe, Hash-Seed (ohne Verschlüsselung) oder
 //                              verpackter Hauptschlüssel (AES-256-GCM, Schlüssel aus PBKDF2-SHA256 des Kennworts).
 //   lock                       Schreibsperre (JSON, offen gehalten mit DeleteOnClose).
@@ -23,7 +22,6 @@ namespace GimboBackup.Core.Repo;
 //   prune.pending              Ein Aufräumen wurde wegen Lesern verschoben: beim nächsten Lauf nachholen.
 //   index-rebuilt              Zeitpunkt des letzten automatischen Index-Neuaufbaus (nicht ständig wiederholen).
 //   Ältere Versionen kennen die letzten drei nicht und lassen sie in Ruhe.
-//
 // Alle Zahlen little-endian, ChunkIds big-endian (wie ChunkId.Write).
 internal static class RepoFormat
 {
@@ -58,7 +56,6 @@ internal static class RepoFormat
     public const long DefaultPackSize = 128L << 20;
     public const int MaxChunkSize = 64 << 20;
 
-    /// <summary>Höchstgröße eines Blocklisten-Teils.</summary>
     public const int BlockListPartSize = 1 << 20;
 
     public static ReadOnlySpan<byte> PackMagic => "GIMBOPAK"u8;
@@ -125,11 +122,7 @@ internal enum EntryFlags : byte
     Encrypted = 2,
 }
 
-/// <summary>
-/// Kopf eines Eintrags im Pack (32 Byte): Magic u16, Flags u8, Version u8, ChunkId 16 (bei Verschlüsselung Nullen, damit
-/// Inhaltsschlüssel nicht offen liegen), Rohlänge u32, gespeicherte Länge u32, XxHash32 der ersten 28 Byte.
-/// Die Prüfsumme lässt RebuildIndex abgerissene Enden und Müll sicher erkennen.
-/// </summary>
+/// <summary>Eintragskopf (32 Byte): Magic u16, Flags u8, Version u8, ChunkId 16 (verschlüsselt: Nullen, damit Inhaltsschlüssel nicht offen liegen), Rohlänge u32, gespeicherte Länge u32, XxHash32 der ersten 28 Byte (lässt RebuildIndex abgerissene Enden und Müll erkennen).</summary>
 internal readonly record struct EntryHeader(ChunkId Id, int RawLength, int StoredLength, EntryFlags Flags)
 {
     public bool Encrypted => (Flags & EntryFlags.Encrypted) != 0;

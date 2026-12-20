@@ -3,11 +3,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Dauerhaftes Schreiben: erst vollständig in eine temporäre Datei, auf die Platte zwingen (FlushFileBuffers), dann mit
-/// MOVEFILE_WRITE_THROUGH umbenennen. Nach einem Stromausfall gibt es die Zieldatei also ganz oder gar nicht, und wenn die
-/// Methode zurückkehrt, ist auch das Umbenennen auf der Platte.
-/// </summary>
+/// <summary>Erst ganz in eine Temp-Datei, FlushFileBuffers, dann mit MOVEFILE_WRITE_THROUGH umbenennen: nach Stromausfall ganz oder gar nicht, und bei Rückkehr ist auch das Umbenennen auf der Platte.</summary>
 internal static partial class Durable
 {
     private const uint MOVEFILE_REPLACE_EXISTING = 0x1;
