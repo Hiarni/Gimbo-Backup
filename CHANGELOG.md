@@ -14,10 +14,10 @@
 
 ## 2.8.0
 
-- Ordner-Abgleich schneller: Viele kleine Dateien werden etwa doppelt so schnell kopiert. Gimbo schreibt fertige Kopien gebündelt auf die Platte statt einzeln und setzt jede Kopie über ihren offenen Griff an ihren Platz, das ist auch sicherer
-- Mehr Schutz vor Programmen ohne Adminrechte: Sie können Gimbo nicht mehr über eine untergeschobene Sperre still abschalten. Befehle davor und danach, deren Programm oder Skript in einem Ordner liegt, den jedes Konto ändern darf, laufen bei automatischen Läufen nicht mehr mit vollen Rechten, der Aufgaben-Editor warnt vorher
-- Geändertes Verhalten: Liegt ein Skript für die Befehle zum Beispiel unter `C:\Scripts` oder im Benutzerordner, führen automatische Läufe diesen Befehl nicht mehr aus, bis das Skript in einen geschützten Ordner (etwa unter „Programme“) zieht. Betrifft es den Befehl davor oder gibt es einen davor, startet der Lauf gar nicht, damit z. B. ein angehaltener Dienst nie aus bleibt. Befehle mit `cd`, `if`, `for` oder einer Änderung von `PATH` lassen sich nicht prüfen und gelten ebenso, ebenso `powershell` ohne `-NoProfile`, wenn es ein PowerShell-Profil in „Dokumente“ gibt, und ein inneres `cmd` ohne `/d`, wenn für das Konto ein AutoRun-Befehl eingetragen ist. Von Hand gestartete Läufe warnen nur
-- Sicherungsspeicher: Aufräumen und Prüfen lesen gleiche Teile der Blocklisten nur noch einmal und sind bei vielen Ständen deutlich schneller; „nur Neues prüfen“ lässt keine Lücken mehr
+- Ordner-Abgleich: Viele kleine Dateien werden etwa doppelt so schnell kopiert
+- Mehr Schutz vor Programmen ohne Adminrechte: keine untergeschobene Sperre mehr, Warnung vor ungeschützten Befehlen davor und danach
+- Geändertes Verhalten: Befehle mit Skripten in Ordnern, die jedes Konto ändern darf (z. B. `C:\Scripts`, Benutzerordner), `powershell` ohne `-NoProfile` bei vorhandenem Profil und `cmd` mit AutoRun laufen nicht mehr automatisch mit vollen Rechten; betrifft es den Befehl davor, startet der Lauf nicht. Von Hand gestartete Läufe warnen nur
+- Sicherungsspeicher: Aufräumen und Prüfen sind bei vielen Ständen deutlich schneller, „nur Neues prüfen“ lässt keine Lücken mehr
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-16.svg" alt="16 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -47,33 +47,33 @@
 
 ## 2.7.3
 
-- Die Neuerungen eines gefundenen Updates stehen jetzt in derselben Schriftfarbe wie der Changelog, im hellen und dunklen Design
+- Die Neuerungen eines gefundenen Updates stehen in derselben Schriftfarbe wie der Changelog
 
 ## 2.7.2
 
-- Berichte öffnen sich wieder: Das Berichtsfenster blieb seit 1.1.17 leer und meldete „Das Datenverzeichnis konnte nicht erstellt werden“. Seine Browser-Daten liegen jetzt wieder unter `%LOCALAPPDATA%\GimboBackup\WebView2`
+- Berichte öffnen sich wieder (das Berichtsfenster blieb seit 1.1.17 leer)
 
 ## 2.7.1
 
-- Neues App-Icon ohne das kleine G, passend zur ganzen Gimbo-Familie. Nach dem Update lädt Windows die Symbole einmal neu, damit Startmenü und Taskleiste gleich das neue zeigen
-- Die Neuerungen eines gefundenen Updates erscheinen jetzt wirklich unter der Versionszeile (2.7.0 las sie aus den Release-Notizen nicht)
+- Neues App-Icon ohne das kleine G, passend zur Gimbo-Familie
+- Die Neuerungen eines gefundenen Updates erscheinen jetzt wirklich unter der Versionszeile
 
 ## 2.7.0
 
-- Changelog in der App: Unter *Einstellungen › Updates und Info* stehen alle Versionen mit ihren Neuerungen und Fehlerbehebungen, zum Aufklappen und auch ohne Internet lesbar
-- Findet Gimbo ein Update, zeigt es dessen Neuerungen gleich unter der Versionszeile, bevor du es installierst
+- Changelog in der App unter *Einstellungen › Updates und Info*, auch ohne Internet lesbar
+- Ein gefundenes Update zeigt seine Neuerungen vor der Installation unter der Versionszeile
 
 ## 2.6.0
 
-- Updates sind jetzt signiert: Die App installiert ein Update nur, wenn seine Prüfsumme die Signatur mit dem Gimbo-Schlüssel trägt. Der Schlüssel liegt nur beim Entwickler, ein übernommenes GitHub-Konto allein kann darum kein falsches Update mehr verteilen. Ein Update ohne gültige Signatur wird weder angeboten noch geladen
-- Das Update auf diese Version läuft noch ohne Signaturprüfung, weil die bisherige Version sie nicht kennt. Ab hier ist jedes Update geprüft
+- Updates sind signiert: Die App installiert nur Updates mit gültiger Signatur des Gimbo-Schlüssels
+- Das Update auf diese Version selbst läuft noch ohne Signaturprüfung
 
 ## 2.5.0
 
-- Großes Sicherheits-Update: Gimbo schreibt, liest und löscht nur noch genau dort, wo der Abgleich es geplant hat. Ein Programm ohne Adminrechte kann Gimbo über untergeschobene Ordner-Verknüpfungen weder fremde Dateien lesen noch an geschützte Orte schreiben oder löschen lassen. Geöffnete Dateien liest Gimbo aus einer Schattenkopie des Laufwerks, auf dem die Quelle wirklich liegt
-- Geändertes Verhalten: Eine Verknüpfung (Junction, symbolischer Link) auf dem Weg zu Quelle oder Ziel gilt nur, wenn ein Administrator oder Windows sie angelegt hat, sonst meldet Gimbo die Seite als nicht lesbar. Ist der Versionsordner selbst eine Verknüpfung, endet der Lauf mit einer Warnung und räumt dort nichts auf
-- Automatik: Ein NAS oder Netzlaufwerk darf kurz hängen, ohne dass Aufgaben ausfallen; ein BitLocker-Stick startet seine Aufgabe, sobald er entsperrt ist; wechselt eine Aufgabe auf einen anderen, schon steckenden Stick, läuft sie gleich los
-- Getestet auf echten FAT32- und exFAT-Laufwerken, mit echter Schattenkopie und mit einem Laufwerksstamm (`E:\`) als Ziel. Die Installation über winget gibt es nicht mehr, Updates kommen wie bisher direkt aus der App. Dazu weitere Fehler behoben (Liste unten)
+- Großes Sicherheits-Update: Untergeschobene Ordner-Verknüpfungen lassen Gimbo keine fremden Dateien mehr lesen, schreiben oder löschen
+- Geändertes Verhalten: Verknüpfungen auf dem Weg zu Quelle oder Ziel gelten nur, wenn ein Administrator oder Windows sie angelegt hat
+- Automatik: NAS und Netzlaufwerke dürfen kurz hängen, BitLocker-Sticks starten ihre Aufgabe nach dem Entsperren
+- Die Installation über winget entfällt, Updates kommen weiter direkt aus der App
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-17.svg" alt="17 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -104,8 +104,8 @@
 
 ## 1.1.17
 
-- Sicherheit: Die DLLs von WPF und WebView2 liegen jetzt neben der EXE im Programmordner statt im Temp-Ordner des Kontos, Gimbo folgt keinen Ordner-Verknüpfungen mehr, die ein Programm ohne Adminrechte untergeschoben hat, und Einstellungen, Verlauf und Protokolle liegen jetzt im geschützten Ordner `C:\ProgramData\GimboBackup` (beim ersten Start übernommen). Eine ungeschützte alte Aufgabenliste wird nicht übernommen, sondern beiseitegelegt und gemeldet. Der Installer installiert immer unter „Programme“
-- Termine mit „Nicht im Akkubetrieb“ werden nachgeholt, sobald der Laptop wieder am Netz hängt, statt bis zum nächsten Termin auszufallen. Dazu weitere Fehler aus 1.1.16 behoben (Liste unten)
+- Sicherheit: DLLs liegen im Programmordner, Einstellungen und Protokolle im geschützten Ordner `C:\ProgramData\GimboBackup`
+- Termine mit „Nicht im Akkubetrieb“ werden nachgeholt, sobald der Laptop wieder am Netz hängt
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-45.svg" alt="45 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -164,8 +164,8 @@
 
 ## 1.1.16
 
-- Jedes Windows-Konto hat wieder seine eigene Aufgabenliste (unter `C:\ProgramData\GimboBackup\<Konto>`). Auf PCs mit mehreren Admin-Konten blieben in 1.1.14 die Aufgaben des zweiten Kontos unsichtbar, und seine Zeitpläne wurden entfernt. Ein misslungener Umzug leert die Zeitpläne nicht mehr, die alte Liste bleibt als `jobs.json.migriert` erhalten
-- Der Rettungsstick nimmt nie die Platte mit der Startpartition von Windows und leert den Stick selbst, nachdem er ihn erkannt hat. Dazu weitere Fehler in Rettung, Abgleich und App behoben (Liste unten). Tragbare Kopien in Benutzerordnern bekommen keine Zeitpläne und keinen Autostart, Gimbo sagt dann, wie es geht
+- Jedes Windows-Konto hat wieder seine eigene Aufgabenliste
+- Der Rettungsstick nimmt nie die Platte mit der Startpartition von Windows
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-18.svg" alt="18 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -197,8 +197,8 @@
 
 ## 1.1.14
 
-- Mehr Sicherheit: Die Aufgabenliste liegt jetzt in einem Ordner, den nur Administratoren ändern können (`C:\ProgramData\GimboBackup`), und wird beim ersten Start übernommen. Befehle vor und nach Aufgaben aus einer nicht sicheren alten Liste werden dabei entfernt, Gimbo sagt dann Bescheid. Ein Abgleich lässt Gimbo-Speicher im Ziel in Ruhe, Systemordner sind als Spiegel-Ziel gesperrt, und der PC fährt nicht mehr herunter, solange zurückgeschrieben wird. Dazu weitere Fehler im Speicher, beim Abgleich und in der App behoben (Liste unten)
-- Exportierte Einstellungen enthalten keine gespeicherten Kennwörter mehr, beim ersten Lauf fragt Gimbo danach. Der Import zeigt vorher die enthaltenen Befehle
+- Mehr Sicherheit: Die Aufgabenliste liegt in einem Ordner, den nur Administratoren ändern können
+- Exportierte Einstellungen enthalten keine gespeicherten Kennwörter mehr
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-20.svg" alt="20 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -232,7 +232,7 @@
 
 ## 1.1.13
 
-- Mehr Sicherheit: Stände anderer PCs werden nie mehr automatisch ausgedünnt, die Rückfrage vor großen Löschungen nennt alle Gründe, Befehle vor und nach einer Aufgabe hängen nicht mehr und laufen nur aus dem geschützten Datenordner, und im Rettungsstick wählt keine Zifferntaste mehr versehentlich eine Platte. Dazu weitere Fehler beim Abgleich, im Speicher und in der Rettung behoben (Liste unten)
+- Mehr Sicherheit: Stände anderer PCs werden nie automatisch ausgedünnt, Befehle vor und nach einer Aufgabe hängen nicht mehr
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-18.svg" alt="18 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -264,7 +264,8 @@
 
 ## 1.1.12
 
-- Mehr Schutz vor Datenverlust: Ganze Laufwerke als Ordner werden richtig gespeichert, „Alle Stände behalten“ bleibt erhalten, zwei Aufgaben dürfen nicht mehr in dieselben Ordner schreiben, und die Aufbewahrung gilt je PC. Dazu weitere Fehler beim Zurückschreiben, im Speicher und beim Abgleich behoben (Liste unten). Einstellungsdateien lassen sich ab jetzt nur noch mit Administratorrechten von Hand bearbeiten
+- Mehr Schutz vor Datenverlust: Ganze Laufwerke als Ordner werden richtig gespeichert, zwei Aufgaben schreiben nie in dieselben Ordner
+- Einstellungsdateien lassen sich nur noch mit Administratorrechten von Hand bearbeiten
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-16.svg" alt="16 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -294,7 +295,7 @@
 
 ## 1.1.11
 
-- Ketten-Sicherungen laufen wieder: Ein Spiegel lässt sich wieder weiter sichern, auch mit Versionsordner oder als Unterordner einer anderen Aufgabe. Dazu 14 Fehler in Abgleich, Speicher und Automatik behoben (Liste unten) und rund 950 Zeilen ungenutzter Code entfernt
+- Ketten-Sicherungen laufen wieder: Ein Spiegel lässt sich wieder weiter sichern
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-14.svg" alt="14 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -322,7 +323,7 @@
 
 ## 1.1.10
 
-- Mehr Schutz vor Datenverlust: Gimbo Backup wurde gründlich durchgeprüft, 20 Stellen sind behoben (Liste unten). Aufgaben, deren Ordnerpaare ineinander liegen oder deren Versionsordner so heißt wie ein Ordner der Quelle, werden jetzt mit einer Meldung abgelehnt und müssen angepasst werden. Viele kleine Dateien zu kopieren dauert etwas länger, weil jede Kopie sicher auf der Platte landet, bevor sie die alte Fassung ersetzt
+- Mehr Schutz vor Datenverlust: Ineinanderliegende Ordnerpaare werden abgelehnt, jede Kopie ist sicher geschrieben, bevor sie die alte ersetzt
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-20.svg" alt="20 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -356,55 +357,54 @@
 
 ## 1.1.8
 
-- Einstellungen sichern: Unter *Einstellungen › Updates und Info* lassen sich alle Einstellungen und Aufgaben in einer ZIP-Datei sichern und wiederherstellen, etwa für einen neuen PC oder nach einer Neuinstallation. Die Datei wird vor dem Einspielen geprüft, die bisherigen Einstellungen bleiben als `.bak` im Datenordner. Gespeicherte Kennwörter verschlüsselter Aufgaben gelten nur am selben PC mit demselben Benutzer, sonst fragt Gimbo beim nächsten Lauf danach
+- Einstellungen sichern: Alle Einstellungen und Aufgaben lassen sich als ZIP sichern und wiederherstellen
 
 ## 1.1.7
 
-- Berichte liegen jetzt neben Einstellungen, Verlauf und Protokollen unter `%APPDATA%\GimboBackup\reports` statt in *Dokumente*. Vorhandene Berichte ziehen beim ersten Öffnen der Seite *Berichte* von selbst um, die Links im Verlauf funktionieren weiter. Ein selbst gewählter Ordner bleibt, wie er ist
+- Berichte liegen jetzt unter `%APPDATA%\GimboBackup\reports` statt in *Dokumente* und ziehen von selbst um
 
 ## 1.1.6
 
-- Berichte im eigenen Fenster: Berichte öffnen sich jetzt in Gimbo Backup statt im Browser, im Design der App. Mit Suche samt Trefferzähler, Zoom, Drucken mit Vorschau, Speichern als PDF, „Im Browser öffnen“ und „Im Ordner zeigen“. Abschaltbar unter *Berichte* und *Einstellungen › Arbeitsweise* (dann wie bisher im Browser)
+- Berichte öffnen sich im eigenen Fenster mit Suche, Zoom, Drucken und PDF, abschaltbar
 
 ## 1.1.5
 
-- Pausieren und Fortsetzen: Ein automatischer Lauf, den die automatische Pause angehalten hat (PC in Benutzung, Vollbild, Akku), lässt sich jetzt von Hand fortsetzen und läuft dann bis zum Ende weiter. Bisher pausierte ihn die Automatik zwei Sekunden später wieder, etwa nachdem ein anderer Lauf seinen Bericht geöffnet hatte, und half nur Stoppen und neu Starten. Die Aufgabe zeigt jetzt „Pausiert (automatisch)“
-- Rettungsstick: Die Prüfung vergleicht jetzt Block für Block und sagt, wie viel der Stick nicht richtig gespeichert hat und ab wo. Der Hinweis erscheint rot statt blau
+- Ein automatisch pausierter Lauf lässt sich von Hand fortsetzen und läuft dann bis zum Ende
+- Rettungsstick: Die Prüfung vergleicht Block für Block und zeigt, ab wo der Stick falsch speichert
 
 ## 1.1.4
 
-- Aufgeräumt auf großen Bildschirmen: Im maximierten Fenster ziehen sich Aufgaben, Berichte, Verlauf, Zurückholen und Rettung nicht mehr über die ganze Breite, sondern stehen wie Übersicht und Einstellungen in einer mittigen Spalte (wie in den anderen Gimbo-Programmen)
+- Im maximierten Fenster stehen alle Seiten in einer mittigen Spalte
 
 ## 1.1.3
 
-- Rettung für mehrere PCs: Liegen Sicherungen mehrerer PCs auf einer Platte, zeigt die Rettung bei jeder den Namen des PCs und das Datum des neuesten Stands, auch in der Standliste und der Zusammenfassung vor dem Zurückschreiben. Bei verschlüsselten Sicherungen erscheint der PC erst nach dem Kennwort
+- Rettung für mehrere PCs: Jede Sicherung zeigt den Namen des PCs und das Datum des neuesten Stands
 
 ## 1.1.2
 
-- Ordner-Abgleich: App-Verknüpfungen von Windows (etwa `python.exe` oder `winget.exe` unter *AppData\Local\Microsoft\WindowsApps*) werden übersprungen statt als Fehler gemeldet, und „Das System kann auf die Datei nicht zugreifen“ (1920) zählt jetzt zur Ausnahme „Zugriff verweigert“
+- Ordner-Abgleich: App-Verknüpfungen von Windows werden übersprungen statt als Fehler gemeldet
 
 ## 1.1.1
 
-- Ruhigere, einheitliche Optik: Symbole durchgehend in der Akzentfarbe, große Zahlen in Schriftfarbe, Optionen mit grauen Symbolen. Farbe steht nur noch, wo sie etwas bedeutet: Status, Warnungen und das Lauf-Feld
+- Ruhigere, einheitliche Optik: Farbe nur noch, wo sie etwas bedeutet
 
 ## 1.1.0
 
-- Lauf-Feld zeigt, was gerade geschieht: welche Datei kopiert, ersetzt, verschoben oder gelöscht wird und wohin, farbig je Art, mit den Schritten des Laufs und dem, was noch übrig ist (Änderungen je Art, Datenmenge, Zeit). In Übersicht, Aufgaben und Infobereich, abschaltbar
-- Bericht nach jedem Lauf: was neu, ersetzt, verschoben oder umbenannt (von → nach) und gelöscht wurde und wohin die alte Fassung ging (Papierkorb, Versionsordner oder endgültig); bei Abbildern Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Stand. Ein- und abschaltbar, auf Wunsch nur bei Änderungen, im Bericht Hell/Dunkel umschaltbar
-- Neue Seite *Berichte* in der Seitenleiste: alle Berichte jederzeit abrufbar und filterbar, mit Speicherort und Aufbewahrung. Im Verlauf und im Hinweis nach dem Lauf öffnet ein Knopf den Bericht
-- Ausnahmen: Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie lassen sich einzeln so einstellen, dass sie nicht als Fehler zählen und „in Ordnung“ nicht senken
-- Helles Design besser lesbar: kräftigere Schrift, sichtbare Kartenränder und schärfere Darstellung
+- Lauf-Feld zeigt, welche Datei gerade kopiert, ersetzt oder gelöscht wird und was noch übrig ist
+- Bericht nach jedem Lauf mit allen Änderungen, dazu die neue Seite *Berichte*
+- Ausnahmen: Dateien in Benutzung, verweigerter Zugriff und Ähnliches müssen nicht als Fehler zählen
+- Helles Design besser lesbar
 
 ## 1.0.5
 
-- Neues App-Icon: eigene Farbe und großes Motiv, in Taskleiste und Infobereich klar zu unterscheiden
+- Neues App-Icon, in Taskleiste und Infobereich klar zu unterscheiden
 
 ## 1.0.4
 
-- Installer als Hauptdownload: richtet Gimbo Backup unter *Programme* ein, mit Startmenü-Eintrag, Eintrag unter *Apps* und sauberer Deinstallation (beendet Gimbo und entfernt Zeitpläne und Autostart). Künftig auch über winget: `winget install Hiarni.GimboBackup`. Die ZIP ohne Installation gibt es weiter
-- Sicherungsspeicher robuster: Ein beschädigter Stand macht die anderen nicht mehr unbrauchbar, eine gescheiterte lange Sicherung macht beim nächsten Versuch dort weiter, und ein beschädigter Index wird beim Aufräumen selbst neu aufgebaut
-- Wiederherstellen: Bei Sicherungsständen mit mehreren Platten lässt sich die Platte wählen; Anzeige, Durchsuchen, Zurückschreiben und VHDX-Ausgabe beziehen sich auf sie
-- Rettungsstick: Ein USB-Laufwerk mit Sicherungen oder dem Ziel einer Aufgabe wird nie als Stick angeboten oder gelöscht; die Seite sagt, warum es fehlt
+- Installer als Hauptdownload mit Startmenü-Eintrag und sauberer Deinstallation, die ZIP gibt es weiter
+- Sicherungsspeicher robuster: Ein beschädigter Stand macht die anderen nicht mehr unbrauchbar
+- Wiederherstellen: Bei Ständen mit mehreren Platten lässt sich die Platte wählen
+- Rettungsstick: Ein USB-Laufwerk mit Sicherungen wird nie als Stick angeboten oder gelöscht
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-58.svg" alt="58 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -476,12 +476,12 @@
 
 ## 1.0.3
 
-- Update repariert: Die Programmdatei meldete seit 1.0.1 weiter Version 1.0.0, deshalb brach das Update nach dem Herunterladen ab und die Einstellungen zeigten die falsche Version
+- Update repariert: Es brach seit 1.0.1 nach dem Herunterladen ab
 
 ## 1.0.2
 
-- Sicherer zurückschreiben: Die Zielplatte wird an Nummer, Größe, Modell und Seriennummer erkannt; ändert sich zwischen Auswahl und Schreiben etwas, wird nichts geschrieben. Geschützt sind jetzt auch die Startplatte des laufenden Windows und der Ort von Gimbo Backup selbst, die letzte Rückfrage nennt alle Warnungen. Einzelne Partitionen neben Windows (etwa D:) lassen sich jetzt zurückschreiben
-- Rettungsstick: Die Liste zeigt auch USB-Sticks, die sich als feste Platte melden, und aktualisiert sich beim Ein- und Ausstecken von selbst. Starteintrag und Stick zeigen an, wenn ein neueres Rettungswerkzeug bereitsteht
+- Sicherer zurückschreiben: Die Zielplatte wird eindeutig erkannt, die Startplatte ist geschützt; einzelne Partitionen wie D: gehen jetzt
+- Rettungsstick: Die Liste zeigt auch USB-Sticks, die sich als feste Platte melden, und aktualisiert sich selbst
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-32.svg" alt="32 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -527,8 +527,8 @@
 
 ## 1.0.1
 
-- Ruhigere Einstellungen wie in den anderen Gimbo-Programmen: Was zusammengehört, steht in einem Kasten mit feinen Trennlinien, die Symbole sind schlicht grau. Einstellungen, die von der Zeile darüber abhängen, sind eingerückt, ausführliche Erklärungen stehen im Tooltip. Gilt für Einstellungen, Aufgaben-Editor und Rettung
-- Fenstergröße zurücksetzen: ein Knopf unter Einstellungen > Start und Fenster stellt das Fenster wieder auf die ursprüngliche Größe, mittig auf dem aktuellen Bildschirm
+- Ruhigere Einstellungen wie in den anderen Gimbo-Programmen, Erklärungen im Tooltip
+- Knopf zum Zurücksetzen der Fenstergröße unter *Einstellungen › Start und Fenster*
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-2.svg" alt="2 Fehlerbehebungen – Liste anzeigen"></picture></summary>
@@ -545,9 +545,7 @@
 ## 1.0.0
 
 - Erste Version: System-Abbild und Ordner-Abgleich in einem Programm
-- Abbild im laufenden Windows über Schattenkopien, nur belegte Bereiche, jeder Stand vollständig, gespeichert wird nur Neues; komprimiert, auf Wunsch verschlüsselt
-- Aufbewahrung nach Tagen, Wochen, Monaten und Jahren, Stände anheften, Prüfung nach jeder Sicherung
-- Ordner spiegeln, ergänzen oder in beide Richtungen, mit Versionsordner und Sicherheitsbremse bei ungewöhnlich vielen Löschungen
-- Zurückholen: Stand als Laufwerk durchsuchen, Partition oder Platte zurückschreiben, als VHDX ausgeben
-- Rettung: Rettungsstick und Starteintrag „Gimbo Backup Rettung“ holen Windows zurück, auch wenn es nicht mehr startet oder die Platte getauscht ist
-- Zeitplan, Echtzeit, Leerlauf und „sobald das Ziel angeschlossen wird“, schonend im Hintergrund, Hinweise auch aufs Handy
+- Abbild im laufenden Windows: Nur Neues wird gespeichert, komprimiert und auf Wunsch verschlüsselt, mit Aufbewahrung und Prüfung
+- Ordner spiegeln, ergänzen oder in beide Richtungen, mit Versionsordner und Sicherheitsbremse
+- Zurückholen und Rettung: Stand durchsuchen oder zurückschreiben, der Rettungsstick holt Windows zurück, auch wenn es nicht mehr startet
+- Zeitplan, Echtzeit, Leerlauf und „sobald das Ziel angeschlossen wird“, Hinweise auch aufs Handy

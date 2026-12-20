@@ -20,12 +20,10 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 ## Quick start
 
-1. Download the installer `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) and run it. It puts Gimbo Backup into *Program Files*, with an entry in the Start menu and under *Apps*; updates then arrive on their own.
-   Without installing: unzip the whole ZIP into a folder and run `Gimbo Backup.exe` (the DLLs belong next to it).
-   Gimbo asks for administrator rights, which images and shadow copies need.
-2. **New task**: *Windows system* or *Drive or disk* for an image, *Mirror folders* or *Folders with versions* for documents, pictures, projects.
-3. Pick a target (second or external drive, network folder), then when: manually, on a schedule, in real time or as soon as the USB drive is plugged in.
-4. Done. The overview shows at a glance whether everything is backed up and reminds you when a backup is overdue.
+1. Run the **setup** `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) (updates then arrive on their own), or unzip the whole ZIP into a folder and run `Gimbo Backup.exe`. Gimbo needs administrator rights.
+2. **New task**: *Windows system* or *Drive or disk* for an image, *Mirror folders* or *Folders with versions* for files.
+3. Pick a target (second or external drive, network folder) and when: manually, on a schedule, in real time or when the USB drive is plugged in.
+4. Under **Rescue**, set up a USB stick once (1 GB or more) or turn on the boot entry. In an emergency, start from it (boot menu, usually F12), pick a snapshot, restore.
 
 > If Windows shows a SmartScreen warning: *More info* → *Run anyway*.
 
@@ -33,26 +31,35 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 | Area | What it does |
 |---|---|
-| **System image** | Backs up the running Windows through shadow copies: EFI, Windows, recovery, and optionally other drives or whole disks. Only used areas; deleted files and the page file stay out |
-| **Backup store** | Every snapshot is complete, but only new data is stored. Compressed, optionally encrypted with a password (AES). Retention removes old snapshots (last, daily, weekly, monthly, yearly), important ones can be pinned. A damaged snapshot does not spoil the others, an interrupted backup resumes where it stopped next time |
-| **Verification** | After every backup the new data is verified, the whole store at an adjustable interval |
-| **Folder sync** | Mirror, update or two-way, several folder pairs per task, filters. Deleted and overwritten files go to the versions folder first. Detects moved files, optionally compares content, copies NTFS permissions and can be limited to a speed (MB/s). Open files are read through a shadow copy |
-| **Safety brake** | If a run would delete an unusual amount, Gimbo asks first. An automatic run then changes nothing |
-| **Rescue** | Rescue stick or the boot entry “Gimbo Backup Rescue” in the boot menu: starts a lean Windows environment, finds the backups on all disks (also on the network, BitLocker drives can be unlocked) and writes Windows back, even to a new disk |
-| **Restore** | Mount a snapshot as a drive and copy single files, write back a partition or a whole disk (safety check before, verification after) or export it as VHDX. Open older versions of folders |
-| **Automation** | Daily, weekly, monthly, every few hours, at sign-in, when idle, in real time or as soon as the target is connected. Through Windows Task Scheduler without an administrator prompt, missed runs are caught up, optionally waking the PC for them. A BitLocker stick starts its task once unlocked, a NAS may hang for a moment |
-| **Gentle** | Automatic runs at low priority, pause on battery, in full screen or while someone is using the PC, paused runs can be resumed by hand. Several tasks at once or one after another, then sleep or shut down if you like |
-| **Run panel** | Shows step by step what a run is doing: which file is being copied, replaced, moved or deleted and where to, colour-coded by kind, plus what is left (changes per kind, amount of data, time). In Overview, Tasks and the notification area |
-| **Reports** | After every run a clear page: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder, permanently). For images: drives, sizes, newly stored data, verification and snapshot. Available under *Reports* and in the history, can be turned off. Opens in its own window with search, zoom, print and PDF (or in the browser if you prefer) |
-| **Exceptions** | Files in use, access denied, changes during the run, unreadable folders and a missing shadow copy can be set not to count as errors and not to lower “healthy”. The report lists them separately |
-| **Notifications** | Windows notifications, reminders for overdue backups, optionally to your phone. History of all runs with log |
-| **Security** | Settings, tasks, history and logs live in a folder only administrators can change (`C:\ProgramData\GimboBackup`). Gimbo does not follow planted folder links, never deletes in the target through links and loads its program parts only from the program folder. Before and after commands from folders any account may change never run automatically with full rights. Updates only with a checksum signed with the Gimbo key, failed ones are rolled back |
-| **More** | Notification area with progress, start with Windows, updates from GitHub (optionally automatic, with what's new and a built-in changelog), back up and restore settings and tasks in one file (imported tasks arrive switched off), commands before and after a task, command line |
+| **System image** | Windows while it runs, via shadow copies, optionally more drives or whole disks; used areas only |
+| **Backup store** | Every snapshot complete, only new data is stored; compressed, optionally encrypted (AES); retention by rules, verified after every backup |
+| **Folder sync** | Mirror, update or two-way; old versions go to the versions folder; detects moved files, reads open files via a shadow copy |
+| **Restore** | Mount a snapshot as a drive, copy single files, write back a partition or disk, export as VHDX |
+| **Rescue** | Stick or boot entry with the Windows recovery environment; finds backups on all disks and on the network, also restores to a new disk |
+| **Automation** | Schedule, sign-in, idle, real time or when the target is connected; catches up on missed runs, wakes the PC if wanted; pauses on battery, full screen or while you work |
+| **Reports and alerts** | A page with every change after each run, run panel while it runs, history, Windows notifications, optionally to your phone |
+| **More** | Tray, updates with changelog in the app, settings backup in one file, commands before and after, command line (`--run "Name"`, `--run-all`, `--list`) |
 
-**Prepare the rescue:** Under *Rescue*, set up a USB stick once (from 1 GB) or turn on the boot entry. In an emergency, boot the PC
-from it (boot menu, usually F12, F11 or F8), choose backup and restore point, confirm the target disk, done. The rescue is built on
-the Windows recovery environment and so brings this PC's drivers along. If Windows is encrypted with BitLocker, please use the stick.
-One stick is enough for several PCs: the rescue shows for each backup which PC it comes from.
+## What works and what doesn't
+
+- Images of GPT and MBR disks with NTFS, ReFS, FAT32 and exFAT. Dynamic disks and Storage Spaces are not supported.
+- The running Windows is restored from the rescue environment, not from within itself. If Windows is encrypted with BitLocker, use the stick instead of the boot entry.
+- Targets are local and USB drives and network folders; cloud storage only through its folder on the PC.
+- Images, shadow copies and the rescue need administrator rights.
+
+## What you can rely on
+
+- **Written first, valid then:** New data reaches the disk before a snapshot uses it; an aborted backup leaves no half snapshot and resumes next time.
+- **Verified:** After every backup the new data is read back and checked, the whole store at an interval you choose; a damaged snapshot does not make the others unusable.
+- **Nothing gets lost:** Sync replaces a file only once the new version is complete; old versions go to the recycle bin or versions folder. If a run would delete unusually much, Gimbo asks first.
+- **Protected:** Settings and tasks live in a folder only administrators can change; commands from folders any account may change never run automatically with full rights.
+- **Only genuine updates:** Every release is signed; Gimbo installs only when signature and checksum match.
+
+Still: restore and check your backups now and then, and keep important data in more than one place.
+
+## Connections
+
+On its own, Gimbo only talks to **GitHub**: `api.github.com` for the update check (can be turned off) and GitHub's download servers for the update. Otherwise only to what you enter: network folders as targets and, if turned on, your address for phone alerts (e.g. ntfy). No telemetry, no accounts.
 
 ## Screenshots
 
@@ -83,20 +90,22 @@ One stick is enough for several PCs: the rescue shows for each backup which PC i
 </tr>
 </table>
 
-## Command line
-
-| Command | What happens |
-|---|---|
-| `"Gimbo Backup.exe" --run "Windows system"` | Starts a task (name or ID) |
-| `"Gimbo Backup.exe" --run-all` | Starts all enabled tasks |
-| `"Gimbo Backup.exe" --list` | Lists the tasks with their last result |
-
-If Gimbo is already running, the running program takes over the command. `--run` then waits for the result and passes it on as exit code (0 = succeeded, 1 = not succeeded).
-
 <p align="center"><img src="docs/banner.png" width="760" alt="Gimbo Backup"></p>
 
-## License and legal
+## Building
 
-- [MIT License](LICENSE) © 2026 Hiarni. Libraries used and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), also in the program under *Settings → Updates and about*.
-- Provided without warranty. Verify your backups regularly and keep important data in more than one place.
-- Microsoft and Windows are trademarks of the Microsoft group of companies. Gimbo Backup is not affiliated with Microsoft.
+.NET 10 SDK on Windows:
+
+```powershell
+dotnet test app/tests/GimboBackup.Core.Tests -c Release
+dotnet publish app/src/GimboBackup.App -c Release -r win-x64 --self-contained true -o publish
+```
+
+The setup is built with Inno Setup 6 from `app/installer/GimboBackup.iss`.
+
+## License
+
+- [MIT License](LICENSE) © 2026 Hiarni, provided without warranty.
+- Bundled libraries are under their own licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Microsoft's terms apply to the Windows recovery environment and WebView2.
+- Use only on PCs, disks and data you have permission for.
+- Microsoft and Windows are trademarks of the Microsoft group of companies; Gimbo Backup is not affiliated with Microsoft.

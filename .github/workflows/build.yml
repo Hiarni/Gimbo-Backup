@@ -14,7 +14,7 @@ on:
         required: false
         default: ''
 
-# Ein neuer Push bricht den alten Lauf desselben Zweigs ab; Tag-Builds und Releases von Hand laufen immer zu Ende.
+# Neuer Push bricht den alten Lauf ab; Tag-Builds und Releases laufen zu Ende.
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.version || 'ci' }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.version }}
@@ -51,11 +51,9 @@ jobs:
           [xml]$proj = Get-Content 'app/src/GimboBackup.App/GimboBackup.App.csproj' -Raw -Encoding utf8
           $projVer = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
           if (-not $projVer) { throw 'Keine <Version> in GimboBackup.App.csproj' }
-          # genau gleich, auch der Zusatz: eine Beta braucht <Version>X.Y.Z-beta</Version>, sonst meldet die EXE die fertige
-          # Version und der Updater bietet das spätere echte X.Y.Z nie an
+          # auch der Zusatz muss passen, sonst bietet der Updater das spätere X.Y.Z nie an
           if ($ver -ne $projVer) { throw "Tag $tag passt nicht zur Version $projVer in GimboBackup.App.csproj" }
-          # Ab Version 1 ist jedes Release ein normales GitHub-Release (auch Betas, damit es als „Latest“ erscheint);
-          # nur 0.x mit Zusatz (z. B. v0.9.1-beta) war eine Vorabversion.
+          # Vorabversion nur unter 1.0 mit Zusatz
           $major = [int]$base.Split('.')[0]
           $pre = if ($tag.Contains('-') -and $major -lt 1) { 'true' } else { 'false' }
           "version=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -70,8 +68,7 @@ jobs:
         timeout-minutes: 15
         run: dotnet test app/tests/GimboBackup.Core.Tests -c Release --logger "console;verbosity=normal"
 
-      # Eine EXE, die DLLs von WPF und WebView2 daneben: mit IncludeNativeLibrariesForSelfExtract entpackte der Start sie nach
-      # %TEMP%\.net, wo ein Programm ohne Adminrechte sie gegen eigene tauschen könnte (liefen dann erhöht)
+      # DLLs neben der EXE statt nach %TEMP% entpackt: dort könnte ein Programm ohne Adminrechte sie tauschen
       - name: Programm bauen (EXE und DLLs, ohne Installation)
         timeout-minutes: 15
         run: >
@@ -90,7 +87,7 @@ jobs:
         shell: pwsh
         run: |
           Rename-Item 'publish\GimboBackup.exe' 'Gimbo Backup.exe'
-          # Die EXE muss die Version des Projekts melden: der Updater und die Einstellungen lesen die Produktversion
+          # der Updater liest die Produktversion der EXE
           $proj = [xml](Get-Content 'app/src/GimboBackup.App/GimboBackup.App.csproj')
           $want = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
           $got = (Get-Item 'publish\Gimbo Backup.exe').VersionInfo.ProductVersion.Split('+')[0]
@@ -98,12 +95,11 @@ jobs:
           "EXE meldet Version $got"
           Copy-Item 'LICENSE' 'publish\LICENSE.txt'
           Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
-          # alles aus publish (EXE, DLLs samt runtimes\, Lizenzen): das Update aus der App tauscht jede Datei des Pakets
+          # das Update tauscht jede Datei des Pakets
           Compress-Archive -Path 'publish\*' -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal
           Get-Item 'publish\Gimbo Backup.exe', 'Gimbo-Backup.zip' | Format-Table Name, Length
           "version=$want" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      # Installer (Hauptdownload): dieselben Dateien, installiert nach „Programme\Gimbo Backup“
       - name: Installer bauen (Inno Setup)
         timeout-minutes: 10
         shell: pwsh
@@ -112,14 +108,13 @@ jobs:
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) {
-            # feste Version: ein neues Inno Setup kann das Setup-Skript anders bauen (wie in den Schwester-Repos)
+            # feste Version: ein neues Inno Setup kann das Skript anders bauen
             choco install innosetup --version 6.7.1 -y --no-progress | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup liess sich nicht installieren (Exit-Code $LASTEXITCODE)" }
           }
           if (-not (Test-Path $iscc)) { throw "ISCC.exe fehlt: $iscc" }
           & $iscc /Qp "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$PWD\publish" "/DOutputDir=$PWD" 'app\installer\GimboBackup.iss'
           if ($LASTEXITCODE -ne 0) { throw "ISCC scheiterte (Exit-Code $LASTEXITCODE)" }
-          # Die Setup-EXE muss die Version des Projekts melden („Apps“ zeigt sie an)
           $num = $env:APP_VERSION.Split('-')[0]
           $got = (Get-Item 'Gimbo-Backup-Setup.exe').VersionInfo.ProductVersion
           if (-not $got.StartsWith($num)) { throw "Der Installer meldet Version $got, erwartet $num" }
@@ -138,7 +133,7 @@ jobs:
             Get-ChildItem $shots | Format-Table Name, Length
           }
 
-      # Übergang von 1.1.16: deren Update tauscht nur die EXE; sie muss die DLLs allein neben sich anlegen (NativeFiles.cs)
+      # ältere Updates tauschen nur die EXE; sie muss die DLLs selbst anlegen (NativeFiles.cs)
       - name: Update von 1.1.16 nachstellen (nur die EXE, die DLLs legt sie selbst an)
         timeout-minutes: 8
         shell: pwsh
@@ -159,7 +154,7 @@ jobs:
           if ($got -ne $want) { throw "$got statt $want Bilder (nur EXE)" }
           Get-ChildItem $dir | Format-Table Name, Length
 
-      # Fuer ein Release muss die ZIP ankommen (der Release-Job holt sie hier ab), sonst darf das Hochladen scheitern.
+      # nur für ein Release muss das Hochladen gelingen
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: ${{ steps.version.outputs.version == '' }}
         with:
@@ -184,7 +179,7 @@ jobs:
     if: needs.windows.outputs.version != ''
     runs-on: windows-latest
     timeout-minutes: 15
-    # Nur hier Schreibrecht: Release anlegen bzw. die Datei ersetzen.
+    # nur hier Schreibrecht
     permissions:
       contents: write
     steps:
@@ -201,9 +196,8 @@ jobs:
           VERSION: ${{ needs.windows.outputs.version }}
           PRERELEASE: ${{ needs.windows.outputs.prerelease }}
         run: |
-          # Notizen aus CHANGELOG.md (Deutsch) und CHANGELOG.en.md (Englisch), Abschnitt "## X.Y.Z"
+          # Notizen: Hauptpunkte und Block <details> der Version aus beiden Changelogs
           $ver = $env:VERSION -replace '^v', ''
-          # Hauptpunkte ("- ") und den aufklappbaren Block <details> ... </details> mit den Fehlerbehebungen
           function Get-Section($file) {
             $on = $false; $d = $false
             foreach ($line in Get-Content $file -Encoding utf8) {
@@ -244,14 +238,12 @@ jobs:
             $de
             ''
             Get-Fixes $defix
-            "**Installieren:** ``$setup`` herunterladen und ausführen. Die App aktualisiert sich danach selbst.", ''
-            "**Ohne Installation:** ``$zip`` vollständig in einen Ordner entpacken und ``Gimbo Backup.exe`` starten (fragt nach Administratorrechten).", ''
+            "**Installieren:** ``$setup`` ausführen, oder ``$zip`` entpacken und ``Gimbo Backup.exe`` starten.", ''
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> English', ''
             $en
             ''
             Get-Fixes $enfix
-            "**Install:** download and run ``$setup``. The app updates itself afterwards.", ''
-            "**Without installing:** unzip all of ``$zip`` into a folder and run ``Gimbo Backup.exe`` (asks for administrator rights).", ''
+            "**Install:** run ``$setup``, or unzip ``$zip`` and start ``Gimbo Backup.exe``.", ''
             '---', ''
             '| Datei / File | SHA-256 |', '|---|---|'
             "| ``$setup`` | ``$hs`` |"
@@ -259,14 +251,12 @@ jobs:
             "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Anleitung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Guide]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"
           ) -join "`n"
           [IO.File]::WriteAllText((Join-Path $PWD 'notes.md'), $notes, [Text.UTF8Encoding]::new($false))
-          # Das Release entsteht als Entwurf: veröffentlicht wird es erst, wenn die Prüfsummen am PC des Entwicklers signiert sind
-          # (GitHub-Tools\release-signing). Ohne Signatur nimmt die App das Update nicht an.
-          # Gibt es das Release schon (z. B. erneuter Lauf), Dateien ersetzen, Notizen erneuern und zurück auf Entwurf; der Tag bleibt.
-          # Der Installer steht zuerst: er ist der Hauptdownload.
+          # Entwurf: veröffentlicht wird erst nach dem Signieren der Prüfsummen, ohne Signatur nimmt die App kein Update an.
+          # Gibt es das Release schon, Dateien ersetzen und zurück auf Entwurf.
           $PSNativeCommandUseErrorActionPreference = $false
           gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            # nur Dateien desselben Stands ersetzen: ein späterer Lauf von anderem Commit darf ein Release nicht still austauschen
+            # nur Dateien desselben Commits ersetzen
             git fetch --quiet --depth=1 origin "+refs/tags/$($env:VERSION):refs/tags/$($env:VERSION)"
             $tagSha = git rev-parse "$($env:VERSION)^{commit}"
             if ($tagSha -ne $env:GITHUB_SHA) { throw "Tag $env:VERSION zeigt auf $tagSha, dieser Lauf baut $env:GITHUB_SHA: Dateien nicht ersetzt" }

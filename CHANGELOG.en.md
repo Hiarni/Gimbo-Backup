@@ -14,10 +14,10 @@
 
 ## 2.8.0
 
-- Faster folder sync: many small files are copied about twice as fast. Gimbo flushes finished copies to disk in groups instead of one by one and moves each copy into place through its open handle, which is also safer
-- More protection against programs without admin rights: they can no longer silently switch Gimbo off with a planted lock. Before and after commands whose program or script lies in a folder any account may change no longer run with full rights in automatic runs, and the task editor warns beforehand
-- Changed behaviour: if a script for the commands lies for example under `C:\Scripts` or in the user folder, automatic runs no longer run that command until the script moves to a protected folder (such as under “Program Files”). If it is the before command, or there is a before command, the run does not start at all, so that for example a stopped service is never left off. Commands with `cd`, `if`, `for` or a change of `PATH` cannot be checked and count the same, as does `powershell` without `-NoProfile` when there is a PowerShell profile in “Documents”, and an inner `cmd` without `/d` when an AutoRun command is set for the account. Runs started by hand only warn
-- Backup store: cleanup and verification read identical parts of the block lists only once and are much faster with many snapshots; “verify only new” no longer leaves gaps
+- Folder sync: many small files are copied about twice as fast
+- More protection against programs without admin rights: no more planted lock, warnings about unprotected before and after commands
+- Changed behaviour: commands with scripts in folders any account can change (e.g. `C:\Scripts`, user folder), `powershell` without `-NoProfile` when a profile exists and `cmd` with AutoRun no longer run automatically with full rights; if the before command is affected, the run does not start. Runs started by hand only warn
+- Backup store: cleanup and verification are much faster with many snapshots; “verify only new” no longer leaves gaps
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-16.svg" alt="16 bug fixes – Show list"></picture></summary>
@@ -47,33 +47,33 @@
 
 ## 2.7.3
 
-- What's new in a found update now uses the same text colour as the changelog, in light and dark mode
+- What's new in a found update uses the same text colour as the changelog
 
 ## 2.7.2
 
-- Reports open again: since 1.1.17 the report window stayed empty and said "The data directory could not be created". Its browser data is now kept in `%LOCALAPPDATA%\GimboBackup\WebView2` again
+- Reports open again (the report window stayed empty since 1.1.17)
 
 ## 2.7.1
 
-- New app icon without the small G, matching the whole Gimbo family. After the update Windows reloads the icons once, so the Start menu and taskbar show the new one right away
-- What's new in a found update now really shows below the version line (2.7.0 did not read it from the release notes)
+- New app icon without the small G, matching the Gimbo family
+- What's new in a found update now really shows below the version line
 
 ## 2.7.0
 
-- Changelog in the app: *Settings › Updates and about* lists every version with its new features and fixes, foldable and readable offline
-- When Gimbo finds an update, it shows what is new right below the version line, before you install it
+- Changelog in the app under *Settings › Updates and about*, readable offline
+- A found update shows what is new below the version line before you install it
 
 ## 2.6.0
 
-- Updates are now signed: the app installs an update only if its checksum carries the signature made with the Gimbo key. Only the developer holds that key, so a hijacked GitHub account alone can no longer ship a fake update. An update without a valid signature is neither offered nor downloaded
-- The update to this version still runs without the signature check, because the previous version does not know it yet. From here on every update is checked
+- Updates are signed: the app only installs updates with a valid signature from the Gimbo key
+- The update to this version itself still runs without the signature check
 
 ## 2.5.0
 
-- Major security update: Gimbo now writes, reads and deletes only exactly where the sync planned it. A program without admin rights can no longer use planted folder links to make Gimbo read other people's files or write to or delete in protected places. Open files are read from a shadow copy of the drive the source really lives on
-- Changed behaviour: a link (junction, symbolic link) on the way to source or target only counts if an administrator or Windows created it, otherwise Gimbo reports that side as unreadable. If the version folder itself is a link, the run ends with a warning and nothing is cleaned up there
-- Automation: a NAS or network drive may hang for a moment without tasks failing; a BitLocker stick starts its task as soon as it is unlocked; if a task switches to another stick that is already plugged in, it starts right away
-- Tested on real FAT32 and exFAT drives, with a real shadow copy and with a drive root (`E:\`) as target. Installing via winget is gone, updates still come straight from the app. Also further issues fixed (list below)
+- Major security update: planted folder links can no longer make Gimbo read, write or delete other people's files
+- Changed behaviour: links on the way to source or target only count if an administrator or Windows created them
+- Automation: NAS and network drives may hang briefly, BitLocker sticks start their task once unlocked
+- Installing via winget is gone, updates still come straight from the app
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-17.svg" alt="17 bug fixes – Show list"></picture></summary>
@@ -104,8 +104,8 @@
 
 ## 1.1.17
 
-- Security: the WPF and WebView2 DLLs now sit next to the EXE in the program folder instead of the account's temp folder, Gimbo no longer follows folder links planted by a program without admin rights, and settings, history and logs now live in the protected folder `C:\ProgramData\GimboBackup` (taken over on first start). An unprotected old task list is not taken over but set aside and reported. The installer always installs under Program Files
-- Schedules with "Not on battery" are caught up as soon as the laptop is plugged in again, instead of being skipped until the next date. Also further issues from 1.1.16 are fixed (list below)
+- Security: DLLs sit in the program folder, settings and logs in the protected folder `C:\ProgramData\GimboBackup`
+- Schedules with “Not on battery” are caught up once the laptop is plugged in again
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-45.svg" alt="45 bug fixes – Show list"></picture></summary>
@@ -164,8 +164,8 @@
 
 ## 1.1.16
 
-- Every Windows account has its own task list again (under `C:\ProgramData\GimboBackup\<account>`). On PCs with several admin accounts, 1.1.14 hid the second account's tasks and removed its schedules. A failed move no longer clears the schedules, the old list is kept as `jobs.json.migriert`
-- The rescue stick never takes the disk with the Windows boot partition and clears the stick itself after identifying it. Also further issues in rescue, sync and the app are fixed (list below). Portable copies in user folders get no schedules and no autostart, and Gimbo tells you how to fix it
+- Every Windows account has its own task list again
+- The rescue stick never takes the disk with the Windows boot partition
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-18.svg" alt="18 bug fixes – Show list"></picture></summary>
@@ -197,8 +197,8 @@
 
 ## 1.1.14
 
-- Safer: the task list now lives in a folder only administrators can change (`C:\ProgramData\GimboBackup`) and is moved there on first start. Before and after commands from an unsafe old list are removed, and Gimbo tells you so. Sync leaves Gimbo stores in the target alone, system folders are locked as mirror targets, and the PC no longer shuts down while a restore is writing. Also further issues in the backup store, sync and the app are fixed (list below)
-- Exported settings no longer contain saved passwords, Gimbo asks for them on the first run. Import shows the commands it contains first
+- Safer: the task list lives in a folder only administrators can change
+- Exported settings no longer contain saved passwords
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-20.svg" alt="20 bug fixes – Show list"></picture></summary>
@@ -232,7 +232,7 @@
 
 ## 1.1.13
 
-- Safer: backups of other PCs are never thinned out automatically, the prompt before large deletions names every reason, commands before and after a task no longer hang and only run from the protected data folder, and on the rescue stick no number key picks a disk by accident anymore. Also further issues in sync, the backup store and rescue are fixed (list below)
+- Safer: backups of other PCs are never thinned out automatically, commands before and after a task no longer hang
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-18.svg" alt="18 bug fixes – Show list"></picture></summary>
@@ -264,7 +264,8 @@
 
 ## 1.1.12
 
-- Better protection against data loss: whole drives as folders are saved correctly, "Keep all backups" stays, two tasks may no longer write into the same folders, and retention applies per PC. Also further issues in restoring, the backup store and sync are fixed (list below). Settings files can now only be edited by hand with administrator rights
+- Better protection against data loss: whole drives as folders are saved correctly, two tasks never write into the same folders
+- Settings files can only be edited by hand with administrator rights
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-16.svg" alt="16 bug fixes – Show list"></picture></summary>
@@ -294,7 +295,7 @@
 
 ## 1.1.11
 
-- Chained backups work again: a mirror can be backed up further again, also with a version folder or as a subfolder of another task. Also 14 issues in sync, backup store and automation are fixed (list below) and about 950 lines of unused code removed
+- Chained backups work again: a mirror can be backed up further again
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-14.svg" alt="14 bug fixes – Show list"></picture></summary>
@@ -322,7 +323,7 @@
 
 ## 1.1.10
 
-- Better protection against data loss: Gimbo Backup was thoroughly reviewed and 20 issues are fixed (list below). Tasks whose folder pairs lie inside each other or whose version folder has the same name as a folder in the source are now refused with a message and need to be adjusted. Copying many small files takes a little longer, because every copy is safely on the disk before it replaces the old version
+- Better protection against data loss: nested folder pairs are refused, every copy is safely on disk before it replaces the old one
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-20.svg" alt="20 bug fixes – Show list"></picture></summary>
@@ -356,55 +357,54 @@
 
 ## 1.1.8
 
-- Back up settings: under *Settings › Updates and about*, all settings and tasks can be backed up to a ZIP file and restored, for example for a new PC or after reinstalling. The file is checked before it is applied, and the previous settings are kept as `.bak` in the data folder. Saved passwords of encrypted tasks only work on the same PC with the same user; otherwise Gimbo asks for them at the next run
+- Back up settings: all settings and tasks can be saved to a ZIP and restored
 
 ## 1.1.7
 
-- Reports now live next to settings, history and logs under `%APPDATA%\GimboBackup\reports` instead of *Documents*. Existing reports move over on their own the first time you open the *Reports* page, and the links in the history keep working. A folder you chose yourself stays as it is
+- Reports now live under `%APPDATA%\GimboBackup\reports` instead of *Documents* and move over by themselves
 
 ## 1.1.6
 
-- Reports in their own window: reports now open in Gimbo Backup instead of the browser, in the app's theme. With search and match counter, zoom, print with preview, save as PDF, “Open in browser” and “Show in folder”. Can be turned off under *Reports* and *Settings › Operation* (then in the browser as before)
+- Reports open in their own window with search, zoom, printing and PDF, can be turned off
 
 ## 1.1.5
 
-- Pause and resume: an automatic run held by the automatic pause (PC in use, full screen, battery) can now be resumed by hand and then runs to the end. Before, the automatic pause stopped it again two seconds later, for example after another run had opened its report, and only stopping and restarting helped. The task now shows “Paused (automatically)”
-- Rescue stick: the check now compares block by block and says how much the stick did not store correctly and where it starts. The message now appears in red instead of blue
+- An automatically paused run can be resumed by hand and then runs to the end
+- Rescue stick: the check compares block by block and shows where the stick stops storing correctly
 
 ## 1.1.4
 
-- Tidier on large screens: in a maximized window, Tasks, Reports, History, Restore and Rescue no longer stretch across the full width but sit in a centered column like Overview and Settings (as in the other Gimbo apps)
+- In a maximized window all pages sit in a centered column
 
 ## 1.1.3
 
-- Rescue for several PCs: when backups of several PCs are on one disk, the rescue shows each one's PC name and the date of its latest restore point, also in the restore point list and in the summary before writing back. For encrypted backups the PC appears only after the password
+- Rescue for several PCs: each backup shows its PC name and the date of its latest restore point
 
 ## 1.1.2
 
-- Folder sync: Windows app aliases (such as `python.exe` or `winget.exe` under *AppData\Local\Microsoft\WindowsApps*) are skipped instead of being reported as errors, and “The file cannot be accessed by the system” (1920) now counts towards the “access denied” exception
+- Folder sync: Windows app aliases are skipped instead of being reported as errors
 
 ## 1.1.1
 
-- Calmer, consistent look: icons throughout in the accent colour, large numbers in text colour, options with grey icons. Colour is used only where it means something: status, warnings and the run panel
+- Calmer, consistent look: colour only where it means something
 
 ## 1.1.0
 
-- The run panel shows what is happening: which file is being copied, replaced, moved or deleted and where to, colour-coded by kind, with the steps of the run and what is left (changes per kind, amount of data, time). In Overview, Tasks and the notification area, can be turned off
-- Report after every run: what was new, replaced, moved or renamed (from → to) and deleted, and where the old version went (recycle bin, versions folder or permanently); for images drives, sizes, newly stored data, verification and snapshot. Can be turned on and off, optionally only when something changed, light/dark switchable in the report
-- New *Reports* page in the sidebar: all reports available at any time and filterable, with location and retention. In the history and in the notification after a run, a button opens the report
-- Exceptions: files in use, access denied, changes during the run, unreadable folders and a missing shadow copy can each be set not to count as errors and not to lower “healthy”
-- Light theme easier to read: stronger text, visible card borders and sharper rendering
+- The run panel shows which file is being copied, replaced or deleted and what is left
+- Report after every run with all changes, plus the new *Reports* page
+- Exceptions: files in use, access denied and similar cases need not count as errors
+- Light theme easier to read
 
 ## 1.0.5
 
-- New app icon: its own colour and a large symbol, easy to tell apart in the taskbar and notification area
+- New app icon, easy to tell apart in the taskbar and notification area
 
 ## 1.0.4
 
-- Installer as the main download: sets up Gimbo Backup in *Program Files*, with a Start menu entry, an entry under *Apps* and a clean uninstall (closes Gimbo and removes schedules and autostart). Soon also via winget: `winget install Hiarni.GimboBackup`. The ZIP without installation is still available
-- Sturdier backup store: one damaged restore point no longer makes the others unusable, a failed long backup continues from there on the next attempt, and a damaged index is rebuilt automatically during cleanup
-- Restore: for restore points with several disks you can choose the disk; display, browsing, restoring and VHDX export use it
-- Rescue stick: a USB drive holding backups or a task's target is never offered or erased as a stick; the page says why it is missing
+- Installer as the main download with a Start menu entry and clean uninstall, the ZIP is still available
+- Sturdier backup store: one damaged restore point no longer makes the others unusable
+- Restore: for restore points with several disks you can choose the disk
+- Rescue stick: a USB drive holding backups is never offered or erased as a stick
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-58.svg" alt="58 bug fixes – Show list"></picture></summary>
@@ -476,12 +476,12 @@
 
 ## 1.0.3
 
-- Update fixed: since 1.0.1 the program file still reported version 1.0.0, so the update stopped after downloading and the settings showed the wrong version
+- Update fixed: since 1.0.1 it stopped after downloading
 
 ## 1.0.2
 
-- Safer restores: the target disk is recognised by number, size, model and serial number; if anything changes between choosing and writing, nothing is written. The boot disk of the running Windows and the place where Gimbo Backup itself lives are now protected too, and the final confirmation lists every warning. Single partitions next to Windows (such as D:) can now be restored
-- Rescue stick: the list also shows USB sticks that report as a fixed disk and refreshes by itself when a stick is plugged in or removed. Boot entry and stick show when a newer rescue tool is available
+- Safer restores: the target disk is identified reliably, the boot disk is protected; single partitions such as D: now work
+- Rescue stick: the list also shows USB sticks that report as a fixed disk and refreshes by itself
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-32.svg" alt="32 bug fixes – Show list"></picture></summary>
@@ -527,8 +527,8 @@
 
 ## 1.0.1
 
-- Calmer settings like in the other Gimbo programs: what belongs together sits in one box with fine dividers, the icons are plain grey. Settings that depend on the row above are indented, detailed explanations are in the tooltip. Applies to settings, task editor and rescue
-- Reset window size: a button under Settings > Startup and window puts the window back to its original size, centred on the current screen
+- Calmer settings like in the other Gimbo programs, explanations in the tooltip
+- Button to reset the window size under *Settings › Startup and window*
 
 <details>
 <summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-2.svg" alt="2 bug fixes – Show list"></picture></summary>
@@ -545,9 +545,7 @@
 ## 1.0.0
 
 - First version: system image and folder sync in one program
-- Image of the running Windows through shadow copies, only used areas, every snapshot complete, only new data is stored; compressed, optionally encrypted
-- Retention by days, weeks, months and years, pin snapshots, verification after every backup
-- Mirror, update or two-way folders, with versions folder and a safety brake for unusually many deletions
-- Restore: browse a snapshot as a drive, write back a partition or disk, export as VHDX
-- Rescue: rescue stick and boot entry “Gimbo Backup Rescue” bring Windows back even if it no longer starts or the disk has been replaced
-- Schedule, real time, idle and “as soon as the target is connected”, gentle in the background, notifications also to your phone
+- Image of the running Windows: only new data is stored, compressed and optionally encrypted, with retention and verification
+- Mirror, update or two-way folders, with versions folder and safety brake
+- Restore and rescue: browse or write back a snapshot, the rescue stick brings Windows back even if it no longer starts
+- Schedule, real time, idle and “as soon as the target is connected”, notifications also to your phone

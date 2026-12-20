@@ -20,12 +20,10 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 ## Schnellstart
 
-1. Installer `Gimbo-Backup-Setup-….exe` aus [Releases](../../releases) laden und ausführen. Er legt Gimbo Backup unter *Programme* ab, mit Eintrag im Startmenü und unter *Apps*; Updates kommen danach von selbst.
-   Ohne Installation: die ZIP vollständig in einen Ordner entpacken und `Gimbo Backup.exe` starten (die DLLs gehören daneben).
-   Gimbo fragt nach Administratorrechten, die braucht es für Abbilder und Schattenkopien.
-2. **Neue Aufgabe**: *Windows-System* oder *Laufwerk oder Platte* für ein Abbild, *Ordner spiegeln* oder *Ordner mit Versionen* für Dokumente, Bilder, Projekte.
-3. Ziel wählen (zweite oder externe Platte, Netzwerkordner), dann wann: von Hand, nach Zeitplan, in Echtzeit oder sobald die USB-Platte angesteckt wird.
-4. Fertig. Die Übersicht zeigt auf einen Blick, ob alles gesichert ist, und erinnert, wenn eine Sicherung überfällig ist.
+1. **Setup** `Gimbo-Backup-Setup-….exe` aus [Releases](../../releases) ausführen (Updates kommen danach von selbst), oder die ZIP ganz in einen Ordner entpacken und `Gimbo Backup.exe` starten. Gimbo braucht Administratorrechte.
+2. **Neue Aufgabe**: *Windows-System* oder *Laufwerk oder Platte* für ein Abbild, *Ordner spiegeln* oder *Ordner mit Versionen* für Dateien.
+3. Ziel wählen (zweite oder externe Platte, Netzwerkordner) und wann: von Hand, nach Zeitplan, in Echtzeit oder beim Anstecken der USB-Platte.
+4. Unter **Rettung** einmal einen USB-Stick (ab 1 GB) einrichten oder den Starteintrag einschalten. Im Notfall davon starten (Bootmenü, meist F12), Stand wählen, zurückschreiben.
 
 > Zeigt Windows eine SmartScreen-Warnung: *Weitere Informationen* → *Trotzdem ausführen*.
 
@@ -33,26 +31,35 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 | Bereich | Was es tut |
 |---|---|
-| **System-Abbild** | Sichert Windows im laufenden Betrieb über Schattenkopien: EFI, Windows, Wiederherstellung, auf Wunsch weitere Laufwerke oder ganze Platten. Nur belegte Bereiche, gelöschte Dateien und Auslagerungsdatei bleiben draußen |
-| **Sicherungsspeicher** | Jeder Stand ist vollständig, gespeichert wird aber nur, was neu ist. Komprimiert, auf Wunsch mit Kennwort verschlüsselt (AES). Alte Stände räumt die Aufbewahrung auf (letzte, täglich, wöchentlich, monatlich, jährlich), wichtige lassen sich anheften. Ein beschädigter Stand macht die anderen nicht unbrauchbar, eine abgebrochene Sicherung macht beim nächsten Mal dort weiter |
-| **Prüfung** | Nach jeder Sicherung werden die neuen Daten geprüft, in einstellbarem Abstand der ganze Speicher |
-| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen, mehrere Ordnerpaare je Aufgabe, Filter. Gelöschtes und Überschriebenes kommt erst in den Versionsordner. Erkennt verschobene Dateien, vergleicht auf Wunsch den Inhalt, kopiert NTFS-Berechtigungen mit und bremst sich auf ein Tempo (MB/s). Geöffnete Dateien werden über eine Schattenkopie gelesen |
-| **Sicherheitsbremse** | Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach. Ein automatischer Lauf ändert dann nichts |
-| **Rettung** | Rettungsstick oder Starteintrag „Gimbo Backup Rettung“ im Bootmenü: startet eine schlanke Windows-Umgebung, findet die Sicherungen auf allen Platten (auch im Netzwerk, BitLocker-Laufwerke lassen sich entsperren) und schreibt Windows zurück, auch auf eine neue Platte |
-| **Zurückholen** | Einen Stand als Laufwerk einbinden und Dateien einzeln herauskopieren, eine Partition oder ganze Platte zurückschreiben (mit Sicherheitsprüfung vorher und Prüfung danach) oder als VHDX ausgeben. Ältere Fassungen von Ordnern öffnen |
-| **Automatik** | Täglich, wöchentlich, monatlich, alle paar Stunden, beim Anmelden, im Leerlauf, in Echtzeit oder sobald das Ziel angeschlossen wird. Über die Windows-Aufgabenplanung ohne Rückfrage nach Administratorrechten, verpasste Termine werden nachgeholt, auf Wunsch weckt Gimbo den PC dafür. Ein BitLocker-Stick startet seine Aufgabe nach dem Entsperren, ein NAS darf kurz hängen |
-| **Schonend** | Automatische Läufe mit niedriger Priorität, Pause im Akkubetrieb, bei Vollbild oder solange jemand am PC arbeitet, angehaltene Läufe lassen sich von Hand fortsetzen. Mehrere Aufgaben gleichzeitig oder nacheinander, danach auf Wunsch Energiesparen oder Herunterfahren |
-| **Lauf-Feld** | Zeigt während eines Laufs Schritt für Schritt, was gerade geschieht: welche Datei kopiert, ersetzt, verschoben oder gelöscht wird und wohin, farbig je Art, dazu was noch übrig ist (Änderungen je Art, Datenmenge, Zeit). In Übersicht, Aufgaben und Infobereich |
-| **Berichte** | Nach jedem Lauf eine übersichtliche Seite: was neu, ersetzt, verschoben oder umbenannt (von → nach) und gelöscht wurde und wohin die alte Fassung ging (Papierkorb, Versionsordner, endgültig). Bei Abbildern Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Stand. Abrufbar unter *Berichte* und im Verlauf, abschaltbar. Öffnet sich in einem eigenen Fenster mit Suche, Zoom, Drucken und PDF (oder auf Wunsch im Browser) |
-| **Ausnahmen** | Dateien in Benutzung, verweigerter Zugriff, Änderungen während des Laufs, nicht lesbare Ordner und fehlende Schattenkopie zählen auf Wunsch nicht als Fehler und senken „in Ordnung“ nicht. Im Bericht stehen sie gesondert |
-| **Hinweise** | Windows-Benachrichtigungen, Erinnerung bei überfälligen Sicherungen, auf Wunsch aufs Handy. Verlauf aller Läufe mit Protokoll |
-| **Sicherheit** | Einstellungen, Aufgaben, Verlauf und Protokolle liegen in einem Ordner, den nur Administratoren ändern dürfen (`C:\ProgramData\GimboBackup`). Gimbo folgt keinen untergeschobenen Ordner-Verknüpfungen, löscht im Ziel nie über Links und lädt seine Programmteile nur aus dem Programmordner. Befehle davor und danach aus Ordnern, die jedes Konto ändern darf, laufen nie automatisch mit vollen Rechten. Updates nur mit Prüfsumme und Signatur des Gimbo-Schlüssels, misslungene werden zurückgenommen |
-| **Mehr** | Infobereich mit Fortschritt, Start mit Windows, Updates von GitHub (auf Wunsch automatisch, mit Neuerungen und eingebautem Changelog), Einstellungen und Aufgaben in einer Datei sichern und wiederherstellen (eingespielte Aufgaben kommen ausgeschaltet an), Befehle vor und nach einer Aufgabe, Befehlszeile |
+| **System-Abbild** | Windows im laufenden Betrieb über Schattenkopien, auf Wunsch weitere Laufwerke oder ganze Platten; nur belegte Bereiche |
+| **Sicherungsspeicher** | Jeder Stand vollständig, gespeichert wird nur Neues; komprimiert, auf Wunsch verschlüsselt (AES); Aufbewahrung nach Regeln, Prüfung nach jeder Sicherung |
+| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen; Altes in den Versionsordner; erkennt Verschobenes, liest geöffnete Dateien über eine Schattenkopie |
+| **Zurückholen** | Stand als Laufwerk einbinden, Dateien einzeln kopieren, Partition oder Platte zurückschreiben, als VHDX ausgeben |
+| **Rettung** | Stick oder Starteintrag mit der Wiederherstellungsumgebung von Windows; findet Sicherungen auf allen Platten und im Netzwerk, schreibt auch auf eine neue Platte |
+| **Automatik** | Zeitplan, Anmelden, Leerlauf, Echtzeit oder beim Anschließen des Ziels; holt Verpasstes nach, weckt auf Wunsch den PC; pausiert bei Akku, Vollbild oder Arbeit am PC |
+| **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, Lauf-Feld während des Laufs, Verlauf, Windows-Benachrichtigungen, auf Wunsch aufs Handy |
+| **Mehr** | Infobereich, Updates mit Changelog in der App, Einstellungen in einer Datei sichern, Befehle davor und danach, Befehlszeile (`--run "Name"`, `--run-all`, `--list`) |
 
-**Rettung bereitlegen:** Unter *Rettung* einmal einen USB-Stick einrichten (ab 1 GB) oder den Starteintrag einschalten. Im Notfall
-den PC davon starten (Bootmenü, meist F12, F11 oder F8), Sicherung und Stand wählen, Zielplatte bestätigen, fertig. Die Rettung baut
-auf der Wiederherstellungsumgebung von Windows auf und bringt so die Treiber dieses PCs mit. Ist Windows mit BitLocker verschlüsselt,
-bitte den Stick nehmen. Ein Stick reicht für mehrere PCs: Die Rettung zeigt bei jeder Sicherung, von welchem PC sie stammt.
+## Was geht und was nicht
+
+- Abbilder von GPT- und MBR-Platten mit NTFS, ReFS, FAT32 und exFAT. Dynamische Datenträger und Speicherplätze werden nicht unterstützt.
+- Das laufende Windows wird aus der Rettung zurückgeschrieben, nicht aus sich selbst heraus. Ist Windows mit BitLocker verschlüsselt, den Stick statt des Starteintrags nehmen.
+- Ziele sind lokale und USB-Platten und Netzwerkordner; Cloud-Speicher nur über deren Ordner auf dem PC.
+- Abbilder, Schattenkopien und die Rettung brauchen Administratorrechte.
+
+## Darauf ist Verlass
+
+- **Erst geschrieben, dann gültig:** Neue Daten kommen auf die Platte, bevor ein Stand sie verwendet; eine abgebrochene Sicherung hinterlässt keinen halben Stand und macht beim nächsten Mal weiter.
+- **Geprüft:** Nach jeder Sicherung werden die neuen Daten gelesen und geprüft, in einstellbarem Abstand der ganze Speicher; ein beschädigter Stand macht die anderen nicht unbrauchbar.
+- **Nichts geht verloren:** Der Abgleich ersetzt eine Datei erst, wenn die neue Fassung vollständig ist; Altes kommt in Papierkorb oder Versionsordner. Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach.
+- **Geschützt:** Einstellungen und Aufgaben liegen in einem Ordner nur für Administratoren; Befehle aus Ordnern, die jedes Konto ändern darf, laufen nie automatisch mit vollen Rechten.
+- **Nur echte Updates:** Jedes Release ist signiert; Gimbo installiert nur, wenn Signatur und Prüfsumme passen.
+
+Trotzdem: Sicherungen ab und zu zurückholen und prüfen, wichtige Daten an mehr als einem Ort aufbewahren.
+
+## Verbindungen
+
+Gimbo spricht von sich aus nur mit **GitHub**: `api.github.com` für die Update-Prüfung (abschaltbar) und die Download-Server von GitHub für das Update. Sonst nur mit dem, was du einträgst: Netzwerkordner als Ziel und, falls eingeschaltet, deine Adresse für Hinweise aufs Handy (z. B. ntfy). Keine Telemetrie, keine Konten.
 
 ## Screenshots
 
@@ -83,20 +90,22 @@ bitte den Stick nehmen. Ein Stick reicht für mehrere PCs: Die Rettung zeigt bei
 </tr>
 </table>
 
-## Befehlszeile
-
-| Befehl | Was passiert |
-|---|---|
-| `"Gimbo Backup.exe" --run "Windows-System"` | Startet eine Aufgabe (Name oder Kennung) |
-| `"Gimbo Backup.exe" --run-all` | Startet alle aktiven Aufgaben |
-| `"Gimbo Backup.exe" --list` | Listet die Aufgaben mit dem letzten Ergebnis |
-
-Läuft Gimbo schon, übernimmt das offene Programm den Auftrag. `--run` wartet dann auf das Ergebnis und gibt es als Exitcode weiter (0 = gelungen, 1 = nicht gelungen).
-
 <p align="center"><img src="docs/banner.png" width="760" alt="Gimbo Backup"></p>
 
-## Lizenz und Rechtliches
+## Bauen
 
-- [MIT-Lizenz](LICENSE) © 2026 Hiarni. Verwendete Bibliotheken und ihre Lizenzen: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), auch im Programm unter *Einstellungen → Updates und Info*.
-- Bereitgestellt ohne Gewähr. Prüfe Sicherungen regelmäßig und bewahre wichtige Daten an mehr als einem Ort auf.
-- Microsoft und Windows sind Marken der Microsoft-Unternehmensgruppe. Gimbo Backup steht in keiner Verbindung zu Microsoft.
+.NET 10 SDK unter Windows:
+
+```powershell
+dotnet test app/tests/GimboBackup.Core.Tests -c Release
+dotnet publish app/src/GimboBackup.App -c Release -r win-x64 --self-contained true -o publish
+```
+
+Das Setup entsteht mit Inno Setup 6 aus `app/installer/GimboBackup.iss`.
+
+## Lizenz
+
+- [MIT-Lizenz](LICENSE) © 2026 Hiarni, bereitgestellt ohne Gewähr.
+- Mitgelieferte Bibliotheken stehen unter ihren eigenen Lizenzen: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Für die Wiederherstellungsumgebung und WebView2 von Windows gelten die Bedingungen von Microsoft.
+- Nur auf PCs, Platten und Daten verwenden, für die du die Erlaubnis hast.
+- Microsoft und Windows sind Marken der Microsoft-Unternehmensgruppe; Gimbo Backup steht in keiner Verbindung zu Microsoft.
