@@ -3,8 +3,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Sync;
 
-// Windows-Aufrufe des Abgleichs. Alles über LibraryImport (ohne Laufzeit-Marshalling, NativeAOT-tauglich).
-// Pfade kommen immer mit \\?\-Präfix an (SyncPaths.Long), damit lange Pfade gehen.
+// LibraryImport ohne Laufzeit-Marshalling (NativeAOT-tauglich); Pfade kommen immer mit \\?\-Präfix (SyncPaths.Long), damit lange Pfade gehen.
 internal static unsafe partial class SyncNative
 {
     public const int ERROR_FILE_NOT_FOUND = 2;

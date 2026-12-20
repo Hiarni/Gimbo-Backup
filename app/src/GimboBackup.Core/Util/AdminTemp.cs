@@ -3,17 +3,12 @@ using GimboBackup.Core.Rescue;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>
-/// Ablage für Dateien, die das erhöht laufende Programm gleich danach ausführt oder einliest (Aufgaben-XML für die
-/// Aufgabenplanung, Skript für diskpart, heruntergeladener Installer). %TEMP% gehört dem Benutzer: ein nicht erhöhtes Programm
-/// desselben Benutzers könnte die Datei zwischen Schreiben und Ausführen austauschen und so Administratorrechte bekommen.
-/// Darum liegt sie in %ProgramData%\GimboBackup\Temp, das nur Administratoren und SYSTEM ändern dürfen.
-/// </summary>
+/// <summary>Ablage für Dateien, die das erhöhte Programm danach ausführt oder einliest: in %TEMP% könnte ein nicht erhöhtes Programm desselben Benutzers sie dazwischen austauschen, %ProgramData%\GimboBackup\Temp ändern nur Administratoren und SYSTEM.</summary>
 public static class AdminTemp
 {
     private static readonly object Lock = new();
 
-    /// <summary>Der abgesicherte Ordner. Ohne Administratorrechte (Tests, Demo) der normale Temp-Ordner: dann gibt es keine Rechte zu erschleichen.</summary>
+    /// <summary>Ohne Administratorrechte (Tests, Demo) der normale Temp-Ordner: dann gibt es keine Rechte zu erschleichen.</summary>
     public static string Folder
     {
         get

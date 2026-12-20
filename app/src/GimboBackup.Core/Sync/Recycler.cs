@@ -3,8 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>Papierkorb. Darf nie endgültig löschen: was nicht in den Papierkorb kann, bleibt liegen (der Aufrufer nimmt
-/// dann den Versionsordner).</summary>
+/// <summary>Darf nie endgültig löschen: was nicht in den Papierkorb kann, bleibt liegen (der Aufrufer nimmt dann den Versionsordner).</summary>
 public interface IRecycler
 {
     /// <summary>Kann dieser Pfad grundsätzlich in den Papierkorb (lokales festes Laufwerk, Pfad kürzer als 260 Zeichen)?</summary>
@@ -14,11 +13,7 @@ public interface IRecycler
     bool[] Recycle(IReadOnlyList<string> fullPaths);
 }
 
-/// <summary>
-/// Papierkorb über IFileOperation (Shell). Ein Fortschritts-Empfänger prüft vor jedem Löschen, ob Windows die Datei
-/// wirklich in den Papierkorb legen würde (TSF_DELETE_RECYCLE_IF_POSSIBLE) – sonst (Papierkorb aus, Datei zu groß) wird
-/// abgebrochen, statt still endgültig zu löschen. COM-Aufrufe direkt über die Funktionstabellen (NativeAOT-tauglich).
-/// </summary>
+/// <summary>Ein Fortschritts-Empfänger bricht ab, wenn Windows die Datei nicht in den Papierkorb legen würde (Papierkorb aus, zu groß), statt still endgültig zu löschen; COM über die Funktionstabellen (NativeAOT-tauglich).</summary>
 public sealed unsafe partial class ShellRecycler : IRecycler
 {
     private const uint FOF_SILENT = 0x4;

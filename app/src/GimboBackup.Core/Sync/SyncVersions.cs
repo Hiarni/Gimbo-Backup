@@ -6,29 +6,20 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>Ergebnis einer Aufräumrunde im Versionsordner.</summary>
 public readonly record struct VersionCleanupResult(int FilesRemoved, long BytesRemoved, int FoldersRemoved, int Errors);
 
-/// <summary>
-/// Versionsordner: gelöschte und überschriebene Dateien landen dort als
-/// „&lt;Versionsordner&gt;\&lt;relativer Ordner&gt;\&lt;Name&gt; &lt;yyyy-MM-dd HHmmss&gt;&lt;.ext&gt;“.
-/// </summary>
+/// <summary>Gelöschte und überschriebene Dateien landen als „&lt;Versionsordner&gt;\&lt;relativer Ordner&gt;\&lt;Name&gt; &lt;yyyy-MM-dd HHmmss&gt;&lt;.ext&gt;“.</summary>
 public static partial class SyncVersions
 {
     public const string StampFormat = "yyyy-MM-dd HHmmss";
 
-    /// <summary>
-    /// Merkdatei in einem selbst angelegten, frei gewählten Versionsordner. Nur dort (und im Standardordner
-    /// <see cref="SyncPaths.VersionFolderName"/>) räumt <see cref="Cleanup"/> auf – ein vom Benutzer gewählter, schon
-    /// vorhandener Ordner kann fremde Dateien enthalten, deren Namen zufällig wie Versionen aussehen.
-    /// </summary>
+    /// <summary>Merkdatei eines selbst angelegten Versionsordners: nur dort (und im Standardordner) räumt <see cref="Cleanup"/> auf, ein vom Benutzer gewählter Ordner kann fremde Dateien mit versionsähnlichen Namen enthalten.</summary>
     public const string MarkerName = ".gimbo-versionen.txt";
 
     [GeneratedRegex(@"^(?<base>.*) (?<stamp>\d{4}-\d{2}-\d{2} \d{6})(?: \((?<n>\d+)\))?(?<ext>\.[^.\\]*)?$")]
     private static partial Regex VersionName();
 
-    /// <summary>Versionsordner einer Seite: konfiguriert (absolut, sonst relativ zur Seite) oder „&lt;Wurzel&gt;\.gimbo-versionen“.
-    /// Bei mehreren Paaren bzw. Zwei-Wege mit eigenem Ordner je Paar/Seite ein Unterordner („2“, „left“/„right“).</summary>
+    /// <summary>Konfiguriert (absolut, sonst relativ zur Seite) oder „&lt;Wurzel&gt;\.gimbo-versionen“; bei mehreren Paaren bzw. Zwei-Wege mit eigenem Ordner je Paar/Seite ein Unterordner („2“, „left“/„right“).</summary>
     public static string RootFor(string sideRoot, string configured, int pairIndex, int pairCount, bool twoWay, bool leftSide)
     {
         if (string.IsNullOrWhiteSpace(configured)) return SyncPaths.Combine(sideRoot, SyncPaths.VersionFolderName);
@@ -90,8 +81,7 @@ public static partial class SyncVersions
 
     private const string MarkerJobPrefix = "job=";
 
-    /// <summary>Versionsordner als eigenen markieren (beim Anlegen durch den Abgleich). jobId: Aufgabe, die dort aufräumt;
-    /// replace: vorhandene Merkdatei (ohne Aufgabe) neu schreiben.</summary>
+    /// <summary>Versionsordner als eigenen markieren; jobId: Aufgabe, die dort aufräumt; replace: vorhandene Merkdatei (ohne Aufgabe) neu schreiben.</summary>
     internal static void WriteMarker(string versionRoot, Guid? jobId = null, bool replace = false)
     {
         try
@@ -146,14 +136,10 @@ public static partial class SyncVersions
     private static readonly VersionCleanupResult Refused = new(0, 0, 0, 1);
 
     /// <summary>
-    /// Alte Versionen entfernen: älter als keepDays (0 = nie) und mehr als keepCount je Datei (0 = ohne Grenze; die neuesten
-    /// bleiben). Fremde Dateien im Versionsordner bleiben unangetastet; leere Unterordner werden entfernt.
-    /// Aufgeräumt wird nur ein eigener Versionsordner (Standardname oder Merkdatei <see cref="MarkerName"/>). Ein frei gewählter
-    /// Ordner ohne Merkdatei bleibt unangetastet (mit Hinweis im Protokoll), auch wenn darin nur Namen wie Versionen liegen.
-    /// jobId: Nennt die Merkdatei eine andere Aufgabe (frei gewählter Ordner, den sich Aufgaben teilen), räumt diese Aufgabe dort
-    /// nicht auf; eine ältere Merkdatei ohne Aufgabe übernimmt die erste Aufgabe, die dort aufräumt. Unterordner mit eigener
-    /// Merkdatei (Versionsordner eines anderen Paares bzw. einer anderen Aufgabe) bleiben unangetastet.
-    /// sideRoot: Ordner der Seite; liegt der Versionsordner darin, muss er wirklich dort liegen (keine Verknüpfung auf dem Weg).
+    /// Alte Versionen entfernen: älter als keepDays (0 = nie) und mehr als keepCount je Datei (0 = ohne Grenze; die neuesten bleiben); leere Unterordner werden entfernt.
+    /// Nur in einem eigenen Versionsordner (Standardname oder <see cref="MarkerName"/>); fremde Dateien und Unterordner mit eigener Merkdatei bleiben unangetastet.
+    /// jobId: nennt die Merkdatei eine andere Aufgabe, räumt diese hier nicht auf; eine ältere Merkdatei ohne Aufgabe übernimmt die erste, die aufräumt.
+    /// sideRoot: liegt der Versionsordner darin, muss er wirklich dort liegen (keine Verknüpfung auf dem Weg).
     /// </summary>
     public static VersionCleanupResult Cleanup(string versionRoot, int keepDays, int keepCount, DateTime nowLocal, IRunLog? log = null, CancellationToken ct = default,
         Guid? jobId = null, string? sideRoot = null)
@@ -229,11 +215,7 @@ public static partial class SyncVersions
         return r;
     }
 
-    /// <summary>
-    /// Gefundene alte Versionen und danach leere Unterordner (nie den Versionsordner selbst) entfernen. Vor jedem Löschen den
-    /// Elternordner festhalten und prüfen, dass er wirklich unter finalRoot liegt: ein seit dem Einlesen gegen eine Verknüpfung
-    /// getauschter Unterordner führte sonst mit vollen Rechten zu Dateien und leeren Ordnern woanders.
-    /// </summary>
+    /// <summary>Alte Versionen und danach leere Unterordner (nie den Versionsordner selbst) entfernen; vor jedem Löschen den Elternordner festhalten und prüfen, dass er wirklich unter finalRoot liegt, sonst führte ein getauschter Unterordner mit vollen Rechten woandershin.</summary>
     internal static VersionCleanupResult Remove(string versionRoot, string? finalRoot, List<(string Path, long Size)> files, List<string> dirs, IRunLog? log)
     {
         int removed = 0, errors = 0, foldersRemoved = 0;

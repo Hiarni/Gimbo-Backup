@@ -2,12 +2,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>
-/// Bringt fertige Kopien gebündelt auf die Platte: ein Leeren des ganzen Laufwerks für alle Kopien, die bis dahin fertig sind,
-/// statt eines je Datei. Die Platte arbeitet Leer-Befehle nur nacheinander ab (gemessen rund 680 je Sekunde, gleich mit wie
-/// vielen Threads): bei vielen kleinen Dateien der Engpass. Wer wartet, während geleert wird, ist beim nächsten Leeren dabei.
-/// Lässt sich das Laufwerk nicht leeren, wird wie bisher jede Datei für sich geleert.
-/// </summary>
+/// <summary>Ein Leeren des ganzen Laufwerks für alle bis dahin fertigen Kopien statt eines je Datei: die Platte arbeitet Leer-Befehle nur nacheinander ab (gemessen rund 680 je Sekunde), bei vielen kleinen Dateien der Engpass. Geht das Laufwerk nicht, wird jede Datei für sich geleert.</summary>
 internal sealed class VolumeFlusher : IDisposable
 {
     private readonly Func<bool> _flush;
@@ -25,10 +20,7 @@ internal sealed class VolumeFlusher : IDisposable
     /// <summary>Wie oft das Laufwerk geleert wurde (für Tests und Messungen).</summary>
     internal int VolumeFlushes;
 
-    /// <summary>
-    /// Für das lokale Laufwerk, auf dem <paramref name="root"/> wirklich liegt (Verknüpfungen gefolgt); null bei Netzwerk oder
-    /// ohne Adminrechte (ein Laufwerk zum Schreiben öffnen dürfen nur Administratoren).
-    /// </summary>
+    /// <summary>Für das lokale Laufwerk, auf dem <paramref name="root"/> wirklich liegt; null bei Netzwerk oder ohne Adminrechte (ein Laufwerk zum Schreiben öffnen dürfen nur Administratoren).</summary>
     public static VolumeFlusher? TryOpen(string root)
     {
         try
@@ -52,10 +44,7 @@ internal sealed class VolumeFlusher : IDisposable
         }
     }
 
-    /// <summary>
-    /// Kehrt zurück, wenn ein Leeren fertig ist, das nach diesem Aufruf begonnen hat (also die Daten der Datei enthält).
-    /// <paramref name="file"/>: noch offener Griff der Datei, für das Leeren je Datei, falls das Laufwerk nicht geht. 0 oder Win32-Fehler.
-    /// </summary>
+    /// <summary>Kehrt zurück, wenn ein nach diesem Aufruf begonnenes Leeren fertig ist; <paramref name="file"/>: offener Griff für das Leeren je Datei, falls das Laufwerk nicht geht. 0 oder Win32-Fehler.</summary>
     public int Flush(nint file)
     {
         lock (_gate)

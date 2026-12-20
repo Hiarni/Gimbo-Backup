@@ -5,10 +5,7 @@ using System.Text;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>
-/// Meldung aufs Handy: schickt Titel und Text als einfache HTTPS-Nachricht an eine eigene Adresse, z. B. ein ntfy-Thema
-/// („https://ntfy.sh/mein-geheimes-thema“) oder einen eigenen Dienst. Fehler werden still verworfen, der Lauf zählt.
-/// </summary>
+/// <summary>Meldung aufs Handy per HTTPS an eine eigene Adresse (z. B. ein ntfy-Thema); Fehler werden still verworfen, der Lauf zählt.</summary>
 public static class Push
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -17,10 +14,7 @@ public static class Push
     public static bool Valid(string url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) =>
         Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri) && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && InOwnNetwork(uri)));
 
-    /// <summary>
-    /// Loopback, Heimnetz-Namen (*.local, *.lan, fritz.box, *.home.arpa; .box allein ist seit 2024 öffentlich), private IPv4-Adresse (10/8, 172.16/12, 192.168/16, 169.254/16)
-    /// oder IPv6 im eigenen Netz (fc00::/7, fe80::/10).
-    /// </summary>
+    /// <summary>Loopback, Heimnetz-Namen (*.local, *.lan, fritz.box, *.home.arpa; .box allein ist öffentlich), private IPv4 (10/8, 172.16/12, 192.168/16, 169.254/16) oder IPv6 im eigenen Netz (fc00::/7, fe80::/10).</summary>
     private static bool InOwnNetwork(Uri uri)
     {
         if (uri.IsLoopback || uri.Host.Equals("fritz.box", StringComparison.OrdinalIgnoreCase)

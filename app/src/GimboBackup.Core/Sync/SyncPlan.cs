@@ -5,7 +5,6 @@ namespace GimboBackup.Core.Sync;
 
 public enum SyncActionKind : byte
 {
-    /// <summary>Ordner anlegen.</summary>
     CreateDir,
     /// <summary>Datei neu kopieren (gibt es auf der Zielseite noch nicht).</summary>
     Copy,
@@ -50,10 +49,7 @@ public enum SyncActionFlags : byte
     UseSourceName = 64,
 }
 
-/// <summary>
-/// Eine geplante Aktion. Verweist nur auf Einträge der Scan-Bäume (Indizes), damit ein Plan mit Millionen Aktionen wenig
-/// Speicher braucht; Pfade liefert <see cref="SyncPlan.PathOf"/>.
-/// </summary>
+/// <summary>Verweist nur auf Indizes der Scan-Bäume, damit Millionen Aktionen wenig Speicher brauchen; Pfade liefert <see cref="SyncPlan.PathOf"/>.</summary>
 public readonly record struct SyncAction
 {
     public SyncActionKind Kind { get; init; }
@@ -73,7 +69,6 @@ public readonly record struct SyncAction
     /// <summary>Eintrag auf der Zielseite (Update, Delete, DeleteDir, RenameCase; Move: die verwaiste Datei; -1 = keiner).</summary>
     public int To { get; init; }
 
-    /// <summary>Zu kopierende Bytes.</summary>
     public long Bytes { get; init; }
 
     internal int StateRecord { get; init; }
@@ -81,7 +76,6 @@ public readonly record struct SyncAction
     internal int StateRecord2 { get; init; }
 }
 
-/// <summary>Summen eines Plans.</summary>
 public sealed class SyncPlanTotals
 {
     public int CreateDirs { get; internal set; }
@@ -140,10 +134,8 @@ public sealed class SyncPlan
 
     public CompareMethod Compare { get; internal set; }
 
-    /// <summary>Links (Quelle).</summary>
     public ScanTree Source { get; }
 
-    /// <summary>Rechts (Ziel).</summary>
     public ScanTree Target { get; }
 
     public IReadOnlyList<SyncAction> Actions => ActionList;
@@ -156,8 +148,7 @@ public sealed class SyncPlan
     /// <summary>Quelle (bei Zwei-Wege: die linke Seite) fehlt oder ist nicht lesbar – Fehler, wird nie als „leer“ behandelt.</summary>
     public bool SourceMissing { get; internal set; }
 
-    /// <summary>Ziel nicht erreichbar (Laufwerk/Freigabe fehlt; bei Zwei-Wege: rechte Seite fehlt). Fehlt bei Spiegeln/Aktualisieren
-    /// nur der Ordner, wird er angelegt.</summary>
+    /// <summary>Ziel nicht erreichbar (Laufwerk/Freigabe fehlt; bei Zwei-Wege die rechte Seite); fehlt bei Spiegeln/Aktualisieren nur der Ordner, wird er angelegt.</summary>
     public bool TargetMissing { get; internal set; }
 
     /// <summary>Quelle und Ziel sind derselbe Ordner (oder bei Zwei-Wege ineinander verschachtelt).</summary>
@@ -177,9 +168,7 @@ public sealed class SyncPlan
 
     public bool HasError => SourceMissing || TargetMissing || InvalidPair || Error != null;
 
-    /// <summary>Bremstext, wenn Spiegeln mehr als <see cref="SyncSettings.MaxDeletePercent"/> eines Unterordners im Ziel löschen
-    /// würde, den ein anderes Paar als Quelle liest (Kette). Ob er mitverwaltet wird, hängt am Gegenstück in der Quelle; entsteht
-    /// dort zufällig ein gleichnamiger Ordner, wären es Originale. Sonst null.</summary>
+    /// <summary>Bremstext, wenn Spiegeln mehr als <see cref="SyncSettings.MaxDeletePercent"/> eines Unterordners löschen würde, den ein anderes Paar als Quelle liest (Kette): entsteht in der Quelle zufällig ein gleichnamiger Ordner, wären es Originale. Sonst null.</summary>
     public string? ChainBrake { get; internal set; }
 
     /// <summary>Vor dem Ausführen fragen (bzw. bei automatischen Läufen abbrechen).</summary>
@@ -245,7 +234,6 @@ public sealed class SyncPlan
     }
 }
 
-/// <summary>Plan für eine ganze Aufgabe (alle Ordnerpaare).</summary>
 public sealed class SyncJobPlan
 {
     public SyncJobPlan(Guid jobId, IReadOnlyList<SyncPlan> pairs)

@@ -7,10 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>
-/// Gemeinsame Bandbreitenbremse (Token-Bucket) für alle Kopier-Threads. Schulden sind erlaubt: wer über das Budget kommt,
-/// wartet entsprechend lange, dadurch stimmt der Durchschnitt auch bei großen Blöcken.
-/// </summary>
+/// <summary>Gemeinsame Bandbreitenbremse (Token-Bucket) für alle Kopier-Threads; Schulden sind erlaubt, dadurch stimmt der Durchschnitt auch bei großen Blöcken.</summary>
 public sealed class RateLimiter
 {
     private readonly object _lock = new();
@@ -71,14 +68,9 @@ internal static unsafe class FileCopier
         /// <summary>Gebündelt auf die Platte bringen (null = jede Datei für sich).</summary>
         public VolumeFlusher? Flusher;
 
-        /// <summary>
-        /// Griff der Kopie (gleiche Rechte wie der von CopyFile2), über das Kopieren hinaus offen: für das gebündelte Leeren und
-        /// danach zum Setzen der Zeiten und Umbenennen ohne erneutes Öffnen. Mit <see cref="KeepOpen"/> gehört er nach Erfolg dem
-        /// Aufrufer, sonst schließt ihn <see cref="Copy"/> (0 = keiner).
-        /// </summary>
+        /// <summary>Griff der Kopie, über das Kopieren hinaus offen (gebündeltes Leeren, Zeiten, Umbenennen); mit <see cref="KeepOpen"/> gehört er nach Erfolg dem Aufrufer, sonst schließt ihn <see cref="Copy"/> (0 = keiner).</summary>
         public nint Held;
 
-        /// <summary>Griff der Kopie nach Erfolg offen lassen (<see cref="Held"/>).</summary>
         public bool KeepOpen;
 
         /// <summary>Wo die Quelle laut Plan liegt (\\?\-Pfad ohne Verknüpfungen); null = ungeprüft bzw. schon geprüft.</summary>
@@ -166,9 +158,8 @@ internal static unsafe class FileCopier
             }
             else if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_FINISHED && msg->StreamNumber == 1 && msg->DestinationFile != 0)
             {
-                // Daten auf die Platte zwingen, bevor die Zwischendatei umbenannt wird: sonst kann nach Stromausfall das Ziel
-                // mit richtiger Größe und Zeit, aber Nullen dastehen – und wird nie mehr repariert. Gebündelt: Griff offen
-                // halten, geleert wird nach dem Kopieren mit den anderen fertigen Kopien zusammen
+                // Daten vor dem Umbenennen der Zwischendatei auf die Platte zwingen, sonst steht nach Stromausfall ein Ziel mit richtiger Größe
+                // und Zeit, aber Nullen da, und wird nie repariert. Gebündelt: Griff offen halten, geleert wird mit den anderen fertigen Kopien
                 if (!SyncNative.DuplicateHandle(-1, msg->DestinationFile, -1, out ctx.Held, 0, false, 2 /* DUPLICATE_SAME_ACCESS */)) ctx.Held = 0;
                 if (ctx.Flusher == null || ctx.Held == 0)
                 {
@@ -207,11 +198,7 @@ internal static unsafe class FileCopier
         }
     }
 
-    /// <summary>
-    /// Eigene Zwischendatei öffnen, ohne einem Link zu folgen. Der Zielordner kann für Benutzer beschreibbar sein: wer die
-    /// Zwischendatei nach dem Kopieren gegen einen symbolischen oder harten Link tauscht, ließe Gimbo mit vollen Rechten Zeiten
-    /// oder Berechtigungen einer fremden Datei (etwa eines Dienstprogramms) setzen. Ungültig: Fehlercode in error.
-    /// </summary>
+    /// <summary>Eigene Zwischendatei öffnen, ohne einem Link zu folgen: im für Benutzer beschreibbaren Zielordner ließe ein getauschter Link Gimbo mit vollen Rechten Zeiten oder Rechte einer fremden Datei setzen. Ungültig: Fehlercode in error.</summary>
     private static SafeFileHandle OpenOwnTemp(string longPath, uint access, uint share, out int error)
     {
         error = 0;
@@ -226,11 +213,7 @@ internal static unsafe class FileCopier
         return new SafeFileHandle();
     }
 
-    /// <summary>
-    /// Fertige Zwischendatei an den Platz bringen, über ihren Griff statt den Namen: wer im Zielordner schreiben darf, könnte sonst
-    /// zwischen Prüfen und Umbenennen die Zwischendatei gegen einen Link tauschen, und der landete mit vollen Rechten im Ziel.
-    /// Den Ordner hält der Aufrufer fest. Liefert 0 oder einen Win32-Fehlercode (ERROR_ALREADY_EXISTS ohne replace).
-    /// </summary>
+    /// <summary>Zwischendatei über ihren Griff statt den Namen an den Platz bringen, sonst ließe sie sich zwischen Prüfen und Umbenennen gegen einen Link tauschen; den Ordner hält der Aufrufer fest. Liefert 0 oder einen Win32-Fehlercode (ERROR_ALREADY_EXISTS ohne replace).</summary>
     // shortcut: wer die Zwischendatei selbst beschreiben darf, kann ihren Inhalt noch ändern, Rechte der Zwischendatei sperren, falls nötig
     public static int PlaceTemp(string tmpLong, string toLong, bool replace)
     {
@@ -238,11 +221,7 @@ internal static unsafe class FileCopier
         return h.IsInvalid ? err : Rename(h, toLong, replace);
     }
 
-    /// <summary>
-    /// Wie <see cref="PlaceTemp(string, string, bool)"/>, über den noch offenen Griff der Kopie (<see cref="Context.Held"/>): kein
-    /// erneutes Öffnen (das wartet, bis der Virenscanner die gerade geschlossene Datei geprüft hat) und kein Moment, in dem die
-    /// Zwischendatei getauscht werden könnte. ERROR_ACCESS_DENIED: der Griff darf nicht umbenennen, dann über den Namen.
-    /// </summary>
+    /// <summary>Über den noch offenen Griff der Kopie: kein erneutes Öffnen (das wartet auf den Virenscanner) und kein Moment für einen Tausch. ERROR_ACCESS_DENIED: der Griff darf nicht umbenennen, dann über den Namen.</summary>
     public static int PlaceTemp(SafeFileHandle own, string toLong, bool replace)
     {
         if (!SyncNative.GetFileInformationByHandle(own, out var info)) return Marshal.GetLastPInvokeError();
@@ -292,8 +271,7 @@ internal static unsafe class FileCopier
         return SyncNative.SetFileInformationByHandle(h, SyncNative.FileBasicInfoClass, &info, (uint)sizeof(SyncNative.FileBasicInfo)) ? 0 : Marshal.GetLastPInvokeError();
     }
 
-    /// <summary>NTFS-Berechtigungen (DACL) übernehmen; geerbte Einträge kommen vom Zielordner.
-    /// sourceAt: wo die Quelle liegen muss (wie bei <see cref="Context.SourceAt"/>; null = ungeprüft).</summary>
+    /// <summary>NTFS-Berechtigungen (DACL) übernehmen, geerbte Einträge kommen vom Zielordner; sourceAt wie bei <see cref="Context.SourceAt"/>.</summary>
     public static int CopyPermissions(string sourceLong, string destLong, string? sourceAt)
     {
         const int SE_FILE_OBJECT = 1;
@@ -334,13 +312,11 @@ public static class ContentComparer
 {
     private const int BlockSize = 1024 * 1024;
 
-    /// <summary>true = gleicher Inhalt. Lesefehler gelten als „verschieden“ (für Prüfungen nach dem Kopieren und vor dem
-    /// Verschieben: dann wird nichts als gleich angenommen).</summary>
+    /// <summary>Lesefehler gelten als „verschieden“: nach dem Kopieren und vor dem Verschieben wird so nichts als gleich angenommen.</summary>
     public static bool SameContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null, string? atA = null, string? atB = null) =>
         CompareContent(pathA, pathB, ct, pause, atA, atB) == true;
 
-    /// <summary>true = gleicher Inhalt, false = verschieden, null = nicht lesbar (unbekannt) oder liegt nicht bei atA/atB
-    /// (\\?\-Pfad ohne Verknüpfungen, null = ungeprüft).</summary>
+    /// <summary>null = nicht lesbar oder liegt nicht bei atA/atB (\\?\-Pfad ohne Verknüpfungen, null = ungeprüft).</summary>
     public static bool? CompareContent(string pathA, string pathB, CancellationToken ct = default, PauseGate? pause = null, string? atA = null, string? atB = null)
     {
         byte[] a = ArrayPool<byte>.Shared.Rent(BlockSize), b = ArrayPool<byte>.Shared.Rent(BlockSize);
@@ -386,10 +362,7 @@ public static class ContentComparer
         }
     }
 
-    /// <summary>
-    /// Schnelle Stichprobe vor dem Verschieben: kleine Dateien ganz, große Anfang und Ende (je 64 KB). Fängt Fehlzuordnungen
-    /// ab, ohne den Vorteil des Verschiebens (nichts kopieren) aufzugeben.
-    /// </summary>
+    /// <summary>Stichprobe vor dem Verschieben (kleine Dateien ganz, große je 64 KB Anfang und Ende): fängt Fehlzuordnungen ab, ohne den Vorteil des Verschiebens aufzugeben.</summary>
     public static bool LikelySameContent(string pathA, string pathB, CancellationToken ct = default, string? atA = null, string? atB = null)
     {
         const int Part = 64 * 1024;
@@ -444,11 +417,7 @@ public static class ContentComparer
         return total;
     }
 
-    /// <summary>
-    /// Alle Kandidaten vergleichen (parallel begrenzt) und die verschiedenen als Schlüssel für
-    /// <see cref="SyncPlanInput.ContentDiffers"/> liefern. Nicht lesbare Paare kommen nach <paramref name="unreadable"/>
-    /// (für <see cref="SyncPlanInput.ContentUnknown"/>), nicht zu den verschiedenen.
-    /// </summary>
+    /// <summary>Liefert die verschiedenen Paare als Schlüssel für <see cref="SyncPlanInput.ContentDiffers"/>; nicht lesbare kommen nach <paramref name="unreadable"/>, nicht zu den verschiedenen.</summary>
     public static HashSet<long> FindDifferences(ScanTree left, ScanTree right, IReadOnlyList<(int Left, int Right)> pairs, int parallelism,
         IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default, HashSet<long>? unreadable = null)
     {
@@ -467,7 +436,7 @@ public static class ContentComparer
                 lock (differs) differs.Add(SyncPlanner.ContentKey(p.Left, p.Right));
             else if (same == null)
             {
-                var set = unreadable ?? differs; // ohne eigene Liste wie bisher als „verschieden“
+                var set = unreadable ?? differs; // ohne eigene Liste als „verschieden“
                 lock (set) set.Add(SyncPlanner.ContentKey(p.Left, p.Right));
             }
             long d = Interlocked.Add(ref done, left[p.Left].Size);

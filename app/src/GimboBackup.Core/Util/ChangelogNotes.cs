@@ -2,13 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>Eine Version im Changelog: Hauptpunkte und Fehlerbehebungen (aus der Tabelle).</summary>
 public sealed record ChangelogEntry(string Version, string[] Points, string[] Fixes);
 
-/// <summary>
-/// Liest den in die App eingebauten Changelog (jede Version bleibt offline lesbar, auf GitHub steht nur das neueste Release)
-/// und die Hauptpunkte aus den Notizen eines neuen Releases. Vorbild Gimbo Wall (Services/ChangelogNotes, ReleaseNotes).
-/// </summary>
+/// <summary>Liest den eingebauten Changelog (jede Version bleibt offline lesbar) und die Hauptpunkte aus den Notizen eines neuen Releases.</summary>
 public static partial class ChangelogNotes
 {
     public static IReadOnlyList<ChangelogEntry> Parse(string markdown)

@@ -3,7 +3,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>Zusätzliche Eingaben für den Planer (alles optional).</summary>
 public sealed class SyncPlanInput
 {
     public int PairIndex { get; init; }
@@ -14,12 +13,10 @@ public sealed class SyncPlanInput
     /// <summary>Zwei-Wege: Stand des letzten Abgleichs (null = erster Lauf: nur vereinigen, nichts löschen).</summary>
     public SyncState? State { get; init; }
 
-    /// <summary>Vergleich nach Inhalt: Paare (siehe <see cref="SyncPlanner.ContentKey"/>), deren Inhalt sich unterscheidet.
-    /// null bei Vergleich nach Inhalt = nur Größe und Zeit vergleichen.</summary>
+    /// <summary>Paare (siehe <see cref="SyncPlanner.ContentKey"/>) mit verschiedenem Inhalt; null = nur Größe und Zeit vergleichen.</summary>
     public IReadOnlySet<long>? ContentDiffers { get; init; }
 
-    /// <summary>Vergleich nach Inhalt: Paare, deren Inhalt sich nicht lesen ließ (Lesefehler). Unbekannt ist nicht „verschieden“:
-    /// diese Dateien werden mit Hinweis übersprungen statt überschrieben.</summary>
+    /// <summary>Paare, deren Inhalt sich nicht lesen ließ: unbekannt ist nicht „verschieden“, diese Dateien werden mit Hinweis übersprungen statt überschrieben.</summary>
     public IReadOnlySet<long>? ContentUnknown { get; init; }
 
     /// <summary>Abweichung von genau 1 h als gleich werten (null = automatisch, wenn eine Seite FAT/exFAT ist).</summary>
@@ -29,10 +26,7 @@ public sealed class SyncPlanInput
     public bool TargetVolumeAvailable { get; init; } = true;
 }
 
-/// <summary>
-/// Vergleicht zwei Scans (und bei Zwei-Wege den gespeicherten Stand) und berechnet die Aktionen. Reine Berechnung, ohne
-/// Dateizugriffe – vollständig testbar mit <see cref="ScanTree.FromEntries"/>.
-/// </summary>
+/// <summary>Reine Berechnung ohne Dateizugriffe, vollständig testbar mit <see cref="ScanTree.FromEntries"/>.</summary>
 public static class SyncPlanner
 {
     /// <summary>Zeitabweichung, die als gleich gilt (FAT/exFAT speichern auf 2 s genau, manche NAS ebenso).</summary>
@@ -40,11 +34,7 @@ public static class SyncPlanner
 
     private static readonly long Hour = TimeSpan.FromHours(1).Ticks;
 
-    /// <summary>
-    /// Gleiche Zeit: Abweichung bis 2 s; mit allowHourShift auch genau 1 h (±2 s). Die Stunde gilt nur, wenn eine Seite
-    /// Ortszeit speichert (FAT/exFAT, Sommerzeit-Effekt) – sonst würde z. B. eine stündlich neu geschriebene Datei gleicher
-    /// Größe nie übernommen.
-    /// </summary>
+    /// <summary>Abweichung bis 2 s, mit allowHourShift auch genau 1 h (±2 s): nur wenn eine Seite Ortszeit speichert (FAT/exFAT), sonst würde z. B. eine stündlich neu geschriebene Datei gleicher Größe nie übernommen.</summary>
     public static bool TimesEqual(long a, long b, bool allowHourShift)
     {
         long d = Math.Abs(a - b);
@@ -103,10 +93,7 @@ public static class SyncPlanner
             : L.T($"{what} nicht gefunden: {t.Root}", $"{what} not found: {t.Root}");
     }
 
-    /// <summary>
-    /// Vergleich nach Inhalt: alle Dateipaare gleicher Größe (die anderen unterscheiden sich ohnehin). Die Ergebnisse gehen
-    /// als <see cref="SyncPlanInput.ContentDiffers"/> in <see cref="Plan"/>.
-    /// </summary>
+    /// <summary>Alle Dateipaare gleicher Größe (die anderen unterscheiden sich ohnehin); die Ergebnisse gehen als <see cref="SyncPlanInput.ContentDiffers"/> in <see cref="Plan"/>.</summary>
     public static List<(int Left, int Right)> FindContentCandidates(ScanTree source, ScanTree target, SyncFilter? filter = null)
     {
         var result = new List<(int, int)>();
@@ -185,8 +172,6 @@ public static class SyncPlanner
                 plan.FirstTwoWayRun = _state == null;
             }
         }
-
-        // ------------------------------------------------------------ Spiegeln / Aktualisieren
 
         public void WalkOneWay(bool targetMissing)
         {
@@ -323,8 +308,6 @@ public static class SyncPlanner
                 _plan.Warn(L.T($"Ziel ist neuer und bleibt erhalten: {_dst.RelativePath(di)}", $"Target is newer and is kept: {_dst.RelativePath(di)}"));
             }
         }
-
-        // ------------------------------------------------------------ Zwei-Wege
 
         public void WalkTwoWay()
         {
@@ -537,8 +520,7 @@ public static class SyncPlanner
         private static SyncActionFlags NameFlag(SyncDirection? renamed, SyncDirection dir) =>
             renamed == dir ? SyncActionFlags.UseSourceName : SyncActionFlags.None;
 
-        /// <summary>Beide Seiten verschieden. noState: kein Stand-Eintrag für die Datei; keepVersion: überschriebene Fassung
-        /// immer in die Versionen.</summary>
+        /// <summary>noState: kein Stand-Eintrag für die Datei; keepVersion: überschriebene Fassung immer in die Versionen.</summary>
         private void Conflict(int li, int ri, short depth, int recIndex, SyncDirection? renamed, bool noState, bool keepVersion)
         {
             _plan.Totals.Conflicts++;
@@ -643,11 +625,7 @@ public static class SyncPlanner
 
         private void SetUnconfirmed(int rec) => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records)[rec].NameUnconfirmed = true;
 
-        // ------------------------------------------------------------ gemeinsam
-
-        /// <summary>Schlüssel überspringen? (Link, Schreibweisen-Doppel, unlesbar, versteckt/System – auf einer Seite reicht;
-        /// Größe/Alter: beim Einweg-Abgleich entscheidet die Quelle (fehlt sie, das Ziel), bei Zwei-Wege erst beide Seiten.)
-        /// a ist die Quelle bzw. linke Seite.</summary>
+        /// <summary>Überspringen bei Link, Schreibweisen-Doppel, unlesbar, versteckt/System (eine Seite reicht); Größe/Alter entscheidet einweg die Quelle (fehlt sie, das Ziel), zweiweg erst beide Seiten. a: Quelle bzw. linke Seite.</summary>
         private bool Skipped(ScanTree a, int ai, ScanTree? b, int bi)
         {
             bool excluded = false, unreadable = false, dup = false;
@@ -684,9 +662,7 @@ public static class SyncPlanner
             return false;
         }
 
-        /// <summary>Liegt der Eintrag in einem fremden Gimbo-Speicher (oder ist er einer)? Beim ersten Treffer ein Hinweis.
-        /// Hat die Gegenseite an gleicher Stelle denselben Speicher, wird er gespiegelt und darf wie jeder Ordner folgen
-        /// (einen anderen überspringt schon <see cref="OtherStores"/>).</summary>
+        /// <summary>Liegt der Eintrag in einem fremden Gimbo-Speicher (oder ist er einer)? Hat die Gegenseite dort denselben Speicher, wird er gespiegelt wie jeder Ordner.</summary>
         private bool InStore(ScanTree t, int i, ScanTree other)
         {
             for (int p = i; p >= 0; p = t[p].Parent)
@@ -706,8 +682,7 @@ public static class SyncPlanner
             return false;
         }
 
-        /// <summary>Beide Seiten haben hier einen Gimbo-Speicher, aber nicht denselben (Kennung anders oder nicht lesbar), etwa
-        /// gleich benannte Abbild-Aufträge auf zwei Laufwerken: nichts darin abgleichen, sonst würden zwei Speicher vermischt.</summary>
+        /// <summary>Beide Seiten haben hier einen Gimbo-Speicher, aber nicht denselben (etwa gleich benannte Abbild-Aufträge auf zwei Laufwerken): nichts abgleichen, sonst würden zwei Speicher vermischt.</summary>
         private bool OtherStores(int si, int di)
         {
             if (si < 0 || di < 0 || !_src[si].Has(ScanFlags.GimboStore) || !_dst[di].Has(ScanFlags.GimboStore)) return false;
@@ -786,14 +761,9 @@ public static class SyncPlanner
             return _actions.Count - 1;
         }
 
-        // ------------------------------------------------------------ Verschiebungen
-
         /// <summary>
-        /// Neue Datei auf der einen Seite + verwaiste Datei auf der anderen mit gleicher Größe, Änderungs- und Erstellzeit und
-        /// gleicher Endung → dort verschieben statt kopieren und löschen. Größe und Änderungszeit allein reichen nicht (z. B.
-        /// aus einem Archiv entpackte, gleich große Dateien); die Erstellzeit bleibt beim Verschieben erhalten und wird beim
-        /// Kopieren übernommen. Nur eindeutige Paare (bei mehreren Kandidaten entscheidet der gleiche Name, sonst nicht).
-        /// Der Ausführer prüft vor dem Verschieben zusätzlich Anfang und Ende des Inhalts.
+        /// Neue Datei auf einer Seite + verwaiste auf der anderen mit gleicher Größe, Änderungs- und Erstellzeit und Endung → verschieben statt kopieren und löschen.
+        /// Größe und Zeit allein reichen nicht (aus einem Archiv entpackte Dateien); nur eindeutige Paare (bei mehreren entscheidet der gleiche Name). Der Ausführer prüft vorher Anfang und Ende des Inhalts.
         /// </summary>
         public void DetectMoves()
         {
@@ -861,8 +831,6 @@ public static class SyncPlanner
                     System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records)[del.StateRecord].Action = i;
             }
         }
-
-        // ------------------------------------------------------------ Abschluss
 
         public void Finish()
         {

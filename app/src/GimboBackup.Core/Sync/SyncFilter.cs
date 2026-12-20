@@ -3,18 +3,11 @@ using GimboBackup.Core.Jobs;
 namespace GimboBackup.Core.Sync;
 
 /// <summary>
-/// Umgesetzter <see cref="FilterSet"/>. Zwei Stufen:
-/// <list type="bullet">
-/// <item>Name/Pfad (im Scanner): Ausgeschlossenes taucht auf keiner Seite auf und wird daher weder kopiert noch gelöscht.</item>
-/// <item>Attribute (im Planer): Größe, Alter, versteckt, System. Weil diese Werte je Seite verschieden sein können:
-/// versteckt/System schließen aus, sobald eine Seite es ist. Bei Größe und Alter entscheidet beim Einweg-Abgleich die
-/// Quellseite (fehlt sie, die Zielseite), bei Zwei-Wege erst, wenn beide Seiten außerhalb liegen – sonst würde eine frisch
-/// geänderte Datei mit alter Gegenseite nie mehr übertragen.</item>
-/// </list>
-/// Muster: <c>*</c> = beliebig viele Zeichen (auch über Ordnergrenzen), <c>?</c> = genau ein Zeichen (kein „\“).
-/// „\“ am Ende = nur Ordner. Muster ohne „\“ gelten für den Namen in jeder Tiefe, Muster mit „\“ (auch nur am Anfang, z. B.
-/// „\Temp“) für den Pfad ab der Wurzel.
-/// Ein ausgeschlossener Ordner schließt alles darin aus; ein eingeschlossener Ordner schließt alles darin ein.
+/// Stufe 1 Name/Pfad (Scanner): Ausgeschlossenes taucht auf keiner Seite auf, wird also weder kopiert noch gelöscht. Stufe 2 Attribute (Planer):
+/// versteckt/System schließen aus, sobald eine Seite es ist; bei Größe und Alter entscheidet beim Einweg-Abgleich die Quellseite (fehlt sie, die Zielseite),
+/// bei Zwei-Wege erst, wenn beide Seiten außerhalb liegen, sonst würde eine frisch geänderte Datei mit alter Gegenseite nie mehr übertragen.
+/// Muster: <c>*</c> beliebig viele Zeichen (auch über Ordnergrenzen), <c>?</c> genau ein Zeichen (kein „\“), „\“ am Ende nur Ordner; ohne „\“ für den Namen
+/// in jeder Tiefe, mit „\“ (auch nur am Anfang, z. B. „\Temp“) für den Pfad ab der Wurzel. Ein aus- bzw. eingeschlossener Ordner gilt für alles darin.
 /// </summary>
 public sealed class SyncFilter
 {
@@ -54,8 +47,7 @@ public sealed class SyncFilter
         NeedsRelativePath = _excludedKeys.Count > 0 || _exclude.Any(p => p.Anchored) || _include.Any(p => p.Anchored);
     }
 
-    /// <summary>Filter bauen. excludedRelativePaths: zusätzlich ausgenommene Pfade relativ zur Wurzel (Versionsordner,
-    /// verschachteltes Ziel), gelten für beide Seiten.</summary>
+    /// <summary>excludedRelativePaths: zusätzlich ausgenommene Pfade relativ zur Wurzel (Versionsordner, verschachteltes Ziel), für beide Seiten.</summary>
     public static SyncFilter Create(FilterSet? set, IEnumerable<string>? excludedRelativePaths = null, DateTime? nowUtc = null) =>
         new(set ?? new FilterSet(), excludedRelativePaths, nowUtc ?? DateTime.UtcNow);
 

@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>Pfad-Helfer des Abgleichs: Wurzeln bereinigen, lange Pfade, Laufwerksart, Verschachtelung.</summary>
 public static class SyncPaths
 {
     /// <summary>Name des Standard-Versionsordners im Ziel (versteckt; wird beim Abgleich immer ausgelassen).</summary>
@@ -11,7 +10,6 @@ public static class SyncPaths
     /// <summary>Endung eigener Zwischendateien („.&lt;Name&gt;.gimbo-tmp“), die nach dem Kopieren atomar umbenannt werden.</summary>
     public const string TempSuffix = ".gimbo-tmp";
 
-    /// <summary>Vergleich von Namen wie unter Windows (Groß-/Kleinschreibung egal).</summary>
     public static readonly StringComparer NameComparer = StringComparer.OrdinalIgnoreCase;
 
     /// <summary>Vollständiger Pfad ohne abschließenden Trenner (außer bei Laufwerkswurzeln wie „C:\“).</summary>
@@ -102,8 +100,7 @@ public static class SyncPaths
         catch { return false; }
     }
 
-    /// <summary>Volume-ID („\\?\Volume{…}\“) des Laufwerks, dessen Wurzel (Buchstabe) der Pfad hat; null, wenn es fehlt oder keine
-    /// hat (Netzwerk). Gleiche Abfrage wie beim Merken der ID in der Aufgabe.</summary>
+    /// <summary>Volume-ID („\\?\Volume{…}\“) des Laufwerks des Pfads; null, wenn es fehlt oder keine hat (Netzwerk). Gleiche Abfrage wie beim Merken der ID.</summary>
     public static unsafe string? VolumeIdOf(string fullPath)
     {
         string p = Plain(fullPath);
@@ -120,8 +117,7 @@ public static class SyncPaths
     public static bool SameVolumeId(string? a, string? b) =>
         a != null && b != null && string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Kennung eines Ordners (Datenträger-Seriennummer + Datei-Index), um Aliase zu erkennen (Netzlaufwerk,
-    /// subst, Verknüpfung auf denselben Ordner). null, wenn nicht ermittelbar.</summary>
+    /// <summary>Datenträger-Seriennummer + Datei-Index, um Aliase zu erkennen (Netzlaufwerk, subst, Verknüpfung); null, wenn nicht ermittelbar.</summary>
     internal static (uint Volume, ulong Index)? FolderIdentity(string fullPath)
     {
         try
@@ -140,10 +136,8 @@ public static class SyncPaths
     }
 
     /// <summary>
-    /// Liegt <paramref name="inner"/> in <paramref name="outer"/> (oder ist gleich) – auch über Aliase? Zuerst nach dem Pfadtext,
-    /// dann nach den echten Pfaden (subst-Laufwerk, Verbindungspunkt, symbolischer Link aufgelöst) und – wenn eine Seite im
-    /// Netzwerk liegt (z. B. Freigabe des eigenen PCs) – nach der Ordnerkennung von outer gegen inner und dessen Elternordner.
-    /// relative gilt unterhalb von outer.
+    /// Liegt <paramref name="inner"/> in <paramref name="outer"/> (oder ist gleich), auch über Aliase? Nach Pfadtext, dann nach echten Pfaden (subst, Verbindungspunkt, Link aufgelöst)
+    /// und, liegt eine Seite im Netzwerk, nach der Ordnerkennung von outer gegen inner und dessen Elternordner. relative gilt unterhalb von outer.
     /// </summary>
     internal static bool TryGetRelativeResolved(string outer, string inner, out string relative)
     {
@@ -173,11 +167,7 @@ public static class SyncPaths
         }
     }
 
-    /// <summary>
-    /// Echter Pfad eines Ordners (ohne \\?\; Verbindungspunkte, symbolische Links, subst- und Netzlaufwerke aufgelöst). Fehlt er
-    /// (z. B. Ziel noch nicht angelegt), wird der nächste vorhandene Elternordner aufgelöst und der Rest angehängt. null, wenn
-    /// nichts ermittelbar.
-    /// </summary>
+    /// <summary>Echter Pfad eines Ordners ohne \\?\ (Verknüpfungen, subst- und Netzlaufwerke aufgelöst); fehlt er, wird der nächste vorhandene Elternordner aufgelöst und der Rest angehängt.</summary>
     internal static string? FinalPath(string fullPath)
     {
         string p = Plain(fullPath);

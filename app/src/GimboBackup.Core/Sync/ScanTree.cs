@@ -15,8 +15,7 @@ public enum ScanFlags : byte
     InScope = 16,
     /// <summary>Zwei Einträge unterscheiden sich nur in der Groß-/Kleinschreibung (Ordner mit Unterscheidung): nicht anfassen.</summary>
     CaseDuplicate = 32,
-    /// <summary>Nur im Zwei-Wege-Stand: die gemerkte Schreibweise ist nicht bestätigt (beide Seiten schrieben den Namen anders,
-    /// z. B. beim ersten Lauf) – daran lässt sich nicht erkennen, welche Seite umbenannt hat.</summary>
+    /// <summary>Nur im Zwei-Wege-Stand: gemerkte Schreibweise nicht bestätigt (beide Seiten schrieben den Namen anders), daran ist nicht erkennbar, welche Seite umbenannt hat.</summary>
     NameUnconfirmed = 64,
     /// <summary>Ordner enthält einen Gimbo-Speicher (gimbo-repo.json): im Ziel wird darin nichts gelöscht oder ersetzt.</summary>
     GimboStore = 128,
@@ -47,17 +46,11 @@ public struct ScanEntry
 public enum ScanRootState
 {
     Ok,
-    /// <summary>Ordner (oder Laufwerk) gibt es nicht.</summary>
     Missing,
-    /// <summary>Ordner da, aber nicht lesbar.</summary>
     Unreadable,
 }
 
-/// <summary>
-/// Ergebnis eines Scans als Baum in einem flachen Feld: Index 0 ist die Wurzel; die Kinder jedes Ordners liegen
-/// zusammenhängend und sortiert (Groß-/Kleinschreibung egal), dadurch kann der Planer beide Seiten ohne Wörterbuch
-/// nebeneinander ablaufen.
-/// </summary>
+/// <summary>Baum in einem flachen Feld (Index 0 = Wurzel); die Kinder jedes Ordners liegen zusammenhängend und sortiert (Groß-/Kleinschreibung egal), so läuft der Planer beide Seiten ohne Wörterbuch nebeneinander ab.</summary>
 public sealed class ScanTree
 {
     private const int MaxListed = 1000;
@@ -75,7 +68,6 @@ public sealed class ScanTree
         ItemCount = 1;
     }
 
-    /// <summary>Vollständiger Wurzelpfad (bereinigt).</summary>
     public string Root { get; }
 
     /// <summary>Wirklicher Ort der Wurzel beim Einlesen (\\?\…, Verknüpfungen aufgelöst); null, wenn nicht ermittelbar.</summary>
@@ -250,9 +242,7 @@ public sealed class ScanTree
         }
     }
 
-    /// <summary>
-    /// Baum aus einer Liste bauen (für Tests und für den Planer ohne Dateisystem). Fehlende Elternordner werden ergänzt.
-    /// </summary>
+    /// <summary>Baum aus einer Liste bauen (Tests, Planer ohne Dateisystem); fehlende Elternordner werden ergänzt.</summary>
     public static ScanTree FromEntries(string root, IEnumerable<ScanItem> items)
     {
         var tree = new ScanTree(root);
@@ -324,7 +314,6 @@ public sealed class ScanTree
     }
 }
 
-/// <summary>Eingabe für <see cref="ScanTree.FromEntries"/>.</summary>
 public readonly record struct ScanItem(string Path, bool IsDirectory, long Size, DateTime WriteUtc, FileAttributes Attributes = 0, ScanFlags Flags = ScanFlags.None)
 {
     public static ScanItem File(string path, long size, DateTime writeUtc, FileAttributes attributes = 0) => new(path, false, size, writeUtc, attributes);
