@@ -106,10 +106,50 @@ public class HookCommandTests : IDisposable
         string tools = Path.GetDirectoryName(Touch(@"bin\cmd.exe"))!;
         string cmd = Path.Combine(tools, "cmd.exe");
         // ^& trennt nicht: „b“ ist kein eigener Befehl
-        Assert.Equal([(cmd, true)], Programs("cmd /c echo a ^& b", tools));
-        Assert.Equal([(cmd, true)], Programs("c^md /c echo a ^| b ^> c", tools));
+        Assert.Empty(Programs("echo a ^& b", tools));
+        // … außer für ein inneres cmd: das bekommt „echo a & b“ und startet b
+        Assert.Equal([(cmd, true), ("b", false)], Programs("cmd /c echo a ^& b", tools));
+        Assert.Equal([(cmd, true), ("b", false)], Programs("c^md /c echo a ^| b ^> c", tools));
         // in Anführungszeichen ist ^ ein gewöhnliches Zeichen
         Assert.Equal([("a^", false)], Programs("\"a^\" & echo b"));
+    }
+
+    [Fact]
+    public void InnerCmdIsReadAsItsOwnCommand()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\cmd.exe"))!;
+        string cmd = Path.Combine(tools, "cmd.exe");
+        string pre = Touch(@"benutzer\pre.cmd");
+        string log = Touch(@"benutzer\log.txt");
+        Assert.Equal([(cmd, true), (pre, true)], Programs($"cmd /c \"{pre} --quiet\"", tools));
+        Assert.Equal([(cmd, true), (pre, true)], Programs($"cmd /c \"{pre}\" --quiet", tools));
+        Assert.Contains(("cd", false), Programs($"cmd /c \"cd /d {Path.GetDirectoryName(pre)} && pre.cmd\"", tools));
+        // eine Datendatei ist kein Skript: type ist eingebaut
+        Assert.Equal([(cmd, true)], Programs($"cmd /c type {log}", tools));
+    }
+
+    [Fact]
+    public void StartTitleAfterSwitchesAndFolderOption()
+    {
+        string app = Touch(@"Programme\X\x.exe");
+        Assert.Equal([(app, true)], Programs($"start /wait \"\" \"{app}\""));
+        Assert.Equal([(app, true)], Programs($"start \"\" /d \"{Path.GetDirectoryName(app)}\" x.exe"));
+    }
+
+    [Fact]
+    public void MoreInterpretersAndPowershellCommandText()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\node.exe"))!;
+        Touch(@"bin\rundll32.exe");
+        Touch(@"bin\powershell.exe");
+        string js = Touch(@"benutzer\pre.js");
+        string dll = Touch(@"benutzer\x.dll");
+        string ps = Touch(@"benutzer\a.ps1");
+        Assert.Contains((js, true), Programs($"node {js}", tools));
+        Assert.Contains((dll, true), Programs($"rundll32 {dll},Einstieg", tools));
+        Assert.Contains((ps, true), Programs($"powershell -NoProfile -Command \"& '{ps}' -x 1\"", tools));
+        // ein Befehl ohne Skript bleibt beim Programm
+        Assert.Equal([(Path.Combine(tools, "powershell.exe"), true)], Programs("powershell -Command \"Stop-Service X\"", tools));
     }
 
     [Fact]

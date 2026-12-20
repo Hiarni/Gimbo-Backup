@@ -113,6 +113,22 @@ public class VerifyPruneReuseTests
         Assert.False(n.Ok);
     }
 
+    [Fact]
+    public async Task VerifyOfOneSnapshotKeepsPacksVerifiedBefore()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 256 * 1024);
+        var pack = await AbortedRunAsync(repo, Distinct(30, 34));
+        var s2 = await Kit.BackupAsync(repo, pack.Take(pack.Count / 2).ToList());
+        Assert.True((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+
+        // Prüfen nur dieses Stands liest das Pack nicht ganz, vergisst aber nicht, dass es schon ganz geprüft ist
+        Assert.True((await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: s2)).Ok);
+        var n = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: s2, onlyNewSinceLastFullVerify: true);
+        Assert.True(n.Ok, string.Join("\n", n.Problems));
+        Assert.True(n.ChunksChecked <= 2, "gelesen: " + n.ChunksChecked);
+    }
+
     // ---------------- gleiche Teile von Blocklisten nur einmal lesen ----------------
 
     /// <summary>Stand mit <paramref name="count"/> Blöcken, die reihum auf die gegebenen Inhalte zeigen (große Blockliste).</summary>

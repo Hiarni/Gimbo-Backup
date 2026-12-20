@@ -15,7 +15,7 @@ public static class HookCommand
 
     /// <summary>Programme, die eine Datei aus ihren Argumenten ausführen: dann zählt auch die erste vorhandene Datei dort.</summary>
     private static readonly HashSet<string> Interpreters = new(StringComparer.OrdinalIgnoreCase)
-        { "cmd", "powershell", "pwsh", "wscript", "cscript", "python", "pythonw", "py" };
+        { "powershell", "pwsh", "wscript", "cscript", "python", "pythonw", "py", "node", "java", "javaw", "mshta", "perl", "ruby", "php", "rundll32" };
 
     // Befehle, die cmd selbst erledigt (keine Datei). „call“ und „start“ starten eine und werden eigens behandelt; „if“ und
     // „for“ fehlen absichtlich: was sie ausführen, lässt sich hier nicht sicher lesen, sie gelten damit als nicht prüfbar
@@ -85,11 +85,31 @@ public static class HookCommand
         }
         if (!quoted && first.Equals("start", StringComparison.OrdinalIgnoreCase))
         {
-            // ein Fenstertitel in Anführungszeichen und Schalter (/d nimmt einen Ordner mit) stehen vor dem Programm
-            int i = seg.Count > 1 && seg[1].Quoted ? 2 : 1;
-            while (i < seg.Count && !seg[i].Quoted && seg[i].Text.StartsWith('/'))
-                i += seg[i].Text.Equals("/d", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
-            if (i < seg.Count) Collect(seg[i..], workDir, pathVar, pathExt, list);
+            // vor dem Programm: Schalter (/d nimmt den Ordner mit, in dem das Programm gesucht wird) und höchstens ein Fenstertitel
+            // in Anführungszeichen, auch nach Schaltern (wie cmd: das erste Wort in Anführungszeichen ist der Titel)
+            int i = 1;
+            bool title = false;
+            string dir = workDir;
+            while (i < seg.Count)
+            {
+                if (seg[i].Quoted && !title) { title = true; i++; }
+                else if (!seg[i].Quoted && seg[i].Text.StartsWith('/'))
+                {
+                    if (seg[i].Text.Equals("/d", StringComparison.OrdinalIgnoreCase) && i + 1 < seg.Count)
+                    {
+                        dir = Full(seg[i + 1].Text, workDir) ?? workDir;
+                        i += 2;
+                    }
+                    else if (seg[i].Text.StartsWith("/d", StringComparison.OrdinalIgnoreCase) && seg[i].Text.Length > 2)
+                    {
+                        dir = Full(seg[i].Text[2..], workDir) ?? workDir;
+                        i++;
+                    }
+                    else i++;
+                }
+                else break;
+            }
+            if (i < seg.Count) Collect(seg[i..], dir, pathVar, pathExt, list);
             return;
         }
         if (!quoted && (ChangeLookup.Contains(first) || first.Equals("set", StringComparison.OrdinalIgnoreCase) && SetsLookup(seg)))
@@ -103,17 +123,40 @@ public static class HookCommand
         string name;
         try { name = Path.GetFileNameWithoutExtension(first); }
         catch (ArgumentException) { return; }
+        if (name.Equals("cmd", StringComparison.OrdinalIgnoreCase))
+        {
+            // cmd /c …: was danach steht, ist selbst ein Befehl (ein einzelnes Wort in Anführungszeichen ohne diese, wie cmd es
+            // liest); mit eigenen Teilbefehlen, ^ hat die äußere Zerlegung schon entfernt
+            int k = seg.FindIndex(1, t => !t.Quoted && (t.Text.Equals("/c", StringComparison.OrdinalIgnoreCase) || t.Text.Equals("/k", StringComparison.OrdinalIgnoreCase)));
+            if (k < 0 || k + 1 >= seg.Count) return;
+            var rest = seg[(k + 1)..];
+            string inner = rest.Count == 1 && rest[0].Quoted ? rest[0].Text
+                : string.Join(' ', rest.Select(t => t.Quoted ? "\"" + t.Text + "\"" : t.Text));
+            foreach (var s in Segments(inner)) Collect(s, workDir, pathVar, pathExt, list);
+            return;
+        }
         if (!Interpreters.Contains(name)) return;
-        // das Skript: erstes Argument, das eine vorhandene Datei ist (Schalter wie -File oder /c übersprungen)
+        bool powershell = name.Equals("powershell", StringComparison.OrdinalIgnoreCase) || name.Equals("pwsh", StringComparison.OrdinalIgnoreCase);
+        // das Skript: erstes Argument, das eine vorhandene Datei ist (Schalter wie -File übersprungen; rundll32: Datei vor dem Komma)
         foreach (var (arg, argQuoted) in seg.Skip(1))
         {
             if (!argQuoted && (arg.StartsWith('/') || arg.StartsWith('-'))) continue;
-            if (Full(arg, workDir) is { } script && File.Exists(script))
+            string file = name.Equals("rundll32", StringComparison.OrdinalIgnoreCase) && arg.IndexOf(',') is var comma and > 0 ? arg[..comma] : arg;
+            if (Full(file, workDir) is { } script && File.Exists(script))
             {
                 list.Add((script, true));
                 break;
             }
         }
+        // powershell -Command "& 'C:\x.ps1'": Skripte, die der Befehlstext aufruft
+        if (powershell)
+            foreach (var (arg, _) in seg.Skip(1))
+                foreach (var word in arg.Split([' ', '\t', ';', '&', '(', ')', '{', '}'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string w = word.Trim('\'', '"');
+                    if (w.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) && Full(w, workDir) is { } ps && !list.Contains((ps, true)))
+                        list.Add(File.Exists(ps) ? (ps, true) : (w, false));
+                }
     }
 
     /// <summary>„set PATH=…“, „set "PathExt=…"“, „set /p PATH=“: setzt die Variable, nach der cmd Programme sucht.</summary>

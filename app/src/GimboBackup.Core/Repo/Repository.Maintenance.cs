@@ -414,6 +414,8 @@ public sealed partial class Repository
         // abgebrochenen Laufs, gegen die spätere Sicherungen entdoppeln). Nicht gelesene (fehlt im Index, Länge falsch, hinter dem
         // Ende einer zu kurzen Pack-Datei) lassen das Pack ungeprüft.
         var incomplete = new HashSet<int>(shortPacks);
+        var partial = new HashSet<int>(); // fremde Einträge bewusst nicht gelesen: weder geprüft noch fehlgeschlagen
+        var problemPacks = new HashSet<int>();
         if (workPacks.Count > 0)
         {
             idx.ForEach((id, loc, canonical) =>
@@ -429,7 +431,7 @@ public sealed partial class Repository
                     // Prüfung eines einzelnen Stands: fremde Einträge nicht lesen (ihr Schaden beträfe diesen Stand nicht und
                     // ließe die Prüfung fälschlich scheitern); das Pack bleibt dafür ungeprüft
                     if (onlyNew || wholeRepo) list.Add((id, loc));
-                    else incomplete.Add(loc.Pack);
+                    else partial.Add(loc.Pack);
                 }
             });
         }
@@ -489,7 +491,9 @@ public sealed partial class Repository
                     progress.Report(new RunProgress(RunPhase.Verify, b, totalBytes, n, totalChunks, w.Name,
                         sw.Elapsed.TotalSeconds > 0 ? b / sw.Elapsed.TotalSeconds : 0));
             }
-            if (packOk && !incomplete.Contains(w.No))
+            if (!packOk || incomplete.Contains(w.No))
+                lock (gate) problemPacks.Add(w.No);
+            else if (!partial.Contains(w.No))
                 lock (gate) okPacks.Add(w.Name);
         }).ConfigureAwait(false);
 
@@ -500,7 +504,9 @@ public sealed partial class Repository
         // Neuen, sonst liest „neue Blöcke prüfen“ bis zur nächsten vollständigen Prüfung jedes Mal alles seitdem erneut.
         var existing = new HashSet<string>(idx.GetPacks().Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
         var verified = new HashSet<string>(okPacks, StringComparer.OrdinalIgnoreCase);
-        var failed = new HashSet<string>(work.Select(w => w.Name).Except(okPacks, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        // nur teilweise gelesene Packs ohne Fehler zählen nicht als fehlgeschlagen: ein früheres „geprüft“ bleibt
+        var failed = new HashSet<string>(work.Where(w => !partial.Contains(w.No) || problemPacks.Contains(w.No)).Select(w => w.Name)
+            .Except(okPacks, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
         if ((onlyNew || !wholeRepo) && previous != null)
             foreach (var p in previous.VerifiedPacks)
                 if (existing.Contains(p) && !failed.Contains(p)) verified.Add(p);

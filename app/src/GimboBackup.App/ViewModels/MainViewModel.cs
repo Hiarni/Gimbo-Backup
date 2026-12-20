@@ -538,9 +538,11 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private static async Task<string?> RefusedHooksAsync(BackupJob job, IRunLog log)
     {
+        // den Befehl danach nur vorab prüfen, wenn es einen davor gibt: ohne ihn läuft die Sicherung, nur der Befehl danach entfällt
+        bool hasBefore = !string.IsNullOrWhiteSpace(job.BeforeCommand);
         foreach (var (command, isBefore) in new[] { (job.BeforeCommand, true), (job.AfterCommand, false) })
         {
-            if (string.IsNullOrWhiteSpace(command)) continue;
+            if (string.IsNullOrWhiteSpace(command) || !isBefore && !hasBefore) continue;
             if (await Task.Run(() => HookCommand.Unsafe(command, AppContext.BaseDirectory), CancellationToken.None) is not { } unsafeFile) continue;
             string refused = isBefore
                 ? L.T($"Lauf nicht gestartet: Der Befehl davor startet {unsafeFile}, und das liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen solche Befehle nicht aus. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
