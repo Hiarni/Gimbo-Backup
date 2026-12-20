@@ -318,8 +318,7 @@ public class SyncTwoWayTests : SyncTestBase
     [Fact]
     public async Task DamagedState_WithValidBak_DeletesNothing()
     {
-        // Benutzer holt eine gelöschte Datei zurück, dann ist der Stand kaputt: die ältere .bak kennt die Datei noch und hielte
-        // sie für „rechts gelöscht“
+        // gelöschte Datei zurückgeholt, dann ist der Stand kaputt: die ältere .bak kennt die Datei noch und hielte sie für „rechts gelöscht“
         Write(Src, "a.txt", "a");
         var job = TwoWay();
         await RunAsync(job);

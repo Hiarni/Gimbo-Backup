@@ -4,7 +4,6 @@ using GimboBackup.Core.Sync;
 
 namespace GimboBackup.Core.Tests.Sync;
 
-/// <summary>Journal für den Bericht: was neu, ersetzt, verschoben und gelöscht wurde; Ausnahmen statt Fehler.</summary>
 public class SyncJournalTests : SyncTestBase
 {
     private async Task<(SyncResult Result, RunJournal Journal)> RunWithJournalAsync(BackupJob job, ProblemKinds ignored = ProblemKinds.None, IProgress<RunProgress>? progress = null)

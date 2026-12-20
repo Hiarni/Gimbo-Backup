@@ -96,7 +96,6 @@ public class BlockMathTests
         var cur = new BitmapCursor(a, excl, window);
         bool Naive(long c) => a.IsUsed(c) && !excl.Any(e => c >= e.Start && c < e.End);
         for (long c = 0; c < clusters; c++) Assert.Equal(Naive(c), cur.IsUsed(c));
-        // Läufe
         long pos = 0;
         while (pos < clusters)
         {

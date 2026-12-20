@@ -2,18 +2,13 @@ using GimboBackup.Core.Repo;
 
 namespace GimboBackup.Core.Tests.Repo;
 
-/// <summary>
-/// „Nur Neues prüfen“ merkt sich nur ganz gelesene Packs; Prüfen und Aufräumen lesen gleiche Teile von Blocklisten nur einmal.
-/// </summary>
+/// <summary>„Nur Neues prüfen“ merkt sich nur ganz gelesene Packs; Prüfen und Aufräumen lesen gleiche Teile von Blocklisten nur einmal.</summary>
 public class VerifyPruneReuseTests
 {
     private static List<byte[]> Distinct(int count, int seed, int size = 20_000) =>
         Enumerable.Range(0, count).Select(i => Kit.RandomBytes(size, seed * 1000 + i)).ToList();
 
-    /// <summary>
-    /// Lauf bricht ab: die Blöcke fertiger Packs stehen im Index, ohne dass ein Stand sie braucht. Liefert die Blöcke des ersten
-    /// solchen Packs (in Schreibreihenfolge).
-    /// </summary>
+    /// <summary>Abgebrochener Lauf: Blöcke fertiger Packs stehen im Index, ohne dass ein Stand sie braucht; liefert die Blöcke des ersten solchen Packs.</summary>
     private static async Task<List<byte[]>> AbortedRunAsync(Repository repo, IReadOnlyList<byte[]> blocks)
     {
         using (var w = repo.BeginWrite())
@@ -38,8 +33,6 @@ public class VerifyPruneReuseTests
         fs.Position = pos;
         fs.WriteByte((byte)(b ^ 0x10));
     }
-
-    // ---------------- „nur Neues prüfen“ und Packs mit nicht gelesenen Einträgen ----------------
 
     [Fact]
     public async Task OnlyNewVerifyFindsDamageInPartOfPackTheSnapshotDoesNotUse()
@@ -128,8 +121,6 @@ public class VerifyPruneReuseTests
         Assert.True(n.Ok, string.Join("\n", n.Problems));
         Assert.True(n.ChunksChecked <= 2, "gelesen: " + n.ChunksChecked);
     }
-
-    // ---------------- gleiche Teile von Blocklisten nur einmal lesen ----------------
 
     /// <summary>Stand mit <paramref name="count"/> Blöcken, die reihum auf die gegebenen Inhalte zeigen (große Blockliste).</summary>
     private static async Task<string> BackupRepeatedAsync(Repository repo, IReadOnlyList<byte[]> distinct, int count, Func<int, int> pick)

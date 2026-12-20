@@ -8,7 +8,6 @@ using GimboBackup.Core.Rescue;
 
 namespace GimboBackup.Core.Tests.Rescue;
 
-/// <summary>Schutz beim Bauen der Rettung: Sicherungsplatten, fremde Ordner, Verknüpfungen, Laufwerksbuchstaben, ARM64.</summary>
 public class RescueSafetyTests
 {
     private static DiskInfo UsbDisk(int number, long size, params VolumeInfo[] volumes)

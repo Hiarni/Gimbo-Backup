@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace GimboBackup.Core.Automation;
 
-/// <summary>Art eines gespeicherten Berichts (steht als &lt;meta name="gimbo-report"&gt; in der HTML-Datei).</summary>
+/// <summary>Steht als &lt;meta name="gimbo-report"&gt; in der HTML-Datei.</summary>
 public enum ReportKind
 {
     Sync,
@@ -10,13 +10,12 @@ public enum ReportKind
     Unknown,
 }
 
-/// <summary>Ein gespeicherter Bericht im Berichtsordner. Outcome: success, warning, failed, cancelled, skipped (leer = unbekannt).</summary>
+/// <summary>Outcome: success, warning, failed, cancelled, skipped (leer = unbekannt).</summary>
 public sealed record ReportFile(string Path, ReportKind Kind, string Subject, DateTime Created, long Size, string Outcome = "", string Summary = "")
 {
     public string FileName => System.IO.Path.GetFileName(Path);
 }
 
-/// <summary>Liest den Berichtsordner: Art, Aufgabe, Ergebnis und Kurzfassung aus den Meta-Angaben am Anfang der Datei, neueste zuerst.</summary>
 public static partial class ReportFiles
 {
     public const string MetaKind = "gimbo-report";
@@ -31,14 +30,13 @@ public static partial class ReportFiles
         _ => "unknown",
     };
 
-    /// <summary>Meta-Zeilen für den Kopf eines Berichts.</summary>
     public static string MetaTags(ReportKind kind, string subject, string outcome, string summary) =>
         $"<meta name=\"{MetaKind}\" content=\"{KindValue(kind)}\"><meta name=\"{MetaSubject}\" content=\"{Enc(subject)}\">" +
         $"<meta name=\"{MetaOutcome}\" content=\"{Enc(outcome)}\"><meta name=\"{MetaSummary}\" content=\"{Enc(summary)}\">";
 
     private static string Enc(string s) => System.Net.WebUtility.HtmlEncode(s);
 
-    /// <summary>Angaben aus dem Anfang einer HTML-Datei; fremde Dateien ergeben <see cref="ReportKind.Unknown"/>.</summary>
+    /// <summary>Fremde Dateien ergeben <see cref="ReportKind.Unknown"/>.</summary>
     public static (ReportKind Kind, string Subject, string Outcome, string Summary) ParseHead(string head)
     {
         var kind = ReportKind.Unknown;
@@ -59,7 +57,7 @@ public static partial class ReportFiles
         return (kind, subject, outcome, summary);
     }
 
-    /// <summary>Alle Berichte im Ordner (nur *.html), neueste zuerst; der Ordner darf fehlen.</summary>
+    /// <summary>Nur *.html, neueste zuerst; der Ordner darf fehlen.</summary>
     public static List<ReportFile> List(string folder)
     {
         var list = new List<ReportFile>();
@@ -78,7 +76,7 @@ public static partial class ReportFiles
         return list.OrderByDescending(r => r.Created).ToList();
     }
 
-    /// <summary>Angaben eines einzelnen Berichts (aus den Meta-Angaben im Kopf); null, wenn er nicht lesbar ist.</summary>
+    /// <summary>null, wenn nicht lesbar.</summary>
     public static ReportFile? Read(string file)
     {
         try
@@ -99,10 +97,7 @@ public static partial class ReportFiles
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>
-    /// Eigene Berichte (mit Meta-Angabe) älter als <paramref name="days"/> Tage löschen; fremde Dateien bleiben. -1: der wirkliche
-    /// Ort des Ordners ließ sich nicht bestimmen (manche NAS), es wird nichts gelöscht.
-    /// </summary>
+    /// <summary>Löscht nur eigene Berichte (mit Meta-Angabe); -1: wirklicher Ort des Ordners nicht bestimmbar (manche NAS), dann nichts.</summary>
     public static int Prune(string folder, int days, DateTime now)
     {
         if (days <= 0 || !Directory.Exists(folder)) return 0;
@@ -114,10 +109,7 @@ public static partial class ReportFiles
         return n;
     }
 
-    /// <summary>
-    /// Löscht die Datei nur, wenn sie wirklich direkt in <paramref name="finalDir"/> liegt: geprüft und gelöscht über denselben
-    /// Griff, der einer Verknüpfung am Ende nicht folgt (dann verschwindet nur sie).
-    /// </summary>
+    /// <summary>Prüft und löscht über denselben Griff, der einer Verknüpfung am Ende nicht folgt (dann verschwindet nur sie).</summary>
     internal static unsafe bool DeleteInside(string finalDir, string file)
     {
         const uint delete = 0x10000, readAttributes = 0x80;
@@ -129,10 +121,7 @@ public static partial class ReportFiles
         return Sync.SyncNative.SetFileInformationByHandle(h, fileDispositionInfo, &yes, 1);
     }
 
-    /// <summary>
-    /// Ist das eine .html-Datei direkt im Berichtsordner (nach Auflösen von „..“)? Für Pfade von außen wie aus einer
-    /// Benachrichtigung: jedes Programm kann eine unter unserer App-Kennung zeigen, geöffnet wird aber mit Adminrechten.
-    /// </summary>
+    /// <summary>Für Pfade von außen (Benachrichtigung): jedes Programm kann eine unter unserer App-Kennung zeigen, geöffnet wird aber mit Adminrechten.</summary>
     public static bool IsInFolder(string folder, string path)
     {
         try
@@ -147,7 +136,6 @@ public static partial class ReportFiles
         }
     }
 
-    /// <summary>Dateiname ohne verbotene Zeichen.</summary>
     public static string SafeName(string name)
     {
         foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');

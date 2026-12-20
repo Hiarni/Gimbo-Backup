@@ -4,7 +4,6 @@ using GimboBackup.Core.Settings;
 
 namespace GimboBackup.Core.Tests.Jobs;
 
-/// <summary>Einstellungen und Aufgaben in eine ZIP-Datei sichern und beim nächsten Start wieder einspielen.</summary>
 public class ConfigBackupTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "gimbo-config-tests-" + Guid.NewGuid().ToString("N")[..10]);
@@ -165,8 +164,7 @@ public class ConfigBackupTests : IDisposable
     [Fact]
     public void UntrustedOldListIsNeverTakenOver()
     {
-        // %APPDATA%\GimboBackup kann ein Konto ohne Adminrechte neu anlegen: seine Aufgaben liefen sonst erhöht, auch ohne
-        // Befehle (Aktualisieren nach C:\Windows\System32). Ein Testordner unter %TEMP% ist für das Konto immer beschreibbar
+        // %APPDATA%\GimboBackup kann ein Konto ohne Adminrechte neu anlegen; ein Testordner unter %TEMP% ist für das Konto immer beschreibbar
         string folder = Path.Combine(_dir, "alt"), old = Path.Combine(folder, "jobs.json");
         Directory.CreateDirectory(folder);
         string text = $$"""[{"Id":"{{Guid.NewGuid()}}","Name":"System32","Kind":"Sync"}]""";
@@ -175,8 +173,7 @@ public class ConfigBackupTests : IDisposable
         File.WriteAllText(old + ".bak", text);
         try
         {
-            // auch ohne eigene Liste (erster Start, zweites Konto) wird nichts übernommen: einmalig beiseitegelegt, damit sie später
-            // (etwa in einem inzwischen geschützten Ordner) nicht doch als vertrauenswürdig gilt
+            // auch ohne eigene Liste nichts übernehmen, sondern einmalig beiseitelegen, damit sie später nicht doch als vertrauenswürdig gilt
             string aside = old + ".nicht-übernommen";
             Assert.Equal(aside, JobStore.MigrateFrom(folder));
             Assert.False(File.Exists(JobStore.FilePath));

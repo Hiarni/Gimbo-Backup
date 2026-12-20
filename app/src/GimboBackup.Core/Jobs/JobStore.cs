@@ -8,11 +8,7 @@ using GimboBackup.Core.Settings;
 
 namespace GimboBackup.Core.Jobs;
 
-/// <summary>
-/// Die Aufgaben in %ProgramData%\GimboBackup\(SID des Kontos)\jobs.json (nur Administratoren und SYSTEM: die Befehle davor und danach laufen mit
-/// vollen Rechten). Sicher geschrieben (erst vollständig, dann ersetzen, vorige Fassung als .bak), damit ein Stromausfall nie
-/// alle Aufgaben kostet.
-/// </summary>
+/// <summary>Nur Administratoren und SYSTEM dürfen die Datei ändern: die Befehle davor und danach laufen mit vollen Rechten.</summary>
 public static class JobStore
 {
     private static readonly object Lock = new();
@@ -22,14 +18,13 @@ public static class JobStore
         WriteIndented = true,
         AllowTrailingCommas = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
-        // tolerant: ein unbekannter Wert (Handbearbeitung, Rückkehr zu einer älteren Version) macht nicht die ganze Datei
-        // unlesbar, sondern wird in Normalize auf einen sicheren Wert gesetzt
+        // ein unbekannter Wert (Handbearbeitung, ältere Version) macht nicht die ganze Datei unlesbar, Normalize setzt ihn sicher
         Converters = { new TolerantEnumConverter() },
     };
 
     public static string? OverridePath { get; set; }
 
-    /// <summary>Geschützter Ordner der App für alle Konten (beim Start mit <see cref="Rescue.SecureFolder.AdminOnlyBelow"/> abgesichert).</summary>
+    /// <summary>Beim Start mit <see cref="Rescue.SecureFolder.AdminOnlyBelow"/> abgesichert.</summary>
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GimboBackup");
 
     private static readonly string Sid = CurrentSid();
@@ -40,29 +35,15 @@ public static class JobStore
         return me.User!.Value;
     }
 
-    /// <summary>
-    /// Eigener Unterordner je Konto (SID) für Aufgaben und Aufträge: Einstellungen, Verlauf und Autostart gelten je Konto, und die
-    /// Aufgabenplanung räumt nur Einträge des eigenen Kontos auf. Eine gemeinsame Liste ließe ein Konto die Einträge des anderen löschen.
-    /// </summary>
+    /// <summary>Je Konto (SID): eine gemeinsame Liste ließe ein Konto die Einträge der Aufgabenplanung des anderen löschen.</summary>
     public static string UserFolder => Path.Combine(Folder, Sid);
 
     public static string FilePath => OverridePath ?? Path.Combine(UserFolder, "jobs.json");
 
-    /// <summary>
-    /// Eine alte Liste ließ sich nicht übernehmen (unlesbar, auch die .bak, oder die neue nicht schreibbar) und es gibt noch keine eigene: sie bleibt liegen,
-    /// und die Liste gilt bis zum nächsten Speichern als beschädigt, damit die Einträge der Aufgabenplanung stehen bleiben.
-    /// </summary>
+    /// <summary>Alte Liste nicht übernehmbar und noch keine eigene: sie bleibt liegen, und die Liste gilt bis zum Speichern als beschädigt, damit die Einträge der Aufgabenplanung bleiben.</summary>
     public static string? MigrationFailed { get; internal set; }
 
-    /// <summary>
-    /// Einmalig: Aufgaben vom Ort bis 1.1.13 (%APPDATA%\GimboBackup) übernehmen, samt Befehlen davor/danach. Den Ordner kann ein
-    /// Konto ohne Adminrechte umbenennen und mit eigener Liste neu anlegen, und die Aufgaben laufen erhöht (auch ohne Befehle:
-    /// etwa „Aktualisieren“ nach C:\Windows\System32). Darum nur, wenn Ordner und Datei den Administratoren gehören und kein
-    /// anderes Konto sie ändern darf (so von 1.1.12 und 1.1.13 abgesichert). Eine andere Liste wird einmalig als
-    /// „jobs.json.nicht-übernommen“ beiseitegelegt, sonst gälte sie später (Ordner inzwischen abgesichert) doch als vertrauenswürdig.
-    /// Rückgabe: ihr Pfad, sonst null. Gibt es noch keine eigene Aufgabe, gilt die Liste bis zum nächsten Speichern als beschädigt,
-    /// damit die Einträge der Aufgabenplanung nicht als verwaist gelöscht werden.
-    /// </summary>
+    /// <summary>Nur übernehmen, wenn Ordner und Datei allein Administratoren ändern dürfen (die Aufgaben laufen erhöht); eine andere Liste wird als „jobs.json.nicht-übernommen“ beiseitegelegt (Rückgabe: ihr Pfad), sonst gälte sie später doch als vertrauenswürdig.</summary>
     public static string? MigrateFrom(string oldFolder) => MigrateFrom(oldFolder, File.GetAttributes);
 
     internal static string? MigrateFrom(string oldFolder, Func<string, FileAttributes> attributes)
@@ -72,8 +53,7 @@ public static class JobStore
         try { attr = attributes(oldFolder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Directory.Exists hieße bei jedem Fehler nur „fehlt“: hinter einer Junction eines normalen Kontos (Fehler 448)
-            // liegt die alte Liste aber womöglich noch, dann die Einträge der Aufgabenplanung nicht als verwaist löschen
+            // Directory.Exists hieße bei jedem Fehler „fehlt“: hinter einer Junction eines normalen Kontos (Fehler 448) liegt die alte Liste womöglich noch
             if (Runs.Problems.CodeOf(ex) == Util.RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT)
                 lock (Lock)
                     if (SafeFile.Load(FilePath, Parse, out _) is not { Count: > 0 }) MigrationFailed = old;
@@ -111,10 +91,7 @@ public static class JobStore
         return aside;
     }
 
-    /// <summary>
-    /// Inhalt der alten Liste, wenn Ordner und Datei nur Administratoren ändern dürfen, sonst null. Rechte, Ort und Inhalt über
-    /// denselben Griff (FileShare.Read sperrt Ersetzen und Umbenennen): zwischen Prüfen und Lesen lässt sich nichts tauschen.
-    /// </summary>
+    /// <summary>Rechte, Ort und Inhalt über denselben Griff (FileShare.Read sperrt Ersetzen und Umbenennen): zwischen Prüfen und Lesen lässt sich nichts tauschen.</summary>
     private static string? ReadIfTrusted(string oldFolder, string old)
     {
         const System.Security.AccessControl.AccessControlSections acl = System.Security.AccessControl.AccessControlSections.Owner
@@ -128,24 +105,17 @@ public static class JobStore
         return r.ReadToEnd();
     }
 
-    /// <summary>
-    /// 1.1.14 hielt eine Liste für alle Konten direkt in <see cref="Folder"/>: das erste Konto, das startet und noch keine eigene
-    /// hat, übernimmt sie. Von einer erhöhten 1.1.14 geschrieben, darum samt Befehlen.
-    /// </summary>
+    /// <summary>Gemeinsame Liste aller Konten am alten Ort: das erste Konto ohne eigene übernimmt sie, samt Befehlen (erhöht geschrieben).</summary>
     // shortcut: starten zwei Konten im selben Augenblick zum ersten Mal nach dem Update, können beide sie übernehmen; erst bei Meldungen absichern
     public static void MigrateMachineWide() => Migrate(Path.Combine(Folder, "jobs.json"), merge: false);
 
-    /// <summary>
-    /// Alte Liste übernehmen; gibt es schon eine eigene (und merge), werden nur Aufgaben mit unbekannter Kennung angehängt. Die alte
-    /// Datei wird nicht gelöscht, sondern als „.migriert“ beiseitegelegt.
-    /// </summary>
-    /// <param name="text">Schon gelesener Inhalt der alten Datei (dann ohne .bak), sonst wird sie hier gelesen.</param>
+    /// <summary>Mit merge nur Aufgaben mit unbekannter Kennung anhängen; die alte Datei wird als „.migriert“ beiseitegelegt.</summary>
+    /// <param name="text">Schon gelesener Inhalt (dann ohne .bak).</param>
     internal static void Migrate(string oldFile, bool merge = true, string? text = null)
     {
         lock (Lock)
         {
-            // Als beschädigt gilt die eigene Liste nur, wenn es noch keine gibt: sonst bliebe sie es bei jedem Start, und die
-            // Aufgabenplanung würde nie mehr abgeglichen
+            // beschädigt nur, solange es keine eigene gibt: sonst bliebe sie es bei jedem Start, und die Aufgabenplanung würde nie mehr abgeglichen
             bool own = false;
             try
             {
@@ -189,7 +159,7 @@ public static class JobStore
         return list;
     }
 
-    /// <summary>Die Datei war da, aber unlesbar (dann beim Speichern beiseitelegen statt überschreiben).</summary>
+    /// <summary>Datei da, aber unlesbar: beim Speichern beiseitelegen statt überschreiben.</summary>
     public static bool LoadDamaged { get; private set; }
 
     public static List<BackupJob> Load()
@@ -236,12 +206,10 @@ public static class JobStore
     public static BackupJob Clone(BackupJob j) =>
         JsonSerializer.Deserialize<BackupJob>(JsonSerializer.Serialize(j, Json), Json)!;
 
-    /// <summary>Fehlende Teile (Handbearbeitung, ältere Fassung) ergänzen und Werte in gültige Bereiche bringen.</summary>
     public static void Normalize(BackupJob j)
     {
         j.Name ??= "";
-        // unbekannte Werte (aus einer neueren Version) auf sichere Standards; eine Aufgabe, deren Art oder Quelle unbekannt ist,
-        // wird ausgeschaltet statt mit geratenen Einstellungen zu laufen
+        // unbekannte Art oder Quelle (neuere Version): ausschalten statt mit geratenen Einstellungen laufen
         if (!Enum.IsDefined(j.Kind))
         {
             j.Kind = JobKind.Sync;
@@ -293,7 +261,7 @@ public static class JobStore
         j.WarnAfterDays = Math.Clamp(j.WarnAfterDays, 0, 365);
     }
 
-    /// <summary>Ältere Fassungen speicherten Laufwerkswurzeln als „E:“, das ist aber der aktuelle Ordner auf E:, nicht E:\.</summary>
+    /// <summary>„E:“ ist der aktuelle Ordner auf E:, nicht E:\.</summary>
     private static string DriveRoot(string? p) => IsBareDrive(p) ? p + "\\" : p ?? "";
 
     private static bool IsBareDrive(string? p) => p is [_, ':'] && char.IsAsciiLetter(p[0]);

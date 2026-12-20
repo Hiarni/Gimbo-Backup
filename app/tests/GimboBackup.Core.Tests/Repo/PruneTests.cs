@@ -249,8 +249,7 @@ public class PruneTests
         Assert.False((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
         Assert.False(repo.Index.Contains(repo.Codec.Hash(a[0])));
 
-        // der Block kommt nie wieder (nur der alte Stand A braucht ihn): erst ein vollständiger Neuaufbau beweist das, danach meldet
-        // jedes Aufräumen ihn und gibt trotzdem Platz frei, auch innerhalb der Frist des automatischen Neuaufbaus
+        // der Block kommt nie wieder: erst ein vollständiger Neuaufbau beweist das, danach meldet jedes Aufräumen ihn und gibt trotzdem Platz frei
         var res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
         Assert.True(res.IndexRebuild is { Complete: true });
         Assert.NotEmpty(res.Problems);
@@ -363,8 +362,7 @@ public class PruneTests
         Assert.Equal(0, res.OrphanPacksDeleted);
         Assert.True(File.Exists(bad));
 
-        // Ein mehr als einen Tag jüngeres Pack ohne Index (abgebrochene Sicherung) hat der Neuaufbau nie gesehen → darf trotzdem
-        // weg; eines innerhalb des Spielraums (NAS-Uhr vor, Sommerzeit auf FAT32) könnte das verworfene sein → bleibt
+        // ein mehr als einen Tag jüngeres Pack ohne Index hat der Neuaufbau nie gesehen → darf weg; eines im Spielraum (NAS-Uhr vor, Sommerzeit auf FAT32) könnte das verworfene sein → bleibt
         var now = DateTime.UtcNow;
         File.WriteAllText(Path.Combine(tmp.Path, RepoFormat.RebuildStateFile), now.AddDays(-2).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
         File.SetLastWriteTimeUtc(bad, now.AddDays(-3));

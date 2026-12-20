@@ -4,10 +4,6 @@ using GimboBackup.Core.Runs;
 
 namespace GimboBackup.Core.Tests.Repo;
 
-/// <summary>
-/// Beschädigte Stände, Packs abgebrochener Läufe, Index-Neuaufbau mit beschädigten Einträgen, automatischer Neuaufbau beim
-/// Aufräumen, verlorene Sperre beim Aufräumen, gleichzeitiges Anlegen, verschobenes Aufräumen, Leser während des Aufräumens.
-/// </summary>
 public class SafetyTests
 {
     private static List<byte[]> Distinct(int count, int seed, int size = 20_000) =>
@@ -22,8 +18,6 @@ public class SafetyTests
     private static HashSet<string> Names(IEnumerable<string> files) => files.Select(f => Path.GetFileName(f)!).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static string UnfinishedDir(string folder) => Path.Combine(folder, "unfinished");
-
-    // ---------------- Befund 1: beschädigte Block-Id in einem Stand ----------------
 
     [Fact]
     public async Task DamagedChunkIdInManifestOnlyHidesThatSnapshot()
@@ -66,8 +60,6 @@ public class SafetyTests
         Assert.Contains(a, ex.Message);
         Assert.Equal(packs, Kit.PackFiles(tmp.Path).Length);
     }
-
-    // ---------------- Befund 2: Packs abgebrochener Läufe ----------------
 
     [Fact]
     public async Task PacksOfAbortedRunSurvivePruneUntilNextSuccessfulBackup()
@@ -141,8 +133,6 @@ public class SafetyTests
             Assert.Empty(Directory.GetFiles(UnfinishedDir(tmp.Path), "*.run"));
         }
     }
-
-    // ---------------- Befund 3: Index-Neuaufbau übernimmt keine beschädigten Einträge ----------------
 
     private static List<(ChunkId Id, ChunkLocation Loc)> EntriesOf(Repository repo, string pack)
     {
@@ -226,8 +216,6 @@ public class SafetyTests
         Assert.Contains(again.Index.GetPacks(), p => p.Name == pack);
     }
 
-    // ---------------- Befund 4: automatischer Neuaufbau beim Aufräumen ----------------
-
     [Fact]
     public async Task PruneRebuildsDamagedIndexWhenAllowedAndNotTooOften()
     {
@@ -293,8 +281,6 @@ public class SafetyTests
         await Kit.AssertRestoresAsync(repo2, id, blocks);
     }
 
-    // ---------------- Befund 5: verlorene Sperre beim Aufräumen und Neuaufbau ----------------
-
     [Theory]
     [InlineData("Leere Packs löschen", "Deleting empty packs")]
     [InlineData("Reste entfernen", "Removing leftovers")]
@@ -333,8 +319,6 @@ public class SafetyTests
         await Kit.AssertRestoresAsync(repo, id, blocks);
     }
 
-    // ---------------- Befund 6: gleichzeitiges Anlegen ----------------
-
     [Fact]
     public async Task ConcurrentCreateLeavesExactlyOneConfiguration()
     {
@@ -367,8 +351,6 @@ public class SafetyTests
             await Kit.AssertRestoresAsync(opened, id, blocks);
         }
     }
-
-    // ---------------- Befunde 7 und 8: Leser und verschobenes Aufräumen ----------------
 
     [Fact]
     public async Task PostponedPruneIsRememberedUntilDone()

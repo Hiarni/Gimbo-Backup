@@ -2,8 +2,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Tests;
 
-// Der Schutz lässt sich nicht wieder ausschalten: erst nach den parallelen Tests, sonst fänden deren Junctions (ohne Adminrechte
-// angelegt) ihr Ziel nicht mehr
+// Der Schutz lässt sich nicht wieder ausschalten: erst nach den parallelen Tests, sonst fänden deren Junctions ihr Ziel nicht mehr
 [CollectionDefinition("Umlenkschutz", DisableParallelization = true)]
 public sealed class RedirectionGuardCollection;
 

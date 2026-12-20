@@ -2,15 +2,12 @@ using GimboBackup.Core.Repo;
 
 namespace GimboBackup.Core.Tests.Repo;
 
-/// <summary>Lesemarken, Index-Neuaufbau mit Schäden, verlorene Sperre, abgebrochener Schreiber, Kennwortwechsel mit Fehlern.</summary>
 public class RobustnessTests
 {
     private static List<byte[]> Distinct(int count, int seed, int size = 20_000) =>
         Enumerable.Range(0, count).Select(i => Kit.RandomBytes(size, seed * 1000 + i)).ToList();
 
     private static string ReadersDir(string folder) => Path.Combine(folder, "locks", "readers");
-
-    // ---------------- Lesemarken ----------------
 
     [Fact]
     public async Task OpenReaderInOtherInstanceHoldsBackRetentionAndPrune()
@@ -117,8 +114,6 @@ public class RobustnessTests
         }
     }
 
-    // ---------------- Index neu aufbauen ----------------
-
     /// <summary>Lage aller Einträge eines Packs (Offset aufsteigend) laut Index.</summary>
     private static List<(ChunkId Id, ChunkLocation Loc)> EntriesOf(Repository repo, string pack)
     {
@@ -220,8 +215,6 @@ public class RobustnessTests
         }
     }
 
-    // ---------------- Sperre und Schreiber ----------------
-
     [Fact]
     public async Task LostLockAbortsCommitAndIndexWrites()
     {
@@ -296,8 +289,6 @@ public class RobustnessTests
         await Kit.AssertRestoresAsync(fresh, id, blocks);
         await Kit.AssertRestoresAsync(fresh, first, Distinct(4, 7));
     }
-
-    // ---------------- Kennwort ----------------
 
     [Theory]
     [InlineData("gimbo-repo.json")]

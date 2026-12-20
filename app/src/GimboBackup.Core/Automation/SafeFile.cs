@@ -2,19 +2,12 @@ using System.Text;
 
 namespace GimboBackup.Core.Automation;
 
-/// <summary>
-/// Verlaufsdateien sicher schreiben und lesen: erst vollständig auf die Platte, dann ersetzen (die vorige Fassung bleibt als
-/// „.bak“). Nach einem Stromausfall kann eine Datei sonst leer oder voller Nullen sein, und das nächste Speichern würde den
-/// ganzen Verlauf still überschreiben.
-/// </summary>
+/// <summary>Erst vollständig auf die Platte, dann ersetzen (vorige Fassung als „.bak“): nach einem Stromausfall wäre die Datei sonst leer oder voller Nullen.</summary>
 internal static class SafeFile
 {
     public static string BackupOf(string path) => path + ".bak";
 
-    /// <summary>
-    /// Datei lesen und deuten, ersatzweise die Sicherung. damaged: es gibt eine Datei, aber keine ließ sich lesen
-    /// (dann vor dem nächsten Schreiben <see cref="KeepDamaged"/> aufrufen).
-    /// </summary>
+    /// <summary>Ersatzweise die Sicherung. damaged: Datei da, aber keine lesbar (dann vor dem Schreiben <see cref="KeepDamaged"/> aufrufen).</summary>
     public static T? Load<T>(string path, Func<string, T?> parse, out bool damaged) where T : class
     {
         damaged = false;
@@ -36,10 +29,7 @@ internal static class SafeFile
         return null;
     }
 
-    /// <summary>
-    /// Liest die Datei; hält sie gerade ein anderes Programm (Virenscanner, Synchronisierung) fest, kurz warten und erneut
-    /// versuchen, statt gleich auf die ältere Sicherung auszuweichen (das nächste Speichern schriebe sonst den alten Stand).
-    /// </summary>
+    /// <summary>Hält ein anderes Programm (Virenscanner) die Datei fest, kurz warten statt auf die ältere Sicherung auszuweichen: das nächste Speichern schriebe sonst den alten Stand.</summary>
     public static string ReadShared(string file)
     {
         for (int i = 1; ; i++)
@@ -57,7 +47,7 @@ internal static class SafeFile
         }
     }
 
-    /// <summary>Unlesbare Dateien beiseitelegen („.defekt-Zeit“), damit sie nicht ohne Spur überschrieben werden.</summary>
+    /// <summary>Beiseitelegen („.defekt-Zeit“), damit sie nicht ohne Spur überschrieben werden.</summary>
     public static void KeepDamaged(string path)
     {
         string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -67,11 +57,7 @@ internal static class SafeFile
         }
     }
 
-    /// <summary>
-    /// Text erst vollständig auf die Platte schreiben, dann die Datei ersetzen (vorige Fassung als „.bak“). dropOld: die neue
-    /// Fassung entfernt abgelaufene Einträge; dann bekommt auch die Sicherung die gekürzte Fassung, sonst blieben die Einträge
-    /// dort bis zum nächsten Schreiben liegen.
-    /// </summary>
+    /// <summary>dropOld: die neue Fassung entfernt abgelaufene Einträge, dann bekommt sie auch die Sicherung.</summary>
     public static void Write(string path, string text, bool dropOld = false)
     {
         WriteCore(path, text);
@@ -106,7 +92,7 @@ internal static class SafeFile
         File.Move(tmp, path, true);
     }
 
-    /// <summary>Datei samt Sicherung und beiseitegelegten unlesbaren Fassungen („.defekt-…“) löschen.</summary>
+    /// <summary>Samt „.bak“ und „.defekt-…“-Fassungen.</summary>
     public static void Delete(string path)
     {
         try { File.Delete(path); } catch { }

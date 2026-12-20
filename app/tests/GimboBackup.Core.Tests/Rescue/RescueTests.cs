@@ -288,7 +288,7 @@ public class RescueTests
     [InlineData(@"C:\Mounts\USB\Gimbo Backup\Job", @"C:\Mounts\USB\", @"C:\Mounts\USB\", @"Gimbo Backup\Job")]
     [InlineData(@"C:\mounts\usb\Job", @"C:\Mounts\USB\", @"C:\Mounts\USB\", "Job")]
     [InlineData(@"C:\Mounts\USB", @"C:\Mounts\USB\", @"C:\Mounts\USB\", "")]
-    [InlineData(@"E:\Job", null, @"E:\", "Job")] // Mount-Punkt unbekannt: wie bisher der Laufwerksbuchstabe
+    [InlineData(@"E:\Job", null, @"E:\", "Job")] // Mount-Punkt unbekannt: der Laufwerksbuchstabe
     [InlineData(@"E:\Job", @"F:\", @"E:\", "Job")]
     public void StoreHintIsRelativeToMountedVolume(string folder, string? mountPoint, string root, string relative) =>
         Assert.Equal((root, relative), StoreFinder.SplitAtVolume(folder, mountPoint));

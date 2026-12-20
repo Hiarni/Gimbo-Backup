@@ -6,21 +6,15 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Automation;
 
-/// <summary>
-/// Autostart und Zeitpläne über die Windows-Aufgabenplanung. Weil das Programm Administratorrechte braucht, startet es so ohne
-/// UAC-Abfrage („mit höchsten Rechten“). Jede Aufgabe mit festen Terminen bekommt einen eigenen Eintrag
-/// „\Gimbo Backup\Aufgabe &lt;Id&gt;“, der auch läuft, wenn Gimbo nicht geöffnet ist, auf Wunsch den PC weckt und verpasste
-/// Termine nachholt. In der Beschreibung steht eine Signatur der Einstellungen; so erkennt Gimbo veraltete Einträge.
-/// </summary>
+/// <summary>Autostart und Zeitpläne über die Aufgabenplanung „mit höchsten Rechten“, damit keine UAC-Abfrage kommt; die Signatur in der Beschreibung verrät veraltete Einträge.</summary>
 public static class WindowsTasks
 {
     public const string Folder = @"\Gimbo Backup\";
     private const string JobPrefix = Folder + "Aufgabe ";
 
-    /// <summary>Bis 1.0.3 hieß der Autostart für alle Benutzer gleich: der zweite Benutzer überschrieb den des ersten.</summary>
     private const string LegacyAutostartName = Folder + "Autostart";
 
-    /// <summary>Autostart je Windows-Benutzer (Aufgaben und Einstellungen liegen ja auch je Benutzer).</summary>
+    /// <summary>Je Windows-Benutzer, wie Aufgaben und Einstellungen.</summary>
     public static string AutostartName => Folder + "Autostart " + SafeName(Environment.UserName);
 
     public static string JobTaskName(Guid id) => JobPrefix + id.ToString("N")[..12];
@@ -34,7 +28,7 @@ public static class WindowsTasks
         return Create(AutostartName, LogonXml(exePath, minimized ? "--tray" : "", "Startet Gimbo Backup mit Windows / Starts Gimbo Backup with Windows", 20));
     }
 
-    /// <summary>Eintrag einer Aufgabe anlegen, erneuern oder entfernen (keine festen Termine/aus = entfernen). Rückgabe: Fehlertext oder null.</summary>
+    /// <summary>Ohne feste Termine oder ausgeschaltet: entfernen. Rückgabe: Fehlertext oder null.</summary>
     public static string? SetJob(BackupJob job, string exePath, bool force = false)
     {
         string name = JobTaskName(job.Id);
@@ -46,10 +40,7 @@ public static class WindowsTasks
         return Create(name, xml);
     }
 
-    /// <summary>
-    /// Einträge starten mit höchsten Rechten ohne Rückfrage: liegt die EXE dort, wo ein Konto ohne Adminrechte sie austauschen
-    /// kann (tragbare Kopie unter Downloads, eigener Ordner unter C:\), wird keiner angelegt. Rückgabe: Fehlertext oder null.
-    /// </summary>
+    /// <summary>Einträge laufen mit höchsten Rechten: liegt die EXE, wo ein Konto ohne Adminrechte sie austauschen kann (Downloads, eigener Ordner unter C:\), keinen anlegen.</summary>
     private static string? UnsafeExe(string exe)
     {
         bool writable;
@@ -63,7 +54,6 @@ public static class WindowsTasks
 
     public static string? RemoveJob(Guid id) => Delete(JobTaskName(id));
 
-    /// <summary>Name als Teil eines Eintrags der Aufgabenplanung (ohne Zeichen, die dort verboten sind).</summary>
     internal static string SafeName(string name)
     {
         var sb = new StringBuilder(name.Length);
@@ -72,10 +62,7 @@ public static class WindowsTasks
         return s.Length == 0 ? "_" : s;
     }
 
-    /// <summary>
-    /// Einträge von Aufgaben entfernen, die es nicht mehr gibt (z. B. gelöscht, während die Aufgabenplanung hing).
-    /// Nur eigene: der Ordner in der Aufgabenplanung gilt für den ganzen PC, die Aufgaben anderer Benutzer stehen nicht in unserer Liste.
-    /// </summary>
+    /// <summary>Nur eigene: der Ordner gilt für den ganzen PC, Aufgaben anderer Benutzer stehen nicht in unserer Liste.</summary>
     public static void RemoveOrphans(IEnumerable<Guid> existing)
     {
         var keep = existing.Select(JobTaskName).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -83,10 +70,7 @@ public static class WindowsTasks
             if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn) && OwnedByMe(tn)) Delete(tn);
     }
 
-    /// <summary>
-    /// Beim Deinstallieren: alle Einträge entfernen, die diese EXE starten (Autostart und Zeitpläne aller Benutzer), danach den
-    /// leeren Ordner. Einträge einer tragbaren Kopie an anderem Ort bleiben.
-    /// </summary>
+    /// <summary>Beim Deinstallieren: Einträge aller Benutzer, die diese EXE starten, danach den leeren Ordner; die einer tragbaren Kopie bleiben.</summary>
     public static void RemoveAllFor(string exePath)
     {
         foreach (var tn in TasksInFolder())
@@ -124,7 +108,7 @@ public static class WindowsTasks
         return b < 0 ? null : System.Net.WebUtility.HtmlDecode(xml[a..b]).Trim().Trim('"');
     }
 
-    /// <summary>Läuft der Eintrag unter dem angemeldeten Benutzer? Im Zweifel (nicht lesbar) nein, dann bleibt er stehen.</summary>
+    /// <summary>Im Zweifel (nicht lesbar) nein, dann bleibt er stehen.</summary>
     private static bool OwnedByMe(string name)
     {
         var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{name}\" /XML", 15000);
@@ -162,7 +146,7 @@ public static class WindowsTasks
 
     public static bool Exists(string name) => Run($"/Query /TN \"{name}\"", out _) == 0;
 
-    /// <summary>Gewünschter Eintrag; null, wenn die Aufgabe keinen braucht.</summary>
+    /// <summary>null, wenn die Aufgabe keinen Eintrag braucht.</summary>
     internal static string? DesiredXml(BackupJob job, string exe)
     {
         if (!job.Enabled) return null;
@@ -174,8 +158,7 @@ public static class WindowsTasks
         return CalendarXml(job, exe, args, desc);
     }
 
-    /// <summary>Kurzer Fingerabdruck der Einstellungen, die den Eintrag bestimmen (Art, Zeit, Tage, Wecken, Programmpfad, Name).
-    /// Die Zahl am Ende erhöhen, wenn sich der Aufbau des Eintrags ändert: dann werden alle bestehenden neu geschrieben.</summary>
+    /// <summary>Zahl am Ende erhöhen, wenn sich der Aufbau des Eintrags ändert: dann werden alle neu geschrieben.</summary>
     internal static string Signature(BackupJob job, string exe)
     {
         var s = job.Schedule;
@@ -257,8 +240,7 @@ public static class WindowsTasks
     {
         var s = job.Schedule;
         var time = ScheduleMath.TimeOf(s);
-        // Intervall: Raster ab dem letzten Tagesbeginn wie ScheduleMath (heute 10:00, „alle 4 h ab 20:00“ → ab gestern 20:00,
-        // also 12:00, 16:00 …), sonst begänne Windows erst heute um 20:00
+        // Intervall: Raster ab dem letzten Tagesbeginn wie ScheduleMath (heute 10:00, „alle 4 h ab 20:00“ → ab gestern 20:00), sonst begänne Windows erst um 20:00
         var start = (s.Kind == TriggerKind.Interval ? ScheduleMath.IntervalDay(DateTime.Now, time.ToTimeSpan()) : DateTime.Today.Add(time.ToTimeSpan()))
             .ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
         string trigger = s.Kind switch
