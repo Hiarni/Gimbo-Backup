@@ -15,7 +15,6 @@ namespace GimboBackup.App.ViewModels;
 // Der Starteintrag wird nach dem Abfragen still gesetzt (ohne erneut anzulegen oder zu entfernen).
 #pragma warning disable MVVMTK0034
 
-/// <summary>Ein Sicherungsstand in der Zeitleiste.</summary>
 public sealed class SnapshotRow(SnapshotInfo info, bool newest)
 {
     public SnapshotInfo Info { get; } = info;
@@ -35,7 +34,6 @@ public sealed class SnapshotRow(SnapshotInfo info, bool newest)
     public string Note => Info.Note ?? "";
 }
 
-/// <summary>Eine Partition eines Sicherungsstands.</summary>
 public sealed class PartitionRow(DiskImage disk, PartitionImage p)
 {
     public DiskImage Disk { get; } = disk;
@@ -63,7 +61,6 @@ public sealed class PartitionRow(DiskImage disk, PartitionImage p)
 
     public UiTone Tone => Partition.Role is "Basic" || Partition.IsWindows ? UiTone.Accent : UiTone.Neutral;
 
-    /// <summary>Hat ein lesbares Dateisystem und lässt sich durchsuchen.</summary>
     public bool CanBrowse => Partition.FileSystem is "NTFS" or "FAT32" or "exFAT" or "ReFS";
 }
 
@@ -92,7 +89,6 @@ public sealed partial class MainViewModel
 
     [ObservableProperty] private SourceDiskRow? _sourceDisk;
 
-    /// <summary>Der Stand enthält mehrere Platten: Auswahl der Quellplatte zeigen.</summary>
     public bool HasManySourceDisks => SourceDisks.Count > 1;
 
     [ObservableProperty] private JobViewModel? _restoreJob;
@@ -138,7 +134,7 @@ public sealed partial class MainViewModel
         if (value != null)
             foreach (var d in value.Disks)
                 SourceDisks.Add(new SourceDiskRow(d));
-        // Vorgabe wie beim Zurückschreiben der ganzen Platte bisher: die Windows-Platte, sonst die erste
+        // Vorgabe: die Windows-Platte, sonst die erste
         SourceDisk = SourceDisks.FirstOrDefault(r => r.Disk.IsSystem) ?? SourceDisks.FirstOrDefault();
         OnPropertyChanged(nameof(HasManySourceDisks));
         OnPropertyChanged(nameof(ManifestText));
@@ -156,10 +152,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(DiskText));
     }
 
-    /// <summary>
-    /// Der Stand, wie ihn der Zieldialog sehen soll: nur mit der Platte, um die es geht. So stellt er genau diese Platte wieder her
-    /// (statt immer der Windows-Platte) und nennt den Hinweis zum laufenden Windows nur, wenn es wirklich auf ihr liegt.
-    /// </summary>
+    /// <summary>Stand nur mit der betroffenen Platte für den Zieldialog: so stellt er genau sie wieder her und nennt das laufende Windows nur, wenn es darauf liegt.</summary>
     private static SnapshotManifest ForDisk(SnapshotManifest m, DiskImage disk) => new()
     {
         Format = m.Format, Id = m.Id, Created = m.Created, Seconds = m.Seconds, JobId = m.JobId, JobName = m.JobName, Machine = m.Machine,
@@ -200,8 +193,7 @@ public sealed partial class MainViewModel
         SnapshotsLoading = true;
         try
         {
-            // Seite verlassen und gleich wieder geöffnet: das noch laufende Laden derselben Aufgabe abwarten, ein zweites fragte
-            // sonst ein zweites Mal nach dem Kennwort
+            // Seite gleich wieder geöffnet: das laufende Laden derselben Aufgabe abwarten, ein zweites fragte erneut nach dem Kennwort
             var pending = !fresh && _snapPending is { } p && p.Job == job && !p.List.IsCompleted ? p.List : null;
             if (pending == null)
             {
@@ -252,10 +244,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>
-    /// Gerade wird eine Platte oder Partition beschrieben (nicht Prüfen, Einbinden oder VHDX-Ausgabe). Nur das sperrt Beenden,
-    /// Abmelden, Updates und automatische Läufe: eine halb beschriebene Platte wäre unbrauchbar.
-    /// </summary>
+    /// <summary>Gerade wird eine Platte oder Partition beschrieben: nur das sperrt Beenden, Abmelden, Updates und automatische Läufe (halb beschrieben wäre sie unbrauchbar).</summary>
     public bool RestoreWriting { get; private set; }
 
     /// <summary>Lässt eine Aktion mit Fortschritt auf der Seite laufen (eine zur Zeit). writesDisk: siehe <see cref="RestoreWriting"/>.</summary>
@@ -302,10 +291,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>
-    /// Läuft schon eine Aktion (Wiederherstellen, Einbinden, Prüfen), sagt es das und gibt true zurück. Die Knöpfe sind dann zwar
-    /// gesperrt; das hier fängt ab, was in der Zwischenzeit (Zieldialog, Prüfung, Rückfrage) doch noch gestartet wurde.
-    /// </summary>
+    /// <summary>Läuft schon eine Aktion, das sagen und true; fängt ab, was trotz gesperrter Knöpfe in der Zwischenzeit (Zieldialog, Rückfrage) gestartet wurde.</summary>
     private bool RefuseWhileRestoreBusy()
     {
         if (!RestoreBusy) return false;
@@ -438,8 +424,7 @@ public sealed partial class MainViewModel
         if (job == null) return;
         var s = job.Job.Sync;
         if (s.Pairs.Count == 0) return;
-        // Wie der Abgleich selbst: Laufwerk über die Volume-ID auflösen, relative Ordner je Seite, Unterordner je Paar/Seite.
-        // Ein frei gewählter absoluter Ordner wird als Ganzes geöffnet (darin liegen ggf. „1“, „2“ bzw. „left“/„right“).
+        // wie der Abgleich: Laufwerk über die Volume-ID, relative Ordner je Seite; ein absoluter Ordner wird als Ganzes geöffnet (darin „1“, „2“ bzw. „left“/„right“)
         bool twoWay = s.Mode == GimboBackup.Core.Jobs.SyncMode.TwoWay;
         var candidates = new List<string>();
         try
@@ -469,8 +454,6 @@ public sealed partial class MainViewModel
         }
         try { Services.Explorer.Open(folder); } catch { }
     }
-
-    // ---------------- Rettung ----------------
 
     public IRescueBuilder RescueBuilder { get; init; } = new DemoRescue();
 

@@ -5,17 +5,9 @@ using System.Windows.Data;
 
 namespace GimboBackup.App.Views;
 
-/// <summary>
-/// Gemeinsames Verhalten der Einstellungsseite: sofortiges Speichern.
-/// </summary>
 public static class PageLayout
 {
-    /// <summary>
-    /// Textfelder mit „beim Verlassen übernehmen“ auch bei Enter und beim Verlust des Tastaturfokus übernehmen (Fenster in den
-    /// Infobereich, anderes Programm). Sonst ging z. B. eine neu getippte Uhrzeit des Zeitplans verloren, wenn das Fenster
-    /// geschlossen wurde, ohne das Feld vorher zu verlassen. Mehrzeilige Felder nur beim Fokusverlust (Enter ist dort eine
-    /// neue Zeile). <paramref name="committed"/>: nach dem Übernehmen (zum Speichern).
-    /// </summary>
+    /// <summary>Textfelder „beim Verlassen übernehmen“ auch bei Enter und Fokusverlust übernehmen (sonst ging etwa eine getippte Uhrzeit beim Schließen verloren); mehrzeilige nur beim Fokusverlust.</summary>
     private static void CommitTextBoxes(FrameworkElement page, Action<TextBox> committed)
     {
         void Commit(object source, bool enter)
@@ -34,15 +26,11 @@ public static class PageLayout
         page.AddHandler(UIElement.LostKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((_, e) => Commit(e.OriginalSource, false)));
     }
 
-    /// <summary>
-    /// Schalter und Felder, die direkt an die Einstellungen binden, nach jeder Änderung sofort sichern
-    /// (gebündelt, erst nachdem die Bindung den Wert zurückgeschrieben hat).
-    /// </summary>
+    /// <summary>Direkt an die Einstellungen gebundene Schalter und Felder nach jeder Änderung sichern, gebündelt und erst nach dem Zurückschreiben der Bindung.</summary>
     public static void AutoSave(FrameworkElement page)
     {
         bool pending = false;
-        // Textfelder, die direkt an die Einstellungen binden: Save() begrenzt die Werte (Normalize), das Feld erfährt davon
-        // nichts (keine Änderungsmeldung). Nach dem Sichern neu einlesen, damit es den Wert zeigt, der wirklich gilt.
+        // Save() begrenzt die Werte (Normalize) ohne Änderungsmeldung: danach neu einlesen, damit das Feld zeigt, was gilt
         var refresh = new List<TextBox>();
         // per Enter oder Fensterwechsel übernommen: wie beim Verlassen des Felds speichern
         CommitTextBoxes(page, tb => Queue(tb));

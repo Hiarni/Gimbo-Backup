@@ -4,11 +4,7 @@
     xmlns:l="clr-namespace:GimboBackup.App"
     xmlns:c="clr-namespace:GimboBackup.App.Controls"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-    <!--
-        Gemeinsame Bausteine für Start, Statistik und Bibliothek: Kennzahlkarten, Chips, Kartenköpfe.
-        Die Seiten binden dieses Wörterbuch in Page.Resources ein. Farben nur über Tones/ThemeColors
-        oder WPF-UI-Ressourcen, damit helles und dunkles Design stimmen.
-    -->
+    <!-- Farben nur über Tones/ThemeColors oder WPF-UI-Ressourcen, damit helles und dunkles Design stimmen -->
 
     <c:TintConverter x:Key="Tint" />
     <c:ReadableConverter x:Key="Readable" />
@@ -97,7 +93,6 @@
         </Setter>
     </Style>
 
-    <!-- Leerzustand: Überschrift, Erklärung -->
     <Style x:Key="EmptyTitle" TargetType="TextBlock">
         <Setter Property="Margin" Value="0,14,0,4" />
         <Setter Property="HorizontalAlignment" Value="Center" />
@@ -115,7 +110,6 @@
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
     </Style>
 
-    <!-- Kennzahl als neutrale Pille: graue Beschriftung, Wert in Textfarbe -->
     <Style x:Key="MetricPill" TargetType="Border">
         <Setter Property="Margin" Value="0,0,8,8" />
         <Setter Property="Padding" Value="10,4,10,5" />

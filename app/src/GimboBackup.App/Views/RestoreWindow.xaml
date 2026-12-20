@@ -33,7 +33,6 @@
 
         <ScrollViewer Grid.Row="1" Padding="24,4,24,16" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <!-- Was -->
                 <Border Padding="16,14" Style="{StaticResource Card}">
                     <DockPanel>
                         <c:UiIconBadge Margin="0,0,14,0" Filled="True" Size="44" Symbol="{Binding WhatSymbol}" Tone="Accent" />
@@ -46,7 +45,6 @@
 
                 <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Wohin?', 'Where to?'}" />
 
-                <!-- Partition: auf ein Laufwerk -->
                 <StackPanel Visibility="{Binding IsPartition, Converter={StaticResource Vis}}">
                     <ItemsControl ItemsSource="{Binding VolumeTargets}">
                         <ItemsControl.ItemTemplate>
@@ -66,7 +64,6 @@
                     </ItemsControl>
                 </StackPanel>
 
-                <!-- Ganze Platte: auf eine Platte oder als VHDX -->
                 <StackPanel Visibility="{Binding IsPartition, Converter={StaticResource NotVis}}">
                     <ItemsControl ItemsSource="{Binding DiskTargets}">
                         <ItemsControl.ItemTemplate>

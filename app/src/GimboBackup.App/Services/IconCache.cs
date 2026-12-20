@@ -3,10 +3,7 @@ using GimboBackup.Core.Settings;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>
-/// Windows merkt sich die Symbole von Programmen (Startmenü, angeheftet in der Taskleiste). Tauscht ein Update nur die EXE,
-/// zeigt Windows sonst weiter das alte Icon. Beim ersten Start einer neuen Version einmal um Neuladen bitten (wie Gimbo Defragger).
-/// </summary>
+/// <summary>Tauscht ein Update nur die EXE, zeigt Windows sonst weiter das alte Icon (Startmenü, Taskleiste): beim ersten Start einer neuen Version einmal um Neuladen bitten.</summary>
 public static partial class IconCache
 {
     private const int ShcneAssocChanged = 0x08000000;

@@ -145,10 +145,7 @@ public sealed class UiPageHeader : ContentControl
 
 
 
-/// <summary>
-/// Hinweisband: getönter Grund, Symbol im Kreis, Text; rechts optional ein Knopf (Inhalt des Elements). Blendet beim Erscheinen sanft ein.
-/// Ohne Text (und ohne <see cref="AlwaysVisible"/>) ist es ausgeblendet, damit eine Bindung an eine leere Meldung genügt.
-/// </summary>
+/// <summary>Hinweisband mit optionalem Knopf rechts; ohne Text (und ohne <see cref="AlwaysVisible"/>) ausgeblendet, damit eine Bindung an eine leere Meldung genügt.</summary>
 [System.Windows.Markup.ContentProperty(nameof(Action))]
 public sealed class UiInfoBar : Border
 {

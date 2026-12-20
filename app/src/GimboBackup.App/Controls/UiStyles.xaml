@@ -1,8 +1,4 @@
-<!--
-    Gemeinsame Stile der Ui-Bausteine (Seitenkopf, Auswahlkarten, Listeneinträge)
-    und das Aussehen der SettingCard mit Symbol im farbigen Kreis. Jede Seite, die sie nutzt, bindet das Wörterbuch ein:
-    <Page.Resources><c:UiStyles /></Page.Resources>. Farben über {DynamicResource Ui.<Ton>} (siehe UiTheme.cs).
--->
+<!--  Gemeinsame Stile der Ui-Bausteine; einbinden mit <Page.Resources><c:UiStyles /></Page.Resources>, Farben über {DynamicResource Ui.<Ton>}  -->
 <ResourceDictionary
     x:Class="GimboBackup.App.Controls.UiStyles"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -10,7 +6,6 @@
     xmlns:c="clr-namespace:GimboBackup.App.Controls"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
 
-    <!--  Seitenkopf  -->
     <Style TargetType="c:UiPageHeader">
         <Setter Property="Margin" Value="0,0,0,14" />
         <Setter Property="Template">
@@ -50,7 +45,6 @@
         </Setter>
     </Style>
 
-    <!--  Auswahl als Karte (RadioButton): Inhalt links, rechts ein Auswahlkreis; gewählt mit Akzentrahmen und getöntem Grund  -->
     <Style x:Key="UiChoiceCard" TargetType="RadioButton">
         <Setter Property="Margin" Value="0,0,0,6" />
         <Setter Property="Padding" Value="10,9,12,9" />
@@ -104,7 +98,6 @@
         </Setter>
     </Style>
 
-    <!--  Listeneintrag wie in einer Seitenleiste: gewählt mit getöntem Grund und Akzentstrich links  -->
     <Style x:Key="UiListItem" TargetType="ListBoxItem">
         <Setter Property="Margin" Value="0,0,0,4" />
         <Setter Property="Padding" Value="12,8,10,8" />
@@ -151,7 +144,6 @@
         </Setter>
     </Style>
 
-    <!--  Zeile in Dateilisten (Konvertieren, Reparieren)  -->
     <Style x:Key="UiRow" TargetType="Border">
         <Setter Property="Margin" Value="0,0,4,6" />
         <Setter Property="Padding" Value="12,10" />
@@ -161,7 +153,6 @@
         <Setter Property="CornerRadius" Value="8" />
     </Style>
 
-    <!--  Einstellungskarte mit Symbol im farbigen Kreis; in einer SettingGroup als ruhige Zeile mit Trennlinie und grauem Symbol  -->
     <Style TargetType="c:SettingCard">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Margin" Value="0,0,0,4" />
@@ -233,7 +224,6 @@
                             <Setter TargetName="Plain" Property="VerticalAlignment" Value="Top" />
                             <Setter TargetName="Plain" Property="Margin" Value="2,2,16,0" />
                         </Trigger>
-                        <!--  Zeile in einem Gruppenkasten: kein eigener Rahmen, Trennlinie oben, graues Symbol ohne Kreis  -->
                         <Trigger Property="Grouped" Value="True">
                             <Setter Property="Margin" Value="0" />
                             <Setter TargetName="Bd" Property="MinHeight" Value="58" />
@@ -249,14 +239,13 @@
                             <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="Plain" Property="Visibility" Value="Collapsed" />
                         </Trigger>
-                        <!--  abhängige Einstellung: eingerückt unter die Schrift der Zeile darüber, ohne Symbol  -->
                         <Trigger Property="Sub" Value="True">
                             <Setter TargetName="Bd" Property="MinHeight" Value="50" />
                             <Setter TargetName="Bd" Property="Padding" Value="54,8,16,8" />
                             <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="Plain" Property="Visibility" Value="Collapsed" />
                         </Trigger>
-                        <!--  erste sichtbare Zeile eines Gruppenkastens: keine Trennlinie (setzt die SettingGroup)  -->
+                        <!--  erste sichtbare Zeile: keine Trennlinie (setzt die SettingGroup)  -->
                         <Trigger Property="c:SettingGroup.IsFirstRow" Value="True">
                             <Setter TargetName="Bd" Property="BorderThickness" Value="0" />
                         </Trigger>
@@ -269,10 +258,7 @@
         </Setter>
     </Style>
 
-    <!--
-        Gruppenkasten: ein Rahmen um mehrere Einstellungszeilen. Die erste sichtbare Zeile hat keine Trennlinie; sind alle Zeilen
-        ausgeblendet, verschwindet auch der Rahmen (beides setzt die SettingGroup selbst).
-    -->
+    <!--  erste sichtbare Zeile ohne Trennlinie, ohne sichtbare Zeile kein Rahmen: beides setzt die SettingGroup selbst  -->
     <Style TargetType="c:SettingGroup">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -299,7 +285,6 @@
         </Setter>
     </Style>
 
-    <!--  Gruppenüberschrift mit kleinem Akzentstrich  -->
     <Style x:Key="UiGroupTitle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="SemiBold" />

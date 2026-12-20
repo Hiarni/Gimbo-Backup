@@ -46,12 +46,10 @@ internal static class Screenshots
             vm.LoadHistory();
             vm.RefreshOverview();
 
-            // Aufgaben: Ordner mit Versionen gewählt
             vm.ShowJob(vm.Jobs.First(j => j.Id == Demo.ProjectsJob));
             await Task.Delay(900);
             App.Save(win, F("aufgaben.png"));
 
-            // Editor: Art, Ziel, Zeitplan, Optionen
             var editor = new JobEditorViewModel(null, null, vm.Machine, vm.Jobs.Select(j => j.Job).ToList());
             var ew = Offscreen(new Views.JobEditorWindow(editor));
             await Task.Delay(800);
@@ -78,7 +76,6 @@ internal static class Screenshots
             App.Save(iw, F("editor-system.png"));
             iw.Close();
 
-            // Zurückholen, Rettung, Verlauf, Einstellungen
             win.ShowPage("restore");
             await Task.Delay(1500);
             App.Save(win, F("zurueckholen.png"));
@@ -104,7 +101,6 @@ internal static class Screenshots
             if (vm.Reports.FirstOrDefault(r => r.File.Kind == Core.Automation.ReportKind.Sync) is { } sample)
             {
                 File.Copy(sample.File.Path, F("bericht-beispiel.html"), overwrite: true);
-                // der Bericht im eigenen Fenster (mit Suche), sofern WebView2 da ist
                 if (Views.ReportWindow.Available)
                 {
                     try
@@ -131,7 +127,6 @@ internal static class Screenshots
                 App.Save(win, F(tabs[t] + ".png"));
                 if (t == 1)
                 {
-                    // weiter unten: Berichte und Ausnahmen
                     win.SettingsPage.WorkScroll.ScrollToEnd();
                     await Task.Delay(400);
                     App.Save(win, F("einstellungen-berichte.png"));
@@ -165,7 +160,6 @@ internal static class Screenshots
             win.Height = 900;
             vm.SettingsTab = 0;
 
-            // Schmales Fenster
             win.Width = 1040;
             win.Height = 800;
             win.ShowPage("overview");
@@ -174,7 +168,6 @@ internal static class Screenshots
             win.Width = 1440;
             win.Height = 900;
 
-            // Helles Design
             settings.Theme = ThemeChoice.Light;
             applyTheme();
             await Task.Delay(900);

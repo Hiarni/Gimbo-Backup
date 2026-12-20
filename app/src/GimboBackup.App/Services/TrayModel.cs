@@ -36,8 +36,7 @@ public sealed record TraySlot(string File, double Percent, bool Indeterminate, d
     }
 }
 
-/// <summary>Momentaufnahme des Programms für Karte und Menü am Infobereich. Reine Daten, damit Karte, Menü und
-/// Screenshot-Modus ohne laufenden Lauf (und ohne echte Einstellungen) gezeigt werden können.</summary>
+/// <summary>Reine Daten, damit Karte, Menü und Screenshot-Modus ohne laufenden Lauf und ohne echte Einstellungen gezeigt werden können.</summary>
 public sealed record TrayState
 {
     public TrayPhase Phase { get; init; }
@@ -59,7 +58,6 @@ public sealed record TrayState
     public string LastRun { get; init; } = "";
     public string Update { get; init; } = "";
 
-    // Menü
     public bool CanStart { get; init; }
     public bool CanPause { get; init; }
 
@@ -115,8 +113,7 @@ public sealed record TrayState
     private static string N(int n) => n.ToString("N0", Fmt.De);
 }
 
-/// <summary>Was Karte und Menü am Infobereich vom Programm brauchen. Das Programm liefert echte Daten,
-/// der Screenshot-Modus Beispieldaten.</summary>
+/// <summary>Was Karte und Menü vom Programm brauchen: echte Daten oder Beispieldaten für Screenshots.</summary>
 public interface ITrayHost
 {
     TrayState State();

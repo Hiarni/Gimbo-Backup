@@ -12,7 +12,6 @@ using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.ViewModels;
 
-/// <summary>Ein gespeicherter Bericht in der Liste der Berichte-Seite.</summary>
 public sealed record ReportRow(ReportFile File)
 {
     public string Title => File.Subject;
@@ -67,7 +66,6 @@ public sealed record ReportRow(ReportFile File)
     public string Meta => $"{Time} · {Fmt.Bytes(File.Size)}";
 }
 
-/// <summary>Berichte nach jedem Lauf: speichern, auflisten, öffnen, löschen; Optionen dazu.</summary>
 public sealed partial class MainViewModel
 {
     public ObservableCollection<ReportRow> Reports { get; } = new();
@@ -101,17 +99,13 @@ public sealed partial class MainViewModel
         set { Settings.ReportOpenManual = value; Settings.Save(); OnPropertyChanged(); }
     }
 
-    /// <summary>Berichte im eigenen Fenster statt im Browser öffnen.</summary>
     public bool ReportInApp
     {
         get => Settings.ReportInApp;
         set { Settings.ReportInApp = value; Settings.Save(); OnPropertyChanged(); }
     }
 
-    /// <summary>Bericht zeigen, wie in den Optionen gewählt (eigenes Fenster oder Browser).</summary>
     private void ShowReport(string path) => Views.ReportWindow.Show(path, Settings.ReportInApp);
-
-    // ---------------- Ausnahmen ----------------
 
     public bool IgnoreInUse
     {
@@ -179,10 +173,7 @@ public sealed partial class MainViewModel
 
     private bool _reportsLoading, _reportsAgain;
 
-    /// <summary>
-    /// Berichtsordner im Hintergrund lesen (Netzlaufwerk, viele Dateien), dann die Liste hier auf dem UI-Thread füllen. Ein Aufruf
-    /// während des Lesens (anderer Ordner, Filter) liest danach noch einmal, nie gleichzeitig.
-    /// </summary>
+    /// <summary>Berichtsordner im Hintergrund lesen, Liste im UI-Thread füllen; ein Aufruf währenddessen liest danach noch einmal, nie gleichzeitig.</summary>
     public async void LoadReports()
     {
         if (_reportsLoading)
@@ -228,10 +219,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>
-    /// Bericht für diesen Lauf? Echtzeit-Läufe nur bei Problemen (sie laufen oft und ändern meist eine Handvoll Dateien),
-    /// sonst je nach Einstellung immer oder nur, wenn sich etwas geändert hat oder etwas schiefging.
-    /// </summary>
+    /// <summary>Echtzeit-Läufe nur bei Problemen (laufen oft, ändern wenig); sonst je nach Einstellung immer oder nur bei Änderungen oder Problemen.</summary>
     private bool WantsReport(string trigger, RunOutcome outcome, RunJournal journal, List<string> problems)
     {
         bool trouble = outcome is RunOutcome.Failed or RunOutcome.Warning;
@@ -240,10 +228,7 @@ public sealed partial class MainViewModel
         return trouble || journal.HasChanges || journal.Image != null;
     }
 
-    /// <summary>
-    /// Bericht im Hintergrund schreiben (große Berichte, Netzlaufwerk); bei Fehler (z. B. Ordner auf abgezogenem Laufwerk)
-    /// protokollieren und null. Die Liste lädt nur auf offener Seite neu, sonst beim Öffnen (MainWindow.ShowPage).
-    /// </summary>
+    /// <summary>Im Hintergrund schreiben; bei Fehler (Ordner auf abgezogenem Laufwerk) protokollieren und null. Die Liste lädt nur auf offener Seite neu, sonst beim Öffnen.</summary>
     private async Task<string?> SaveRunReportAsync(BackupJob job, RunRecord record, RunJournal journal)
     {
         try
@@ -369,7 +354,6 @@ public sealed partial class MainViewModel
         LoadReports();
     }
 
-    /// <summary>Bericht eines Laufs aus dem Verlauf öffnen.</summary>
     [RelayCommand]
     private void OpenRunReport(HistoryRow? row)
     {
@@ -381,8 +365,7 @@ public sealed partial class MainViewModel
                 : L.T("Der Bericht zu diesem Lauf ist nicht mehr da (gelöscht oder verschoben).", "The report for this run is gone (deleted or moved)."));
             return;
         }
-        // Das Fenster der App läuft mit Adminrechten: darin nur Berichte aus dem Berichtsordner. Andere (etwa älterer Versionen
-        // unter %APPDATA%, die ein anderes Programm umlenken kann) öffnet der Explorer im Browser ohne Adminrechte.
+        // das App-Fenster läuft mit Adminrechten: darin nur Berichte aus dem Berichtsordner; andere (umlenkbar) öffnet der Explorer im Browser ohne Adminrechte
         if (ReportFiles.IsInFolder(ReportFolder, f)) ShowReport(f);
         else if (f.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && File.Exists(f)) OpenPath(f);
         else Dialog.Info(L.T("Der Bericht zu diesem Lauf ist nicht mehr da (gelöscht oder verschoben).", "The report for this run is gone (deleted or moved)."));

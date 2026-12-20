@@ -11,9 +11,7 @@
     x:Name="Root"
     d:DataContext="{d:DesignInstance Type=vm:JobViewModel}"
     mc:Ignorable="d">
-    <!--  Was ein laufender Lauf gerade tut: Schritte, Aktivität mit Datei und Ziel, Balken, farbige Zähler und was noch bleibt.  -->
     <StackPanel>
-        <!--  Schritte  -->
         <ItemsControl Margin="0,0,0,10" Focusable="False" ItemsSource="{Binding Steps}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -44,7 +42,6 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!--  Aktivität: was mit welcher Datei wohin  -->
         <Grid Margin="0,0,0,10" Visibility="{Binding HasActivity, Converter={StaticResource Vis}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -61,10 +58,8 @@
             </StackPanel>
         </Grid>
 
-        <!--  Balken in der Farbe der Aktivität  -->
         <ProgressBar x:Name="Bar" Height="8" Margin="0,0,0,10" IsIndeterminate="{Binding Indeterminate}" Maximum="1" Value="{Binding Progress}" />
 
-        <!--  Zähler je Art und was noch bleibt  -->
         <WrapPanel>
             <ItemsControl Focusable="False" ItemsSource="{Binding Tally}">
                 <ItemsControl.ItemsPanel>

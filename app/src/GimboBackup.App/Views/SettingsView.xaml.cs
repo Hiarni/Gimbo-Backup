@@ -7,9 +7,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.Views;
 
-/// <summary>
-/// Einstellungen in vier Reitern wie beim Gimbo Converter: Start und Fenster, Arbeitsweise, Hinweise und Darstellung, Updates und Info.
-/// </summary>
 public partial class SettingsView : UserControl
 {
     public SettingsView()
@@ -27,10 +24,7 @@ public partial class SettingsView : UserControl
         return stream is null ? [] : ChangelogNotes.Parse(new StreamReader(stream).ReadToEnd());
     }
 
-    /// <summary>
-    /// Wie Gimbo Wall: nur die installierte Version (zugeklappt), darunter zugeklappt „Frühere Versionen · N“ mit den fünf neuesten
-    /// früheren und einem Link für den Rest. Je Version die Hauptpunkte und die Fehlerbehebungen.
-    /// </summary>
+    /// <summary>Nur die installierte Version (zugeklappt), darunter zugeklappt „Frühere Versionen · N“ mit den fünf neuesten und einem Link für den Rest.</summary>
     private void BuildChangelog()
     {
         ChangelogPanel.Children.Clear();

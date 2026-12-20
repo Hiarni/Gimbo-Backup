@@ -29,16 +29,10 @@ public static class Contrast
 
     public static Color WithAlpha(Color c, double opacity) => Color.FromArgb((byte)Math.Round(255 * Math.Clamp(opacity, 0, 1)), c.R, c.G, c.B);
 
-    /// <summary>
-    /// Dieselbe Farbe, so weit abgedunkelt (heller Grund) bzw. aufgehellt (dunkler Grund), dass sie auf <paramref name="background"/>
-    /// mindestens <paramref name="min"/>:1 erreicht. Der Farbton bleibt erkennbar; ist die Farbe schon kräftig genug, bleibt sie unverändert.
-    /// </summary>
+    /// <summary>Farbe so weit abdunkeln bzw. aufhellen, dass sie auf <paramref name="background"/> mindestens <paramref name="min"/>:1 erreicht; der Farbton bleibt.</summary>
     public static Color Readable(Color color, Color background, double min) => Readable(color, _ => background, min);
 
-    /// <summary>
-    /// Wie oben, aber der Hintergrund hängt von der Farbe selbst ab (z. B. Chip: Tönung derselben Farbe auf der Karte);
-    /// jede Stufe wird gegen ihren eigenen Hintergrund geprüft.
-    /// </summary>
+    /// <summary>Wie oben, aber der Hintergrund hängt von der Farbe ab (Chip: eigene Tönung auf der Karte); jede Stufe wird gegen ihren eigenen geprüft.</summary>
     public static Color Readable(Color color, Func<Color, Color> background, double min)
     {
         var c = Color.FromRgb(color.R, color.G, color.B);
@@ -54,18 +48,11 @@ public static class Contrast
     }
 }
 
-/// <summary>
-/// Alle Farben, die vom Design (hell/dunkel) und der Akzentfarbe abhängen, an einer Stelle.
-/// Die Pinsel sind feste Objekte, deren Farbe beim Designwechsel umgestellt wird: wer einen davon hält (Seiten, Listenzeilen,
-/// Ansichtsmodelle, Diagramme), zeigt sofort die neue Farbe, ohne neu gebunden zu werden. Abgeleitete Pinsel (getönte Flächen,
-/// lesbare Schrift auf getönter Fläche) merkt sich die Klasse schwach und rechnet sie beim Wechsel mit um.
-/// Regeln: Textfarben erreichen mindestens 4,5:1 (WCAG AA) gegen Karte, Seitengrund und ihre eigene Tönung;
-/// Flächen- und Symbolfarben mindestens 3:1.
-/// </summary>
+/// <summary>Feste Pinsel, deren Farbe beim Designwechsel umgestellt wird (wer einen hält, zeigt sofort die neue Farbe); abgeleitete merkt sich die Klasse schwach.
+/// Text mindestens 4,5:1 gegen Karte, Seitengrund und eigene Tönung, Flächen und Symbole 3:1.</summary>
 public static class ThemeBrushes
 {
-    // Ungünstigste Unterlagen je Design: heller Seitengrund/Mica (#F3F3F3) bzw. hellere Zeilen und Pillen im Dunklen (#333333).
-    // Karten sind im Hellen fast weiß, im Dunklen #2B2B2B; gegen beide Unterlagen wird gerechnet.
+    // ungünstigste Unterlagen: heller Seitengrund/Mica #F3F3F3 bzw. hellere Zeilen im Dunklen #333333; Karten fast weiß bzw. #2B2B2B
     private static readonly Color LightBase = Color.FromRgb(0xF3, 0xF3, 0xF3), LightCard = Color.FromRgb(0xFE, 0xFE, 0xFE);
     private static readonly Color DarkBase = Color.FromRgb(0x33, 0x33, 0x33), DarkCard = Color.FromRgb(0x2B, 0x2B, 0x2B);
 
@@ -78,7 +65,6 @@ public static class ThemeBrushes
     /// <summary>Deckkraft der getönten Flächen hinter Text (Chips, Abzeichen), gegen die Textfarben geprüft werden.</summary>
     public const double ChipTint = 0.18;
 
-    // Textfarben (hell, dunkel): je Bedeutung ein Ton, der auf Karte und eigener Tönung lesbar ist.
     private static readonly (string Light, string Dark) OkHex = ("#116329", "#56D364");
     private static readonly (string Light, string Dark) WarnHex = ("#7D4E00", "#E3B341");
     private static readonly (string Light, string Dark) ErrHex = ("#B42318", "#FF7B72");
@@ -88,7 +74,7 @@ public static class ThemeBrushes
     private static readonly (string Light, string Dark) OrangeHex = ("#953800", "#FFA657");
     private static readonly (string Light, string Dark) AccentTextHex = ("#006B73", "#6BE6EE");
 
-    // Flächenfarben für Diagramme, Ringe, Balken und Symbolkreise. Index 0 ist die Akzentfarbe der App.
+    // Index 0 ist die Akzentfarbe der App
     private static readonly (string Light, string Dark)[] SeriesHex =
     [
         ("#007C85", "#60CDFF"), // Akzent (Ersatz, falls die App-Ressource fehlt)
@@ -103,13 +89,11 @@ public static class ThemeBrushes
 
     private static SolidColorBrush New() => new(Colors.Gray);
 
-    // Textfarben
     public static readonly SolidColorBrush Ok = New(), Warn = New(), Err = New(), Info = New(), Purple = New(), Neutral = New(), Orange = New(), AccentText = New();
 
     // Schriftfarben von WPF-UI als feste Pinsel (für Code, der Pinsel speichert, z. B. Listenzeilen)
     public static readonly SolidColorBrush TextPrimary = New(), TextSecondary = New(), TextTertiary = New();
 
-    // Flächenfarben
     public static readonly SolidColorBrush[] Series = SeriesHex.Select(_ => New()).ToArray();
 
     private static bool _hooked;
@@ -155,7 +139,6 @@ public static class ThemeBrushes
     /// <summary>Symbol- oder Flächenfarbe, die auf ihrer eigenen Tönung (Symbolkreis) mindestens 3:1 erreicht.</summary>
     public static Color GraphicOn(Color c) => Contrast.Readable(c, x => Contrast.Over(Contrast.WithAlpha(x, ChipTint), Card), GraphicMin);
 
-    /// <summary>Stellt alle Pinsel auf das aktuelle Design um und meldet den Wechsel.</summary>
     public static void Refresh()
     {
         var light = IsLight;
@@ -190,17 +173,10 @@ public static class ThemeBrushes
         Changed?.Invoke();
     }
 
-    /// <summary>
-    /// Schriftfarbe „tertiär“ von WPF-UI ist im hellen Design zu blass (#72000000 ≈ 3,3:1). Ersatz: mindestens 4,5:1 auf
-    /// Seitengrund, Karten und grauen Pillen; im Dunklen etwas kräftiger als WPF-UI (#87FFFFFF).
-    /// </summary>
+    /// <summary>„Tertiär“ von WPF-UI ist im Hellen zu blass (#72000000 ≈ 3,3:1): Ersatz mit mindestens 4,5:1, im Dunklen etwas kräftiger als #87FFFFFF.</summary>
     private static Color TertiaryText(bool light) => light ? Color.FromArgb(0xAC, 0, 0, 0) : Color.FromArgb(0x96, 0xFF, 0xFF, 0xFF);
 
-    /// <summary>
-    /// Helles Design: WPF-UI setzt Schrift und Ränder sehr zart (Sekundärschrift #9E000000, Kartenrand #0F000000). Auf dem hellen
-    /// Mica-Grund wirkt die Schrift dadurch blass und die Karten verschwimmen. Kräftiger: Hauptschrift fast schwarz, Beschreibungen
-    /// dunkelgrau (≈ 10:1), Hinweise mittelgrau (≈ 6,5:1), Ränder und Trennlinien sichtbar. Im Dunklen bleibt WPF-UI unverändert.
-    /// </summary>
+    /// <summary>Im Hellen sind Schrift und Ränder von WPF-UI auf Mica zu blass: Hauptschrift fast schwarz, Beschreibungen ≈ 10:1, Hinweise ≈ 6,5:1, Ränder sichtbar; im Dunklen unverändert.</summary>
     private static readonly (string Key, Color Color)[] LightText =
     [
         ("TextFillColorPrimaryBrush", Color.FromArgb(0xF5, 0, 0, 0)),
@@ -215,11 +191,7 @@ public static class ThemeBrushes
 
     private static readonly List<(string Key, Brush Brush)> LightOverrides = [];
 
-    /// <summary>
-    /// Ressourcen von WPF-UI nachbessern: tertiäre Schrift lesbarer, und im hellen Design die Akzentfläche so weit abdunkeln,
-    /// dass weiße Schrift auf Akzentknöpfen mindestens 4,5:1 erreicht (die Windows-Akzentfarbe ist oft zu hell, z. B. #009FAA ≈ 3:1).
-    /// WPF-UI schreibt diese Schlüssel bei jedem Designwechsel neu; diese Methode läuft danach.
-    /// </summary>
+    /// <summary>Tertiäre Schrift lesbarer und im Hellen die Akzentfläche abdunkeln, bis weiße Schrift 4,5:1 erreicht (Windows-Akzent oft zu hell, #009FAA ≈ 3:1); läuft nach jedem Designwechsel von WPF-UI.</summary>
     private static void AdjustResources(Application app, bool light)
     {
         var tertiary = new SolidColorBrush(TertiaryText(light));
@@ -268,10 +240,7 @@ public static class ThemeBrushes
 
     private static readonly List<(string Key, Brush Brush)> AccentOverrides = [];
 
-    /// <summary>
-    /// Pinsel, dessen Farbe aus <paramref name="source"/> berechnet wird und beim Designwechsel neu berechnet wird
-    /// (z. B. getönte Fläche oder lesbare Schrift). Wird nur schwach gehalten.
-    /// </summary>
+    /// <summary>Pinsel, dessen Farbe aus <paramref name="source"/> berechnet und beim Designwechsel neu berechnet wird; nur schwach gehalten.</summary>
     public static SolidColorBrush Derive(Brush? source, Func<Color, Color> make)
     {
         var src = source as SolidColorBrush ?? new SolidColorBrush(Colors.Gray);

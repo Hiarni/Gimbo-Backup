@@ -15,11 +15,7 @@ using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.Views;
 
-/// <summary>
-/// Zeigt einen Bericht im eigenen Fenster (WebView2): Suche mit Trefferzähler, Zoom, Drucken mit Vorschau, PDF, im Browser
-/// oder Ordner öffnen. Der Bericht darf nur sich selbst anzeigen: Links nach außen gehen in den Browser, Entwicklerwerkzeuge
-/// sind aus. Hell/Dunkel folgt der App; die Design-Knöpfe des Berichts sind hier ausgeblendet (im Browser bleiben sie).
-/// </summary>
+/// <summary>Bericht in WebView2: darf nur sich selbst anzeigen (Links nach außen in den Browser, keine Entwicklerwerkzeuge); Hell/Dunkel folgt der App, die Design-Knöpfe des Berichts sind ausgeblendet.</summary>
 public partial class ReportWindow : FluentWindow
 {
     private static readonly Dictionary<string, ReportWindow> OpenWindows = new(StringComparer.OrdinalIgnoreCase);
@@ -35,11 +31,7 @@ public partial class ReportWindow : FluentWindow
     private string? _pdf;
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(8) };
 
-    /// <summary>
-    /// Ordner für die Browser-Daten des Berichtsfensters (Zoom, Zwischenspeicher); nicht neben der EXE in Programme. WebView2 startet
-    /// seinen Browser auch aus einem erhöhten Programm ohne Adminrechte, der geschützte Ordner unter ProgramData bliebe ihm verschlossen
-    /// („Datenverzeichnis konnte nicht erstellt werden“). Demo: unter Temp.
-    /// </summary>
+    /// <summary>Browser-Daten (Zoom, Zwischenspeicher) nicht neben der EXE und nicht unter ProgramData: WebView2 startet seinen Browser auch aus einem erhöhten Programm ohne Adminrechte. Demo: unter Temp.</summary>
     internal static string DataFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GimboBackup", "WebView2");
 
     /// <summary>Ist die WebView2-Runtime da (in Windows 11 immer, in Windows 10 meist mit Edge)?</summary>
@@ -96,17 +88,12 @@ public partial class ReportWindow : FluentWindow
         return true;
     }
 
-    // ---------------- Screenshot-Modus ----------------
-
     private readonly TaskCompletionSource<bool> _loaded = new();
 
     /// <summary>Nur für den Screenshot-Modus: Fenster anlegen, ohne es in die Liste offener Berichte aufzunehmen.</summary>
     internal static ReportWindow ForScreenshot(string path) => new(Path.GetFullPath(path), ReportFiles.Read(path));
 
-    /// <summary>
-    /// Fensterbild samt Bericht: WebView2 zeichnet außerhalb von WPF, daher wird die Seite eigens aufgenommen
-    /// und an ihrer Stelle in das Fensterbild gesetzt.
-    /// </summary>
+    /// <summary>WebView2 zeichnet außerhalb von WPF: die Seite wird eigens aufgenommen und in das Fensterbild gesetzt.</summary>
     internal async Task SaveScreenshotAsync(string file)
     {
         await Task.WhenAny(_loaded.Task, Task.Delay(15000));
@@ -183,7 +170,6 @@ public partial class ReportWindow : FluentWindow
         }
         else Sub.Text = Path.GetFileName(path);
 
-        // Fenstergröße: nicht größer als der Arbeitsbereich
         var area = SystemParameters.WorkArea;
         Width = Math.Min(Width, area.Width - 40);
         Height = Math.Min(Height, area.Height - 40);
@@ -248,8 +234,7 @@ public partial class ReportWindow : FluentWindow
                 e.Handled = true;
                 OpenExternal(e.Uri);
             };
-            // Der Bericht ist in sich geschlossen (Bilder als data:): jedes Nachladen (Bilder, Skripte, fremde Dateien) und
-            // jeder Rahmen ist fremd und wird abgewiesen, damit ein untergeschobener Bericht nichts holen oder melden kann
+            // der Bericht ist in sich geschlossen (Bilder als data:): jedes Nachladen und jeder Rahmen wird abgewiesen, damit ein untergeschobener Bericht nichts holen oder melden kann
             core.FrameNavigationStarting += (_, e) => e.Cancel = true;
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) =>
@@ -310,12 +295,7 @@ public partial class ReportWindow : FluentWindow
         catch (Exception ex) { Debug.WriteLine(ex); }
     }
 
-    // ---------------- Design ----------------
-
-    /// <summary>
-    /// Vor dem ersten Zeichnen: Design der App setzen (das Skript des Berichts liest es aus localStorage) und die
-    /// Design-Knöpfe des Berichts ausblenden. So erscheint der Bericht gleich im richtigen Design, ohne Aufblitzen.
-    /// </summary>
+    /// <summary>Vor dem ersten Zeichnen das Design der App setzen (das Berichtsskript liest es aus localStorage) und die Design-Knöpfe ausblenden: kein Aufblitzen.</summary>
     private async Task SetThemeScriptAsync()
     {
         var core = Web.CoreWebView2;
@@ -339,8 +319,6 @@ public partial class ReportWindow : FluentWindow
         }
         catch (Exception ex) { Debug.WriteLine(ex); }
     }
-
-    // ---------------- Suche ----------------
 
     private async void OnSearchChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => await FindAsync();
 
@@ -406,8 +384,6 @@ public partial class ReportWindow : FluentWindow
         }
     }
 
-    // ---------------- Tasten ----------------
-
     private void OnKeys(object sender, KeyEventArgs e)
     {
         var mods = Keyboard.Modifiers;
@@ -433,8 +409,6 @@ public partial class ReportWindow : FluentWindow
         e.Handled = true;
     }
 
-    // ---------------- Zoom ----------------
-
     private void Zoom(int dir)
     {
         double now = Web.ZoomFactor;
@@ -447,8 +421,6 @@ public partial class ReportWindow : FluentWindow
     private void OnZoomOut(object sender, RoutedEventArgs e) => Zoom(-1);
 
     private void OnZoomReset(object sender, RoutedEventArgs e) => Web.ZoomFactor = 1;
-
-    // ---------------- Ausgabe ----------------
 
     private void Print()
     {

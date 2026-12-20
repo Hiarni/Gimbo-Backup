@@ -19,8 +19,7 @@ public partial class JobEditorWindow
 
     private async void OnNext(object sender, RoutedEventArgs e)
     {
-        // Die Prüfung am Ziel kann dauern (schlafendes NAS): Abbrechen bleibt bedienbar, die Eingaben nicht, sonst würde ein
-        // während der Prüfung geänderter, ungeprüfter Stand gespeichert
+        // die Prüfung am Ziel kann dauern (schlafendes NAS): Abbrechen bleibt bedienbar, die Eingaben nicht, sonst würde ein ungeprüfter Stand gespeichert
         var button = (UIElement)sender;
         // Eingaben mit LostFocus (Zahlenfelder) übernehmen, solange das Feld noch Fokus hat: Sperren nimmt ihn weg
         FocusManagerHelper.Commit(this);

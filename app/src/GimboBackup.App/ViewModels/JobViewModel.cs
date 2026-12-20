@@ -9,7 +9,6 @@ using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.ViewModels;
 
-/// <summary>Zustand einer Aufgabe in der Oberfläche.</summary>
 public enum JobState
 {
     Idle,
@@ -21,7 +20,6 @@ public enum JobState
     Failed,
 }
 
-/// <summary>Eine Aufgabe in Liste, Übersicht und Detailansicht, mit dem Zustand ihres laufenden Laufs.</summary>
 public sealed partial class JobViewModel : ObservableObject
 {
     private readonly MainViewModel _owner;
@@ -40,8 +38,6 @@ public sealed partial class JobViewModel : ObservableObject
 
     public Guid Id => Job.Id;
 
-    // ---------------- Lauf ----------------
-
     /// <summary>Pause für den laufenden Lauf (bleibt über Läufe hinweg dasselbe Objekt).</summary>
     public PauseGate Pause { get; } = new();
 
@@ -55,10 +51,7 @@ public sealed partial class JobViewModel : ObservableObject
     /// <summary>Von der Automatik angehalten (Benutzung, Vollbild, Akku), nicht vom Nutzer.</summary>
     internal bool AutoPaused { get; set; }
 
-    /// <summary>
-    /// Der Nutzer hat diesen Lauf trotz automatischer Pause fortgesetzt: die Automatik hält ihn bis zum Ende des Laufs nicht
-    /// wieder an (sonst pausierte sie ihn zwei Sekunden später erneut, und Fortsetzen wirkte wie kaputt).
-    /// </summary>
+    /// <summary>Trotz automatischer Pause von Hand fortgesetzt: bis zum Laufende nicht wieder anhalten, sonst pausierte die Automatik zwei Sekunden später erneut.</summary>
     internal bool KeepRunning { get; set; }
 
     /// <summary>Pausieren oder Fortsetzen von Hand (Knopf der Aufgabe, „Alle pausieren“, Infobereich).</summary>
@@ -94,7 +87,6 @@ public sealed partial class JobViewModel : ObservableObject
     public double RemainingSeconds { get; set; }
     [ObservableProperty] private string _amountText = "";
 
-    /// <summary>Läuft, wartet oder ist angehalten.</summary>
     public bool IsBusy => State is JobState.Running or JobState.Paused or JobState.Queued;
 
     public bool IsRunning => State is JobState.Running or JobState.Paused;
@@ -118,8 +110,6 @@ public sealed partial class JobViewModel : ObservableObject
         JobState.Running or JobState.Paused => PhaseText,
         _ => Job.LastRun == default ? L.T("Noch nie gelaufen", "Never run yet") : $"{LastRunText} · {Job.LastSummary}",
     };
-
-    // ---------------- Beschreibung ----------------
 
     public string Name => Job.Name;
 
@@ -279,8 +269,6 @@ public sealed partial class JobViewModel : ObservableObject
         return t.ToString(L.German ? "d. MMM yyyy" : "MMM d, yyyy", L.Culture);
     }
 
-    // ---------------- Bestand (vom Sicherungsspeicher) ----------------
-
     [ObservableProperty] private int _snapshotCount;
     [ObservableProperty] private long _storedBytes;
     [ObservableProperty] private long _protectedBytes;
@@ -288,8 +276,6 @@ public sealed partial class JobViewModel : ObservableObject
     public string StoredText => StoredBytes > 0 ? Fmt.Bytes(StoredBytes) : "—";
 
     partial void OnStoredBytesChanged(long value) => OnPropertyChanged(nameof(StoredText));
-
-    // ---------------- Befehle ----------------
 
     [RelayCommand]
     private void Run() => _ = _owner.RunJobAsync(this, "manual");

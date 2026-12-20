@@ -48,7 +48,6 @@ public partial class RestoreWindow
     private void OnCancel(object sender, RoutedEventArgs e) => DialogResult = false;
 }
 
-/// <summary>Ein mögliches Ziel (Laufwerk oder Platte).</summary>
 public sealed partial class TargetRow : ObservableObject
 {
     public required string Target { get; init; }
@@ -95,8 +94,7 @@ public sealed partial class RestoreTargetModel : ObservableObject
             {
                 bool original = p.Letter is { Length: > 0 } l && v.Letter.TrimEnd('\\').Equals(l.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
                 bool holdsStore = storeRoot != null && v.Root.Equals(storeRoot, StringComparison.OrdinalIgnoreCase);
-                // Die Zielpartition muss mindestens so groß sein wie die gesicherte (sie wird ganz geschrieben, nicht verkleinert).
-                // Partitionslänge unbekannt: grob über das Dateisystem, die genaue Prüfung folgt vor dem Schreiben.
+                // die Zielpartition wird ganz geschrieben, nicht verkleinert; Partitionslänge unbekannt: grob über das Dateisystem, genau prüft es das Schreiben
                 bool tooSmall = v.PartitionLength > 0 ? v.PartitionLength < p.Length : v.Size < Math.Max(p.UsedBytes, 1);
                 var (allowed, badge, tone) = v.IsSystem ? (false, L.T("Windows läuft darauf", "Windows is running on it"), UiTone.Neutral)
                     : v.HasPageFile ? (false, L.T("Auslagerungsdatei liegt darauf", "holds the page file"), UiTone.Neutral)

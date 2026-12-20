@@ -4,7 +4,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>Verbindet Karte und Menü am Infobereich mit dem Programm.</summary>
 internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
 {
     public TrayState State() => Snapshot(vm);

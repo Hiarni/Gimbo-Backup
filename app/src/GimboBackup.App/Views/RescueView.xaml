@@ -15,7 +15,6 @@
         <StackPanel MaxWidth="{StaticResource PageNarrow}" Margin="0,0,24,20">
             <c:UiPageHeader Subtitle="{l:T 'Damit du Windows auch dann zurückholen kannst, wenn es nicht mehr startet oder die Platte getauscht ist.', 'So you can restore Windows even if it no longer starts or the disk has been replaced.'}" Symbol="UsbStick24" Title="{l:T 'Rettung', 'Rescue'}" Tone="Accent" />
 
-            <!-- So funktioniert es -->
             <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="240">
                 <Border Style="{StaticResource Panel}" Margin="0">
                     <StackPanel>
@@ -43,7 +42,6 @@
             <c:UiInfoBar Margin="0,0,0,12" Symbol="Warning24" Text="{Binding RescueNote}" Tone="Warn" Visibility="{Binding WinReAvailable, Converter={StaticResource NotVis}}" />
             <c:UiInfoBar Margin="0,0,0,12" Symbol="Warning24" Text="{Binding RescueUnsupported}" Tone="Warn" Visibility="{Binding RescueUnsupported, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
 
-            <!-- laufende Aktion -->
             <Border Style="{StaticResource Panel}" Visibility="{Binding RescueBusy, Converter={StaticResource Vis}}">
                 <StackPanel>
                     <TextBlock Style="{StaticResource H2}" Text="{Binding RescueBusyText}" />

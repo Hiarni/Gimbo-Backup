@@ -5,16 +5,12 @@ using System.Windows.Input;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>
-/// Fokusrahmen nur dort, wo man wirklich etwas bedient (Knöpfe, Schalter, Felder, Listeneinträge) und dann im runden
-/// Windows-11-Stil von WPF-UI. Fenster, Seiten, Bildlaufbereiche, Listen als Ganzes, Karten und Grafiken bekommen keinen
-/// Rahmen mehr (vorher erschien z. B. nach Alt+Tab oder einem Klick ins Leere ein gestrichelter Rahmen um den Inhalt).
-/// </summary>
+/// <summary>Fokusrahmen im runden WPF-UI-Stil nur an Bedienelementen; Fenster, Seiten, Listen als Ganzes, Karten und Grafiken bekommen keinen (sonst gestrichelter Rahmen nach Alt+Tab oder Klick ins Leere).</summary>
 public static class FocusFrames
 {
     private static Style? _rounded;
 
-    /// <summary>Einmal beim Start: gilt für alle Fenster der App (Hauptfenster, SMART, Lizenzen, Rückfragen, Infobereich).</summary>
+    /// <summary>Einmal beim Start: gilt für alle Fenster der App.</summary>
     public static void Install()
     {
         EventManager.RegisterClassHandler(typeof(FrameworkElement), Keyboard.PreviewGotKeyboardFocusEvent,
@@ -40,10 +36,7 @@ public static class FocusFrames
         if (_rounded != null && fe.FocusVisualStyle != _rounded && IsSystemDefault(fe)) fe.FocusVisualStyle = _rounded;
     }
 
-    /// <summary>
-    /// Der Rahmen kommt nur von WPF selbst bzw. dem Windows-Design (eigene Vorlagen ohne Rahmen-Angabe). WPF-UI-Steuerelemente
-    /// bringen ihren eigenen über ihren Stil mit und bleiben unberührt.
-    /// </summary>
+    /// <summary>Nur Rahmen von WPF selbst bzw. dem Windows-Design; WPF-UI-Steuerelemente bringen ihren eigenen mit und bleiben unberührt.</summary>
     private static bool IsSystemDefault(FrameworkElement fe) =>
         DependencyPropertyHelper.GetValueSource(fe, FrameworkElement.FocusVisualStyleProperty).BaseValueSource
             is BaseValueSource.Default or BaseValueSource.DefaultStyle or BaseValueSource.DefaultStyleTrigger;

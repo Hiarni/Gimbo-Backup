@@ -7,10 +7,7 @@ using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>
-/// Kennzahlkarte: Symbol im getönten Kreis, Beschriftung, große Zahl in Schriftfarbe (ruhig, Farbe nur am Symbol), Nebenzeile und optional ein dünner Anteilsbalken.
-/// Aussehen in Controls/Visuals.xaml.
-/// </summary>
+/// <summary>Kennzahlkarte: Farbe nur am Symbol, große Zahl in Schriftfarbe, optional Anteilsbalken; Aussehen in Controls/Visuals.xaml.</summary>
 public sealed class KpiCard : Control
 {
     public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(KpiCard), new PropertyMetadata(SymbolRegular.Empty));
@@ -46,10 +43,7 @@ public sealed class PanelHeader : ContentControl
     public string Subtitle { get => (string)GetValue(SubtitleProperty); set => SetValue(SubtitleProperty, value); }
 }
 
-/// <summary>
-/// Raster, das je nach Breite 1/1, 1/2 oder 1/3 … der Elemente in eine Zeile legt (6 → 6, 3 oder 2 Spalten),
-/// damit Karten in kleinen Fenstern nicht zu schmal werden. Alle Karten einer Zeile sind gleich hoch.
-/// </summary>
+/// <summary>Legt je nach Breite 1/1, 1/2 oder 1/3 … der Elemente in eine Zeile (6 → 6, 3 oder 2 Spalten), damit Karten nicht zu schmal werden; eine Zeile ist gleich hoch.</summary>
 public sealed class AdaptiveGrid : Panel
 {
     public static readonly DependencyProperty MinItemWidthProperty = DependencyProperty.Register(nameof(MinItemWidth), typeof(double), typeof(AdaptiveGrid), new FrameworkPropertyMetadata(170d, FrameworkPropertyMetadataOptions.AffectsMeasure));
@@ -103,8 +97,7 @@ public sealed class AdaptiveGrid : Panel
         var rows = (int)Math.Ceiling(items.Count / (double)cols);
         if (_rowHeights.Length != rows || cols != _measuredCols)
         {
-            // Anordnen mit anderer Breite als beim Messen (z. B. Messen 539, Anordnen 600) ergibt eine andere Aufteilung:
-            // Zeilenhöhen für diese Aufteilung neu bestimmen, sonst bekämen die Karten Höhe 0.
+            // Anordnen mit anderer Breite als beim Messen ergibt eine andere Aufteilung: Zeilenhöhen neu bestimmen, sonst bekämen die Karten Höhe 0
             _rowHeights = new double[rows];
             for (var i = 0; i < items.Count; i++)
             {
@@ -140,10 +133,7 @@ public sealed class TintConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>
-/// Brush → Schrift in derselben Farbe, die auf der Tönung dieser Farbe (Deckkraft aus dem Parameter, Standard 0,16; 0 = ohne Tönung)
-/// mindestens 4,5:1 erreicht. Mit Parameter „graphic:0.18“ für Symbole: mindestens 3:1. Folgt dem Design (siehe ThemeBrushes).
-/// </summary>
+/// <summary>Brush → gleichfarbige Schrift mit 4,5:1 auf der eigenen Tönung (Parameter Deckkraft, Standard 0,16; 0 = ohne); „graphic:0.18“ für Symbole mit 3:1.</summary>
 public sealed class ReadableConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)

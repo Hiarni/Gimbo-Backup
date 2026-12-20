@@ -12,15 +12,13 @@ using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Hinweiskarte (Rückfall, wenn Windows-Benachrichtigungen nicht gehen): Statuskreis, Titel, Uhrzeit, Text,
-/// farbiger Stapelbalken und Knöpfe.</summary>
+/// <summary>Hinweiskarte, wenn Windows-Benachrichtigungen nicht gehen.</summary>
 internal static class NoticeCard
 {
     public static Border Build(Notice n, Action<string> act, Action close)
     {
         var root = new StackPanel();
 
-        // Kopfzeile wie bei Windows: Symbol, Programmname, Uhrzeit, Schließen
         var head = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -50,7 +48,6 @@ internal static class NoticeCard
         head.Children.Add(x);
         root.Children.Add(head);
 
-        // Statuskreis und Text
         var body = new Grid();
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -116,8 +113,7 @@ internal static class NoticeCard
     }
 }
 
-/// <summary>Bilder für Windows-Benachrichtigungen: runder Statuskreis (als Logo) und der farbige Balken mit Zahlen.
-/// Windows zeigt Benachrichtigungen im Windows-Design (nicht im Design des Programms), deshalb hell/dunkel nach Windows.</summary>
+/// <summary>Bilder für Windows-Benachrichtigungen; hell/dunkel nach Windows, denn Windows zeigt sie im Windows-Design.</summary>
 internal static class ToastImages
 {
     private const double Scale = 2;

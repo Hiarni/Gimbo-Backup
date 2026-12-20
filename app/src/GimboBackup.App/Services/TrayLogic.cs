@@ -51,13 +51,8 @@ public static partial class TrayNative
 /// <summary>Wohin ein Fenster am Infobereich (Karte, Hinweis) kommt, in Bildschirmpixeln.</summary>
 public static class TrayPlacement
 {
-    /// <summary>
-    /// Linke obere Ecke des Fensters (samt Schattenrand <paramref name="margin"/>) an der Taskleiste.
-    /// Liegt die Taskleiste auf diesem Bildschirm und wird sie automatisch ausgeblendet, ist der Arbeitsbereich so groß wie der
-    /// Bildschirm; dann bleibt ihr Streifen frei, damit das Fenster weder Symbol noch Taskleiste verdeckt. Ist die Lage des Symbols
-    /// bekannt (<paramref name="anchor"/>), endet das Fenster außerdem vor dessen Kante (auch bei Symbolen im Überlaufbereich).
-    /// <paramref name="corner"/>: in die Ecke am Infobereich statt mittig am Symbol.
-    /// </summary>
+    /// <summary>Linke obere Ecke des Fensters (samt Schattenrand <paramref name="margin"/>) an der Taskleiste; der Streifen einer ausgeblendeten Taskleiste bleibt frei,
+    /// mit <paramref name="anchor"/> endet es vor der Symbolkante. <paramref name="corner"/>: in die Ecke statt mittig am Symbol.</summary>
     public static TrayNative.Point Place(TrayNative.Rect monitor, TrayNative.Rect work, TrayNative.Taskbar? taskbar, TrayNative.Rect? anchor,
         TrayNative.Point center, bool corner, int width, int height, int margin, int gap)
     {
@@ -80,8 +75,7 @@ public static class TrayPlacement
         };
     }
 
-    /// <summary>Arbeitsbereich ohne den Streifen der (ausgeblendeten) Taskleiste. Ihre Dicke ist die schmale Seite ihres Rechtecks;
-    /// das stimmt auch, wenn Windows sie gerade eingefahren meldet.</summary>
+    /// <summary>Arbeitsbereich ohne den Streifen der ausgeblendeten Taskleiste; Dicke = schmale Seite ihres Rechtecks (stimmt auch eingefahren).</summary>
     private static TrayNative.Rect WithoutStrip(TrayNative.Rect monitor, TrayNative.Rect work, TrayNative.Taskbar bar)
     {
         var r = work;
@@ -98,8 +92,7 @@ public static class TrayPlacement
         return r;
     }
 
-    /// <summary>Bereich bis zur Kante des Symbols auf der Seite der Taskleiste. Passt das Fenster dann nicht mehr hinein
-    /// (Symbol mitten auf dem Bildschirm, falsche Angabe), bleibt der Bereich wie er war.</summary>
+    /// <summary>Bereich bis zur Symbolkante; passt das Fenster dann nicht (Symbol mittig, falsche Angabe), bleibt er, wie er war.</summary>
     private static TrayNative.Rect BeforeAnchor(TrayNative.Rect area, TrayNative.Edge edge, TrayNative.Rect a, int width, int height, int margin, int gap)
     {
         var r = area;
@@ -125,19 +118,14 @@ internal interface IShellIconCalls
     /// <summary>NIM_MODIFY: gelingt nur, wenn das Symbol wirklich existiert.</summary>
     bool Modify();
 
-    /// <summary>NIM_DELETE.</summary>
     bool Delete();
 
     /// <summary>NIM_SETVERSION (Version 4).</summary>
     void SetVersion();
 }
 
-/// <summary>
-/// Hält das Symbol im Infobereich am Leben. Trennt den Wunsch (<see cref="Wanted"/>) vom Zustand (<see cref="Added"/>):
-/// Schlägt NIM_ADD fehl (Windows startet noch, Explorer antwortet nicht), prüft NIM_MODIFY, ob das Symbol nicht doch da ist,
-/// sonst kommt ein neuer Versuch (zwei Minuten lang alle 2 Sekunden, danach alle 30 Sekunden). Nach einem Neustart des Explorers
-/// („TaskbarCreated“) wird das Symbol neu angelegt, beim Ende immer entfernt, wenn es gewünscht war (kein Geistersymbol).
-/// </summary>
+/// <summary>Hält das Symbol am Leben: scheitert NIM_ADD, prüft NIM_MODIFY, ob es doch da ist, sonst neuer Versuch (zwei Minuten alle 2 s, dann alle 30 s);
+/// nach „TaskbarCreated“ neu anlegen, beim Ende immer entfernen (kein Geistersymbol).</summary>
 internal sealed class TrayIconKeeper
 {
     public static readonly TimeSpan FastRetry = TimeSpan.FromSeconds(2);
@@ -164,7 +152,6 @@ internal sealed class TrayIconKeeper
     /// <summary>Ob das Symbol wirklich im Infobereich ist.</summary>
     public bool Added { get; private set; }
 
-    /// <summary>Added hat sich geändert (neuer Wert).</summary>
     public event Action<bool>? AddedChanged;
 
     /// <summary>Meldung für das Protokoll (nur beim ersten Fehlschlag und beim Erfolg danach, nicht bei jedem Versuch).</summary>
@@ -198,7 +185,6 @@ internal sealed class TrayIconKeeper
         Raise(before);
     }
 
-    /// <summary>Zeitgeber: nächster Versuch.</summary>
     public void Retry()
     {
         if (_disposed || !Wanted || Added) { _schedule(null); return; }
@@ -254,11 +240,9 @@ internal sealed class TrayIconKeeper
     }
 }
 
-/// <summary>Regeln für Windows-Benachrichtigungen und den Start des Programms über eine Benachrichtigung.</summary>
 public static class NoticeRules
 {
-    /// <summary>Tag einer Benachrichtigung: Gleiches Tag ersetzt die ältere im Infocenter. Nur bewusst ersetzbare Hinweise
-    /// (z. B. je fertiger Datei, neue Version) teilen sich eins; alle anderen bekommen ein eigenes (max. 64 Zeichen).</summary>
+    /// <summary>Gleiches Tag ersetzt die ältere Benachrichtigung; nur bewusst ersetzbare Hinweise teilen sich eins, alle anderen ein eigenes (max. 64 Zeichen).</summary>
     public static string ToastTag(string replaceKey, Guid id) =>
         replaceKey.Length > 0 ? (replaceKey.Length > 64 ? replaceKey[..64] : replaceKey) : "n" + id.ToString("N")[..20];
 }

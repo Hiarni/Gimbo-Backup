@@ -6,11 +6,7 @@ using GimboBackup.App.ViewModels;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>
-/// Lauf-Feld für Übersicht und Aufgaben: Schritte, was gerade mit welcher Datei wohin geschieht, Balken in der Farbe der
-/// Aktivität, farbige Zähler je Art und was noch bleibt. DataContext: <see cref="JobViewModel"/>.
-/// Compact: ohne Geschwindigkeit und Restzeit (die stehen in der Übersicht schon in der Kopfzeile).
-/// </summary>
+/// <summary>Lauf-Feld für Übersicht und Aufgaben (DataContext <see cref="JobViewModel"/>); Compact ohne Geschwindigkeit und Restzeit, die stehen in der Übersicht schon im Kopf.</summary>
 public partial class RunDetails : UserControl
 {
     public static readonly DependencyProperty CompactProperty = DependencyProperty.Register(nameof(Compact), typeof(bool), typeof(RunDetails),

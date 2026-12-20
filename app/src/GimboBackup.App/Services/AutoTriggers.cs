@@ -8,11 +8,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>
-/// Automatik, die das laufende Programm braucht: Leerlauf, „Ziel angeschlossen“ und Echtzeit-Abgleich. Dazu als Rückfallebene
-/// die festen Termine, falls die Windows-Aufgabe nicht lief (z. B. Aufgabenplanung gesperrt): Was seit dem letzten Termin noch
-/// nicht lief, startet hier. Weil beide Wege auf „lief seit dem letzten Termin schon?“ schauen, startet nie etwas doppelt.
-/// </summary>
+/// <summary>Leerlauf, „Ziel angeschlossen“, Echtzeit und als Rückfallebene feste Termine, falls die Windows-Aufgabe nicht lief; beide Wege prüfen „lief seit dem letzten Termin?“, nie doppelt.</summary>
 public sealed class AutoTriggers : IDisposable
 {
     private readonly MainViewModel _vm;
@@ -120,8 +116,7 @@ public sealed class AutoTriggers : IDisposable
             }
             else if (s.Kind == TriggerKind.DriveConnected)
             {
-                // neu prüfen: ein BitLocker-Stick ist beim Anstecken noch gesperrt, sein Entsperren meldet Windows nicht als
-                // Laufwerksänderung. Dazu nachholen, was Mindestabstand oder laufende Aufgabe beim Anschließen verhinderten
+                // neu prüfen: ein BitLocker-Stick ist beim Anstecken noch gesperrt, sein Entsperren meldet Windows nicht; dazu nachholen, was Mindestabstand oder laufende Aufgabe verhinderten
                 if (DriveDue(job.Id, _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), CanDriveRun(j))) _ = RunDriveAsync(j);
             }
         }
@@ -144,8 +139,7 @@ public sealed class AutoTriggers : IDisposable
         if (await w.MovedAsync(job) && _watches.TryGetValue(job.Id, out var cur) && cur == w) Reset(job);
     }
 
-    /// <summary>Ist das Ziel der Aufgabe erreichbar? Wechseldatenträger über die Volume-Kennung (der Buchstabe kann sich ändern).
-    /// unknownShare: was eine noch nie geprüfte Netzfreigabe zählt.</summary>
+    /// <summary>Ist das Ziel erreichbar? Wechseldatenträger über die Volume-Kennung; unknownShare: was eine nie geprüfte Netzfreigabe zählt.</summary>
     public static bool TargetPresent(BackupJob job, bool unknownShare = false)
     {
         var (path, volumeId) = ScheduleMath.DriveTarget(job);
@@ -157,8 +151,7 @@ public sealed class AutoTriggers : IDisposable
     {
         try
         {
-            // noch nie geprüft (Start, gerade angelegt): als fehlend, sonst startete „Ziel angeschlossen“ beim ausgeschalteten NAS;
-            // ist die erste Prüfung erreichbar, gilt die Freigabe als eben angeschlossen
+            // nie geprüft: als fehlend, sonst startete „Ziel angeschlossen“ beim ausgeschalteten NAS; die erste erfolgreiche Prüfung gilt als Anschließen
             return ScheduleMath.PathReady(path, volumeId, root => IsShare(root)
                 ? _shares.TryGetValue(root, out var reachable) ? reachable : unknownShare
                 : Directory.Exists(root));
@@ -177,11 +170,7 @@ public sealed class AutoTriggers : IDisposable
     /// <summary>Laufende Prüfung je Netzfreigabe (nur im Oberflächen-Thread): ein hängendes NAS bindet so höchstens einen Thread.</summary>
     private readonly Dictionary<string, Task> _checking = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Netzfreigaben der Aufgaben mit Echtzeit oder „Ziel angeschlossen“ prüfen. Nicht im Oberflächen-Thread und höchstens 2 s
-    /// warten: ein ausgeschaltetes NAS hielte die Oberfläche sonst bei jedem Takt an. Dauert es länger (WLAN, Platten laufen an),
-    /// gilt bis zum Ergebnis der alte Zustand; als „weg“ zählte es sonst beim nächsten Erfolg als neu angeschlossen.
-    /// </summary>
+    /// <summary>Netzfreigaben nicht im Oberflächen-Thread und höchstens 2 s prüfen (ausgeschaltetes NAS); dauert es länger, gilt der alte Zustand, sonst zählte der nächste Erfolg als neu angeschlossen.</summary>
     private async Task RefreshSharesAsync()
     {
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -222,11 +211,7 @@ public sealed class AutoTriggers : IDisposable
         _watches.Clear();
     }
 
-    /// <summary>
-    /// Beobachtet die Quellordner einer Echtzeit-Aufgabe und startet nach einer Ruhepause einen Abgleich der Änderungen. Schreibt
-    /// ein Programm ständig weiter, läuft der Abgleich spätestens nach einer Höchstwartezeit; fällt ein Ordner weg (USB abgezogen,
-    /// Netzwerk weg), wird er beobachtet, sobald er wieder da ist, und dann einmal alles verglichen.
-    /// </summary>
+    /// <summary>Echtzeit: nach einer Ruhepause, spätestens nach der Höchstwartezeit abgleichen; ein weggefallener Ordner wird beobachtet, sobald er wieder da ist, dann alles vergleichen.</summary>
     private sealed class Watch : IDisposable
     {
         private readonly AutoTriggers _owner;
@@ -316,10 +301,7 @@ public sealed class AutoTriggers : IDisposable
             ? new[] { JobPaths.Resolve(p.Source, p.SourceVolumeId), JobPaths.Resolve(p.Target, p.TargetVolumeId) }
             : [JobPaths.Resolve(p.Source, p.SourceVolumeId)]).Select(r => r.TrimEnd('\\'));
 
-        /// <summary>
-        /// Bekam ein USB-Laufwerk einen anderen Buchstaben, und sind die neuen Ordner da? Nur dann neu beobachten: beim Abziehen
-        /// fällt die Auflösung auf den alten Pfad zurück, der Beobachter spränge sonst hin und her und liefe gegen eine fehlende Quelle.
-        /// </summary>
+        /// <summary>Nur neu beobachten, wenn ein USB-Laufwerk einen anderen Buchstaben bekam und die neuen Ordner da sind; sonst spränge der Beobachter beim Abziehen hin und her.</summary>
         public async Task<bool> MovedAsync(BackupJob job)
         {
             var roots = Roots(job).ToList();
@@ -461,10 +443,7 @@ public sealed class AutoTriggers : IDisposable
             Kick();
         }
 
-        /// <summary>
-        /// Neue Änderung: Ruhepause neu beginnen, aber höchstens bis zur Höchstwartezeit ab der ersten offenen Änderung
-        /// (sonst schöbe ein Programm, das alle paar Sekunden schreibt, den Abgleich ewig auf).
-        /// </summary>
+        /// <summary>Ruhepause neu beginnen, höchstens bis zur Höchstwartezeit ab der ersten offenen Änderung (sonst schöbe ein ständig schreibendes Programm ewig auf).</summary>
         private void Kick() => _quiet.Dispatcher.BeginInvoke(() =>
         {
             if (_disposed || _startRun) return;
@@ -502,8 +481,7 @@ public sealed class AutoTriggers : IDisposable
                 _pending = true;
                 return;
             }
-            // Kein Paar hat Quelle und Ziel angeschlossen: warten statt alle fünf Minuten fehlschlagen (Verlauf, Bericht);
-            // der 30-s-Takt prüft erneut und gleicht ab, sobald das Laufwerk wieder steckt
+            // kein Paar mit Quelle und Ziel angeschlossen: warten statt alle fünf Minuten fehlschlagen; der 30-s-Takt gleicht ab, sobald das Laufwerk steckt
             if (!job.Job.Sync.Pairs.Any(p => DrivePresent(p.Source, p.SourceVolumeId) && DrivePresent(p.Target, p.TargetVolumeId)))
             {
                 _pending = true;
@@ -549,8 +527,7 @@ public sealed class AutoTriggers : IDisposable
             if (_disposed) return; // Aufgabe inzwischen geändert oder entfernt: der neue Beobachter übernimmt
             if (result == null || !result.Outcome.IsOk())
             {
-                // Lauf nicht gelungen oder gar nicht gestartet: die gemeldeten Änderungen wären sonst verloren. Beim nächsten
-                // Mal alles vergleichen, nach einem Fehler (z. B. Ziel nicht angeschlossen) frühestens in fünf Minuten
+                // nicht gelungen: beim nächsten Mal alles vergleichen, sonst gingen die Änderungen verloren; nach einem Fehler frühestens in fünf Minuten
                 lock (_lock) _full = true;
                 if (result is { Outcome: RunOutcome.Failed }) RetryLater();
                 else if (result == null) _pending = true;
@@ -558,8 +535,7 @@ public sealed class AutoTriggers : IDisposable
             }
             if (result.Outcome == RunOutcome.Warning && _warnRetries < 3)
             {
-                // Einzelne Dateien gingen nicht (z. B. gerade gesperrt): später noch einmal alles vergleichen, sonst bliebe deren
-                // letzte Fassung liegen, bis zufällig wieder etwas geändert wird
+                // einzelne Dateien gesperrt: später noch einmal alles vergleichen, sonst bliebe deren letzte Fassung liegen
                 _warnRetries++;
                 lock (_lock) _full = true;
                 RetryLater();

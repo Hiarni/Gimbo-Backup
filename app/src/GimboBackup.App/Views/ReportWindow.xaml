@@ -17,10 +17,6 @@
     WindowBackdropType="Mica"
     WindowCornerPreference="Round"
     WindowStartupLocation="CenterScreen">
-    <!--
-        Bericht im eigenen Fenster: Kopf wie die übrigen Fenster (Symbol, Aufgabe, Art · Zeit · Ergebnis), rechts die Steuerung
-        (Suche mit Trefferzähler, Zoom, Drucken, PDF, Browser, Ordner), darunter der Bericht in WebView2. Hell/Dunkel folgt der App.
-    -->
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -29,7 +25,6 @@
         </Grid.RowDefinitions>
         <ui:TitleBar x:Name="Bar" />
 
-        <!--  Kopf und Steuerung  -->
         <Grid Grid.Row="1" Margin="20,0,20,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -50,7 +45,6 @@
                 <!--  Hinweis nach PDF (klickbar: öffnet die Datei)  -->
                 <ui:HyperlinkButton x:Name="Status" Margin="0,0,8,0" Padding="6,4" VerticalAlignment="Center" Click="OnStatus" Visibility="Collapsed" />
 
-                <!--  Suche  -->
                 <ui:TextBox
                     x:Name="Search"
                     Width="230"
@@ -67,14 +61,12 @@
 
                 <Border Width="1" Height="22" Margin="10,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
 
-                <!--  Zoom  -->
                 <ui:Button Padding="7" Appearance="Transparent" Click="OnZoomOut" Icon="{ui:SymbolIcon ZoomOut24}" ToolTip="{l:T 'Verkleinern (Strg+Minus)', 'Zoom out (Ctrl+Minus)'}" />
                 <ui:Button x:Name="ZoomText" MinWidth="58" Padding="6,5" Appearance="Transparent" Click="OnZoomReset" Content="100 %" ToolTip="{l:T 'Originalgröße (Strg+0)', 'Actual size (Ctrl+0)'}" />
                 <ui:Button Padding="7" Appearance="Transparent" Click="OnZoomIn" Icon="{ui:SymbolIcon ZoomIn24}" ToolTip="{l:T 'Vergrößern (Strg+Plus)', 'Zoom in (Ctrl+Plus)'}" />
 
                 <Border Width="1" Height="22" Margin="10,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
 
-                <!--  Ausgabe  -->
                 <ui:Button Margin="0,0,6,0" Click="OnPrint" Content="{l:T 'Drucken', 'Print'}" Icon="{ui:SymbolIcon Print24}" ToolTip="{l:T 'Mit Vorschau drucken (Strg+P)', 'Print with preview (Ctrl+P)'}" />
                 <ui:Button Margin="0,0,6,0" Click="OnPdf" Content="PDF" Icon="{ui:SymbolIcon DocumentPdf24}" ToolTip="{l:T 'Als PDF speichern (Strg+S)', 'Save as PDF (Ctrl+S)'}" />
                 <ui:Button Padding="7" Appearance="Transparent" Click="OnBrowser" Icon="{ui:SymbolIcon Open24}" ToolTip="{l:T 'Im Browser öffnen', 'Open in browser'}" />
@@ -82,7 +74,6 @@
             </StackPanel>
         </Grid>
 
-        <!--  Bericht  -->
         <Border Grid.Row="2" Margin="12,0,12,12" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" ClipToBounds="True" CornerRadius="8">
             <Grid>
                 <StackPanel x:Name="Loading" HorizontalAlignment="Center" VerticalAlignment="Center">
