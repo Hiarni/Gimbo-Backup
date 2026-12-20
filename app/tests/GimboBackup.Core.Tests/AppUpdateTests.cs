@@ -16,7 +16,6 @@ public class AppUpdateTests : IDisposable
         try { Directory.Delete(_dir, true); } catch { }
     }
 
-    /// <summary>Liefert immer dieselbe ZIP, ohne Netz.</summary>
     private sealed class ZipServer(byte[] body) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
@@ -151,10 +150,7 @@ public class AppUpdateTests : IDisposable
         Assert.False(File.Exists(exe + ".new"));
     }
 
-    /// <summary>
-    /// Hält die Datei 200 ms offen wie ein Virenscanner. Eigener Thread statt Thread-Pool-Timer: parallel laufende Tests können den
-    /// Pool so auslasten, dass der Timer erst nach allen Wiederholungen feuert.
-    /// </summary>
+    /// <summary>Eigener Thread statt Thread-Pool-Timer: parallel laufende Tests können den Pool so auslasten, dass der Timer erst nach allen Wiederholungen feuert.</summary>
     private static Thread ReleaseLater(string file)
     {
         var scan = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);

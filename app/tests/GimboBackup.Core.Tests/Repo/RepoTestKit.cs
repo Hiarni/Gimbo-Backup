@@ -2,7 +2,6 @@ using GimboBackup.Core.Repo;
 
 namespace GimboBackup.Core.Tests.Repo;
 
-/// <summary>Temporärer Ordner unter %TEMP%\gimbo-repo-tests-&lt;zufall&gt;, wird beim Dispose gelöscht.</summary>
 internal sealed class TempDir : IDisposable
 {
     public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gimbo-repo-tests-" + Guid.NewGuid().ToString("N")[..12]);

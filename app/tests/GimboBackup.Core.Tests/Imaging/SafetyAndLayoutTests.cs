@@ -13,8 +13,7 @@ public class RestoreSafetyTests
     [Fact]
     public void RepositoryBehindJunctionResolvesToTargetVolume()
     {
-        // D:\Sicherung als Verknüpfung auf E:\Ordner – geschützt werden muss E:. Am liebsten auf einen vorhandenen Ordner eines anderen
-        // Volumes zeigen (nur lesen, nichts anlegen; auf eine Volume-Wurzel wäre es ein Bereitstellungspunkt), sonst auf einen Ordner hier.
+        // D:\Sicherung als Verknüpfung auf E:\Ordner: geschützt werden muss E:; am liebsten auf einen vorhandenen Ordner eines anderen Volumes (nur lesen), sonst auf einen hier
         string root = Path.Combine(Path.GetTempPath(), "gimbo-junction-" + Guid.NewGuid().ToString("N"));
         string link = Path.Combine(root, "Sicherung");
         string? tempVol = Native.VolumeGuidForPath(Path.GetTempPath());

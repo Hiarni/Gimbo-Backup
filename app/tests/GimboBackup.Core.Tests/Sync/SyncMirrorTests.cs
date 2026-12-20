@@ -495,8 +495,7 @@ public class SyncMirrorTests : SyncTestBase
     [Fact]
     public async Task ChainedMirror_NestedSourceInTarget_IsValid_AndSurvives()
     {
-        // Paar 2 liest einen Unterordner im Ziel von Paar 1: mit Gegenstück in der Quelle verwaltet Paar 1 ihn (Kette),
-        // ohne Gegenstück liegen dort Originale, die Spiegeln nie löschen darf
+        // Paar 2 liest einen Unterordner im Ziel von Paar 1: mit Gegenstück in der Quelle verwaltet Paar 1 ihn (Kette), ohne liegen dort Originale, die Spiegeln nie löschen darf
         Write(Src, "Fotos\\neu.jpg", "n");
         Directory.CreateDirectory(P(Dst, "Fotos"));
         Write(Dst, "Original\\o.txt", "o");
@@ -618,8 +617,7 @@ public class SyncMirrorTests : SyncTestBase
     [Fact]
     public async Task Versions_OnOtherVolume_FileInUse_StaysAndIsNotReportedDeleted()
     {
-        // MoveFileEx kopiert über Laufwerksgrenzen und meldet Erfolg, auch wenn sich das Original danach nicht löschen lässt
-        // (laufendes Programm)
+        // MoveFileEx kopiert über Laufwerksgrenzen und meldet Erfolg, auch wenn sich das Original (laufendes Programm) nicht löschen lässt
         string? other = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
             .Select(d => d.RootDirectory.FullName).FirstOrDefault(d => !d.Equals(Path.GetPathRoot(Base), StringComparison.OrdinalIgnoreCase));
         if (other == null) return; // nur ein Laufwerk: nicht prüfbar
@@ -706,8 +704,7 @@ public class SyncMirrorTests : SyncTestBase
     [Fact]
     public async Task Mirror_NeverDeletesGimboStoreInTarget()
     {
-        // Spiegeln nach E:\, dort liegt der Abbild-Speicher eines anderen PCs: er bleibt, alles andere wird gespiegelt.
-        // Der eigene Speicher liegt auch in der Quelle: er wird normal gespiegelt (alte Blöcke verschwinden).
+        // Spiegeln nach E:\ mit dem Abbild-Speicher eines anderen PCs: er bleibt; der eigene liegt auch in der Quelle und wird normal gespiegelt
         Write(Src, "a.txt", "A");
         Write(Src, "Gimbo Backup\\eigen\\gimbo-repo.json", RepoJson(StoreA, 1), T0.AddHours(1));
         Write(Src, "Gimbo Backup\\PC-B\\notiz.txt", "notiz");

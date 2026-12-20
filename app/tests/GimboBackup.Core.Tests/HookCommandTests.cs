@@ -2,7 +2,6 @@ using GimboBackup.Core.Runs;
 
 namespace GimboBackup.Core.Tests;
 
-/// <summary>Befehle davor/danach: welche Dateien sie starten und ob die ungeschützt liegen.</summary>
 public class HookCommandTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "gimbo-hook-tests-" + Guid.NewGuid().ToString("N")[..10]);

@@ -4,7 +4,6 @@ using GimboBackup.Core.Runs;
 
 namespace GimboBackup.Core.Tests.Imaging;
 
-/// <summary>Direkt gelesene Volumes ohne Schattenkopie, festgehaltene Belegung, fehlender MBR-Bootcode.</summary>
 public class LiveSourceTests
 {
     private const long MiB = 1 << 20;

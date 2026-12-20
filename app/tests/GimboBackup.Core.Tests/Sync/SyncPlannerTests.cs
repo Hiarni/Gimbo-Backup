@@ -268,8 +268,6 @@ public class SyncPlannerTests
         Assert.Equal(SyncActionKind.Copy, acts[0].Kind);
     }
 
-    // ------------------------------------------------------------ Zwei-Wege ohne Dateisystem
-
     private static SyncState State(params (string Path, long Size, DateTime Left, DateTime Right)[] files)
     {
         var tree = ScanTree.FromEntries("", files.Select(f => new ScanItem(f.Path, false, f.Size, f.Left)));
@@ -342,7 +340,7 @@ public class SyncPlannerTests
         Assert.Equal(SyncDirection.RightToLeft, a.Direction);
         Assert.True((a.Flags & SyncActionFlags.KeepVersion) != 0); // ältere Fassung bleibt als Version
 
-        // mit Stand gilt die gewählte Regel wie bisher
+        // mit Stand gilt die gewählte Regel
         var st = State(("a.txt", 3, T.AddDays(-1), T.AddDays(-1)));
         var withState = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay, s => s.Conflicts = ConflictPolicy.LeftWins), new SyncPlanInput { State = st });
         var b = Assert.Single(withState.Actions);
@@ -475,7 +473,7 @@ public class SyncPlannerTests
         Assert.True((a.Flags & SyncActionFlags.KeepVersion) != 0);
         Assert.Equal(1, plan.Totals.Conflicts);
 
-        // nur nach Größe und Zeit: wie bisher abgeglichen
+        // nur nach Größe und Zeit: abgeglichen
         var timeOnly = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay, s => s.Conflicts = ConflictPolicy.LeftWins), new SyncPlanInput { State = st });
         Assert.Empty(timeOnly.Actions);
     }

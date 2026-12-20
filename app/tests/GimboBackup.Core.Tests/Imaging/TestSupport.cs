@@ -8,7 +8,7 @@ using GimboBackup.Core.Runs;
 
 namespace GimboBackup.Core.Tests.Imaging;
 
-/// <summary>Repository im Speicher (Ersatz für das echte Repository, das parallel entsteht): XxHash128 als Schlüssel, entdoppelt.</summary>
+/// <summary>Repository im Speicher: XxHash128 als Schlüssel, entdoppelt.</summary>
 public sealed class MemoryChunkStore : IChunkSink, IChunkSource
 {
     private readonly ConcurrentDictionary<ChunkId, byte[]> _chunks = new();
@@ -99,7 +99,6 @@ public sealed class MemoryChunkStore : IChunkSink, IChunkSource
     public bool Has(ChunkId id) => _chunks.ContainsKey(id);
 }
 
-/// <summary>Temporärer Ordner unter %TEMP%\gimbo-image-tests-&lt;zufall&gt;, wird beim Dispose gelöscht.</summary>
 public sealed class TempDir : IDisposable
 {
     public TempDir()
@@ -127,7 +126,6 @@ public sealed class TempDir : IDisposable
     }
 }
 
-/// <summary>Beschreibung einer Testpartition.</summary>
 public sealed class TestPartition
 {
     public long Offset { get; init; }
@@ -146,10 +144,7 @@ public sealed class TestPartition
     public long ClusterCount => Raw ? 0 : (Length - DataOffset) / ClusterSize - (Length - DataOffset >= 2L * ClusterSize ? 1 : 0);
 }
 
-/// <summary>
-/// Datei-Platte mit Partitionen: belegte Cluster, Kopf (vor Cluster 0) und Ende (hinter dem letzten Cluster) mit Zufallsdaten,
-/// freie Cluster mit einem erkennbaren „gelöschten“ Muster (darf nie im Abbild landen).
-/// </summary>
+/// <summary>Kopf, Ende und belegte Cluster mit Zufallsdaten, freie mit einem erkennbaren „gelöschten“ Muster (darf nie im Abbild landen).</summary>
 public sealed class TestDisk : IDisposable
 {
     public static readonly byte[] DeletedMarker = "GELOESCHT-GEHEIM"u8.ToArray();

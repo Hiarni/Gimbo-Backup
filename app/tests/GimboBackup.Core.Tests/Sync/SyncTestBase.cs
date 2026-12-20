@@ -5,7 +5,6 @@ using GimboBackup.Core.Sync;
 
 namespace GimboBackup.Core.Tests.Sync;
 
-/// <summary>Eigener Testordner unter %TEMP%\gimbo-sync-tests-&lt;zufall&gt;, wird am Ende vollständig entfernt.</summary>
 public abstract class SyncTestBase : IDisposable
 {
     protected static readonly DateTime T0 = new(2024, 5, 1, 10, 0, 0, DateTimeKind.Utc);
@@ -155,7 +154,6 @@ public abstract class SyncTestBase : IDisposable
         }
     }
 
-    /// <summary>Kein Papierkorb vorhanden.</summary>
     protected sealed class NoRecycler : IRecycler
     {
         public bool CanRecycle(string fullPath) => false;

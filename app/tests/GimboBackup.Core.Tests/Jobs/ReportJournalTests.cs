@@ -3,7 +3,6 @@ using GimboBackup.Core.Runs;
 
 namespace GimboBackup.Core.Tests.Jobs;
 
-/// <summary>Journal-Obergrenze, Einordnung von Fehlern als Ausnahmen und die Berichtsdateien.</summary>
 public class ReportJournalTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "gimbo-report-tests-" + Guid.NewGuid().ToString("N")[..10]);

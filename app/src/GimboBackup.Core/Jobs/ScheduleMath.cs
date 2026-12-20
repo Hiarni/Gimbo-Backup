@@ -3,7 +3,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Jobs;
 
-/// <summary>Termine einer Aufgabe berechnen (reine Funktionen, unabhängig von der Windows-Aufgabe).</summary>
 public static class ScheduleMath
 {
     /// <summary>Windows startet eine Aufgabe auch etwas früher oder später; so viel Spielraum gilt noch als Termin.</summary>
@@ -14,19 +13,14 @@ public static class ScheduleMath
             ? t
             : TimeOnly.TryParse(s.Time, CultureInfo.InvariantCulture, out t) ? t : new TimeOnly(20, 0);
 
-    /// <summary>Hat die Aufgabe feste Termine (Kalender oder Intervall)?</summary>
     public static bool IsTimed(JobSchedule s) => s.Kind is TriggerKind.Daily or TriggerKind.Weekly or TriggerKind.Monthly or TriggerKind.Interval;
 
-    /// <summary>Braucht die Aufgabe das laufende Programm (Leerlauf, Laufwerk angeschlossen, Echtzeit)?</summary>
     public static bool NeedsRunningApp(JobSchedule s) => s.Kind is TriggerKind.Idle or TriggerKind.DriveConnected or TriggerKind.RealTime;
 
-    /// <summary>Kleinstes und größtes Intervall „alle n Stunden“ (die Windows-Aufgabe wiederholt innerhalb eines Tages).</summary>
+    /// <summary>Die Windows-Aufgabe wiederholt nur innerhalb eines Tages.</summary>
     public const int MinIntervalHours = 1, MaxIntervalHours = 23;
 
-    /// <summary>
-    /// Termine „alle n Stunden“ wie die Windows-Aufgabe: jeden Tag ab der Uhrzeit, dann alle n Stunden bis zur Uhrzeit des
-    /// nächsten Tages (dort beginnt das Raster neu). Gibt den Tagesbeginn des Rasters zurück, in dem <paramref name="now"/> liegt.
-    /// </summary>
+    /// <summary>Wie die Windows-Aufgabe: jeden Tag ab der Uhrzeit alle n Stunden bis zur Uhrzeit des nächsten Tages; gibt den Tagesbeginn des Rasters um <paramref name="now"/> zurück.</summary>
     internal static DateTime IntervalDay(DateTime now, TimeSpan time)
     {
         var d = now.Date + time;
@@ -35,7 +29,7 @@ public static class ScheduleMath
 
     private static TimeSpan IntervalStep(JobSchedule s) => TimeSpan.FromHours(Math.Clamp(s.IntervalHours, MinIntervalHours, MaxIntervalHours));
 
-    /// <summary>Letzter planmäßiger Termin bis einschließlich <paramref name="now"/> (null ohne feste Termine).</summary>
+    /// <summary>Bis einschließlich <paramref name="now"/>; null ohne feste Termine.</summary>
     public static DateTime? Last(JobSchedule s, DateTime now)
     {
         var time = TimeOf(s).ToTimeSpan();
@@ -74,7 +68,7 @@ public static class ScheduleMath
         }
     }
 
-    /// <summary>Nächster Termin nach <paramref name="now"/> (null ohne feste Termine).</summary>
+    /// <summary>null ohne feste Termine.</summary>
     public static DateTime? Next(JobSchedule s, DateTime now)
     {
         var time = TimeOf(s).ToTimeSpan();
@@ -114,14 +108,7 @@ public static class ScheduleMath
         }
     }
 
-    /// <summary>
-    /// Ist ein geplanter Lauf jetzt fällig? Ja, wenn seit dem letzten Termin noch keiner lief. So wird ein verpasster Termin
-    /// nachgeholt (wenn CatchUp), ein doppelter Start der Windows-Aufgabe aber nicht.
-    /// <paramref name="early"/>: so viel früher darf der Termin noch zählen. Die Windows-Aufgabe startet manchmal ein paar
-    /// Sekunden zu früh (dort <see cref="Slack"/>); die App selbst prüft ohne Vorlauf, damit sie nie vor dem Termin startet.
-    /// <paramref name="neverRan"/>: lastRun ist nur der Zeitpunkt des Anlegens. Dann zählt der Spielraum nicht (eine um 19:55
-    /// angelegte Aufgabe „täglich 20:00“ läuft um 20:00 und nicht erst morgen).
-    /// </summary>
+    /// <summary>Fällig, wenn seit dem letzten Termin keiner lief: holt Verpasstes nach, startet aber nicht doppelt. early: Vorlauf, weil die Windows-Aufgabe manchmal Sekunden zu früh startet; neverRan: ohne Spielraum (eine um 19:55 angelegte Aufgabe „täglich 20:00“ läuft heute).</summary>
     public static bool IsDue(JobSchedule s, DateTime now, DateTime lastRun, TimeSpan early = default, bool neverRan = false)
     {
         if (!IsTimed(s)) return false;
@@ -133,24 +120,15 @@ public static class ScheduleMath
         return s.CatchUp || now - last.Value <= TimeSpan.FromMinutes(30);
     }
 
-    /// <summary>
-    /// Wartet noch eine Aufgabe „nicht im Akkubetrieb“ auf ihren fälligen Termin (am Netzstrom holt die App ihn nach)? Ohne
-    /// Nachholen nur bis 30 Minuten nach dem Termin wie <see cref="IsDue"/>, danach startet sie erst zum nächsten.
-    /// </summary>
+    /// <summary>Wartet eine Aufgabe „nicht im Akkubetrieb“ noch auf ihren Termin? Ohne Nachholen nur bis 30 Minuten danach wie <see cref="IsDue"/>.</summary>
     public static bool BatteryWaitPending(IEnumerable<BackupJob> jobs, DateTime now) =>
         jobs.Any(j => j.Enabled && j.Schedule.NotOnBattery
                       && IsDue(j.Schedule, now, j.LastRun > j.Created ? j.LastRun : j.Created, neverRan: j.LastRun <= j.Created));
 
-    /// <summary>Für Leerlauf, Anmelden und Laufwerk-angeschlossen: genug Zeit seit dem letzten Lauf vergangen?</summary>
     public static bool MinGapPassed(JobSchedule s, DateTime now, DateTime lastRun) =>
         lastRun > now + ClockBack || now - lastRun >= TimeSpan.FromHours(Math.Max(0, s.MinHoursBetween));
 
-    /// <summary>
-    /// „Ziel angeschlossen“: Merker „Ziel steckt, Lauf steht noch aus“ fortschreiben. Er kommt beim Anstecken (beim Programmstart
-    /// ist der Zustand vorher unbekannt, also gilt ein steckendes Ziel als gerade angeschlossen) und geht beim Abziehen. Darf die
-    /// Aufgabe gerade nicht laufen (<paramref name="canRun"/>: Mindestabstand, läuft schon), bleibt er stehen, bis sie darf.
-    /// Run = jetzt starten; der Merker ist dann verbraucht.
-    /// </summary>
+    /// <summary>Merker „Ziel steckt, Lauf steht aus“: kommt beim Anstecken (beim Programmstart gilt ein steckendes Ziel als gerade angeschlossen), geht beim Abziehen, bleibt, solange <paramref name="canRun"/> falsch ist; Run verbraucht ihn.</summary>
     public static (bool Pending, bool Run) DriveConnectedStep(bool pending, bool wasPresent, bool present, bool canRun)
     {
         if (!present) return (false, false);
@@ -158,10 +136,7 @@ public static class ScheduleMath
         return pending && canRun ? (false, true) : (pending, false);
     }
 
-    /// <summary>
-    /// Nach dem Bearbeiten: galt das Ziel schon als angeschlossen? Nur, wenn es dasselbe Ziel ist; ein auf ein anderes, schon
-    /// steckendes Laufwerk geändertes Ziel gilt als gerade angeschlossen (es käme sonst erst nach Abziehen und Anstecken dran).
-    /// </summary>
+    /// <summary>Ein auf ein anderes, schon steckendes Laufwerk geändertes Ziel gilt als gerade angeschlossen, sonst käme es erst nach Abziehen und Anstecken dran.</summary>
     public static bool StillPresent(bool wasPresent, (string Path, string? VolumeId) before, (string Path, string? VolumeId) target) =>
         wasPresent && before == target;
 
@@ -170,10 +145,7 @@ public static class ScheduleMath
         ? (job.Image.Target, job.Image.TargetVolumeId)
         : (job.Sync.Pairs.FirstOrDefault()?.Target ?? "", job.Sync.Pairs.FirstOrDefault()?.TargetVolumeId);
 
-    /// <summary>
-    /// Ist der Ordner erreichbar? Wechseldatenträger über die Volume-Kennung (der Buchstabe kann sich ändern), sonst über seine
-    /// Wurzel: Laufwerk oder Netzfreigabe „\\server\freigabe“. <paramref name="present"/> prüft die Wurzel bzw. Kennung.
-    /// </summary>
+    /// <summary>Wechseldatenträger über die Volume-Kennung (der Buchstabe kann wechseln), sonst über die Wurzel (Laufwerk oder „\\server\freigabe“).</summary>
     public static bool PathReady(string path, string? volumeId, Func<string, bool> present)
     {
         if (!string.IsNullOrEmpty(volumeId)) return present(volumeId);
@@ -181,18 +153,12 @@ public static class ScheduleMath
         return !string.IsNullOrEmpty(root) && present(root);
     }
 
-    /// <summary>
-    /// Leerlauf: lange genug untätig, Mindestabstand vorbei und höchstens ein Lauf je Leerlaufphase (lastRun ist der Start des
-    /// letzten Laufs). Ein fertiger Lauf lässt den PC untätig zurück; mit Abstand 0 begänne er sonst bei jeder Prüfung von vorn.
-    /// </summary>
+    /// <summary>Höchstens ein Lauf je Leerlaufphase: ein fertiger Lauf lässt den PC untätig zurück, mit Abstand 0 begänne er sonst bei jeder Prüfung von vorn.</summary>
     public static bool IdleDue(JobSchedule s, DateTime now, TimeSpan idle, DateTime lastRun) =>
         idle >= TimeSpan.FromMinutes(s.IdleMinutes) && MinGapPassed(s, now, lastRun)
         && (now - idle > lastRun || lastRun > now + ClockBack);
 
-    /// <summary>
-    /// Liegt der letzte Lauf mehr als so weit in der Zukunft, wurde die Uhr zurückgestellt. Weniger ist die Umstellung auf
-    /// Winterzeit (Zeiten sind Ortszeit): die Stunde von 2 bis 3 Uhr kommt zweimal, ein Lauf darin darf nicht doppelt starten.
-    /// </summary>
+    /// <summary>Letzter Lauf weiter als das in der Zukunft: Uhr zurückgestellt. Weniger ist die Winterzeit (2 bis 3 Uhr kommt zweimal), da darf nichts doppelt starten.</summary>
     public static readonly TimeSpan ClockBack = TimeSpan.FromHours(2);
 
     /// <summary>„Werktags 20:00“, „Täglich 03:00“, „Alle 4 Stunden“, „Wenn die Platte angeschlossen wird“ …</summary>

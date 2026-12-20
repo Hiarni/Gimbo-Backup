@@ -564,8 +564,7 @@ public class SyncSafetyTests : SyncTestBase
         var job = Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.RecycleBin);
         string bin = P(Base, "papierkorb");
         var linking = new LinkingRecycler(bin, P(Base, "zweiter-name.txt"));
-        // die alte Fassung liegt im Papierkorb, der Name a.txt ist frei, aber die Zwischendatei hat einen zweiten Namen bekommen:
-        // Einsetzen über den eigenen Griff wird abgelehnt, die alte Fassung muss zurück an ihren Platz
+        // alte Fassung im Papierkorb, a.txt frei, aber die Zwischendatei hat einen zweiten Namen: Einsetzen über den eigenen Griff wird abgelehnt, die alte Fassung muss zurück
         var r = await RunAsync(job, Engine(linking));
         if (!linking.Linked) return; // Zwischendatei ließ sich nicht verlinken: hier nicht prüfbar
         Assert.Equal(1, r.Failed);
@@ -599,8 +598,7 @@ public class SyncSafetyTests : SyncTestBase
     [Fact]
     public void CompareContent_ReadingAFails_DoesNotSpoilTheNextComparison()
     {
-        // A ist in einem Bereich gesperrt: das Lesen von A scheitert, während B im Hintergrund noch in seinen Puffer liest. Der
-        // Puffer darf erst danach in den Pool zurück, sonst schriebe B in den Puffer des nächsten Vergleichs und der sähe „verschieden“
+        // A ist in einem Bereich gesperrt und scheitert, während B noch in seinen Puffer liest: der Puffer darf erst danach zurück in den Pool, sonst sähe der nächste Vergleich „verschieden“
         const int size = 1024 * 1024;
         WriteBytes(Base, "gesperrt.bin", size, seed: 1);
         WriteBytes(Base, "b.bin", size, seed: 2);
@@ -844,8 +842,7 @@ public class SyncSafetyTests : SyncTestBase
     [InlineData(@"tief\b.txt", false)]
     public void PinnedItem_BlocksRenamingTheFoldersAboveIt(string inner, bool holdDir)
     {
-        // Grundannahme des Schutzes: solange der Abgleich einen Ordner (oder etwas darin) offen hält, lässt sich kein Ordner darüber
-        // umbenennen – also auch nicht gegen eine Verknüpfung tauschen. Den offenen Ordner selbst sperrt nur holdDir.
+        // Grundannahme: solange der Abgleich einen Ordner (oder etwas darin) offen hält, lässt sich kein Ordner darüber umbenennen, also nicht gegen eine Verknüpfung tauschen; den offenen Ordner selbst sperrt nur holdDir
         Write(Dst, @"x\a.txt", "a");
         Write(Dst, @"x\tief\b.txt", "b");
         using var h = Util.RedirectionGuard.Pin(SyncPaths.Long(P(P(Dst, "x"), inner).TrimEnd('\\')), null, holdDir, out _);
@@ -874,8 +871,7 @@ public class SyncSafetyTests : SyncTestBase
         var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Permanent; s.Pairs[0].Target = link; });
         var r = await RunAsync(job, confirm: true);
 
-        // ein Programm ohne Adminrechte könnte das Ziel sonst gegen eine Verknüpfung nach C:\Programme tauschen; ohne Adminrechte
-        // angelegt (lokal) wird abgelehnt, erhöht angelegt (CI) gilt die Verknüpfung wie bisher
+        // sonst könnte ein Programm ohne Adminrechte das Ziel gegen eine Verknüpfung nach C:\Programme tauschen; ohne Adminrechte angelegt (lokal) abgelehnt, erhöht angelegt (CI) erlaubt
         if (AdminMade(link))
         {
             Assert.False(Exists(real, @"x\weg.txt"));

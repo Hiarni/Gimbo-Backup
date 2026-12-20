@@ -30,99 +30,67 @@ public sealed class AppSettings
 
     public ThemeChoice Theme { get; set; } = ThemeChoice.System;
 
-    // ---------------- Start und Infobereich ----------------
-
-    /// <summary>Mit Windows starten (Aufgabe in der Aufgabenplanung, damit keine UAC-Abfrage kommt). Standard an: nur dann
-    /// laufen Echtzeit-Abgleich und „Laufwerk angeschlossen“.</summary>
+    /// <summary>Standard an: nur dann laufen Echtzeit-Abgleich und „Laufwerk angeschlossen“.</summary>
     public bool StartWithWindows { get; set; } = true;
 
-    /// <summary>Beim Start mit Windows nur im Infobereich.</summary>
     public bool StartMinimized { get; set; } = true;
 
-    /// <summary>Schließen-Knopf versteckt das Fenster im Infobereich statt das Programm zu beenden.</summary>
     public bool CloseToTray { get; set; } = true;
 
-    /// <summary>Symbol im Infobereich zeigen.</summary>
     public bool TrayIcon { get; set; } = true;
 
-    /// <summary>Hinweise als Windows-Benachrichtigung (Ergebnis, Warnungen, Updates).</summary>
     public bool Notifications { get; set; } = true;
 
-    /// <summary>Benachrichtigungen nur bei Warnungen und Fehlern (erfolgreiche Läufe still).</summary>
     public bool NotifyOnlyProblems { get; set; }
 
-    /// <summary>Zusätzlich aufs Handy: ntfy-Adresse (https://ntfy.sh/thema) oder ein anderer Dienst, der reinen Text per POST annimmt (Discord-Webhooks nicht, die brauchen JSON); leer = aus.</summary>
+    /// <summary>ntfy-Adresse oder ein Dienst, der reinen Text per POST annimmt (Discord-Webhooks nicht, die brauchen JSON); leer = aus.</summary>
     public string PushUrl { get; set; } = "";
 
-    // ---------------- Ablauf ----------------
-
-    /// <summary>Automatische Läufe pausieren, solange jemand am PC arbeitet.</summary>
     public bool PauseWhenUserActive { get; set; }
 
-    /// <summary>Automatische Läufe bei Spielen und Filmen im Vollbild pausieren.</summary>
     public bool PauseOnFullscreen { get; set; } = true;
 
-    /// <summary>Im Akkubetrieb pausieren.</summary>
     public bool PauseOnBattery { get; set; } = true;
 
-    /// <summary>Automatische Läufe mit niedriger Ein-/Ausgabe-Priorität (bremst andere Programme nicht).</summary>
     public bool BackgroundPriority { get; set; } = true;
 
-    /// <summary>Auch von Hand gestartete Läufe schonend im Hintergrund.</summary>
     public bool BackgroundPriorityManual { get; set; }
 
-    /// <summary>Aufgaben mit verschiedenen Zielen gleichzeitig laufen lassen (sonst nacheinander).</summary>
     public bool ParallelJobs { get; set; }
 
     public AfterRunAction After { get; set; } = AfterRunAction.Nothing;
 
-    /// <summary>Warnen, wenn eine Aufgabe zu lange nicht erfolgreich lief (Tage je Aufgabe).</summary>
     public bool WarnStale { get; set; } = true;
 
-    /// <summary>Verlauf nach so vielen Tagen von selbst löschen (0 = nie).</summary>
+    /// <summary>0 = nie.</summary>
     public int HistoryKeepDays { get; set; } = 365;
 
-    // ---------------- Berichte ----------------
-
-    /// <summary>Nach jedem Lauf einen Bericht (HTML) speichern: was neu, ersetzt, verschoben, gelöscht wurde.</summary>
     public bool ReportAfterRun { get; set; } = true;
 
-    /// <summary>Nur wenn der Lauf etwas geändert hat oder Probleme hatte (keine Berichte für „alles aktuell“).</summary>
     public bool ReportOnlyChanges { get; set; } = true;
 
-    /// <summary>Bericht nach einem von Hand gestarteten Lauf gleich öffnen.</summary>
     public bool ReportOpenManual { get; set; }
 
-    /// <summary>Berichte im eigenen Fenster von Gimbo Backup öffnen (Suche, Zoom, Drucken, PDF); aus: im Standardbrowser.</summary>
     public bool ReportInApp { get; set; } = true;
 
-    /// <summary>Ordner für Berichte; leer = %APPDATA%\GimboBackup\reports (bis 1.1.6: Dokumente\Gimbo Backup\Berichte).</summary>
+    /// <summary>Leer = %APPDATA%\GimboBackup\reports.</summary>
     public string? ReportFolder { get; set; }
 
-    /// <summary>Berichte nach so vielen Tagen von selbst löschen (0 = nie).</summary>
+    /// <summary>0 = nie.</summary>
     public int ReportKeepDays { get; set; } = 365;
 
-    /// <summary>Im Lauf-Feld die aktuelle Datei mit Ziel zeigen.</summary>
     public bool ShowCurrentFile { get; set; } = true;
 
-    // ---------------- Ausnahmen (zählen nicht als Fehler) ----------------
-
-    /// <summary>Dateien in Benutzung oder gesperrt.</summary>
     public bool IgnoreInUse { get; set; }
 
-    /// <summary>Zugriff verweigert.</summary>
     public bool IgnoreAccessDenied { get; set; }
 
-    /// <summary>Dateien, die während des Laufs verschwinden oder sich ändern.</summary>
     public bool IgnoreChangedDuringRun { get; set; }
 
-    /// <summary>Ordner, die sich beim Einlesen nicht lesen lassen.</summary>
     public bool IgnoreUnreadable { get; set; }
 
-    /// <summary>Schattenkopie nicht möglich.</summary>
     public bool IgnoreShadowCopy { get; set; }
 
-    /// <summary>Die eingestellten Ausnahmen zusammengefasst.</summary>
     [JsonIgnore]
     public Runs.ProblemKinds IgnoredProblems =>
         (IgnoreInUse ? Runs.ProblemKinds.InUse : 0)
@@ -130,8 +98,6 @@ public sealed class AppSettings
         | (IgnoreChangedDuringRun ? Runs.ProblemKinds.Vanished | Runs.ProblemKinds.ChangedDuringRun : 0)
         | (IgnoreUnreadable ? Runs.ProblemKinds.Unreadable : 0)
         | (IgnoreShadowCopy ? Runs.ProblemKinds.ShadowCopy : 0);
-
-    // ---------------- Update ----------------
 
     public bool UpdateCheck { get; set; } = true;
 
@@ -142,24 +108,19 @@ public sealed class AppSettings
     /// <summary>Für diese Version hat Windows die Programmsymbole schon neu geladen (siehe IconCache).</summary>
     public string? IconsRefreshedFor { get; set; }
 
-    // ---------------- Rettung ----------------
-
-    /// <summary>Eintrag „Gimbo Backup Rettung“ im Startmenü von Windows (Bootmenü) eingerichtet.</summary>
     public bool RescueBootEntry { get; set; }
 
-    /// <summary>Wann das Rettungsmedium zuletzt erstellt wurde (Hinweis, wenn Windows seitdem groß aktualisiert wurde).</summary>
+    /// <summary>Für den Hinweis, wenn Windows seitdem groß aktualisiert wurde.</summary>
     public DateTime RescueCreated { get; set; }
 
-    /// <summary>Stand der Windows-Wiederherstellungsumgebung beim Erstellen des Sticks (Größe und Zeit), um eine Erneuerung zu erkennen.</summary>
+    /// <summary>Größe und Zeit der Windows-Wiederherstellungsumgebung beim Erstellen des Sticks, um eine Erneuerung zu erkennen.</summary>
     public string? RescueSource { get; set; }
 
-    /// <summary>Kennung des Rettungswerkzeugs auf dem zuletzt erstellten Stick (SHA-256), um ein neueres Werkzeug zu erkennen.</summary>
+    /// <summary>SHA-256 des Rettungswerkzeugs auf dem zuletzt erstellten Stick, um ein neueres zu erkennen.</summary>
     public string? RescueStickTool { get; set; }
 
-    /// <summary>Kennung des Rettungswerkzeugs im Starteintrag (SHA-256); weicht sie ab, sollte der Eintrag neu gebaut werden.</summary>
+    /// <summary>SHA-256 des Rettungswerkzeugs im Starteintrag; weicht es ab, den Eintrag neu bauen.</summary>
     public string? RescueBootTool { get; set; }
-
-    // ---------------- Fenster ----------------
 
     public Guid? LastJob { get; set; }
 
@@ -169,7 +130,6 @@ public sealed class AppSettings
     public double WindowHeight { get; set; } = 880;
     public bool WindowMaximized { get; set; }
 
-    /// <summary>Unsinnige Werte (Handeingabe, alte Versionen) auf einen gültigen Bereich bringen.</summary>
     public void Normalize()
     {
         HistoryKeepDays = Math.Clamp(HistoryKeepDays, 0, 3650);
@@ -179,8 +139,6 @@ public sealed class AppSettings
         if (!Enum.IsDefined(After)) After = AfterRunAction.Nothing;
         PushUrl ??= "";
     }
-
-    // ---------------- Laden und Speichern ----------------
 
     internal static readonly JsonSerializerOptions Json = new()
     {
@@ -196,28 +154,18 @@ public sealed class AppSettings
     /// <summary>Speichern aus mehreren Threads nicht ineinander laufen lassen (gemeinsame .tmp-Datei).</summary>
     private static readonly object SaveLock = new();
 
-    /// <summary>
-    /// Neustart: nach dem Freigeben der Einzelinstanz hat die neue Version Einstellungen und Aufgaben gelesen. Das alte Programm
-    /// speichert dann nichts mehr (auch keine Aufgaben), sonst überschriebe es ihren Stand.
-    /// </summary>
+    /// <summary>Nach einem Neustart hat die neue Version schon gelesen: das alte Programm speichert nichts mehr, sonst überschriebe es ihren Stand.</summary>
     public static volatile bool SavingPaused;
 
-    /// <summary>
-    /// Einstellungen, Verlauf, Protokolle, Stände und Arbeitsordner: im geschützten Ordner des Kontos unter ProgramData (beim Start
-    /// abgesichert). %APPDATA% kann ein Programm ohne Adminrechte umbenennen und mit Verknüpfungen neu anlegen.
-    /// </summary>
+    /// <summary>Geschützter Ordner des Kontos: %APPDATA% kann ein Programm ohne Adminrechte umbenennen und mit Verknüpfungen neu anlegen.</summary>
     public static string Folder => Jobs.JobStore.UserFolder;
 
-    /// <summary>Ort bis 1.1.16; nur noch zum einmaligen Übernehmen.</summary>
+    /// <summary>Alter Ort, nur zum einmaligen Übernehmen.</summary>
     public static string LegacyFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GimboBackup");
 
     public static string FilePath => Path.Combine(Folder, "settings.json");
 
-    /// <summary>
-    /// Einmalig, solange es hier noch keine Einstellungen gibt: Einstellungen und Verlauf (samt .bak) aus <paramref name="oldFolder"/>
-    /// kopieren, nie einer Verknüpfung folgend. Protokolle, Zwei-Wege-Stände und Arbeitsordner bleiben dort: ohne Stand vereinigt
-    /// der erste Zwei-Wege-Lauf nur und löscht nichts. Der Inhalt wird beim Laden wie jede Datei geprüft.
-    /// </summary>
+    /// <summary>Einmalig, nie einer Verknüpfung folgend; Zwei-Wege-Stände bleiben dort (ohne Stand vereinigt der erste Lauf nur und löscht nichts).</summary>
     public static void MigrateFrom(string oldFolder, string newFolder)
     {
         try
@@ -244,16 +192,14 @@ public sealed class AppSettings
 
     private static string Target => OverridePath ?? FilePath;
 
-    /// <summary>Die Datei war da, ließ sich aber nicht lesen (auch die Sicherung nicht): dann nichts an Windows-Aufgaben ändern.</summary>
+    /// <summary>Datei da, aber unlesbar (auch die Sicherung): dann nichts an Windows-Aufgaben ändern.</summary>
     [JsonIgnore]
     public bool LoadFailed { get; private set; }
 
-    /// <summary>Die Einstellungsdatei war unlesbar und wurde hierhin weggesichert (null: alles in Ordnung).
-    /// Damit kann die Oberfläche einmal darauf hinweisen, dass Einstellungen zurückgesetzt oder aus der Sicherung geholt wurden.</summary>
+    /// <summary>Wohin die unlesbare Datei weggesichert wurde (null: alles in Ordnung), für einen einmaligen Hinweis.</summary>
     [JsonIgnore]
     public string? BrokenCopy { get; private set; }
 
-    /// <summary>Die Einstellungen kamen aus der Sicherung (.bak), weil die eigentliche Datei unlesbar war.</summary>
     [JsonIgnore]
     public bool RestoredFromBackup { get; private set; }
 
@@ -363,7 +309,7 @@ public sealed class AppSettings
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        // z. B. gesperrte oder schreibgeschützte Sicherung: wie früher kopieren und ersetzen
+                        // z. B. gesperrte oder schreibgeschützte Sicherung: kopieren und ersetzen
                         if (File.Exists(Target))
                         {
                             try { File.Copy(Target, bak, true); }
@@ -374,9 +320,7 @@ public sealed class AppSettings
                 }
                 else
                 {
-                    // Zieldatei fehlt oder war unlesbar: die (gute) Sicherung nicht mit der kaputten Datei überschreiben.
-                    // Danach ist die Zieldatei gut, und das Original liegt als .defekt-Kopie daneben.
-                    // War sie beim Laden nur länger gesperrt, fehlt die Kopie noch: jetzt nachholen, sonst geht sie verloren
+                    // Zieldatei fehlte oder war unlesbar: die gute Sicherung nicht mit der kaputten überschreiben; war sie beim Laden nur gesperrt, die .defekt-Kopie jetzt nachholen
                     if (_targetUnreadable && BrokenCopy == null && File.Exists(Target)) BrokenCopy = SaveBrokenCopy(Target);
                     File.Move(tmp, Target, true);
                 }
@@ -391,11 +335,7 @@ public sealed class AppSettings
     }
 }
 
-/// <summary>
-/// Liest Enums als Namen wie <see cref="JsonStringEnumConverter"/>, wirft bei unbekannten Namen aber nicht: dann kommt ein
-/// nicht definierter Wert heraus, den <see cref="AppSettings.Normalize"/> auf den Standard setzt bzw. verwirft.
-/// So macht ein einzelner neuer Wert (etwa nach einem Downgrade) nicht die ganze Datei unlesbar.
-/// </summary>
+/// <summary>Wirft bei unbekannten Enum-Namen nicht, sondern liefert einen undefinierten Wert, den Normalize auf den Standard setzt: so macht ein neuer Wert nicht die ganze Datei unlesbar.</summary>
 internal sealed class TolerantEnumConverter : JsonConverterFactory
 {
     public override bool CanConvert(Type typeToConvert) => typeToConvert.IsEnum;

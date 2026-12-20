@@ -15,25 +15,18 @@ public static class RunOverlap
         return written.Where(p => p.Length > 0).Select(Norm).Any(w => t.Any(o => Inside(w, o) || Inside(o, w)));
     }
 
-    /// <summary>
-    /// Erste andere Aufgabe, deren beschriebene Ordner die beschriebenen dieser Aufgabe berühren (null: keine). Gelesene Ordner
-    /// zählen nicht: eine Kette (das Ziel der einen ist die Quelle der nächsten) ist erlaubt. Zwei Abbilder ins selbe Ziel
-    /// auch, jedes hat dort seinen eigenen Speicherordner.
-    /// </summary>
+    /// <summary>Gelesene Ordner zählen nicht: eine Kette (Ziel der einen ist Quelle der nächsten) ist erlaubt, zwei Abbilder ins selbe Ziel auch (je eigener Speicherordner).</summary>
     public static BackupJob? Clash(bool image, IEnumerable<string> written, IEnumerable<BackupJob> others)
     {
         var mine = written.ToList();
         return others.FirstOrDefault(o => !(image && o.Kind == JobKind.Image) && Touches(mine, Written(o)));
     }
 
-    /// <summary>
-    /// Ordner, in den ein Abbild schreibt: sein Speicherordner „Ziel\Name“, nicht das ganze Ziel. Ein Spiegel nach „E:\Dateien“
-    /// neben einem Abbild nach „E:\“ stört es nicht; einer nach „E:\“ oder in den Speicherordner schon.
-    /// </summary>
+    /// <summary>Speicherordner „Ziel\Name“, nicht das ganze Ziel: ein Spiegel nach „E:\Dateien“ neben einem Abbild nach „E:\“ stört nicht.</summary>
     // shortcut: bei Namensgleichheit legt die App „Name (id)“ an, das wird hier nicht nachgebildet; bei Fehlalarmen den echten Ordner übergeben
     public static string ImageFolder(string target, string name) => target.Length == 0 ? "" : Path.Join(target, SafeName(name));
 
-    /// <summary>Ordnername des Sicherungsspeichers zum Aufgabennamen: verbotene Zeichen als „_“, ohne Punkt am Ende.</summary>
+    /// <summary>Verbotene Zeichen als „_“, ohne Punkt am Ende.</summary>
     public static string SafeName(string name)
     {
         var bad = Path.GetInvalidFileNameChars();
@@ -41,11 +34,7 @@ public static class RunOverlap
         return s.Length == 0 ? "Sicherung" : s;
     }
 
-    /// <summary>
-    /// Grund, warum ein Spiegel oder Zwei-Wege-Abgleich hier nicht schreiben darf (er löschte dort alles, was nicht aus der
-    /// Quelle kommt), sonst null. Gesperrt: Windows, Programme und Gimbos Datenordner samt Inhalt; ProgramData, der
-    /// Benutzerordner und die Wurzel des Systemlaufwerks selbst; jeder Ordner darüber. Andere Laufwerke wie „E:\“ bleiben frei.
-    /// </summary>
+    /// <summary>Spiegel und Zwei-Wege löschen dort alles Fremde: gesperrt sind Windows, Programme, Gimbos Datenordner, ProgramData, Benutzerordner, die Wurzel des Systemlaufwerks und alles darüber.</summary>
     public static string? ProtectedTarget(string path)
     {
         if (path.Trim().Length == 0) return null;
@@ -62,7 +51,7 @@ public static class RunOverlap
                    : null;
     }
 
-    /// <summary>Gesperrter Ordner unter den Ordnern, die der Abgleich löschend beschreibt (Ziele, bei Zwei-Wege auch Quellen); null: keiner.</summary>
+    /// <summary>Unter den löschend beschriebenen Ordnern (Ziele, bei Zwei-Wege auch Quellen); null: keiner.</summary>
     public static string? ProtectedTarget(SyncSettings s) => s.Mode == SyncMode.Update ? null
         : s.Pairs.SelectMany(p => s.Mode == SyncMode.TwoWay ? new[] { p.Target, p.Source } : [p.Target]).Select(ProtectedTarget).FirstOrDefault(r => r != null);
 
@@ -79,10 +68,7 @@ public static class RunOverlap
         return p;
     }
 
-    /// <summary>
-    /// Volume („\\?\Volume{…}\“), auf dem der Pfad wirklich liegt, auch über subst, „\\?\C:\“ oder „\\localhost\C$\“; null im
-    /// Netzwerk oder wenn unbekannt. Der Pfad muss nicht existieren (es zählt der nächste vorhandene Ordner darüber).
-    /// </summary>
+    /// <summary>Volume, auf dem der Pfad wirklich liegt (auch über subst, „\\?\C:\“, „\\localhost\C$\“); null im Netzwerk. Der Pfad muss nicht existieren.</summary>
     public static string? VolumeOf(string path)
     {
         try
@@ -98,18 +84,11 @@ public static class RunOverlap
         }
     }
 
-    /// <summary>
-    /// Volume-Kennung beim Speichern: bei gleichem Pfad bleibt die gemerkte, auch wenn jetzt ein anderer Stick unter dem
-    /// Buchstaben steckt (sonst bände schon das Ändern der Uhrzeit einen Spiegel still an ihn). Das Laufwerk, das jetzt dort
-    /// steckt, zählt bei neuem Pfad, bisher fehlender Kennung oder wenn der Ordner per „Durchsuchen“ neu gewählt wurde.
-    /// </summary>
+    /// <summary>Bei gleichem Pfad bleibt die gemerkte Kennung, sonst bände schon das Ändern der Uhrzeit einen Spiegel still an einen anderen Stick; neu nur bei neuem Pfad, fehlender Kennung oder „Durchsuchen“.</summary>
     public static string? KeepVolumeId(string? oldPath, string? oldId, string newPath, string? currentId, bool repicked) =>
         !repicked && !string.IsNullOrEmpty(oldId) && !string.IsNullOrEmpty(oldPath) && Norm(oldPath).Equals(Norm(newPath), StringComparison.OrdinalIgnoreCase) ? oldId : currentId;
 
-    /// <summary>
-    /// Hinweis, wenn der Pfad über einen Netzlaufwerk-Buchstaben (z. B. „Z:\“) geht, sonst null. Verbundene Netzlaufwerke gehören
-    /// der Anmeldung ohne Adminrechte: Gimbo Backup und geplante Läufe sehen sie meist nicht.
-    /// </summary>
+    /// <summary>Verbundene Netzlaufwerke („Z:\“) gehören der Anmeldung ohne Adminrechte: Gimbo und geplante Läufe sehen sie meist nicht.</summary>
     public static string? MappedDriveProblem(string path, Func<char, bool>? isMapped = null)
     {
         string p = LocalForm(path.Trim());
@@ -119,8 +98,7 @@ public static class RunOverlap
                    $"“{path.Trim()}” is on a mapped network drive. Gimbo Backup runs with admin rights and cannot see mapped drive letters – please use the network path (\\\\server\\share).");
     }
 
-    // Dauerhafte Verbindungen der normalen Anmeldung sieht dieser Prozess mit Adminrechten nicht als Laufwerk, sie stehen aber
-    // unter HKCU\Network. Nicht dauerhafte bleiben unsichtbar: WNetGetConnection sähe hier nur die der Admin-Anmeldung.
+    // dauerhafte Verbindungen der normalen Anmeldung stehen unter HKCU\Network; nicht dauerhafte bleiben unsichtbar (WNetGetConnection sähe nur die der Admin-Anmeldung)
     internal static bool IsMappedLetter(char letter)
     {
         try

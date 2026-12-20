@@ -9,10 +9,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Settings;
 
-/// <summary>
-/// Einstellungen und Aufgaben in einer ZIP-Datei sichern und zurückholen. Das Zurückholen läuft über eine wartende Datei,
-/// die beim nächsten Start vor dem Laden eingespielt wird: das laufende Programm würde sie sonst beim Beenden überschreiben.
-/// </summary>
+/// <summary>Zurückholen über eine wartende Datei, die der nächste Start vor dem Laden einspielt: das laufende Programm überschriebe sie sonst beim Beenden.</summary>
 public static class ConfigBackup
 {
     private const long MaxEntry = 50 * 1024 * 1024;
@@ -49,7 +46,7 @@ public static class ConfigBackup
         File.Move(tmp, zipFile, true);
     }
 
-    /// <summary>Liest die Sicherung und prüft sie; wirft mit verständlicher Meldung, wenn sie nicht passt.</summary>
+    /// <summary>Wirft mit verständlicher Meldung, wenn die Sicherung nicht passt.</summary>
     public static Dictionary<string, string> Read(string zipFile)
     {
         var found = new Dictionary<string, string>();
@@ -79,7 +76,7 @@ public static class ConfigBackup
         return found;
     }
 
-    /// <summary>Befehle vor und nach Aufgaben in einer gelesenen Sicherung (laufen mit Administratorrechten), je Eintrag „Aufgabe – vorher: Befehl“.</summary>
+    /// <summary>Befehle davor und danach (laufen mit Administratorrechten), je „Aufgabe – vorher: Befehl“.</summary>
     public static List<string> Commands(Dictionary<string, string> found)
     {
         if (!found.TryGetValue("jobs.json", out var text)) return [];
@@ -92,11 +89,7 @@ public static class ConfigBackup
         return list;
     }
 
-    /// <summary>
-    /// Ziele aus einer gelesenen Sicherung, an die Gimbo von selbst etwas schickt oder schreibt (Adresse fürs Handy,
-    /// Speicherort der Berichte), je „Name: Wert“; nur gesetzte, die vom jetzigen Stand abweichen. Eine fremde Datei leitete
-    /// sonst unbemerkt Ergebnisse samt Pfaden an eine fremde Adresse oder Freigabe.
-    /// </summary>
+    /// <summary>Ziele, an die Gimbo selbst schickt oder schreibt (Handy-Adresse, Berichtsordner), nur abweichende: eine fremde Datei leitete sonst Ergebnisse unbemerkt um.</summary>
     public static List<string> Destinations(Dictionary<string, string> found, AppSettings current)
     {
         if (!found.TryGetValue("settings.json", out var text) || JsonSerializer.Deserialize<AppSettings>(text, AppSettings.Json) is not { } s) return [];
@@ -110,10 +103,7 @@ public static class ConfigBackup
         return list;
     }
 
-    /// <summary>
-    /// Spielt eine wartende Sicherung ein (die bisherigen Dateien bleiben als „.vor-import“ daneben) und löscht sie danach. Alles
-    /// oder nichts: scheitert eine Datei, kommen die schon ersetzten zurück. null = nichts wartete; sonst true/false für Erfolg.
-    /// </summary>
+    /// <summary>Alles oder nichts; bisherige Dateien bleiben als „.vor-import“. null = nichts wartete, sonst Erfolg.</summary>
     public static bool? ApplyPending()
     {
         string pending = PendingPath;
@@ -127,8 +117,7 @@ public static class ConfigBackup
             foreach (var (entry, path) in Files)
             {
                 if (!found.TryGetValue(entry, out var text)) continue;
-                // eingespielte Aufgaben erst nach Prüfung: eine fremde Datei spiegelte sonst gleich nach dem Neustart in beliebige
-                // Ordner oder schriebe ein unverschlüsseltes Abbild auf eine fremde Freigabe
+                // eingespielte Aufgaben erst nach Prüfung einschalten: eine fremde Datei spiegelte sonst gleich nach dem Neustart in beliebige Ordner
                 if (entry == "jobs.json") text = Disabled(text);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 todo.Add(path);
@@ -137,8 +126,7 @@ public static class ConfigBackup
             foreach (var path in todo)
             {
                 bool existed = File.Exists(path);
-                // nicht „.bak“: das ersetzt jedes Speichern (SafeFile.Write) gleich wieder, der Stand vor dem Einspielen wäre
-                // nach Sekunden weg
+                // nicht „.bak“: das ersetzt jedes Speichern (SafeFile.Write) gleich wieder
                 if (existed) File.Copy(path, BeforeImport(path), true);
                 File.Move(path + ".tmp", path, true);
                 done.Add((path, existed));
