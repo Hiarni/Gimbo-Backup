@@ -4,19 +4,15 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>Einstellungen der Fassade (alles optional).</summary>
 public sealed class SyncEngineOptions
 {
     /// <summary>Ordner für die Zwei-Wege-Stände; Standard <see cref="SyncState.DefaultFolder"/>.</summary>
     public string? StateFolder { get; init; }
 
-    /// <summary>Pfad zum aktuellen Ort auflösen (Pfad, Volume-ID → Pfad), z. B. wenn ein USB-Laufwerk einen anderen Buchstaben
-    /// bekommen hat. Standard: Pfad unverändert.</summary>
+    /// <summary>Pfad zum aktuellen Ort auflösen (Pfad, Volume-ID → Pfad), z. B. bei neuem Buchstaben eines USB-Laufwerks; Standard: unverändert.</summary>
     public Func<string, string?, string>? ResolvePath { get; init; }
 
-    /// <summary>Volume-ID des Laufwerks hinter einem aufgelösten Pfad (null = keins/unbekannt). Ist für eine Seite eine ID gemerkt,
-    /// muss genau dieses Laufwerk dahinterstecken – sonst gilt es als nicht angeschlossen. Standard:
-    /// <see cref="SyncPaths.VolumeIdOf"/>.</summary>
+    /// <summary>Volume-ID hinter einem aufgelösten Pfad (null = keins/unbekannt); ist eine ID gemerkt, muss genau dieses Laufwerk dahinterstecken. Standard: <see cref="SyncPaths.VolumeIdOf"/>.</summary>
     public Func<string, string?>? VolumeIdOf { get; init; }
 
     public ISourceSnapshotProvider? Snapshots { get; init; }
@@ -31,7 +27,6 @@ public sealed class SyncEngineOptions
     public ProblemKinds IgnoredProblems { get; init; }
 }
 
-/// <summary>Optionen eines Laufs.</summary>
 public sealed class SyncRunOptions
 {
     /// <summary>Der Benutzer hat die Sicherheitsbremse (leere Quelle, viele Löschungen) ausdrücklich bestätigt.</summary>
@@ -46,13 +41,10 @@ public sealed class SyncRunOptions
     /// <summary>Eigene Änderungen des Laufs (vollständige Pfade), z. B. für die Echtzeit-Beobachtung.</summary>
     public Action<string>? OwnWrite { get; init; }
 
-    /// <summary>Schreibt jede Änderung für den Bericht mit (optional).</summary>
     public RunJournal? Journal { get; init; }
 }
 
-/// <summary>
-/// Fassade des Ordner-Abgleichs für die App: planen (Vorschau), ausführen, Versionen aufräumen.
-/// </summary>
+/// <summary>Fassade des Ordner-Abgleichs: planen (Vorschau), ausführen, Versionen aufräumen.</summary>
 public sealed class SyncEngine
 {
     private readonly SyncEngineOptions _o;
@@ -75,11 +67,7 @@ public sealed class SyncEngine
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException) { return null; }
     }
 
-    /// <summary>
-    /// Volume-ID gemerkt, aber hinter dem aufgelösten Pfad steckt ein anderes Laufwerk (oder keins)? Fehlt das gemerkte
-    /// Laufwerk, bleibt der Pfad beim alten Buchstaben – den kann inzwischen ein anderes Laufwerk haben. Ohne diese Prüfung
-    /// würde dorthin abgeglichen (bei Zwei-Wege sogar mit dem Stand des richtigen Laufwerks).
-    /// </summary>
+    /// <summary>Fehlt das gemerkte Laufwerk, bleibt der Pfad beim alten Buchstaben, den inzwischen ein anderes haben kann: ohne diese Prüfung würde dorthin abgeglichen (bei Zwei-Wege sogar mit dem Stand des richtigen).</summary>
     private bool WrongVolume(string resolved, string? volumeId)
     {
         if (string.IsNullOrEmpty(volumeId) || resolved.StartsWith(@"\\", StringComparison.Ordinal)) return false;
@@ -106,7 +94,6 @@ public sealed class SyncEngine
         return new SyncJobPlan(job.Id, plans);
     }
 
-    /// <summary>Ein Paar planen.</summary>
     public async Task<SyncPlan> PlanPairAsync(BackupJob job, int pairIndex, IRunLog? log = null, IProgress<RunProgress>? progress = null, PauseGate? pause = null, CancellationToken ct = default)
     {
         var s = job.Sync ?? throw new ArgumentException(nameof(job));
@@ -329,10 +316,7 @@ public sealed class SyncEngine
                      $"{t.LinkCount} links (symlinks/junctions) in {t.Root} are not followed, e.g. {string.Join(", ", t.LinkPaths.Take(3))}"));
     }
 
-    /// <summary>
-    /// Aufgabe ausführen. Ohne Plan wird zuerst geplant. Paare mit Fehler werden übersprungen (Ergebnis Failed); greift die
-    /// Sicherheitsbremse und ist sie nicht bestätigt, wird das Paar nicht ausgeführt.
-    /// </summary>
+    /// <summary>Ohne Plan wird zuerst geplant; Paare mit Fehler werden übersprungen, greift die Sicherheitsbremse unbestätigt, wird das Paar nicht ausgeführt.</summary>
     public async Task<SyncResult> RunAsync(BackupJob job, SyncJobPlan? plan = null, SyncRunOptions? options = null, CancellationToken ct = default)
     {
         options ??= new SyncRunOptions();

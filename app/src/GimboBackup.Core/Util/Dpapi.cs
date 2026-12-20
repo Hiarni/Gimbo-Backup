@@ -3,10 +3,7 @@ using System.Text;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>
-/// Kennwörter mit dem Windows-Datenschutz (DPAPI) verschlüsseln: Nur derselbe Windows-Benutzer auf diesem PC kann sie wieder
-/// lesen. So kann eine Aufgabe verschlüsselt sichern, ohne das Kennwort im Klartext zu speichern.
-/// </summary>
+/// <summary>Nur derselbe Windows-Benutzer auf diesem PC kann die Kennwörter wieder lesen.</summary>
 public static partial class Dpapi
 {
     private static readonly byte[] Entropy = "Gimbo Backup · Aufgabenkennwort"u8.ToArray();

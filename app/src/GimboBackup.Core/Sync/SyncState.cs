@@ -6,11 +6,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>
-/// Stand des letzten Zwei-Wege-Abgleichs: je Pfad Größe und Änderungszeit links und rechts. Daran erkennt der Planer, auf
-/// welcher Seite sich etwas geändert hat oder gelöscht wurde. Intern ein <see cref="ScanTree"/>
-/// (WriteTicks = links, CreateTicks = rechts).
-/// </summary>
+/// <summary>Stand des letzten Zwei-Wege-Abgleichs (je Pfad Größe und Änderungszeit links und rechts), daran erkennt der Planer, wo sich etwas geändert hat; intern ein <see cref="ScanTree"/> (WriteTicks = links, CreateTicks = rechts).</summary>
 public sealed class SyncState
 {
     private const uint Magic = 0x53534247; // „GBSS“
@@ -41,10 +37,7 @@ public sealed class SyncState
     /// <summary>Datei für Aufgabe und Paar: &lt;Ordner&gt;\&lt;jobId&gt;-&lt;paarIndex&gt;.state.</summary>
     public static string PathFor(string folder, Guid jobId, int pairIndex) => Path.Combine(folder, $"{jobId:N}-{pairIndex}.state");
 
-    /// <summary>
-    /// Kennung einer Seite: mit Volume-ID (wechselnde Laufwerksbuchstaben) „Volume-ID|Pfad ohne Laufwerk“, sonst der Pfad.
-    /// Passt der gespeicherte Stand nicht mehr zu den Ordnern, wird er verworfen (dann wird nur vereinigt, nichts gelöscht).
-    /// </summary>
+    /// <summary>Mit Volume-ID (wechselnde Laufwerksbuchstaben) „Volume-ID|Pfad ohne Laufwerk“, sonst der Pfad; passt der Stand nicht mehr zu den Ordnern, wird er verworfen (dann nur vereinigt).</summary>
     public static string SideKey(string resolvedPath, string? volumeId)
     {
         string p = SyncPaths.Plain(resolvedPath).ToUpperInvariant();
@@ -53,8 +46,7 @@ public sealed class SyncState
         return volumeId.ToUpperInvariant() + "|" + p[root.Length..];
     }
 
-    /// <summary>Stand laden; null, wenn es keinen gibt, er beschädigt ist oder zu anderen Ordnern gehört (damaged: Datei da,
-    /// aber unlesbar).</summary>
+    /// <summary>null, wenn es keinen Stand gibt, er beschädigt ist oder zu anderen Ordnern gehört (damaged: Datei da, aber unlesbar).</summary>
     public static SyncState? Load(string path, string leftKey, string rightKey, IRunLog? log, out bool damaged)
     {
         // Nur die Hauptdatei: die .bak ist einen Lauf älter, was der Benutzer seither zurückgeholt hat, sähe darin wie gelöscht aus
@@ -150,7 +142,7 @@ public sealed class SyncState
                 {
                     ref readonly var e = ref Tree[i];
                     w.Write(e.Name);
-                    // NameUnconfirmed ist neu: ältere Fassungen lesen das Bit mit und werten es nicht aus, ältere Stände haben es nie
+                    // ältere Fassungen lesen das Bit NameUnconfirmed mit und werten es nicht aus, ältere Stände haben es nie
                     w.Write((byte)(e.Flags & (ScanFlags.Directory | ScanFlags.NameUnconfirmed)));
                     w.Write(e.Size);
                     w.Write(e.WriteTicks);
@@ -178,10 +170,7 @@ public sealed class SyncState
         File.Move(tmp, path, overwrite: true);
     }
 
-    /// <summary>
-    /// Neuen Stand nach einem Lauf bauen: für erfolgreiche (oder unnötige) Aktionen der neue Zustand, für fehlgeschlagene
-    /// der alte – so wird beim nächsten Lauf genau das Fehlgeschlagene erneut erkannt.
-    /// </summary>
+    /// <summary>Für erfolgreiche (oder unnötige) Aktionen der neue Zustand, für fehlgeschlagene der alte: so erkennt der nächste Lauf genau das Fehlgeschlagene erneut.</summary>
     internal static SyncState Build(StateRecord[] records, Func<int, bool> actionSucceeded, string leftKey, string rightKey)
     {
         int n = records.Length;

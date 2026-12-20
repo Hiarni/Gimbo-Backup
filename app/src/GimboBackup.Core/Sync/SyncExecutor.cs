@@ -7,7 +7,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Sync;
 
-/// <summary>Umgebung eines Laufs (alles optional).</summary>
 public sealed class SyncRunContext
 {
     public IProgress<RunProgress>? Progress { get; init; }
@@ -34,14 +33,12 @@ public sealed class SyncRunContext
     /// <summary>Anzahl der Paare der Aufgabe (für Unterordner im gemeinsamen Versionsordner).</summary>
     public int PairCount { get; init; } = 1;
 
-    /// <summary>Wird vor jedem eigenen Schreiben, Umbenennen oder Löschen mit dem vollständigen Pfad aufgerufen (z. B. damit die
-    /// Echtzeit-Beobachtung die eigenen Änderungen nicht als neue Änderungen des Benutzers wertet).</summary>
+    /// <summary>Vor jedem eigenen Schreiben, Umbenennen oder Löschen, damit z. B. die Echtzeit-Beobachtung eigene Änderungen nicht als Änderungen des Benutzers wertet.</summary>
     public Action<string>? OwnWrite { get; init; }
 
     /// <summary>Aufgabe des Laufs: steht in der Merkdatei eines frei gewählten Versionsordners, damit nur sie dort aufräumt.</summary>
     public Guid? JobId { get; init; }
 
-    /// <summary>Schreibt jede Änderung für den Bericht mit (optional).</summary>
     public RunJournal? Journal { get; init; }
 
     /// <summary>Probleme, die nicht als Fehler zählen (Ausnahmen des Nutzers).</summary>
@@ -51,12 +48,7 @@ public sealed class SyncRunContext
     internal Func<string, VolumeFlusher?>? OpenFlusher { get; init; }
 }
 
-/// <summary>
-/// Führt einen <see cref="SyncPlan"/> aus. Reihenfolge: Schreibweise angleichen → Dateien löschen → Ordner anlegen →
-/// verschieben → leere Ordner entfernen → kopieren (parallel). Jede Kopie entsteht unter einem Zwischennamen und ersetzt das
-/// Ziel erst danach in einem Schritt; vor jedem Löschen/Ersetzen wird geprüft, dass sich die Datei seit dem Vergleich nicht
-/// geändert hat.
-/// </summary>
+/// <summary>Reihenfolge: Schreibweise → Dateien löschen → Ordner anlegen → verschieben → leere Ordner entfernen → kopieren (parallel). Jede Kopie ersetzt das Ziel erst danach in einem Schritt; vor jedem Löschen/Ersetzen wird geprüft, dass sich die Datei seit dem Vergleich nicht geändert hat.</summary>
 public static class SyncExecutor
 {
     /// <summary>Ab dieser Größe nacheinander statt parallel kopieren.</summary>
@@ -275,8 +267,6 @@ public static class SyncExecutor
             }
         }
 
-        // ------------------------------------------------------------ Hilfen
-
         private ScanTree Tree(int side) => side == 0 ? _plan.Source : _plan.Target;
 
         private static int ToSide(in SyncAction a) => a.Direction == SyncDirection.LeftToRight ? 1 : 0;
@@ -448,12 +438,7 @@ public static class SyncExecutor
             return best >= 0;
         }
 
-        /// <summary>
-        /// Vor dem Löschen, Verschieben, Ersetzen oder Schreiben: das Element (nicht sein Ziel, falls es selbst ein Link ist) öffnen und
-        /// prüfen, dass es wirklich dort liegt, wo der Plan es sah (<see cref="RedirectionGuard.Pin"/>). Tauscht ein Programm ohne
-        /// Adminrechte einen Ordner auf dem Weg gegen einen symbolischen Link (Entwicklermodus) oder eine Junction (ohne
-        /// RedirectionGuard), träfe Gimbo sonst mit vollen Rechten Dateien woanders. Nicht zu öffnen: Fehler (Code des Öffnens).
-        /// </summary>
+        /// <summary>Element (nicht sein Ziel, falls es ein Link ist) öffnen und prüfen, dass es dort liegt, wo der Plan es sah: tauscht ein Programm ohne Adminrechte einen Ordner auf dem Weg gegen einen Link oder eine Junction, träfe Gimbo sonst mit vollen Rechten Dateien woanders. Nicht zu öffnen: Fehler.</summary>
         private SafeFileHandle Pin(string full, bool holdDir = false)
         {
             var h = RedirectionGuard.Pin(SyncPaths.Long(full), At(full), holdDir, out int err);
@@ -477,10 +462,7 @@ public static class SyncExecutor
             catch (CodedIOException e) when (Gone(e.Code)) { return null; }
         }
 
-        /// <summary>
-        /// Ordner festhalten, in dem geschrieben wird (<see cref="Pin"/> mit holdDir). Fehlt er, Ebene für Ebene anlegen, jede unter
-        /// ihrem festgehaltenen Elternordner: so entsteht nie ein Ordner hinter einer Verknüpfung.
-        /// </summary>
+        /// <summary>Ordner festhalten, in dem geschrieben wird; fehlt er, Ebene für Ebene unter dem festgehaltenen Elternordner anlegen, so entsteht nie ein Ordner hinter einer Verknüpfung.</summary>
         private SafeFileHandle PinDir(string fullDir)
         {
             try
@@ -503,8 +485,7 @@ public static class SyncExecutor
             }
         }
 
-        /// <summary>Zielordner einer Übertragung festhalten (<see cref="PinDir"/>). Beim Kopieren bleibt je Thread der letzte offen –
-        /// die Dateien eines Ordners kommen meist nacheinander –, dann gehört der Griff dem Zwischenspeicher (Ergebnis null).</summary>
+        /// <summary>Beim Kopieren bleibt je Thread der letzte Ordner offen (die Dateien eines Ordners kommen meist nacheinander), dann gehört der Griff dem Zwischenspeicher (Ergebnis null).</summary>
         private SafeFileHandle? HoldDir(string dir)
         {
             if (_heldDirs is not { } held) return PinDir(dir);
@@ -518,8 +499,7 @@ public static class SyncExecutor
             return null;
         }
 
-        /// <summary>Fertiger Kopier-Thread gibt seinen Ordner sofort frei: sonst ließe er sich (bei Zwei-Wege auch ein Ordner des
-        /// Benutzers) bis zum Ende aller Kopien – mit großen Dateien Stunden – nicht umbenennen oder löschen.</summary>
+        /// <summary>Sofort freigeben: sonst ließe sich der Ordner (bei Zwei-Wege auch einer des Benutzers) bis zum Ende aller Kopien, mit großen Dateien Stunden, nicht umbenennen oder löschen.</summary>
         private void ReleaseHeldDir()
         {
             if (_heldDirs?.Value is not { } last) return;
@@ -578,8 +558,6 @@ public static class SyncExecutor
             Report(RunPhase.Copy, null);
         }
 
-        // ------------------------------------------------------------ Vorbereitung
-
         private void CheckFreeSpace()
         {
             long toRight = 0, toLeft = 0;
@@ -618,8 +596,6 @@ public static class SyncExecutor
                 }
             }
         }
-
-        // ------------------------------------------------------------ Schreibweise
 
         private void Rename(int i)
         {
@@ -663,8 +639,6 @@ public static class SyncExecutor
             Ok(i);
             _log.Info(L.T($"Schreibweise angeglichen: {SyncPaths.NameOf(oldFull)} → {SyncPaths.NameOf(newFull)}", $"Letter case adjusted: {SyncPaths.NameOf(oldFull)} → {SyncPaths.NameOf(newFull)}"));
         }
-
-        // ------------------------------------------------------------ Löschen
 
         private DeletionHandling Handling(int side, string fullPath)
         {
@@ -907,10 +881,8 @@ public static class SyncExecutor
         }
 
         /// <summary>
-        /// Verschieben mit Kopieren über Laufwerksgrenzen. MoveFileEx meldet dabei auch Erfolg, wenn sich das Original nach dem
-        /// Kopieren nicht löschen ließ (offen): dann gälte es als gelöscht und käme beim nächsten Lauf wieder. Darum die Kopie
-        /// zurücknehmen und wie „in Benutzung“ scheitern. Auf demselben Laufwerk erst nur umbenennen: legt danach ein anderes
-        /// Programm „from“ neu an, ist das kein Rest des Kopierens, und die eben verschobene alte Fassung bleibt.
+        /// MoveFileEx meldet über Laufwerksgrenzen auch Erfolg, wenn sich das Original nicht löschen ließ, das dann beim nächsten Lauf wiederkäme: darum die Kopie zurücknehmen und wie „in Benutzung“ scheitern.
+        /// Auf demselben Laufwerk nur umbenennen: legt danach ein anderes Programm „from“ neu an, ist das kein Rest des Kopierens, und die verschobene alte Fassung bleibt.
         /// </summary>
         private static bool MoveAway(string from, string to, uint flags, out int err)
         {
@@ -928,8 +900,6 @@ public static class SyncExecutor
             err = SyncNative.ERROR_SHARING_VIOLATION;
             return false;
         }
-
-        // ------------------------------------------------------------ Ordner
 
         private void CreateDir(int i)
         {
@@ -998,8 +968,6 @@ public static class SyncExecutor
             throw Win32(err, L.T("Ordner entfernen", "Remove folder"));
         }
 
-        // ------------------------------------------------------------ Verschieben
-
         private void Move(int i)
         {
             var a = _plan.Actions[i];
@@ -1059,8 +1027,6 @@ public static class SyncExecutor
             Note(i, JournalKind.Moved, newRel, oldRel, copied, gone, L.T("neu kopiert, alte Stelle entfernt", "copied anew, old location removed"));
             Ok(i);
         }
-
-        // ------------------------------------------------------------ Kopieren
 
         private void Copies(List<int> list)
         {
@@ -1239,10 +1205,8 @@ public static class SyncExecutor
         }
 
         /// <summary>
-        /// Eine Datei übertragen: Quelle prüfen, unter Zwischennamen kopieren, Zeiten/Attribute (und ggf. Rechte) setzen,
-        /// optional prüfen, dann atomar an den Platz. expected = bisherige Zieldatei (Ersetzen) oder null (neu).
-        /// null als Ergebnis: Ziel hat sich geändert bzw. ist inzwischen vorhanden (übersprungen).
-        /// keepVersion: die ersetzte Fassung kommt in jedem Fall in den Versionsordner.
+        /// Quelle prüfen, unter Zwischennamen kopieren, Zeiten/Attribute (ggf. Rechte) setzen, optional prüfen, dann atomar an den Platz. expected: bisherige Zieldatei (Ersetzen) oder null (neu).
+        /// Ergebnis null: Ziel hat sich geändert bzw. ist inzwischen vorhanden (übersprungen). keepVersion: die ersetzte Fassung kommt in jedem Fall in den Versionsordner.
         /// </summary>
         private (long SourceWrite, long TargetWrite, long Size)? Transfer(string fromFull, string fromRoot, string toFull, ScanEntry? expected, int toSide, string toRel,
             bool keepVersion = false, ReplaceInfo? info = null)
@@ -1537,8 +1501,6 @@ public static class SyncExecutor
                 return s;
             }
         }
-
-        // ------------------------------------------------------------ Abschluss
 
         private void CleanupVersions()
         {

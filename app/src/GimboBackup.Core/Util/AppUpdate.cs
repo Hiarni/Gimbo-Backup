@@ -7,8 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>Ein gefundenes Update. Stage: Vorabstufe samt Nummer (alpha &lt; beta.1 &lt; beta.2 &lt; rc &lt; fertige Version), wichtig bei gleicher Nummer.
-/// Unsigned: die Prüfsumme trägt keine gültige Gimbo-Signatur, das Update wird nicht installiert.</summary>
+/// <summary>Stage: Vorabstufe samt Nummer (alpha &lt; beta.1 &lt; beta.2 &lt; rc &lt; fertig), zählt bei gleicher Nummer. Unsigned: ohne gültige Gimbo-Signatur, wird nicht installiert.</summary>
 public sealed record AppRelease(Version Version, Uri? ZipUrl = null, string? Sha256 = null, int Stage = AppUpdate.Final, bool Unsigned = false, string? Notes = null)
 {
     public string VersionText => Version.ToString(3) + AppUpdate.StageSuffix(Stage);
@@ -21,8 +20,7 @@ public static partial class AppUpdate
     public const string OldExeName = "GimboBackup.exe";
     public static readonly Uri LatestUrl = new($"https://api.github.com/repos/{Repo}/releases/latest");
 
-    /// <summary>Öffentliche Hälfte des Gimbo-Release-Schlüssels (ECDSA P-256, für alle Gimbo-Apps). Die private bleibt auf dem PC des
-    /// Entwicklers: ein übernommenes GitHub-Konto allein kann so kein Update verteilen.</summary>
+    /// <summary>Öffentlicher Gimbo-Release-Schlüssel (ECDSA P-256); der private bleibt beim Entwickler, ein übernommenes GitHub-Konto allein kann so kein Update verteilen.</summary>
     private const string ReleasePublicKey =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY17IkfehibhVpfmGC4h0kt1b6QXaCzVynZzdr0Ibz7iSvvnkT+8VSGMuR5zUBccxXTsyIMCxtP+lw90BXVDVWg==";
 
@@ -137,8 +135,7 @@ public static partial class AppUpdate
         : L.T("GitHub-Abfragegrenze erreicht, bitte in einer Stunde erneut versuchen.",
               "GitHub request limit reached, please try again in an hour.");
 
-    /// <summary>Verständliche, zweisprachige Meldung für Fehler bei Update-Suche und Download statt der englischen .NET-Texte.
-    /// ct: das Abbruch-Token des Aufrufers; ein Abbruch durch den Nutzer gilt nicht als Zeitüberschreitung.</summary>
+    /// <summary>Verständliche, zweisprachige Meldung statt der englischen .NET-Texte; ein Abbruch über ct gilt nicht als Zeitüberschreitung.</summary>
     public static string Describe(Exception ex, CancellationToken ct = default)
     {
         if (ex is AggregateException { InnerExceptions.Count: 1 } agg) ex = agg.InnerExceptions[0];
@@ -180,10 +177,7 @@ public static partial class AppUpdate
         return null;
     }
 
-    /// <summary>
-    /// Die Release-Notizen enden mit einem unsichtbaren Block, je Paket eine Zeile „&lt;Name&gt; &lt;Signatur base64&gt;“, signiert über
-    /// „&lt;Name&gt;\n&lt;sha256 klein&gt;“ (Werkzeug: GitHub-Tools\release-signing).
-    /// </summary>
+    /// <summary>Die Notizen enden mit einem unsichtbaren Block, je Paket „&lt;Name&gt; &lt;Signatur base64&gt;“, signiert über „&lt;Name&gt;\n&lt;sha256 klein&gt;“.</summary>
     internal static bool IsSigned(string? notes, string assetName, string sha256, string publicKey)
     {
         if (string.IsNullOrEmpty(notes)) return false;
@@ -219,10 +213,7 @@ public static partial class AppUpdate
         found.Where(r => r is not null && IsNewer(r.Version, r.Stage, current, currentStage))
              .OrderByDescending(r => r!.Version).ThenByDescending(r => r!.Stage).FirstOrDefault();
 
-    /// <summary>
-    /// Lädt das Paket, prüft die Prüfsumme und legt jede seiner Dateien als „&lt;Ziel&gt;.new“ neben ihr Ziel im Programmordner
-    /// (die EXE und die DLLs daneben). Rückgabe: die Ziele, die EXE zuerst; tauschen mit <see cref="Swap"/>.
-    /// </summary>
+    /// <summary>Lädt das Paket, prüft die Prüfsumme und legt jede Datei als „&lt;Ziel&gt;.new“ neben ihr Ziel; Rückgabe: die Ziele, die EXE zuerst.</summary>
     public static async Task<string[]> PrepareAsync(HttpClient? http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default, IProgress<string>? detail = null)
     {
         var dir = Path.GetDirectoryName(exePath)!;
@@ -334,11 +325,7 @@ public static partial class AppUpdate
             throw new InvalidOperationException(L.T("Das Update ist kein Windows-Programm.", "The update is not a Windows program."));
     }
 
-    /// <summary>
-    /// Spielt die mit <see cref="PrepareAsync"/> bereitgelegten Dateien ein: die bisherige wird zu „.old“ (geladene DLLs und die
-    /// laufende EXE lassen sich umbenennen, nicht überschreiben), die neue nimmt ihren Platz ein. Scheitert eine, kommen alle
-    /// bisherigen zurück.
-    /// </summary>
+    /// <summary>Die bisherige Datei wird zu „.old“ (geladene DLLs und die laufende EXE lassen sich umbenennen, nicht überschreiben), die neue nimmt ihren Platz ein; scheitert eine, kommen alle bisherigen zurück.</summary>
     public static void Swap(IReadOnlyList<string> files)
     {
         var done = new List<string>();
@@ -361,9 +348,7 @@ public static partial class AppUpdate
         }
     }
 
-    /// <summary>Eine liegen gebliebene .old wegräumen. Lässt sie sich nicht löschen (z. B. läuft die alte Version noch oder ein
-    /// Virenscanner hält sie), wird sie auf einen eindeutigen Namen umbenannt, denn eine laufende EXE lässt sich umbenennen.
-    /// Sonst scheiterte jedes weitere Update an ihr. <see cref="CleanupOld"/> räumt solche Reste später weg.</summary>
+    /// <summary>Lässt sich eine .old nicht löschen (alte Version läuft noch, Virenscanner), wird sie eindeutig umbenannt, sonst scheiterte jedes weitere Update an ihr.</summary>
     private static void MoveAsideOld(string old)
     {
         try
@@ -376,9 +361,7 @@ public static partial class AppUpdate
         }
     }
 
-    /// <summary>Macht <see cref="Swap"/> rückgängig: jede neue Datei wird wieder zu .new (und gelöscht), die alte (laufende)
-    /// kommt zurück. Scheitert das, kommt die neue zurück an ihren Platz, damit nie gar keine EXE dasteht; die erste Ausnahme wird
-    /// nach den übrigen Dateien weitergereicht.</summary>
+    /// <summary>Scheitert das Zurücknehmen, kommt die neue Datei an ihren Platz, damit nie gar keine EXE dasteht; die erste Ausnahme folgt nach den übrigen Dateien.</summary>
     public static void Unswap(IReadOnlyList<string> files)
     {
         Exception? first = null;
@@ -451,8 +434,7 @@ public static partial class AppUpdate
                 {
                     try { DeleteFile(f); } catch { }
                 }
-                // Reste der DLLs daneben: nur „<Datei>.old“, „.new“ und „.old.xxxxxx“ zu einer DLL, die es gibt (der Ordner einer
-                // tragbaren Kopie kann fremde Dateien enthalten)
+                // Reste der DLLs nur zu einer DLL, die es gibt: der Ordner einer tragbaren Kopie kann fremde Dateien enthalten
                 var sub = Path.Combine(dir, "runtimes");
                 foreach (var f in Directory.GetFiles(dir).Concat(Directory.Exists(sub) ? Directory.GetFiles(sub, "*", SearchOption.AllDirectories) : []))
                     if (LeftoverOf(f) is { } dll && dll.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(dll))

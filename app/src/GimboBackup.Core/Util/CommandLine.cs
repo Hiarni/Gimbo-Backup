@@ -4,20 +4,15 @@ public enum CliAction
 {
     None,
     Help,
-    /// <summary>Eine oder mehrere Aufgaben starten (Name oder Id).</summary>
     Run,
-    /// <summary>Alle aktiven Aufgaben starten.</summary>
     RunAll,
-    /// <summary>Aufgaben mit Zustand auflisten.</summary>
     List,
 }
 
-/// <summary>Ein Auftrag von der Befehlszeile oder aus der Aufgabenplanung.</summary>
 public sealed record CliCommand
 {
     public CliAction Action { get; init; }
 
-    /// <summary>Namen oder Ids der Aufgaben.</summary>
     public List<string> Jobs { get; init; } = new();
 
     /// <summary>Auslöser für den Verlauf: schedule, logon, cli …</summary>

@@ -19,10 +19,8 @@ public sealed class SyncResult
 
     public TimeSpan Duration { get; internal set; }
 
-    /// <summary>Neu kopierte Dateien.</summary>
     public int Copied => CopiedN;
 
-    /// <summary>Ersetzte (aktualisierte) Dateien.</summary>
     public int Updated => UpdatedN;
 
     public int Deleted => DeletedN;

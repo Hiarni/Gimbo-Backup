@@ -28,10 +28,7 @@ public sealed class ScanOptions
     public bool RefreshLargeFiles { get; set; }
 }
 
-/// <summary>
-/// Liest einen Ordnerbaum schnell ein: je Ordner eine Abfrage mit großem Puffer (ohne FileInfo-Objekte), mehrere Ordner
-/// gleichzeitig. Links und Junctions werden nicht verfolgt; nicht lesbare Ordner werden markiert statt abzubrechen.
-/// </summary>
+/// <summary>Je Ordner eine Abfrage mit großem Puffer (ohne FileInfo-Objekte), mehrere Ordner gleichzeitig; Links und Junctions werden nicht verfolgt, nicht lesbare Ordner markiert statt abzubrechen.</summary>
 public static class SyncScanner
 {
     private const uint NameSurrogateBit = 0x20000000;
@@ -120,10 +117,7 @@ public static class SyncScanner
     /// <summary>Echter Link (Symlink, Junction, Mount-Punkt …) statt z. B. OneDrive-Platzhalter oder deduplizierter Datei?</summary>
     internal static bool IsNameSurrogate(uint tag) => tag != 0 && (tag & NameSurrogateBit) != 0;
 
-    /// <summary>
-    /// App-Verknüpfung von Windows (IO_REPARSE_TAG_APPEXECLINK, z. B. in AppData\Local\Microsoft\WindowsApps): verweist auf eine
-    /// Store-App, lässt sich nicht lesen (Fehler 1920) und wird von Windows selbst neu angelegt.
-    /// </summary>
+    /// <summary>IO_REPARSE_TAG_APPEXECLINK (z. B. in AppData\Local\Microsoft\WindowsApps): verweist auf eine Store-App, ist nicht lesbar (Fehler 1920) und wird von Windows selbst neu angelegt.</summary>
     internal const uint AppExecLinkTag = 0x8000001B;
 
     /// <summary>Wie ein Link behandeln: nicht folgen, nicht kopieren, nur im Protokoll vermerken.</summary>

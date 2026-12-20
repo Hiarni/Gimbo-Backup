@@ -5,10 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Util;
 
-/// <summary>
-/// Schutz vor umgelenkten Pfaden: Gimbo läuft immer mit vollen Rechten, ein Programm ohne Adminrechte in derselben Sitzung
-/// könnte sonst einen Ordner gegen eine Junction tauschen, und Gimbo schriebe oder löschte am Ziel.
-/// </summary>
+/// <summary>Gimbo läuft immer erhöht: ein Programm ohne Adminrechte in derselben Sitzung könnte sonst einen Ordner gegen eine Junction tauschen, und Gimbo schriebe oder löschte am Ziel.</summary>
 public static unsafe partial class RedirectionGuard
 {
     private const int ProcessRedirectionTrustPolicy = 16;
@@ -17,10 +14,7 @@ public static unsafe partial class RedirectionGuard
     /// <summary>„Pfad enthält einen nicht vertrauenswürdigen Bereitstellungspunkt“: Junction eines Kontos ohne Adminrechte.</summary>
     public const int ERROR_UNTRUSTED_MOUNT_POINT = 448;
 
-    /// <summary>
-    /// Ab jetzt folgt dieser Prozess keiner Junction mehr, die ein Konto ohne Adminrechte angelegt hat (Windows meldet dann
-    /// <see cref="ERROR_UNTRUSTED_MOUNT_POINT"/>). False, wenn Windows das nicht kennt (ältere Versionen).
-    /// </summary>
+    /// <summary>Dieser Prozess folgt keiner Junction mehr, die ein Konto ohne Adminrechte angelegt hat; false, wenn Windows das nicht kennt.</summary>
     public static bool Enable()
     {
         uint flags = EnforceRedirectionTrust;
@@ -72,12 +66,8 @@ public static unsafe partial class RedirectionGuard
     }
 
     /// <summary>
-    /// Führt der Weg zu <paramref name="path"/> über eine Verknüpfung (symbolischer Link, Junction, Bereitstellungspunkt), die nicht
-    /// Administratoren, SYSTEM oder TrustedInstaller gehört? Ein Programm ohne Adminrechte könnte sonst den gewählten Ordner
-    /// umbenennen und an seine Stelle eine Verknüpfung etwa nach C:\Programme legen. Auch ein subst-Laufwerk wird bis zu seinem
-    /// Ordner verfolgt. final: wirklicher Ort (<see cref="FinalDirectory"/>); gleich dem Pfad heißt keine Verknüpfung.
-    /// Liefert 0 (in Ordnung, auch wenn ein Teil noch fehlt), <see cref="ERROR_UNTRUSTED_MOUNT_POINT"/> (fremde oder nicht prüfbare
-    /// Verknüpfung) oder den Win32-Fehler, mit dem sich ein Teil des Wegs nicht öffnen ließ (kein Zugriff, nicht bereit, Netz weg).
+    /// Führt der Weg zu <paramref name="path"/> über eine Verknüpfung, die nicht Administratoren, SYSTEM oder TrustedInstaller gehört (ein subst-Laufwerk wird bis zu seinem Ordner verfolgt)? final: wirklicher Ort, gleich dem Pfad heißt keine Verknüpfung.
+    /// Liefert 0 (in Ordnung, auch wenn ein Teil noch fehlt), <see cref="ERROR_UNTRUSTED_MOUNT_POINT"/> oder den Win32-Fehler, mit dem sich ein Teil des Wegs nicht öffnen ließ.
     /// </summary>
     // shortcut: Verknüpfungen im Ziel einer Administrator-Verknüpfung und ein Tausch zwischen dieser Prüfung und dem Ermitteln
     // von final werden nicht erkannt, Ziel per FSCTL_GET_REPARSE_POINT nachgehen, falls Admins auf von Benutzern beschreibbare Orte verweisen
@@ -176,11 +166,8 @@ public static unsafe partial class RedirectionGuard
         FinalPath(h) is { } f && string.Equals(Path.GetDirectoryName(f)?.TrimEnd('\\'), finalDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Element öffnen und prüfen, dass es wirklich bei <paramref name="expected"/> liegt (wirklicher Ort der Wurzel plus relativer
-    /// Pfad; null: ungeprüft). Solange der Griff offen ist, lässt sich kein Ordner darüber umbenennen.
-    /// Ohne holdDir (Löschen, Verschieben): das Element selbst, nicht das Ziel, falls es eine Verknüpfung ist – die zu entfernen ist harmlos.
-    /// holdDir (Ordner, in dem geschrieben wird): der Verknüpfung folgen, damit sie als „woanders“ auffällt, und auch den Ordner
-    /// selbst sperren – ein Griff ohne Lesezugriff zählt bei der Freigabe-Prüfung nicht, darum mit Lesezugriff und ohne FILE_SHARE_DELETE.
+    /// Element öffnen und prüfen, dass es wirklich bei <paramref name="expected"/> liegt (null: ungeprüft); solange der Griff offen ist, lässt sich kein Ordner darüber umbenennen.
+    /// Ohne holdDir das Element selbst, nicht das Ziel einer Verknüpfung (die zu entfernen ist harmlos); mit holdDir der Verknüpfung folgen, damit sie als „woanders“ auffällt, und den Ordner mit Lesezugriff ohne FILE_SHARE_DELETE sperren (ein Griff ohne Lesezugriff zählt bei der Freigabe-Prüfung nicht).
     /// null: nicht zu öffnen (error = Win32-Code) oder liegt woanders (error = 0).
     /// </summary>
     internal static SafeFileHandle? Pin(string longPath, string? expected, bool holdDir, out int error)
