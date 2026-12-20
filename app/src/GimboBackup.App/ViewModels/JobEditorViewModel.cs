@@ -277,8 +277,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
         if (n != _commandChecks) return;
         var files = found.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         CommandWarning = files.Count == 0 ? "" : L.T(
-            $"{string.Join(", ", files)} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Der Befehl läuft mit vollen Rechten, darum starten geplante und andere automatische Läufe dieser Aufgabe gar nicht; nur von Hand gestartete Läufe führen ihn aus. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
-            $"{string.Join(", ", files)} is located where accounts without administrator rights can change files (or could not be checked). The command runs with full rights, so scheduled and other automatic runs of this task do not start at all; only runs started by hand run it. To fix this, put the file in a protected folder such as “C:\\Program Files”.");
+            $"{string.Join(", ", files)} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Der Befehl läuft mit vollen Rechten, darum führen geplante und andere automatische Läufe ihn nicht aus (beim Befehl davor starten sie gar nicht); nur von Hand gestartete Läufe führen ihn aus. {MainViewModel.FixHint(files[0], true)}",
+            $"{string.Join(", ", files)} is located where accounts without administrator rights can change files (or could not be checked). The command runs with full rights, so scheduled and other automatic runs do not run it (for the command before, they do not start at all); only runs started by hand run it. {MainViewModel.FixHint(files[0], false)}");
     }
 
     // ---------------- Abbild ----------------

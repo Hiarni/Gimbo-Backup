@@ -12,6 +12,9 @@ public class HookCommandTests : IDisposable
     {
         Directory.CreateDirectory(_dir);
         _work = Directory.CreateDirectory(Path.Combine(_dir, "programm")).FullName;
+        // nicht vom echten Konto abhängen
+        HookCommand.UserAutoRun = () => null;
+        HookCommand.UserProfiles = pwsh => [Path.Combine(_dir, "dokumente", pwsh ? "PowerShell" : "WindowsPowerShell", "profile.ps1")];
     }
 
     public void Dispose()
@@ -171,8 +174,59 @@ public class HookCommandTests : IDisposable
         Assert.Contains((bat, true), Programs($"cmd /c{bat}", tools));
         // cmd mit Argumenten ohne /c: nicht prüfbar
         Assert.Contains(("cmd", false), Programs($"cmd {bat}", tools));
-        // mehrere Wörter in Anführungszeichen nach /c: cmd zerlegt das erste anders, nicht prüfbar
-        Assert.Contains((ps, false), Programs($"cmd /c \"{ps}\" \"x\"", tools));
+        // mehrere Wörter in Anführungszeichen nach /c: cmd nimmt das erste und letzte Anführungszeichen weg, das erste Wort zerfällt
+        Assert.Contains(Programs($"cmd /c \"{ps}\" \"x\"", tools), p => !p.Found);
+    }
+
+    [Fact]
+    public void CmdKeepsOrStripsQuotesLikeCmd()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\cmd.exe"))!;
+        string a = Touch(@"Program Files\X\a.cmd");
+        Assert.Contains((a, true), Programs($"cmd /c \"{a}\"", tools));
+        Assert.Contains((a, true), Programs($"cmd /c \"\"{a}\" arg\"", tools));
+        Assert.DoesNotContain(Programs($"cmd /c \"{a}\"", tools), p => !p.Found);
+    }
+
+    [Fact]
+    public void CommonCommandsWithoutFalseAlarm()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\powershell.exe"))!;
+        Touch(@"bin\msiexec.exe");
+        string msi = Touch(@"benutzer\a.msi");
+        Assert.Empty(Programs("echo. >> log.txt", tools));
+        Assert.Empty(Programs("echo:fertig", tools));
+        Assert.Empty(Programs(":: Kommentar\r\ngoto ende", tools));
+        Assert.Empty(Programs("echo Sicherung fertig (ok) >> log.txt", tools));
+        Assert.Empty(Programs("(echo a & echo b) > log.txt", tools));
+        string pwsh = Path.Combine(tools, "powershell.exe");
+        Assert.Equal([(pwsh, true)], Programs("powershell -c \"Invoke-WebRequest https://status.example.com\"", tools));
+        Assert.Equal([(pwsh, true)], Programs("powershell -c \"Remove-Item C:\\Temp\\*.js\"", tools));
+        Assert.Equal([(pwsh, true)], Programs($"powershell -c \"Copy-Item 'C:\\gibt\\es\\nicht.exe' 'D:\\Archiv\\x.exe'\"", tools));
+        // verschlüsselter Befehlstext: nicht prüfbar
+        Assert.Contains(("powershell", false), Programs("powershell -enc ZQBjAGgAbwA=", tools));
+        // msiexec startet das Paket
+        Assert.Contains((msi, true), Programs($"msiexec /i {msi} /qn", tools));
+    }
+
+    [Fact]
+    public void CmdAutoRunAndPowershellProfileCount()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\cmd.exe"))!;
+        Touch(@"bin\powershell.exe");
+        Touch(@"bin\net.exe");
+        // ohne AutoRun und ohne Profil: nichts Zusätzliches
+        Assert.DoesNotContain(Programs("cmd /c net stop x", tools), p => !p.Found);
+        Assert.Single(Programs("powershell -c \"Stop-Service X\"", tools));
+
+        HookCommand.UserAutoRun = () => "C:\\Users\\Public\\x.cmd";
+        Assert.Contains(Programs("cmd /c net stop x", tools), p => !p.Found && p.File.EndsWith("AutoRun"));
+        Assert.DoesNotContain(Programs("cmd /d /c net stop x", tools), p => !p.Found);
+
+        string profile = Touch(@"dokumente\WindowsPowerShell\profile.ps1");
+        Assert.Contains((profile, true), Programs("powershell -c \"Stop-Service X\"", tools));
+        Assert.DoesNotContain((profile, true), Programs("powershell -NoProfile -c \"Stop-Service X\"", tools));
+        Assert.DoesNotContain((profile, true), Programs("powershell -nop -c \"Stop-Service X\"", tools));
     }
 
     [Fact]

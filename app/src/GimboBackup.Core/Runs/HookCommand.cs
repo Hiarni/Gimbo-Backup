@@ -1,4 +1,5 @@
 using System.Text;
+using Word = (string Text, bool Quoted, string Raw);
 
 namespace GimboBackup.Core.Runs;
 
@@ -15,14 +16,14 @@ public static partial class HookCommand
 
     /// <summary>Programme, die eine Datei aus ihren Argumenten ausführen: dann zählt auch die erste vorhandene Datei dort.</summary>
     private static readonly HashSet<string> Interpreters = new(StringComparer.OrdinalIgnoreCase)
-        { "powershell", "pwsh", "wscript", "cscript", "python", "pythonw", "py", "node", "java", "javaw", "mshta", "perl", "ruby", "php", "rundll32" };
+        { "powershell", "pwsh", "wscript", "cscript", "python", "pythonw", "py", "node", "java", "javaw", "mshta", "perl", "ruby", "php", "rundll32", "msiexec", "regsvr32" };
 
     // Befehle, die cmd selbst erledigt (keine Datei). „call“ und „start“ starten eine und werden eigens behandelt; „if“ und
     // „for“ fehlen absichtlich: was sie ausführen, lässt sich hier nicht sicher lesen, sie gelten damit als nicht prüfbar
     private static readonly HashSet<string> BuiltIns = new(StringComparer.OrdinalIgnoreCase)
     {
         "assoc", "break", "cls", "color", "copy", "date", "del", "dir", "echo", "endlocal", "erase", "exit", "ftype",
-        "md", "mkdir", "mklink", "move", "pause", "prompt", "rd", "rem", "ren", "rename", "rmdir", "set",
+        "md", "mkdir", "mklink", "move", "pause", "prompt", "rd", "rem", "ren", "rename", "rmdir", "set", "goto",
         "setlocal", "shift", "time", "title", "type", "ver", "verify", "vol",
     };
 
@@ -70,17 +71,25 @@ public static partial class HookCommand
         return list;
     }
 
-    private static void Collect(List<(string Text, bool Quoted)> seg, string workDir, string pathVar, string pathExt, List<(string, bool)> list)
+    private const int MaxDepth = 32;
+
+    private static void Collect(List<Word> seg, string workDir, string pathVar, string pathExt, List<(string, bool)> list, int depth = 0)
     {
         // „@befehl“ wie in Batchdateien: das @ gehört nicht zum Namen
         if (seg.Count > 0 && !seg[0].Quoted && seg[0].Text.StartsWith('@'))
-            seg = [(seg[0].Text.TrimStart('@'), false), .. seg.Skip(1)];
+            seg = [(seg[0].Text.TrimStart('@'), false, seg[0].Raw.TrimStart('@')), .. seg.Skip(1)];
         seg = seg.Where(t => t.Quoted || t.Text.Length > 0).ToList();
         if (seg.Count == 0) return;
-        var (first, quoted) = seg[0];
+        var (first, quoted, _) = seg[0];
+        // verschachtelt ohne Ende (call call …, cmd /c cmd /c …): nicht prüfbar
+        if (depth > MaxDepth)
+        {
+            list.Add((first, false));
+            return;
+        }
         if (!quoted && first.Equals("call", StringComparison.OrdinalIgnoreCase))
         {
-            Collect(seg[1..], workDir, pathVar, pathExt, list);
+            Collect(seg[1..], workDir, pathVar, pathExt, list, depth + 1);
             return;
         }
         if (!quoted && first.Equals("start", StringComparison.OrdinalIgnoreCase))
@@ -110,7 +119,7 @@ public static partial class HookCommand
                 }
                 else break;
             }
-            if (i < seg.Count) Collect(seg[i..], dir, pathVar, pathExt, list);
+            if (i < seg.Count) Collect(seg[i..], dir, pathVar, pathExt, list, depth + 1);
             return;
         }
         if (!quoted && (ChangeLookup.Contains(first) || first.Equals("set", StringComparison.OrdinalIgnoreCase) && SetsLookup(seg)))
@@ -118,7 +127,8 @@ public static partial class HookCommand
             list.Add((first, false));
             return;
         }
-        if (!quoted && BuiltIns.Contains(first)) return;
+        // eingebaut: cmd trennt den Namen an diesen Zeichen ab (echo. echo: echo/); „:“ am Anfang ist Sprungmarke oder Kommentar (::)
+        if (!quoted && (first.StartsWith(':') || BuiltIns.Contains(first.Split(BuiltInEnd)[0]))) return;
 
         list.Add(Resolve(first, workDir, pathVar, pathExt) is { } exe ? (exe, true) : (first, false));
         string name;
@@ -126,71 +136,138 @@ public static partial class HookCommand
         catch (ArgumentException) { return; }
         if (name.Equals("cmd", StringComparison.OrdinalIgnoreCase))
         {
-            // cmd /c …: was danach steht, ist selbst ein Befehl (ein einzelnes Wort in Anführungszeichen ohne diese, wie cmd es
-            // liest); mit eigenen Teilbefehlen, ^ hat die äußere Zerlegung schon entfernt. /r wirkt wie /c, auch angehängt (/cbefehl)
+            // cmd /c …: was danach steht, ist selbst ein Befehl, gelesen wie cmd es tut (aus dem Text mit Anführungszeichen; ^ hat die
+            // äußere Zerlegung schon entfernt). /r wirkt wie /c, auch angehängt (/cbefehl)
             int k = seg.FindIndex(1, t => !t.Quoted && t.Text.Length >= 2 && t.Text[0] == '/' && char.ToLowerInvariant(t.Text[1]) is 'c' or 'k' or 'r');
             if (k < 0)
             {
                 if (seg.Skip(1).Any(t => !t.Text.StartsWith('/'))) list.Add((first, false)); // cmd mit Argumenten, aber ohne /c: unklar
                 return;
             }
-            var rest = (seg[k].Text.Length > 2 ? [(seg[k].Text[2..], false)] : new List<(string Text, bool Quoted)>()).Concat(seg.Skip(k + 1)).ToList();
-            if (rest.Count == 0) return;
-            // mehrere Wörter in Anführungszeichen: cmd entfernt dann das erste und das letzte Anführungszeichen, und das erste Wort
-            // zerfällt an seinem Leerzeichen – was dann startet, lässt sich nicht sicher sagen
-            if (rest.Count > 1 && rest[0].Quoted && rest[0].Text.Contains(' ') && rest.Skip(1).Any(t => t.Quoted))
-            {
-                list.Add((rest[0].Text, false));
-                return;
-            }
-            string inner = rest.Count == 1 && rest[0].Quoted ? rest[0].Text
-                : string.Join(' ', rest.Select(t => t.Quoted ? "\"" + t.Text + "\"" : t.Text));
-            foreach (var s in Segments(inner)) Collect(s, workDir, pathVar, pathExt, list);
+            // ohne /d führt cmd zuerst den AutoRun-Befehl aus HKCU aus – den darf jedes Programm des Kontos setzen
+            if (!seg.Take(k).Any(t => !t.Quoted && t.Text.Equals("/d", StringComparison.OrdinalIgnoreCase)) && UserAutoRun() is { Length: > 0 })
+                list.Add((AutoRunKey, false));
+            var rawRest = (seg[k].Raw.Length > 2 ? [seg[k].Raw[2..]] : new List<string>()).Concat(seg.Skip(k + 1).Select(t => t.Raw)).ToList();
+            if (rawRest.Count == 0) return;
+            string inner = InnerCommand(string.Join(' ', rawRest), workDir, pathVar, pathExt);
+            foreach (var s in Segments(inner)) Collect(s, workDir, pathVar, pathExt, list, depth + 1);
             return;
         }
         if (!Interpreters.Contains(name)) return;
         bool powershell = name.Equals("powershell", StringComparison.OrdinalIgnoreCase) || name.Equals("pwsh", StringComparison.OrdinalIgnoreCase);
-        // das Skript: erstes Argument, das eine vorhandene Datei ist (Schalter wie -File übersprungen; rundll32: Datei vor dem Komma)
-        foreach (var (arg, argQuoted) in seg.Skip(1))
+        if (powershell && seg.Skip(1).Any(t => !t.Quoted && EncodedSwitches.Contains(t.Text)))
         {
-            if (!argQuoted && (arg.StartsWith('/') || arg.StartsWith('-'))) continue;
+            list.Add((first, false)); // verschlüsselter Befehlstext: nicht prüfbar
+            return;
+        }
+        // ohne -NoProfile lädt powershell das Profil aus „Dokumente“ (darf jedes Programm des Kontos schreiben); nur vorhandene zählen
+        if (powershell && !seg.Skip(1).Any(t => !t.Quoted && t.Text.Length >= 4 && "-noprofile".StartsWith(t.Text.Replace('/', '-'), StringComparison.OrdinalIgnoreCase)))
+            foreach (var profile in UserProfiles(name.Equals("pwsh", StringComparison.OrdinalIgnoreCase)))
+                if (File.Exists(profile) && !list.Contains((profile, true))) list.Add((profile, true));
+        // das Skript: erstes Argument, das eine vorhandene Datei ist (Schalter wie -File übersprungen; rundll32: Datei vor dem Komma).
+        // Bei powershell steht nach -File das Skript; fehlt es, ist das nicht prüfbar, und was danach kommt, gehört dem Skript
+        int scriptAt = -1;
+        for (int i = 1; i < seg.Count; i++)
+        {
+            var (arg, argQuoted, _) = seg[i];
+            if (!argQuoted && (arg.StartsWith('/') || arg.StartsWith('-')))
+            {
+                if (powershell && (arg.Equals("-File", StringComparison.OrdinalIgnoreCase) || arg.Equals("-f", StringComparison.OrdinalIgnoreCase)) && i + 1 < seg.Count)
+                {
+                    scriptAt = i + 1;
+                    string f = seg[scriptAt].Text;
+                    list.Add(Full(f, workDir) is { } p && File.Exists(p) ? (p, true) : (f, false));
+                    break;
+                }
+                continue;
+            }
             string file = name.Equals("rundll32", StringComparison.OrdinalIgnoreCase) && arg.IndexOf(',') is var comma and > 0 ? arg[..comma] : arg;
             if (Full(file, workDir) is { } script && File.Exists(script))
             {
+                scriptAt = i;
                 list.Add((script, true));
                 break;
             }
         }
-        // powershell -Command "& 'C:\x.ps1'": Skripte und Programme, die der Befehlstext aufruft (Wörter mit Leerzeichen in
-        // Anführungszeichen bleiben ganz; ein Argument, das selbst in Anführungszeichen stand, ist ein Wort)
-        if (powershell)
+        // powershell -Command "& 'C:\x.ps1'": vorhandene Skripte und Programme, die der Befehlstext aufruft (Wörter mit Leerzeichen
+        // in Anführungszeichen bleiben ganz). Nicht vorhandene Pfade (Ziel eines Kopierens, Platzhalter, Adressen) zählen nicht
+        if (powershell && scriptAt < 0)
         {
-            var exts = pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Append(".ps1").ToArray();
-            foreach (var (arg, argQuoted) in seg.Skip(1))
+            var exts = pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Concat([".ps1", ".psm1"]).ToArray();
+            foreach (var (arg, argQuoted, _) in seg.Skip(1))
             {
                 IEnumerable<string> words = argQuoted && exts.Any(e => arg.EndsWith(e, StringComparison.OrdinalIgnoreCase))
                     ? [arg]
                     : PsWord().Matches(arg).Select(m => m.Value.Trim('\'', '"'));
                 foreach (var w in words)
                 {
-                    if (!exts.Any(e => w.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
+                    if (w.Contains("://") || w.IndexOfAny(['*', '?']) >= 0 || !exts.Any(e => w.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
                     // ohne Pfad sucht powershell nur in PATH (nicht im Arbeitsordner); nicht gefunden: ein Befehl von powershell selbst
-                    (string, bool)? hit = w.IndexOfAny(['\\', '/', ':']) >= 0
-                        ? Full(w, workDir) is { } p ? (File.Exists(p) ? (p, true) : (w, false)) : (w, false)
-                        : Resolve(w, workDir, pathVar, pathExt) is { } r ? (r, true) : null;
-                    if (hit is { } h && !list.Contains(h)) list.Add(h);
+                    string? hit = w.IndexOfAny(['\\', '/', ':']) >= 0
+                        ? Full(w, workDir) is { } p && File.Exists(p) ? p : null
+                        : Resolve(w, workDir, pathVar, pathExt);
+                    if (hit != null && !list.Contains((hit, true))) list.Add((hit, true));
                 }
             }
         }
+    }
+
+    private const string AutoRunKey = @"HKCU\Software\Microsoft\Command Processor\AutoRun";
+
+    /// <summary>AutoRun-Befehl von cmd für dieses Konto (null: keiner). Austauschbar für Tests.</summary>
+    internal static Func<string?> UserAutoRun = () =>
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Command Processor");
+            return key?.GetValue("AutoRun") as string;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return "?"; }
+    };
+
+    /// <summary>Profile von powershell (false) bzw. pwsh (true) im Benutzerordner. Austauschbar für Tests.</summary>
+    internal static Func<bool, IEnumerable<string>> UserProfiles = pwsh =>
+    {
+        string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (docs.Length == 0) return [];
+        string dir = Path.Combine(docs, pwsh ? "PowerShell" : "WindowsPowerShell");
+        return [Path.Combine(dir, "profile.ps1"), Path.Combine(dir, "Microsoft.PowerShell_profile.ps1")];
+    };
+
+    private static readonly char[] BuiltInEnd = ['.', ':', '/', '\\', '[', ']', '+', ',', ';', '='];
+
+    private static readonly HashSet<string> EncodedSwitches = new(StringComparer.OrdinalIgnoreCase)
+        { "-EncodedCommand", "-enc", "-ec", "-e", "-encodedcommand" };
+
+    /// <summary>
+    /// Was cmd /c ausführt (Regel von cmd): genau zwei Anführungszeichen ohne Sonderzeichen dazwischen, mit Leerzeichen, und
+    /// dazwischen steht eine Programmdatei – dann bleibt alles, wie es ist; sonst fallen bei einem Anführungszeichen am Anfang das
+    /// erste und das letzte weg.
+    /// </summary>
+    internal static string InnerCommand(string text, string workDir, string pathVar, string pathExt)
+    {
+        text = text.TrimStart();
+        if (!text.StartsWith('"')) return text;
+        int count = text.Count(c => c == '"');
+        if (count == 2)
+        {
+            int close = text.IndexOf('"', 1);
+            string between = text[1..close];
+            if (between.IndexOfAny(['&', '<', '>', '(', ')', '@', '^', '|']) < 0 && between.Any(char.IsWhiteSpace)
+                && Resolve(between, workDir, pathVar, pathExt) != null)
+                return text;
+        }
+        int last = text.LastIndexOf('"');
+        return text[1..last] + text[(last + 1)..];
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"'[^']*'|""[^""]*""|[^\s;&(){}|]+")]
     private static partial System.Text.RegularExpressions.Regex PsWord();
 
     /// <summary>„set PATH=…“, „set "PathExt=…"“, „set /p PATH=“: setzt die Variable, nach der cmd Programme sucht.</summary>
-    private static bool SetsLookup(List<(string Text, bool Quoted)> seg)
+    private static bool SetsLookup(List<Word> seg)
     {
-        foreach (var (arg, argQuoted) in seg.Skip(1))
+        foreach (var (arg, argQuoted, _) in seg.Skip(1))
         {
             if (!argQuoted && arg.StartsWith('/')) continue;
             int eq = arg.IndexOf('=');
@@ -237,12 +314,14 @@ public static partial class HookCommand
     /// (a ^&amp; b trennt nicht), Umleitungen samt Ziel fallen weg (&gt;nul, 2&gt;&amp;1, &gt; log.txt): das Ziel ist weder Programm noch
     /// Skript, und das &amp; in 2&gt;&amp;1 trennt keinen Befehl ab.
     /// </summary>
-    internal static List<List<(string Text, bool Quoted)>> Segments(string command)
+    internal static List<List<Word>> Segments(string command)
     {
-        var segments = new List<List<(string, bool)>>();
-        var tokens = new List<(string, bool)>();
+        var segments = new List<List<Word>>();
+        var tokens = new List<Word>();
         var sb = new StringBuilder();
+        var raw = new StringBuilder(); // das Wort mit seinen Anführungszeichen (für ein inneres cmd /c), ^ schon entfernt
         bool inQuote = false, quoted = false, any = false;
+        int depth = 0; // offene Klammerblöcke
         int n = command.Length;
         for (int i = 0; i < n; i++)
         {
@@ -251,10 +330,12 @@ public static partial class HookCommand
             {
                 inQuote = !inQuote;
                 quoted = any = true;
+                raw.Append(c);
             }
             else if (inQuote)
             {
                 sb.Append(c);
+                raw.Append(c);
                 any = true;
             }
             else if (c == '^')
@@ -263,6 +344,7 @@ public static partial class HookCommand
                 if (i + 1 < n && command[i + 1] is not ('\r' or '\n'))
                 {
                     sb.Append(command[++i]);
+                    raw.Append(command[i]);
                     any = true;
                 }
                 else if (i + 1 < n)
@@ -275,11 +357,18 @@ public static partial class HookCommand
                 EndToken();
             else if (c is '>' or '<')
                 i = SkipRedirection(i) - 1;
-            else if (c is '&' or '|' or '(' or ')' or '\r' or '\n')
+            // ( beginnt einen Block nur am Anfang eines Befehls oder nach if …, for … do, else; ) schließt nur einen offenen.
+            // Sonst sind es gewöhnliche Zeichen (echo fertig (ok))
+            else if (c is '&' or '|' or '\r' or '\n' || c == '(' && !any && OpensBlock() || c == ')' && depth > 0)
+            {
+                if (c == '(') depth++;
+                else if (c == ')') depth--;
                 EndSegment();
+            }
             else
             {
                 sb.Append(c);
+                raw.Append(c);
                 any = true;
             }
         }
@@ -293,6 +382,7 @@ public static partial class HookCommand
             if (!quoted && sb.Length == 1 && char.IsAsciiDigit(sb[0]))
             {
                 sb.Clear();
+                raw.Clear();
                 any = false;
             }
             else
@@ -320,10 +410,16 @@ public static partial class HookCommand
             return Math.Min(at, n);
         }
 
+        bool OpensBlock() =>
+            tokens.Count == 0
+            || tokens[0].Text.Equals("if", StringComparison.OrdinalIgnoreCase) || tokens[0].Text.Equals("for", StringComparison.OrdinalIgnoreCase)
+            || tokens[^1].Text.Equals("else", StringComparison.OrdinalIgnoreCase) || tokens[^1].Text.Equals("do", StringComparison.OrdinalIgnoreCase);
+
         void EndToken()
         {
-            if (any) tokens.Add((sb.ToString(), quoted));
+            if (any) tokens.Add((sb.ToString(), quoted, raw.ToString()));
             sb.Clear();
+            raw.Clear();
             quoted = any = false;
         }
 

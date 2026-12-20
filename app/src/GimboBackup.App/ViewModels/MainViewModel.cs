@@ -536,6 +536,19 @@ public sealed partial class MainViewModel : ObservableObject
     /// Vor einem automatischen Lauf: startet der Befehl davor oder danach eine ungeschützte (oder nicht prüfbare) Datei, den
     /// Lauf gar nicht beginnen. Rückgabe: Fehlertext oder null.
     /// </summary>
+    /// <summary>Abhilfe für eine Datei, die HookCommand.Unsafe meldet (AutoRun von cmd, Profil von powershell oder eine Datei).</summary>
+    internal static string FixHint(string file, bool german)
+    {
+        if (file.EndsWith("AutoRun", StringComparison.OrdinalIgnoreCase))
+            return german ? "Abhilfe: cmd mit /d aufrufen (cmd /d /c …) oder den AutoRun-Eintrag entfernen."
+                          : "To fix this, call cmd with /d (cmd /d /c …) or remove the AutoRun entry.";
+        if (file.EndsWith("profile.ps1", StringComparison.OrdinalIgnoreCase))
+            return german ? "Abhilfe: powershell mit -NoProfile aufrufen."
+                          : "To fix this, call powershell with -NoProfile.";
+        return german ? "Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen."
+                      : "To fix this, put the file in a protected folder such as “C:\\Program Files”.";
+    }
+
     private static async Task<string?> RefusedHooksAsync(BackupJob job, IRunLog log)
     {
         // den Befehl danach nur vorab prüfen, wenn es einen davor gibt: ohne ihn läuft die Sicherung, nur der Befehl danach entfällt
@@ -545,10 +558,10 @@ public sealed partial class MainViewModel : ObservableObject
             if (string.IsNullOrWhiteSpace(command) || !isBefore && !hasBefore) continue;
             if (await Task.Run(() => HookCommand.Unsafe(command, AppContext.BaseDirectory), CancellationToken.None) is not { } unsafeFile) continue;
             string refused = isBefore
-                ? L.T($"Lauf nicht gestartet: Der Befehl davor startet {unsafeFile}, und das liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen solche Befehle nicht aus. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
-                      $"Run not started: the command before starts {unsafeFile}, which is located where accounts without administrator rights can change files (or could not be checked). Automatic runs do not run such commands. To fix this, put the file in a protected folder such as “C:\\Program Files”.")
-                : L.T($"Lauf nicht gestartet: Der Befehl danach startet {unsafeFile}, und das liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen solche Befehle nicht aus, und ohne ihn liefe auch der Befehl davor nicht: sonst bliebe z. B. ein dort angehaltener Dienst angehalten. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
-                      $"Run not started: the command after starts {unsafeFile}, which is located where accounts without administrator rights can change files (or could not be checked). Automatic runs do not run such commands, and without it the command before does not run either: otherwise, for example, a service stopped there would stay stopped. To fix this, put the file in a protected folder such as “C:\\Program Files”.");
+                ? L.T($"Lauf nicht gestartet: Der Befehl davor startet {unsafeFile}, und das liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen solche Befehle nicht aus. {MainViewModel.FixHint(unsafeFile, true)}",
+                      $"Run not started: the command before starts {unsafeFile}, which is located where accounts without administrator rights can change files (or could not be checked). Automatic runs do not run such commands. {MainViewModel.FixHint(unsafeFile, false)}")
+                : L.T($"Lauf nicht gestartet: Der Befehl danach startet {unsafeFile}, und das liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen solche Befehle nicht aus, und ohne ihn liefe auch der Befehl davor nicht: sonst bliebe z. B. ein dort angehaltener Dienst angehalten. {MainViewModel.FixHint(unsafeFile, true)}",
+                      $"Run not started: the command after starts {unsafeFile}, which is located where accounts without administrator rights can change files (or could not be checked). Automatic runs do not run such commands, and without it the command before does not run either: otherwise, for example, a service stopped there would stay stopped. {MainViewModel.FixHint(unsafeFile, false)}");
             log.Error(refused);
             return refused;
         }
@@ -569,8 +582,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (automatic)
             {
-                string refused = L.T($"Befehl nicht ausgeführt: {unsafeFile} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen ihn darum nicht aus. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
-                                     $"Command not run: {unsafeFile} is located where accounts without administrator rights can change files (or could not be checked). Automatic runs therefore do not run it. To fix this, put the file in a protected folder such as “C:\\Program Files”.");
+                string refused = L.T($"Befehl nicht ausgeführt: {unsafeFile} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen ihn darum nicht aus. {MainViewModel.FixHint(unsafeFile, true)}",
+                                     $"Command not run: {unsafeFile} is located where accounts without administrator rights can change files (or could not be checked). Automatic runs therefore do not run it. {MainViewModel.FixHint(unsafeFile, false)}");
                 log.Error(refused);
                 return refused;
             }
