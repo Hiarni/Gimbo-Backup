@@ -444,7 +444,10 @@ public sealed partial class MainViewModel : ObservableObject
         bool beforeRan = false;
         try
         {
-            string? before = await RunHookAsync(job.BeforeCommand, runLog, automatic, ct);
+            // automatisch: beide Befehle prüfen, bevor einer läuft. Sonst hielte der Befehl davor z. B. einen Dienst an, und erst
+            // danach würde der Befehl danach (der ihn wieder startet) abgelehnt: der Dienst bliebe angehalten
+            string? before = automatic ? await RefusedHooksAsync(job, runLog) : null;
+            before ??= await RunHookAsync(job.BeforeCommand, runLog, automatic, ct);
             if (before != null)
                 result = RunResult.Failed(before);
             else
@@ -529,6 +532,27 @@ public sealed partial class MainViewModel : ObservableObject
         return result;
     }
 
+    /// <summary>
+    /// Vor einem automatischen Lauf: startet der Befehl davor oder danach eine ungeschützte (oder nicht prüfbare) Datei, den
+    /// Lauf gar nicht beginnen. Rückgabe: Fehlertext oder null.
+    /// </summary>
+    private static async Task<string?> RefusedHooksAsync(BackupJob job, IRunLog log)
+    {
+        foreach (var (command, isBefore) in new[] { (job.BeforeCommand, true), (job.AfterCommand, false) })
+        {
+            if (string.IsNullOrWhiteSpace(command)) continue;
+            if (await Task.Run(() => HookCommand.Unsafe(command, AppContext.BaseDirectory), CancellationToken.None) is not { } unsafeFile) continue;
+            string refused = isBefore
+                ? L.T($"Lauf nicht gestartet: Der Befehl davor startet {unsafeFile}, und das liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen solche Befehle nicht aus. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
+                      $"Run not started: the command before starts {unsafeFile}, which is located where accounts without administrator rights can change files (or could not be checked). Automatic runs do not run such commands. To fix this, put the file in a protected folder such as “C:\\Program Files”.")
+                : L.T($"Lauf nicht gestartet: Der Befehl danach startet {unsafeFile}, und das liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen solche Befehle nicht aus, und ohne ihn liefe auch der Befehl davor nicht: sonst bliebe z. B. ein dort angehaltener Dienst angehalten. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
+                      $"Run not started: the command after starts {unsafeFile}, which is located where accounts without administrator rights can change files (or could not be checked). Automatic runs do not run such commands, and without it the command before does not run either: otherwise, for example, a service stopped there would stay stopped. To fix this, put the file in a protected folder such as “C:\\Program Files”.");
+            log.Error(refused);
+            return refused;
+        }
+        return null;
+    }
+
     /// <summary>Befehl vor oder nach dem Lauf (z. B. Datenbank anhalten). Rückgabe: Fehlertext oder null.</summary>
     private static async Task<string?> RunHookAsync(string command, IRunLog log, bool automatic, CancellationToken ct)
     {
@@ -548,8 +572,8 @@ public sealed partial class MainViewModel : ObservableObject
                 log.Error(refused);
                 return refused;
             }
-            log.Warn(L.T($"{unsafeFile} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Von Hand gestartet läuft der Befehl trotzdem, automatische Läufe führen ihn nicht aus.",
-                         $"{unsafeFile} is located where accounts without administrator rights can change files (or could not be checked). Started by hand, the command runs anyway; automatic runs do not run it."));
+            log.Warn(L.T($"{unsafeFile} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Von Hand gestartet läuft der Befehl trotzdem, automatische Läufe dieser Aufgabe starten gar nicht.",
+                         $"{unsafeFile} is located where accounts without administrator rights can change files (or could not be checked). Started by hand, the command runs anyway; automatic runs of this task do not start at all."));
         }
         // Abbrechen beendet auch einen hängenden Befehl (samt Unterprozessen), statt bis zu 30 Minuten zu warten
         var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /s /c \"" + command + "\"", 30 * 60 * 1000, ct, AppContext.BaseDirectory), CancellationToken.None);

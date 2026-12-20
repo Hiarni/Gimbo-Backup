@@ -80,6 +80,57 @@ public class HookCommandTests : IDisposable
     }
 
     [Fact]
+    public void RedirectionsAreNotCommandsOrPrograms()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\net.exe"))!;
+        string robocopy = Touch(@"bin\robocopy.exe"), cmd = Touch(@"bin\cmd.exe");
+        string net = Path.Combine(tools, "net.exe");
+        // das & in 2>&1 trennt keinen Befehl ab, sonst wäre „1“ ein (nicht gefundenes) Programm und geplante Läufe scheiterten
+        Assert.Equal([(net, true)], Programs("net stop MSSQLSERVER >nul 2>&1", tools));
+        Assert.Equal([(robocopy, true)], Programs("robocopy a b /MIR > log.txt 2>&1", tools));
+        Assert.Equal([(net, true), (net, true)], Programs("net stop a 1>&2 & net stop b >&2 <&0 2>>\"fehler log.txt\"", tools));
+        Assert.Equal([(net, true)], Programs(">nul net stop a", tools));
+        Assert.Equal([(net, true), (robocopy, true)], Programs("net stop a>nul&&robocopy a b", tools));
+
+        // das Ziel einer Umleitung ist nie das Skript eines Interpreters, auch wenn es die Datei gibt
+        string log = Touch(@"programm\ausgabe.cmd");
+        Assert.Equal([(cmd, true)], Programs($"cmd /c echo x > \"{log}\"", tools));
+        Assert.Equal([(cmd, true)], Programs("cmd /c echo x >ausgabe.cmd", tools));
+
+        Assert.Null(HookCommand.Unsafe("net stop MSSQLSERVER >nul 2>&1", _work));
+    }
+
+    [Fact]
+    public void CaretTakesTheNextCharacterLiterally()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\cmd.exe"))!;
+        string cmd = Path.Combine(tools, "cmd.exe");
+        // ^& trennt nicht: „b“ ist kein eigener Befehl
+        Assert.Equal([(cmd, true)], Programs("cmd /c echo a ^& b", tools));
+        Assert.Equal([(cmd, true)], Programs("c^md /c echo a ^| b ^> c", tools));
+        // in Anführungszeichen ist ^ ein gewöhnliches Zeichen
+        Assert.Equal([("a^", false)], Programs("\"a^\" & echo b"));
+    }
+
+    [Fact]
+    public void ChangingFolderOrPathCannotBeChecked()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\robocopy.exe"))!;
+        string robocopy = Path.Combine(tools, "robocopy.exe");
+        // danach sucht cmd die Programme woanders, als die Prüfung annimmt
+        Assert.Equal([("cd", false), (robocopy, true)], Programs(@"cd /d D:\Daten && robocopy a b", tools));
+        foreach (var change in new[] { "chdir C:\\x", "pushd C:\\x", "popd", "path C:\\x", "set PATH=C:\\x", "set \"Path=C:\\x\"",
+                                       "SET PATHEXT=.COM", "set /p PATH=" })
+        {
+            string name = change.Split(' ')[0];
+            Assert.Equal([(name, false), (robocopy, true)], Programs(change + " & robocopy a b", tools));
+            Assert.Equal(name, HookCommand.Unsafe(change + " & net stop x", _work, _ => false));
+        }
+        // andere Variablen ändern die Suche nicht
+        Assert.Equal([(robocopy, true)], Programs("set ZIEL=D:\\Daten & set & robocopy a b", tools));
+    }
+
+    [Fact]
     public void EnvironmentVariablesAreExpanded()
     {
         string pre = Touch(@"umgebung\vorher.cmd");

@@ -21,10 +21,16 @@ public static class HookCommand
     // „for“ fehlen absichtlich: was sie ausführen, lässt sich hier nicht sicher lesen, sie gelten damit als nicht prüfbar
     private static readonly HashSet<string> BuiltIns = new(StringComparer.OrdinalIgnoreCase)
     {
-        "assoc", "break", "cd", "chdir", "cls", "color", "copy", "date", "del", "dir", "echo", "endlocal", "erase", "exit", "ftype",
-        "md", "mkdir", "mklink", "move", "path", "pause", "popd", "prompt", "pushd", "rd", "rem", "ren", "rename", "rmdir", "set",
+        "assoc", "break", "cls", "color", "copy", "date", "del", "dir", "echo", "endlocal", "erase", "exit", "ftype",
+        "md", "mkdir", "mklink", "move", "pause", "prompt", "rd", "rem", "ren", "rename", "rmdir", "set",
         "setlocal", "shift", "time", "title", "type", "ver", "verify", "vol",
     };
+
+    // Ändern, wo cmd die folgenden Programme sucht (anderer Arbeitsordner, anderes PATH): die Prüfung kennt nur den
+    // ursprünglichen Stand, nach „cd /d D:\Daten“ fände cmd ein D:\Daten\robocopy.com zuerst. Darum nicht prüfbar, wie if/for;
+    // „set“ nur, wenn es PATH oder PATHEXT setzt
+    private static readonly HashSet<string> ChangeLookup = new(StringComparer.OrdinalIgnoreCase)
+        { "cd", "chdir", "pushd", "popd", "path" };
 
     /// <summary>
     /// Die erste Datei, die der Befehl startet und die ein Konto ohne Adminrechte ändern kann oder sich nicht prüfen lässt
@@ -86,6 +92,11 @@ public static class HookCommand
             if (i < seg.Count) Collect(seg[i..], workDir, pathVar, pathExt, list);
             return;
         }
+        if (!quoted && (ChangeLookup.Contains(first) || first.Equals("set", StringComparison.OrdinalIgnoreCase) && SetsLookup(seg)))
+        {
+            list.Add((first, false));
+            return;
+        }
         if (!quoted && BuiltIns.Contains(first)) return;
 
         list.Add(Resolve(first, workDir, pathVar, pathExt) is { } exe ? (exe, true) : (first, false));
@@ -103,6 +114,20 @@ public static class HookCommand
                 break;
             }
         }
+    }
+
+    /// <summary>„set PATH=…“, „set "PathExt=…"“, „set /p PATH=“: setzt die Variable, nach der cmd Programme sucht.</summary>
+    private static bool SetsLookup(List<(string Text, bool Quoted)> seg)
+    {
+        foreach (var (arg, argQuoted) in seg.Skip(1))
+        {
+            if (!argQuoted && arg.StartsWith('/')) continue;
+            int eq = arg.IndexOf('=');
+            if (eq < 0) return false;
+            string name = arg[..eq].Trim();
+            return name.Equals("PATH", StringComparison.OrdinalIgnoreCase) || name.Equals("PATHEXT", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
     }
 
     /// <summary>Programm finden wie cmd: mit Pfad dort, sonst im Arbeitsordner und dann in PATH; je Ordner erst der Name, dann mit PATHEXT.</summary>
@@ -137,7 +162,9 @@ public static class HookCommand
 
     /// <summary>
     /// Befehl in Teilbefehle (getrennt durch &amp;, |, Klammern) und diese in Wörter zerlegen; Anführungszeichen fassen zusammen
-    /// und fallen weg. Quoted: das Wort stand (teils) in Anführungszeichen.
+    /// und fallen weg. Quoted: das Wort stand (teils) in Anführungszeichen. Wie cmd: ^ nimmt das nächste Zeichen wörtlich
+    /// (a ^&amp; b trennt nicht), Umleitungen samt Ziel fallen weg (&gt;nul, 2&gt;&amp;1, &gt; log.txt): das Ziel ist weder Programm noch
+    /// Skript, und das &amp; in 2&gt;&amp;1 trennt keinen Befehl ab.
     /// </summary>
     internal static List<List<(string Text, bool Quoted)>> Segments(string command)
     {
@@ -145,16 +172,39 @@ public static class HookCommand
         var tokens = new List<(string, bool)>();
         var sb = new StringBuilder();
         bool inQuote = false, quoted = false, any = false;
-        foreach (char c in command)
+        int n = command.Length;
+        for (int i = 0; i < n; i++)
         {
+            char c = command[i];
             if (c == '"')
             {
                 inQuote = !inQuote;
                 quoted = any = true;
             }
-            else if (!inQuote && c is ' ' or '\t')
+            else if (inQuote)
+            {
+                sb.Append(c);
+                any = true;
+            }
+            else if (c == '^')
+            {
+                // wörtlich; ^ am Zeilenende verbindet nur die Zeilen
+                if (i + 1 < n && command[i + 1] is not ('\r' or '\n'))
+                {
+                    sb.Append(command[++i]);
+                    any = true;
+                }
+                else if (i + 1 < n)
+                {
+                    i++;
+                    if (command[i] == '\r' && i + 1 < n && command[i + 1] == '\n') i++;
+                }
+            }
+            else if (c is ' ' or '\t')
                 EndToken();
-            else if (!inQuote && c is '&' or '|' or '(' or ')' or '\r' or '\n')
+            else if (c is '>' or '<')
+                i = SkipRedirection(i) - 1;
+            else if (c is '&' or '|' or '(' or ')' or '\r' or '\n')
                 EndSegment();
             else
             {
@@ -164,6 +214,40 @@ public static class HookCommand
         }
         EndSegment();
         return segments;
+
+        // Umleitung ab Position at (dem > oder <) überspringen, Rückgabe: Position dahinter. Eine Ziffer direkt davor ist die
+        // Nummer des Datenstroms (2>…) und gehört dazu; anderes direkt davor ist ein eigenes Wort (echo a>nul)
+        int SkipRedirection(int at)
+        {
+            if (!quoted && sb.Length == 1 && char.IsAsciiDigit(sb[0]))
+            {
+                sb.Clear();
+                any = false;
+            }
+            else
+                EndToken();
+            char op = command[at++];
+            if (at < n && command[at] == op) at++; // >>
+            if (at < n && command[at] == '&')
+            {
+                // auf einen anderen Datenstrom (2>&1, >&2, <&3): kein Ziel, das & trennt nichts ab
+                at++;
+                while (at < n && char.IsAsciiDigit(command[at])) at++;
+                return at;
+            }
+            while (at < n && command[at] is ' ' or '\t') at++;
+            // das Ziel: ein Wort (Anführungszeichen und ^ wie sonst), endet vor Leerzeichen und Trennzeichen
+            bool q = false;
+            while (at < n)
+            {
+                char d = command[at];
+                if (d == '"') q = !q;
+                else if (!q && d == '^') at++;
+                else if (!q && d is ' ' or '\t' or '&' or '|' or '(' or ')' or '<' or '>' or '\r' or '\n') break;
+                at++;
+            }
+            return Math.Min(at, n);
+        }
 
         void EndToken()
         {
