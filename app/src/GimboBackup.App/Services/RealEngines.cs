@@ -32,11 +32,7 @@ internal static class JobPaths
 
     private const string Marker = "gimbo-job.txt";
 
-    /// <summary>
-    /// Pfad am aktuellen Ort: Hat das Laufwerk mit der gemerkten Volume-ID inzwischen einen anderen Buchstaben (USB-Platte),
-    /// wird der Pfad darauf umgeschrieben. Ohne ID oder wenn das Laufwerk fehlt: unverändert – den alten Buchstaben kann dann ein
-    /// anderes Laufwerk haben. Der Ordner-Abgleich prüft deshalb danach die Volume-ID (SyncEngine) und meldet „nicht angeschlossen“.
-    /// </summary>
+    /// <summary>Pfad am aktuellen Ort: hat das Laufwerk mit der Volume-ID einen anderen Buchstaben, wird umgeschrieben; ohne ID oder Laufwerk unverändert (SyncEngine prüft danach die Volume-ID).</summary>
     public static string Resolve(string path, string? volumeId)
     {
         if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(volumeId) || path.StartsWith(@"\\", StringComparison.Ordinal)) return path;
@@ -48,10 +44,7 @@ internal static class JobPaths
         return mp == null ? path : Path.Combine(mp, path[root.Length..]);
     }
 
-    /// <summary>
-    /// Liegt der Pfad auf dem Laufwerk mit der gemerkten Volume-ID? Ohne ID und im Netzwerk immer ja. Das Volume wird über den
-    /// Mount-Punkt des Pfads bestimmt (auch Ordner wie „C:\Mounts\USB\“), nicht nur über den Laufwerksbuchstaben.
-    /// </summary>
+    /// <summary>Liegt der Pfad auf dem Laufwerk mit der Volume-ID (über den Mount-Punkt, nicht nur den Buchstaben)? Ohne ID und im Netzwerk immer ja.</summary>
     public static bool OnExpectedVolume(string path, string? volumeId)
     {
         if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(volumeId) || path.StartsWith(@"\\", StringComparison.Ordinal)) return true;
@@ -60,10 +53,7 @@ internal static class JobPaths
         return string.Equals(VolumeOfPath(path, root)?.TrimEnd('\\'), volumeId.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Volume-ID des Volumes, auf dem der Pfad liegt: Mount-Punkt über GetVolumePathName (der Pfad muss nicht existieren, es zählt
-    /// der nächste vorhandene Elternordner). Geht das nicht, die ID des Laufwerksbuchstabens wie bisher.
-    /// </summary>
+    /// <summary>Volume-ID über den Mount-Punkt (GetVolumePathName, der nächste vorhandene Elternordner zählt); sonst die des Laufwerksbuchstabens.</summary>
     private static string? VolumeOfPath(string path, string root)
     {
         try
@@ -79,22 +69,18 @@ internal static class JobPaths
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            // Pfad nicht auswertbar: wie bisher über den Laufwerksbuchstaben
+            // Pfad nicht auswertbar: über den Laufwerksbuchstaben
         }
         return RealMachine.VolumeId(root);
     }
 
-    /// <summary>
-    /// Ordner des Sicherungsspeichers einer Abbild-Aufgabe: „Ziel\Name der Aufgabe“. Eine Merkdatei mit der Aufgaben-Id hält ihn
-    /// der Aufgabe zu; wurde die Aufgabe umbenannt, wird der alte Ordner gefunden und (wenn möglich) mit umbenannt.
-    /// </summary>
+    /// <summary>„Ziel\Name der Aufgabe“; eine Merkdatei mit der Aufgaben-Id hält ihn der Aufgabe zu, nach Umbenennen der Aufgabe wird er gefunden und mit umbenannt.</summary>
     public static string StoreFolder(BackupJob job, string target, bool rename = true)
     {
         string wanted = Path.Combine(target, RunOverlap.SafeName(job.Name));
         string id = job.Id.ToString("N");
         if (Directory.Exists(wanted) && ReadMarker(wanted) == id) return wanted;
-        // erst den mit dieser Aufgabe markierten Ordner suchen: sonst übernähme ein inzwischen geleerter „Ziel\Name“ die Sicherung,
-        // und der Speicher in „Name (id8)“ sähe verloren aus (alles neu gesichert, alter Speicher verwaist)
+        // erst den markierten Ordner suchen: sonst übernähme ein geleerter „Ziel\Name“ die Sicherung und der Speicher in „Name (id8)“ verwaiste
         try
         {
             if (Directory.Exists(target))
@@ -130,8 +116,7 @@ internal static class JobPaths
         return wanted;
     }
 
-    /// <summary>Ordner ohne Merkdatei nur übernehmen, wenn er leer ist (auch nur leere Unterordner: Rest eines abgebrochenen
-    /// Anlegens) oder schon ein Sicherungsspeicher (ältere Fassung).</summary>
+    /// <summary>Ordner ohne Merkdatei nur übernehmen, wenn er leer ist (Rest eines abgebrochenen Anlegens) oder schon ein Sicherungsspeicher.</summary>
     private static bool Adoptable(string dir)
     {
         try
@@ -194,10 +179,7 @@ internal static class JobPaths
     private static extern bool GetVolumePathNamesForVolumeName(string volumeName, [Out] char[] names, int length, out int needed);
 }
 
-/// <summary>
-/// Schonend arbeiten: Solange nur Läufe im Hintergrundmodus aktiv sind, arbeitet der ganze Prozess mit niedriger CPU-, E/A- und
-/// Speicherpriorität (Windows-Hintergrundmodus). Läuft auch ein normaler Lauf, gilt normale Priorität.
-/// </summary>
+/// <summary>Solange nur Läufe im Hintergrundmodus aktiv sind, läuft der Prozess mit niedriger CPU-, E/A- und Speicherpriorität, sonst normal.</summary>
 internal static class BackgroundMode
 {
     private static readonly object Gate = new();
@@ -286,7 +268,6 @@ internal sealed class VssSnapshots : ISourceSnapshotProvider
     }
 }
 
-/// <summary>Führt Aufgaben mit den echten Engines aus: Ordner-Abgleich und Abbild in den Sicherungsspeicher.</summary>
 internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobExecutor
 {
     /// <summary>Von Hand gestartet: dann darf nachgefragt werden (Sicherheitsbremse, Kennwort).</summary>
@@ -297,8 +278,6 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         using var priority = BackgroundMode.Enter(context.Background);
         return job.Kind == JobKind.Sync ? await SyncAsync(job, context) : await ImageAsync(job, context);
     }
-
-    // ---------------- Ordner-Abgleich ----------------
 
     private async Task<RunResult> SyncAsync(BackupJob job, RunContext c)
     {
@@ -340,8 +319,6 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         };
     }
 
-    // ---------------- Abbild ----------------
-
     private async Task<RunResult> ImageAsync(BackupJob job, RunContext c)
     {
         var img = job.Image;
@@ -361,8 +338,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                                         $"The target drive is not connected ({root} is a different drive). If it was reformatted, choose the folder again via “Browse” in the task and save."));
 
         string folder = JobPaths.StoreFolder(job, target);
-        // Die Verschlüsselung gehört dem vorhandenen Speicher; passt die Aufgabe nicht dazu (Datei von Hand geändert), nicht
-        // stillschweigend anders sichern als angezeigt
+        // die Verschlüsselung gehört dem vorhandenen Speicher: passt die Aufgabe nicht (von Hand geändert), nicht still anders sichern als angezeigt
         if (Repository.Exists(folder) && GimboBackup.Core.Rescue.StoreFinder.IsEncrypted(folder) != img.Encrypt)
             return RunResult.Failed(img.Encrypt
                 ? L.T("Die vorhandenen Sicherungen dieser Aufgabe sind nicht verschlüsselt. Für verschlüsselte Sicherungen bitte ein neues Ziel wählen.",
@@ -441,8 +417,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                     journal.Parts.Add(new ImageJournal.Part(L.T($"Datenträger {d.Number}", $"Disk {d.Number}") + (d.Model.Length > 0 ? " · " + d.Model : ""),
                         p.Label is { Length: > 0 } lbl ? lbl : p.Name, p.Letter, p.FileSystem, p.Length, p.Role));
 
-        // Aufbewahrung: überzählige Stände löschen und den Platz freigeben (nach einem gescheiterten Lauf auch ohne gelöschte
-        // Stände: dessen Reste sind inzwischen alt genug)
+        // überzählige Stände löschen (nach gescheitertem Lauf auch ohne gelöschte Stände, dessen Reste sind dann alt genug)
         try
         {
             c.Progress.Report(new RunProgress(RunPhase.Cleanup, 0, 0));
@@ -530,10 +505,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         }
     }
 
-    /// <summary>
-    /// Aufräumen im Lauf: Packs eines abgebrochenen Laufs bleiben für den nächsten Versuch; ist der Index beschädigt, wird er
-    /// unter derselben Sperre neu aufgebaut (höchstens einmal je Woche) und danach aufgeräumt. Meldungen ins Protokoll.
-    /// </summary>
+    /// <summary>Packs eines abgebrochenen Laufs bleiben für den nächsten Versuch; ein beschädigter Index wird unter derselben Sperre neu aufgebaut (höchstens wöchentlich).</summary>
     private static async Task<PruneResult> PruneWithRepairAsync(Repository repo, RunContext c)
     {
         var pr = await repo.PruneAsync(new PruneOptions { RebuildDamagedIndex = true }, c.Progress, c.Token);
@@ -563,7 +535,6 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
     }
 }
 
-/// <summary>Sicherungsspeicher öffnen oder neu anlegen.</summary>
 internal static class Store
 {
     public static Repository OpenOrCreate(string folder, ImageSettings img, string? password)
@@ -629,7 +600,6 @@ internal sealed class PasswordCache
     public void Forget(BackupJob job) => Forget(job.Id);
 }
 
-/// <summary>Sicherungsstände im echten Sicherungsspeicher: auflisten, prüfen, anheften, löschen, durchsuchen, wiederherstellen.</summary>
 internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBackupCatalog
 {
     private readonly List<MountedVhdx> _mounted = new();
@@ -645,8 +615,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
     /// <summary>Speicher öffnen; bei Verschlüsselung mit gespeichertem oder erfragtem Kennwort (interactive = darf fragen).</summary>
     private async Task<Repository?> OpenAsync(BackupJob job, bool interactive)
     {
-        // im Hintergrund: ein schlafendes NAS als Ziel hielte sonst die Oberfläche bis zu einer Minute an (Start, nach jedem
-        // Abbild-Lauf, Seite Wiederherstellen)
+        // im Hintergrund: ein schlafendes NAS hielte sonst die Oberfläche bis zu einer Minute an
         if (await Task.Run(() => FolderOf(job)) is not { } folder) return null;
         string? pw = null;
         if (job.Image.Encrypt)
@@ -746,8 +715,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         if (already != null) return already.RootsFor(partitionOffset);
         if (!File.Exists(vhdx))
         {
-            // Erst unter Zwischennamen schreiben und nach Erfolg umbenennen: eine nach einem Absturz halb geschriebene Datei
-            // wird so nie als fertig wiederverwendet. Reste eines früheren Versuchs vorher löschen.
+            // erst unter Zwischennamen schreiben, dann umbenennen: eine nach einem Absturz halbe Datei wird nie als fertig wiederverwendet
             string partial = Path.Combine(JobPaths.MountDir, $"{snapshotId}-{d.Number}.partial.vhdx");
             if (File.Exists(partial)) File.Delete(partial);
             long need = VhdxImaging.SpaceNeeded(d);
@@ -879,11 +847,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         return new SnapshotManifestRef(m, disk, part);
     }
 
-    /// <summary>
-    /// Ziel der Anfrage: Laufwerk (Volume-ID) → Platte und Partition im aktuellen Plattenstand; ganze Platte → genau die beim
-    /// Bestätigen festgehaltene Platte (<see cref="RestoreRequest.TargetDisk"/>), unverändert weitergegeben. Steckt unter der
-    /// Nummer inzwischen eine andere Platte, lehnen Sicherheitsprüfung und Öffnen der Platte das Schreiben ab.
-    /// </summary>
+    /// <summary>Laufwerk (Volume-ID) → Platte und Partition im aktuellen Stand; ganze Platte → genau die beim Bestätigen festgehaltene, steckt dort eine andere, lehnen die Prüfungen ab.</summary>
     private static (DiskIdentity Disk, long? Offset) TargetOf(RestoreRequest request, DiskCatalogSnapshot catalog)
     {
         if (request.Kind == RestoreKind.Volume)

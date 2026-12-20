@@ -22,7 +22,6 @@
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
     <ui:FluentWindow.Resources>
-        <!-- Navigationsleiste: Symbol, Text darunter, Markierung links (wie die kompakte Navigation von Windows) -->
         <Style x:Key="Nav" TargetType="RadioButton">
             <Setter Property="Width" Value="68" />
             <Setter Property="Height" Value="58" />
@@ -75,7 +74,6 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Navigation -->
             <DockPanel Margin="4,4,4,12">
                 <StackPanel DockPanel.Dock="Bottom">
                     <RadioButton x:Name="NavSettings" Content="{l:T 'Optionen', 'Settings'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Settings24}" ToolTip="{l:T 'Einstellungen', 'Settings'}" Checked="OnNav" />
@@ -91,7 +89,6 @@
                 </StackPanel>
             </DockPanel>
 
-            <!-- Inhalt -->
             <Grid Grid.Column="1" Margin="8,4,0,0">
                 <views:OverviewView x:Name="OverviewPage" />
                 <views:JobsView x:Name="JobsPage" Visibility="Collapsed" />

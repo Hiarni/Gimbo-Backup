@@ -25,18 +25,13 @@ public sealed record Notice(NoticeKind Kind, string Title, string Text)
     public bool CanInstallUpdate { get; init; }
     public DateTime Time { get; init; } = DateTime.Now;
 
-    /// <summary>Gleicher Schlüssel ersetzt den älteren Hinweis im Infocenter (z. B. je fertiger Datei, neue Version).
-    /// Leer: eigener Eintrag, ältere Hinweise derselben Art bleiben stehen.</summary>
+    /// <summary>Gleicher Schlüssel ersetzt den älteren Hinweis im Infocenter; leer: eigener Eintrag.</summary>
     public string ReplaceKey { get; init; } = "";
 
     public const string ReplaceUpdate = "update";
 }
 
-/// <summary>
-/// Zeigt Hinweise als Windows-Benachrichtigung (Infocenter, „Nicht stören“ wird beachtet). Geht das nicht (Richtlinie,
-/// abgeschaltet, Fehler), zeigt ein eigenes Hinweisfenster unten am Infobereich dasselbe. Knöpfe und Klicks kommen als
-/// Aktion zurück („open“, „folder“, „update“, „install“), auch wenn Windows das Programm dafür erst startet.
-/// </summary>
+/// <summary>Windows-Benachrichtigung (beachtet „Nicht stören“), sonst eigenes Hinweisfenster am Infobereich; Knöpfe kommen als Aktion („open“, „folder“, „update“, „install“) zurück, auch wenn Windows das Programm dafür startet.</summary>
 public sealed class Notifier : IDisposable
 {
     public const string ActionOpen = "open", ActionFolder = "folder", ActionUpdate = "update", ActionInstall = "install", ActionReport = "report";
@@ -74,9 +69,7 @@ public sealed class Notifier : IDisposable
         }
     }
 
-    /// <summary>Die Anmeldung nimmt als Namen die Dateibeschreibung der EXE („Gimbo Backup“) und als Symbol das App-Icon.
-    /// Windows zeigt beides über jeder Benachrichtigung; der Name soll der Sprache folgen wie überall im Programm, das Symbol
-    /// ist das aus dem Infobereich (gut erkennbar, nicht mit anderen Gimbo-Programmen zu verwechseln).</summary>
+    /// <summary>Die Anmeldung zeigt Dateibeschreibung und App-Icon über jeder Benachrichtigung: Name in der Sprache des Programms, Symbol wie im Infobereich (nicht mit anderen Gimbo-Programmen zu verwechseln).</summary>
     private void NameInLanguage()
     {
         try
@@ -145,8 +138,6 @@ public sealed class Notifier : IDisposable
         return list;
     }
 
-    // ---------------- Windows-Benachrichtigung ----------------
-
     private bool TryToast(Notice n, out bool userDisabled)
     {
         userDisabled = false;
@@ -166,8 +157,7 @@ public sealed class Notifier : IDisposable
         }
         catch (Exception ex)
         {
-            // Anmeldung oder Benachrichtiger gehen nicht (ältere Windows-Version, Richtlinie, kaputte Registrierung):
-            // ab jetzt das eigene Fenster.
+            // Anmeldung oder Benachrichtiger gehen nicht (ältere Windows-Version, Richtlinie, kaputte Registrierung): ab jetzt das eigene Fenster
             _toastBroken = true;
             Log("Windows-Benachrichtigungen nicht verfügbar, nutze eigenes Hinweisfenster: " + ex.Message);
             return false;
@@ -188,7 +178,6 @@ public sealed class Notifier : IDisposable
             var toast = new Windows.UI.Notifications.ToastNotification(xml)
             {
                 Group = "gimbo",
-                // Gleiches Tag ersetzt den älteren Eintrag im Infocenter: nur bei bewusst ersetzbaren Hinweisen.
                 Tag = NoticeRules.ToastTag(n.ReplaceKey, Guid.NewGuid()),
                 ExpirationTime = DateTimeOffset.Now.AddDays(n.Kind == NoticeKind.Info ? 1 : 3),
             };
@@ -227,22 +216,17 @@ public sealed class Notifier : IDisposable
         return b.GetXml();
     }
 
-    /// <summary>
-    /// Bilder der Benachrichtigungen: installiert (EXE-Ordner nur für Admins beschreibbar) unter (Programmordner)\toast, sonst
-    /// %ProgramData%\GimboBackup\(SID)\toast; in der Demo unter Temp.
-    /// </summary>
+    /// <summary>Installiert unter (Programmordner)\toast (nur für Admins beschreibbar), sonst %ProgramData%\GimboBackup\(SID)\toast; Demo unter Temp.</summary>
     public static string ImageFolder()
     {
         // JobStore.OverridePath setzt nur die Demo: dann nichts in die echten Ordner
         if (GimboBackup.Core.Jobs.JobStore.OverridePath is { } demo) return Directory.CreateDirectory(Path.ChangeExtension(demo, null) + "-toast").FullName;
-        // Windows liest die Bilder als Konto und listet dabei die Elternordner: unter ProgramData\GimboBackup dürfen das nur
-        // Admins, im Programmordner jedes Konto (schreiben und umlenken können sie dort nichts)
+        // Windows liest die Bilder als Konto und listet die Elternordner: unter ProgramData\GimboBackup dürfen das nur Admins, im Programmordner jedes Konto
         bool writable;
         try { writable = GimboBackup.Core.Rescue.SecureFolder.UserWritable(Environment.ProcessPath ?? ""); }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException) { writable = true; }
         if (!writable) return Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "toast")).FullName;
-        // Erhöht geschrieben: nicht unter %LOCALAPPDATA% oder %APPDATA%, dort lenkte das Konto den Ordner per Verknüpfung (oder
-        // umbenanntem Elternordner) auf ein beliebiges Ziel um. Windows liest die Bilder mit den Rechten des Kontos, darum lesbar
+        // erhöht geschrieben: nicht unter %LOCALAPPDATA% oder %APPDATA%, dort lenkte das Konto den Ordner per Verknüpfung um; lesbar, weil Windows als Konto liest
         var dir = Path.Combine(GimboBackup.Core.Jobs.JobStore.UserFolder, "toast");
         GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(dir);
         return dir;
@@ -269,8 +253,6 @@ public sealed class Notifier : IDisposable
         if (!File.Exists(file)) ToastImages.SavePng(ToastImages.StatusLogo(kind), 48, 48, file);
         return file;
     }
-
-    // ---------------- Eigenes Hinweisfenster (Rückfall) ----------------
 
     private void ShowWindow(Notice n)
     {

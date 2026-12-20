@@ -47,7 +47,6 @@ public sealed partial class JobViewModel
     private int _stepReached;
     private RunTally? _lastTally;
 
-    /// <summary>Vor jedem Lauf: Anzeige leeren.</summary>
     internal void ResetLive()
     {
         _stepReached = 0;
@@ -154,7 +153,6 @@ public sealed partial class JobViewModel
         }
     }
 
-    /// <summary>Wort, Farbe und Symbol einer Aktivität.</summary>
     public static (string Text, UiTone Tone, SymbolRegular Symbol) Describe(RunActivity a) => a switch
     {
         RunActivity.Copy => (L.T("Kopiert", "Copying"), UiTone.Accent, SymbolRegular.DocumentAdd24),

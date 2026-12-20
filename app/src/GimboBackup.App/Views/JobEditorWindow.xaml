@@ -29,7 +29,6 @@
             <Setter Property="TextAlignment" Value="Right" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
-        <!-- Schritt in der Leiste links -->
         <Style x:Key="StepButton" TargetType="RadioButton">
             <Setter Property="Margin" Value="0,0,0,4" />
             <Setter Property="Cursor" Value="Hand" />
@@ -63,7 +62,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <!-- Große Wahlkarte für die Art der Aufgabe -->
         <Style x:Key="KindCard" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
@@ -98,7 +96,6 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Schritte -->
             <StackPanel Margin="16,8,8,0">
                 <RadioButton Content="{l:T 'Art', 'Type'}" GroupName="step" IsChecked="{Binding Step, Converter={StaticResource Eq}, ConverterParameter=0, Mode=OneWay}" IsEnabled="{Binding IsNew}" Style="{StaticResource StepButton}" Tag="1" Command="{Binding GoToCommand}" CommandParameter="0" />
                 <RadioButton Content="{l:T 'Was und wohin', 'What and where'}" GroupName="step" IsChecked="{Binding Step, Converter={StaticResource Eq}, ConverterParameter=1, Mode=OneWay}" Style="{StaticResource StepButton}" Tag="2" Command="{Binding GoToCommand}" CommandParameter="1" />
@@ -113,10 +110,8 @@
                 </Border>
             </StackPanel>
 
-            <!-- Inhalt -->
             <ScrollViewer Grid.Column="1" Padding="8,8,24,16" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <Grid>
-                    <!-- 1: Art -->
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=0}">
                         <TextBlock Margin="0,4,0,4" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Was möchtest du sichern?', 'What would you like to back up?'}" />
                         <TextBlock Margin="0,0,0,16" Style="{StaticResource Muted}" Text="{l:T 'Abbilder sichern ganze Laufwerke Block für Block, ideal für Windows. Der Abgleich hält Ordner als normale Dateien aktuell, ideal für Dokumente und Fotos.', 'Images back up whole drives block by block, ideal for Windows. Sync keeps folders up to date as normal files, ideal for documents and photos.'}" TextWrapping="Wrap" />
@@ -152,7 +147,6 @@
                         </UniformGrid>
                     </StackPanel>
 
-                    <!-- 2: Was und wohin -->
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=1}">
                         <TextBlock Margin="0,4,0,12" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding KindTitle}" />
                         <c:SettingGroup>
@@ -161,7 +155,6 @@
                             </c:SettingCard>
                         </c:SettingGroup>
 
-                        <!-- Abbild -->
                         <StackPanel Visibility="{Binding IsImage, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Quelle', 'Source'}" />
                             <c:SettingGroup>
@@ -217,7 +210,6 @@
                             </c:SettingGroup>
                         </StackPanel>
 
-                        <!-- Abgleich -->
                         <StackPanel Visibility="{Binding IsSync, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ordner', 'Folders'}" />
                             <ItemsControl ItemsSource="{Binding Pairs}">
@@ -277,7 +269,6 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- 3: Wann -->
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=2}">
                         <TextBlock Margin="0,4,0,12" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Wann soll gesichert werden?', 'When should it back up?'}" />
                         <UniformGrid Columns="3">
@@ -364,12 +355,10 @@
                         </c:SettingGroup>
                     </StackPanel>
 
-                    <!-- 4: Optionen -->
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=3}">
                         <TextBlock Margin="0,4,0,4" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Optionen', 'Options'}" />
                         <TextBlock Margin="0,0,0,4" Style="{StaticResource Muted}" Text="{l:T 'Die Vorgaben passen für die meisten. Hier lässt sich alles fein einstellen.', 'The defaults suit most people. Everything can be fine-tuned here.'}" />
 
-                        <!-- Abbild -->
                         <StackPanel Visibility="{Binding IsImage, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Speichern', 'Storage'}" />
                             <c:SettingGroup>
@@ -423,7 +412,6 @@
                             </c:SettingGroup>
                         </StackPanel>
 
-                        <!-- Abgleich -->
                         <StackPanel Visibility="{Binding IsSync, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Vergleich', 'Comparison'}" />
                             <c:SettingGroup>
@@ -504,7 +492,6 @@
                             </c:SettingGroup>
                         </StackPanel>
 
-                        <!-- Für alle -->
                         <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Erinnerung und Befehle', 'Reminder and commands'}" />
                         <c:SettingGroup>
                             <c:SettingCard Description="{l:T 'Hinweis, wenn so viele Tage keine erfolgreiche Sicherung lief (0 = aus).', 'Notice when no successful backup ran for this many days (0 = off).'}" Header="{l:T 'Überfällig nach … Tagen', 'Overdue after … days'}" Icon="Clock24">
@@ -523,7 +510,6 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- Fußleiste -->
         <Border Grid.Row="2" Padding="24,12" Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">

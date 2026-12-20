@@ -5,10 +5,7 @@ using GimboBackup.App.Controls;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>
-/// Randloses, durchsichtiges Fenster am Infobereich (Karte, Hinweis): immer oben, nicht in der Taskleiste und in Alt+Tab,
-/// nimmt beim Erscheinen und beim Klicken keinen Fokus. Liegt je nach Taskleiste (unten, oben, links, rechts) an deren Rand.
-/// </summary>
+/// <summary>Randlos und durchsichtig, immer oben, nicht in Taskleiste und Alt+Tab, nimmt keinen Fokus; liegt am Rand der Taskleiste.</summary>
 internal class FlyoutWindow : Window
 {
     private const double Gap = 10;
@@ -76,15 +73,13 @@ internal class FlyoutWindow : Window
         }
         else center = TrayNative.Cursor();
         var (mon, work) = TrayNative.MonitorAt(center);
-        // Bei automatisch ausgeblendeter Taskleiste ist der Arbeitsbereich der ganze Bildschirm: Streifen der Taskleiste und
-        // Kante des Symbols freihalten (TrayPlacement), sonst lägen Karte und Hinweis über Symbol und Taskleiste.
+        // ausgeblendete Taskleiste: der Arbeitsbereich ist der ganze Bildschirm; Streifen und Symbolkante freihalten, sonst lägen Karte und Hinweis darüber
         var p = TrayPlacement.Place(mon, work, TrayNative.TaskbarInfo(), _anchor, center, _corner, w, h, m, gap);
         TrayNative.MoveTo(this, p.X, p.Y);
     }
 }
 
-/// <summary>Eigenes Hinweisfenster, wenn Windows-Benachrichtigungen nicht gehen: verschwindet nach 8 Sekunden,
-/// solange die Maus darüber ist nicht.</summary>
+/// <summary>Eigenes Hinweisfenster, wenn Windows-Benachrichtigungen nicht gehen: verschwindet nach 8 Sekunden, nicht solange die Maus darüber ist.</summary>
 internal sealed class NoticeWindow : FlyoutWindow
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(8) };

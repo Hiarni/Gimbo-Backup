@@ -11,8 +11,7 @@ using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Bausteine für Karte, Hinweisfenster und Menü am Infobereich. Farben kommen aus den WPF-UI-Ressourcen
-/// (wechseln mit dem Design) bzw. aus <see cref="ThemeColors"/> und <see cref="Palette"/>.</summary>
+/// <summary>Bausteine für Karte, Hinweisfenster und Menü am Infobereich; Farben aus WPF-UI-Ressourcen, <see cref="ThemeColors"/> und <see cref="Palette"/>.</summary>
 internal static class TrayUi
 {
     public const double CardWidth = 348;
@@ -56,7 +55,6 @@ internal static class TrayUi
         return b;
     }
 
-    /// <summary>Schmaler Balken in Akzentfarbe.</summary>
     public static Grid Bar(double percent, bool indeterminate = false, double height = 4)
     {
         var p = indeterminate || double.IsNaN(percent) ? 0 : Math.Clamp(percent, 0, 100);
@@ -166,7 +164,6 @@ internal static class TrayCard
     {
         var root = new StackPanel();
 
-        // Kopf: Symbol, Name, Abzeichen mit Phase und Profil
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -188,7 +185,6 @@ internal static class TrayCard
 
         if (s.Active)
         {
-            // Ring mit Gesamtfortschritt, daneben Dateien und Restzeit
             var sum = new Grid { Margin = new Thickness(0, 14, 0, 2) };
             sum.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             sum.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -269,7 +265,6 @@ internal static class TrayCard
         box.Children.Add(bar);
         if (slot.Activity.Length > 0 && slot.Current.Length > 0)
         {
-            // was gerade mit welcher Datei geschieht, in der Farbe der Aktivität
             var now = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             var chip = TrayUi.Chip(slot.Activity, UiConverters.ToneBrush.Convert(slot.ActivityTone, typeof(SolidColorBrush), null, L.Culture) as SolidColorBrush);
             chip.Margin = new Thickness(0, 0, 6, 0);

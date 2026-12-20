@@ -96,11 +96,7 @@ public partial class MainWindow
     /// <summary>Mindestgröße aus MainWindow.xaml; auf kleinen Bildschirmen (Laptop mit 150 %) wird sie auf den Arbeitsbereich begrenzt.</summary>
     private const double BaseMinWidth = 1120, BaseMinHeight = 680;
 
-    /// <summary>
-    /// Fenster in den Arbeitsbereich seines Bildschirms einpassen: Mindestgröße und Größe höchstens so groß wie der Arbeitsbereich,
-    /// place: zusätzlich so verschieben, dass es ganz darin liegt (die Titelleiste bleibt erreichbar). Gilt für den ersten Start
-    /// und für eine auf einem großen Bildschirm gespeicherte Lage.
-    /// </summary>
+    /// <summary>Mindestgröße und Größe auf den Arbeitsbereich begrenzen; place: auch hineinschieben, damit die Titelleiste erreichbar bleibt (erster Start, Lage von einem großen Bildschirm).</summary>
     private void FitToWorkArea(bool place)
     {
         if (App.ScreenshotFolder != null) return; // Screenshots liegen absichtlich außerhalb des Bildschirms
@@ -133,10 +129,7 @@ public partial class MainWindow
     /// <summary>Ursprüngliche Fenstergröße aus MainWindow.xaml (erster Start, „Zurücksetzen“ in den Einstellungen).</summary>
     private const double DefaultWidth = 1380, DefaultHeight = 880;
 
-    /// <summary>
-    /// „Fenstergröße zurücksetzen“: nicht mehr maximiert, Größe wie beim ersten Start (auf kleinen Bildschirmen höchstens der
-    /// Arbeitsbereich) und mittig auf dem Bildschirm, auf dem das Fenster gerade liegt. Das Fenster kommt dabei nicht nach vorn.
-    /// </summary>
+    /// <summary>Nicht maximiert, Größe wie beim ersten Start (höchstens Arbeitsbereich), mittig auf dem aktuellen Bildschirm; das Fenster kommt nicht nach vorn.</summary>
     public void ResetPlacement()
     {
         if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
@@ -160,8 +153,7 @@ public partial class MainWindow
     private void RestorePlacement()
     {
         var s = Vm.Settings;
-        // Mindestgröße vorab auf den Arbeitsbereich des Hauptbildschirms begrenzen (genau für den Zielbildschirm in FitToWorkArea),
-        // damit eine auf einem kleinen Bildschirm gespeicherte Größe nicht verworfen wird
+        // Mindestgröße vorab auf den Hauptbildschirm begrenzen, damit eine auf einem kleinen Bildschirm gespeicherte Größe nicht verworfen wird
         var wa = SystemParameters.WorkArea;
         if (App.ScreenshotFolder == null && wa.Width >= 200 && wa.Height >= 200)
         {

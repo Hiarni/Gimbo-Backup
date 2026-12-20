@@ -22,7 +22,6 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Liste -->
             <Border Padding="6" Style="{StaticResource Card}">
                 <Grid>
                     <StackPanel Margin="12,40" VerticalAlignment="Top" Visibility="{Binding HasJobs, Converter={StaticResource NotVis}}">
@@ -56,10 +55,8 @@
                 </Grid>
             </Border>
 
-            <!-- Details -->
             <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Visibility="{Binding HasSelection, Converter={StaticResource Vis}}">
                 <StackPanel DataContext="{Binding SelectedJob}" d:DataContext="{d:DesignInstance Type=vm:JobViewModel}">
-                    <!-- Kopf -->
                     <Border Style="{StaticResource Panel}">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -93,7 +90,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Fortschritt -->
                     <Border Style="{StaticResource Panel}" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}">
                         <StackPanel>
                             <DockPanel>
@@ -109,7 +105,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Was und wohin -->
                     <Border Style="{StaticResource Panel}">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -129,7 +124,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Kennzahlen -->
                     <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="190">
                         <c:KpiCard Caption="{l:T 'Letzter Lauf', 'Last run'}" Detail="{Binding StateText}" Symbol="History24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastRunText}" />
                         <c:KpiCard Caption="{l:T 'Zuletzt erfolgreich', 'Last success'}" Detail="{Binding Job.LastSummary}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastSuccessText}" />
@@ -137,7 +131,6 @@
                         <c:KpiCard Caption="{l:T 'Sicherungsstände', 'Restore points'}" Detail="{Binding StoredText}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding SnapshotCount}" Visibility="{Binding IsImage, Converter={StaticResource Vis}}" />
                     </c:AdaptiveGrid>
 
-                    <!-- Eigenschaften -->
                     <Border Style="{StaticResource Panel}">
                         <StackPanel>
                             <c:PanelHeader Symbol="Settings24" Title="{l:T 'So arbeitet diese Aufgabe', 'How this task works'}" Tone="{Binding Path=(c:Tones.Accent)}" />

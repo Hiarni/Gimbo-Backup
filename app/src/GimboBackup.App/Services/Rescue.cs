@@ -6,7 +6,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>Zustand der Rettungsumgebung auf diesem PC.</summary>
 public sealed record RescueState(bool BootEntry, bool WinReAvailable, string WinReNote)
 {
     /// <summary>Kennung des aktuellen Stands der Wiederherstellungsumgebung (Größe und Zeit), null = unbekannt.</summary>
@@ -25,10 +24,7 @@ public sealed record RescueState(bool BootEntry, bool WinReAvailable, string Win
 /// <summary>Sticks zur Auswahl und, mit Grund, die USB-Platten, die wegen Sicherungen darauf nicht angeboten werden.</summary>
 public sealed record RescueStickList(IReadOnlyList<RescueStickChoice> Sticks, IReadOnlyList<string> Refused);
 
-/// <summary>
-/// Ein USB-Stick zur Auswahl. Merkt sich die Platte (Nummer, Größe, Modell, Seriennummer), damit genau dieser Stick gelöscht
-/// wird und kein anderer, der inzwischen denselben Laufwerksbuchstaben hat.
-/// </summary>
+/// <summary>Merkt sich die Platte (Nummer, Größe, Modell, Seriennummer), damit genau dieser Stick gelöscht wird und kein anderer mit demselben Buchstaben.</summary>
 public sealed record RescueStickChoice(DiskIdentity Disk, string Letter, string Label)
 {
     public long Size => Disk.Size;
@@ -52,18 +48,12 @@ public sealed record RescueStickChoice(DiskIdentity Disk, string Letter, string 
     }
 }
 
-/// <summary>
-/// Baut die Rettungsumgebung: Windows-Wiederherstellungsumgebung (WinRE) mit dem Rückspiel-Werkzeug von Gimbo, als Starteintrag
-/// im Bootmenü dieses PCs oder auf einem USB-Stick (startet jeden UEFI-PC).
-/// </summary>
+/// <summary>WinRE mit dem Rückspiel-Werkzeug von Gimbo, als Starteintrag dieses PCs oder auf einem USB-Stick (startet jeden UEFI-PC).</summary>
 public interface IRescueBuilder
 {
     Task<RescueState> StateAsync();
 
-    /// <summary>
-    /// USB-Sticks, die als Rettungsstick in Frage kommen (aus der Plattenliste, mit Kennung der Platte). Platten mit dem Ziel einer
-    /// Aufgabe oder einem Sicherungsspeicher sind nie dabei, sondern mit Grund in <see cref="RescueStickList.Refused"/>.
-    /// </summary>
+    /// <summary>Mögliche Rettungssticks; Platten mit Aufgabenziel oder Sicherungsspeicher nie, sondern mit Grund in <see cref="RescueStickList.Refused"/>.</summary>
     Task<RescueStickList> SticksAsync();
 
     Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct);
@@ -106,10 +96,7 @@ public sealed class DemoRescue : IRescueBuilder
     }
 }
 
-/// <summary>
-/// Rettungsumgebung auf diesem PC: baut aus der Windows-Wiederherstellungsumgebung (WinRE) das Rettungs-Abbild mit dem
-/// Rettungswerkzeug (in dieser EXE eingebettet) und legt damit den Starteintrag oder einen Rettungsstick an.
-/// </summary>
+/// <summary>Baut aus WinRE und dem in die EXE eingebetteten Rettungswerkzeug das Abbild für Starteintrag oder Stick.</summary>
 public sealed class RealRescue : IRescueBuilder
 {
     private readonly RescueImageBuilder _builder = new(RescueImageBuilder.DefaultWorkDir);
@@ -158,10 +145,7 @@ public sealed class RealRescue : IRescueBuilder
         });
     }
 
-    /// <summary>
-    /// Volume-Kennungen („\\?\Volume{…}\“) der Ziele aller Aufgaben: Abbild-Ziele und Ziele des Ordner-Abgleichs, gemerkt oder
-    /// über den Laufwerksbuchstaben ermittelt. Platten damit werden nie als Rettungsstick gelöscht.
-    /// </summary>
+    /// <summary>Volume-Kennungen aller Aufgabenziele (gemerkt oder über den Buchstaben): Platten damit werden nie als Rettungsstick gelöscht.</summary>
     private static List<string> JobVolumes()
     {
         var ids = new List<string>();

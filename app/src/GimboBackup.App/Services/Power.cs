@@ -60,10 +60,7 @@ internal static partial class Power
     /// <summary>Windows fährt nicht herunter, solange ein anderer Benutzer angemeldet ist (ohne SHUTDOWN_FORCE_OTHERS).</summary>
     public const uint UsersLoggedOn = 1190;
 
-    /// <summary>
-    /// In 15 s herunterfahren, ohne Programme zu zwingen: wer ungesicherte Daten hat (oder Windows-Sitzungsende ablehnt), darf
-    /// es aufhalten. shutdown.exe /t setzte immer /f und beendete auch Programme mit offenen Änderungen. Rückgabe: 0 oder Fehlercode.
-    /// </summary>
+    /// <summary>In 15 s herunterfahren, ohne Programme mit ungesicherten Daten zu zwingen (shutdown.exe /t setzte immer /f); 0 oder Fehlercode.</summary>
     public static uint Shutdown()
     {
         try

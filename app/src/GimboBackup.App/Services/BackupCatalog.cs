@@ -8,7 +8,6 @@ namespace GimboBackup.App.Services;
 /// <summary>Bestand eines Sicherungsspeichers für die Anzeige.</summary>
 public sealed record StoreStats(int Snapshots, long StoredBytes, long ProtectedBytes, DateTime? Newest);
 
-/// <summary>Was wiederhergestellt werden soll.</summary>
 public enum RestoreKind
 {
     /// <summary>Eine Partition auf ein vorhandenes Laufwerk zurückschreiben.</summary>
@@ -21,11 +20,7 @@ public enum RestoreKind
     Vhdx,
 }
 
-/// <summary>
-/// Auftrag zum Wiederherstellen. <paramref name="TargetDisk"/>: Merkmale der Zielplatte, festgehalten, als der Benutzer sie
-/// bestätigt hat. Damit wird beim Schreiben genau diese Platte erwartet; hat sich die Nummer inzwischen geändert (Platte an- oder
-/// abgesteckt), wird abgelehnt statt eine andere Platte zu treffen.
-/// </summary>
+/// <summary><paramref name="TargetDisk"/>: Merkmale der beim Bestätigen gewählten Zielplatte; hat sich ihre Nummer inzwischen geändert, wird abgelehnt statt eine andere zu treffen.</summary>
 public sealed record RestoreRequest(RestoreKind Kind, int SourceDisk, int SourcePartition, string Target, DiskIdentity? TargetDisk = null);
 
 /// <summary>Sicherungsstände der Abbild-Aufgaben lesen und verwalten (echt über den Sicherungsspeicher, Demo mit Beispieldaten).</summary>
@@ -44,10 +39,7 @@ public interface IBackupCatalog
     /// <summary>Stand prüfen: Quick liest nur die Verzeichnisse, sonst jeden Block samt Prüfsumme.</summary>
     Task<RunResult> VerifyAsync(BackupJob job, string snapshotId, bool full, IProgress<RunProgress> progress, CancellationToken ct);
 
-    /// <summary>
-    /// Partitionen einer Platte des Stands schreibgeschützt als Laufwerk einbinden (zum Durchsuchen); ist sie schon eingebunden,
-    /// wird sie wiederverwendet. Rückgabe: Laufwerke, das der Partition an <paramref name="partitionOffset"/> (falls angegeben) zuerst.
-    /// </summary>
+    /// <summary>Partitionen schreibgeschützt einbinden (schon eingebundene wiederverwenden); das Laufwerk der Partition an <paramref name="partitionOffset"/> zuerst.</summary>
     Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct);
 
     Task UnmountAllAsync();

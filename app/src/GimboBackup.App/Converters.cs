@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace GimboBackup.App;
 
-/// <summary>Textfarben nach Bedeutung im aktuellen Design (lesbar nach WCAG AA), wie beim Gimbo Converter.</summary>
+/// <summary>Textfarben nach Bedeutung im aktuellen Design (lesbar nach WCAG AA).</summary>
 public static class ThemeColors
 {
     static ThemeColors()
@@ -74,7 +74,7 @@ public sealed class PercentWidthConverter : IMultiValueConverter
 
 
 
-/// <summary>Auswahlknöpfe an eine Zahl binden (z. B. Kästchengröße 7, 10, 15).</summary>
+/// <summary>Auswahlknöpfe an eine Zahl binden.</summary>
 public sealed class EqualsConverter : IValueConverter
 {
     /// <summary>Sichtbar/zugeklappt statt wahr/falsch (für Visibility, etwa die Schritte im Editor).</summary>

@@ -2,11 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace GimboBackup.App;
 
-/// <summary>
-/// Übergang von 1.1.16: deren Update tauscht nur die EXE, die DLLs von WPF und WebView2 fehlten dann daneben und das Programm
-/// startete nicht (das alte nähme das Update zurück). Die EXE trägt sie darum mit (EmbedNativeFiles im csproj) und legt fehlende
-/// vor dem ersten Zugriff auf WPF neben sich, also in den Programmordner, den nur Administratoren ändern dürfen.
-/// </summary>
+/// <summary>Das Update alter Versionen tauscht nur die EXE: sie trägt darum die DLLs von WPF und WebView2 mit (EmbedNativeFiles) und legt fehlende vor dem ersten WPF-Zugriff in den Programmordner.</summary>
 // shortcut: die EXE trägt die DLLs doppelt; entfernen (samt EmbedNativeFiles), wenn kein Update von 1.1.16 mehr kommt
 internal static class NativeFiles
 {

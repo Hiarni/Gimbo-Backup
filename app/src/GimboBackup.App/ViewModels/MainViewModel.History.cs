@@ -10,7 +10,6 @@ using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.ViewModels;
 
-/// <summary>Eine Zeile im Verlauf.</summary>
 public sealed class HistoryRow(RunRecord r)
 {
     public RunRecord Record { get; } = r;
@@ -57,12 +56,10 @@ public sealed class HistoryRow(RunRecord r)
 
     public string Detail => string.Join("\n", new[] { Record.Summary }.Concat(Record.Problems.Take(8)));
 
-    // ohne Blick auf die Platte: je sichtbarer Zeile ein File.Exists ließe die Liste bei einem Berichtsordner auf dem NAS
-    // stocken. Fehlt die Datei inzwischen, sagt das Öffnen es (OpenRunReport)
+    // ohne Blick auf die Platte: ein File.Exists je Zeile ließe die Liste bei einem Berichtsordner auf dem NAS stocken; fehlt die Datei, sagt es das Öffnen
     public bool HasReport => !string.IsNullOrEmpty(Record.ReportFile);
 }
 
-/// <summary>Verlauf aller Läufe mit Filtern.</summary>
 public sealed partial class MainViewModel
 {
     private List<RunRecord> _allRuns = new();
@@ -95,10 +92,7 @@ public sealed partial class MainViewModel
 
     private int _historyLoads;
 
-    /// <summary>
-    /// Nach jedem Lauf: Verlauf im Hintergrund lesen. Die ganze Liste nur bei offener Seite neu aufbauen (sonst beim Öffnen über
-    /// MainWindow.ShowPage), die letzten Läufe für Übersicht und Infobereich immer.
-    /// </summary>
+    /// <summary>Nach jedem Lauf den Verlauf im Hintergrund lesen: die ganze Liste nur bei offener Seite, die letzten Läufe für Übersicht und Infobereich immer.</summary>
     private async void OnHistoryChanged()
     {
         if (Demo)

@@ -19,7 +19,6 @@
                 </StackPanel>
             </c:UiPageHeader>
 
-            <!-- Zustand -->
             <Border Margin="0,0,0,12" Padding="22,18" BorderThickness="1" CornerRadius="10"
                     Background="{Binding ProtectionTone, Converter={x:Static c:UiConverters.ToneFill}}"
                     BorderBrush="{Binding ProtectionTone, Converter={x:Static c:UiConverters.ToneStroke}}">
@@ -48,7 +47,6 @@
                 </Grid>
             </Border>
 
-            <!-- Kennzahlen -->
             <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="220">
                 <c:KpiCard Caption="{l:T 'Letzte Sicherung', 'Last backup'}" Detail="{Binding LastBackupDetail}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastBackupText}" />
                 <c:KpiCard Caption="{l:T 'Nächster Lauf', 'Next run'}" Detail="{Binding NextRunDetail}" Symbol="CalendarClock24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding NextRunText}" />
@@ -56,7 +54,6 @@
                 <c:KpiCard Caption="{l:T 'Aktive Aufgaben', 'Active tasks'}" Detail="{Binding JobsDetail}" Symbol="TaskListLtr24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding JobsText}" />
             </c:AdaptiveGrid>
 
-            <!-- Laufende Aufgaben -->
             <Border Style="{StaticResource Panel}" Visibility="{Binding HasActive, Converter={StaticResource Vis}}">
                 <StackPanel>
                     <c:PanelHeader Symbol="ArrowSync24" Title="{l:T 'Läuft gerade', 'Running now'}" Tone="{Binding Path=(c:Tones.Accent)}">
@@ -102,7 +99,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Noch keine Aufgaben: Schnellstart -->
             <Border Padding="28,26" Style="{StaticResource Panel}" Visibility="{Binding HasJobs, Converter={StaticResource NotVis}}">
                 <StackPanel>
                     <TextBlock HorizontalAlignment="Center" Style="{StaticResource EmptyTitle}" Text="{l:T 'Womit möchtest du anfangen?', 'Where would you like to start?'}" />
@@ -148,7 +144,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Aufgaben und letzte Läufe -->
             <Grid Visibility="{Binding HasJobs, Converter={StaticResource Vis}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="3*" />

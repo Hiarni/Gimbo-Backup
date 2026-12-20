@@ -10,11 +10,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.App;
 
-/// <summary>
-/// Bericht nach einem Lauf als eigenständige HTML-Datei (Bild eingebettet, hell und dunkel): was neu kopiert, ersetzt,
-/// verschoben, umbenannt und gelöscht wurde (und wohin die alte Fassung kam), was übersprungen wurde oder scheiterte;
-/// beim Abbild Laufwerke, Größen, neu gespeicherte Daten, Prüfung und Sicherungsstand.
-/// </summary>
+/// <summary>Bericht als eigenständige HTML-Datei (Bild eingebettet, hell und dunkel): Änderungen des Abgleichs samt Ziel alter Fassungen bzw. beim Abbild Laufwerke, Größen, Prüfung und Stand.</summary>
 public static class ReportWriter
 {
     /// <summary>Höchstens so viele Zeilen je Gruppe; der Rest steht im Protokoll.</summary>
@@ -69,7 +65,6 @@ public static class ReportWriter
         _ => "skipped",
     };
 
-    /// <summary>Bericht speichern; liefert den Dateipfad.</summary>
     public static string Write(BackupJob job, RunRecord run, RunJournal journal, AppSettings settings, string? folder = null)
     {
         string name = $"{job.Name} {run.Start:yyyy-MM-dd HHmmss}";
@@ -98,8 +93,6 @@ public static class ReportWriter
         }
     }
 
-    // ================= Aufbau =================
-
     /// <param name="theme">Design der App: der Bericht startet damit, im Bericht selbst lässt es sich umschalten (Auto · Hell · Dunkel).</param>
     public static string Html(BackupJob job, RunRecord run, RunJournal journal, ThemeChoice theme = ThemeChoice.System)
     {
@@ -111,7 +104,6 @@ public static class ReportWriter
                          $"Run of {Time(run.Start)} · {JobViewModel.KindOf(job)} · trigger: {row.TriggerText}");
         Head(sb, image ? ReportKind.Image : ReportKind.Sync, job.Name, OutcomeValue(run.Outcome), run.Summary, kindText, job.Name, sub, theme);
 
-        // Ergebnis
         string cls = Cls(run.Outcome);
         sb.Append($"<div class=\"card result {cls}\"><div class=\"status\"><span class=\"dot\"></span><b>{E(row.Outcome)}</b><span class=\"sum\">{E(run.Summary)}</span></div>");
         sb.Append("<div class=\"grid\">");
@@ -293,8 +285,6 @@ public static class ReportWriter
         "Windows" => "Windows",
         _ => L.T("Daten", "Data"),
     };
-
-    // ================= Bausteine =================
 
     private static string N(long n) => Fmt.Number(n);
 

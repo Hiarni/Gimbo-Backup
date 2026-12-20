@@ -11,11 +11,7 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <!--
-        Aufbau wie die Einstellungen von Gimbo Converter und Gimbo Defragger: Kopf, Reiter mit Trennlinie, je Reiter Gruppen.
-        Was unter einer Überschrift steht, liegt in einem Kasten (SettingGroup) als Zeilen mit Trennlinie und grauem Symbol;
-        abhängige Einstellungen sind eingerückt (Sub). Längere Erklärungen stehen im Tooltip (Help).
-    -->
+    <!--  Was unter einer Überschrift steht, liegt in einer SettingGroup; abhängige Einstellungen eingerückt (Sub), längere Erklärungen im Tooltip (Help)  -->
     <UserControl.Resources>
         <!--  Eine mittige Spalte: schmal füllt sie das Fenster, auf Breitbild bleibt sie lesbar breit und mittig  -->
         <StaticResource x:Key="ColumnWidth" ResourceKey="PageNarrow" />
@@ -23,7 +19,6 @@
             <Setter Property="MaxWidth" Value="{StaticResource ColumnWidth}" />
             <Setter Property="Margin" Value="0,4,12,24" />
         </Style>
-        <!--  Kopfzeilen im Changelog (Version zum Aufklappen), wie Gimbo Wall  -->
         <Style x:Key="ChangelogHeaderButton" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -55,7 +50,6 @@
 
         <TabControl Grid.Row="1" Margin="0,8,0,0" Padding="0,0,12,0" SelectedIndex="{Binding SettingsTab}" Style="{StaticResource PageTabs}" Tag="{StaticResource ColumnWidth}">
 
-            <!--  ==================== Start und Fenster ====================  -->
             <TabItem Header="{l:T 'Start und Fenster', 'Startup and window'}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
@@ -85,7 +79,6 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!--  ==================== Arbeitsweise ====================  -->
             <TabItem Header="{l:T 'Arbeitsweise', 'Operation'}">
                 <ScrollViewer x:Name="WorkScroll" VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
@@ -180,7 +173,6 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!--  ==================== Hinweise und Darstellung ====================  -->
             <TabItem Header="{l:T 'Hinweise und Darstellung', 'Notifications and appearance'}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
@@ -230,7 +222,6 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!--  ==================== Updates und Info ====================  -->
             <TabItem Header="{l:T 'Updates und Info', 'Updates and about'}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Style="{StaticResource Column}">
@@ -242,7 +233,7 @@
                                     <ui:Button Command="{Binding CheckUpdateNowCommand}" Content="{l:T 'Nach Updates suchen', 'Check for updates'}" Icon="{ui:SymbolIcon ArrowSync24}" />
                                 </StackPanel>
                             </c:SettingCard>
-                            <!--  Neuerungen des gefundenen Updates, aus seinen Release-Notizen (wie Gimbo Wall)  -->
+                            <!--  Neuerungen des gefundenen Updates, aus seinen Release-Notizen  -->
                             <c:SettingCard Header="{Binding UpdateHighlightsTitle}" Icon="Sparkle24" Sub="True" Visibility="{Binding ShowUpdateHighlights, Converter={StaticResource Vis}}" Wide="True">
                                 <ItemsControl ItemsSource="{Binding UpdateHighlights}">
                                     <ItemsControl.ItemTemplate>
@@ -252,7 +243,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </c:SettingCard>
-                            <!--  Changelog aller Versionen, in die App eingebaut; gefüllt von BuildChangelog  -->
+                            <!--  gefüllt von BuildChangelog  -->
                             <c:SettingCard Description="{l:T 'Alle Versionen, auch ohne Internet.', 'Every version, also offline.'}" Header="{l:T 'Änderungen', 'Changelog'}" Icon="DocumentBulletList24" Wide="True">
                                 <StackPanel x:Name="ChangelogPanel" />
                             </c:SettingCard>

@@ -5,10 +5,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>
-/// Beispieldaten für <c>--demo</c> und die Screenshots: Aufgaben, Laufwerke, Sicherungsstände, Verlauf und simulierte Läufe.
-/// Es wird nichts gelesen oder geschrieben außer den (umgeleiteten) Einstellungs- und Verlaufsdateien.
-/// </summary>
+/// <summary>Beispieldaten für <c>--demo</c> und Screenshots; liest und schreibt nichts außer den umgeleiteten Einstellungs- und Verlaufsdateien.</summary>
 public static class Demo
 {
     private static readonly DateTime Now = DateTime.Now;
@@ -180,8 +177,6 @@ public static class Demo
         return list.OrderByDescending(r => r.Start).ToList();
     }
 
-    // ---------------- Laufwerke ----------------
-
     private static readonly long T = 1L << 40, G = 1L << 30;
 
     public sealed class Machine : IMachine
@@ -203,8 +198,6 @@ public static class Demo
 
         public IReadOnlyList<VolumeChoice> Volumes() => [C, D, E, F, Gv];
     }
-
-    // ---------------- Sicherungsstände ----------------
 
     public sealed class Catalog : IBackupCatalog
     {
@@ -335,9 +328,6 @@ public static class Demo
                 : [L.T("Alles auf dem Ziel wird ersetzt.", "Everything on the target will be replaced.")]);
     }
 
-    // ---------------- Läufe ----------------
-
-    /// <summary>Simulierte Läufe mit glaubwürdigen Phasen, Dateinamen und Geschwindigkeiten.</summary>
     public sealed class Executor : IJobExecutor
     {
         /// <summary>Screenshots: Läufe bleiben bei diesem Anteil stehen (statt fertig zu werden).</summary>

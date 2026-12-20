@@ -4,30 +4,17 @@ using System.Text.Json;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>
-/// Nur ein Programm gleichzeitig. Ein zweiter Start meldet sich beim ersten: "anzeigen" (normaler Start), "Automatik"
-/// (Zeitplan, während das Programm schon im Infobereich läuft) oder ein Auftrag (Befehlszeile, Explorer), und beendet sich.
-/// Aufträge liegen als kleine Dateien in %ProgramData%\GimboBackup\requests\(Sitzung) (nur Administratoren: das laufende Programm führt
-/// sie mit vollen Rechten aus, und beide Starts laufen erhöht), das Signal sagt nur „sieh nach“.
-/// </summary>
+/// <summary>Nur ein Programm: ein zweiter Start meldet sich beim ersten (anzeigen, Automatik oder Auftrag) und endet. Aufträge liegen in %ProgramData%\GimboBackup\requests\(Sitzung), nur für Administratoren, da sie mit vollen Rechten laufen; das Signal sagt nur „sieh nach“.</summary>
 public sealed class SingleInstance : IDisposable
 {
-    // Die Sperre: Name mit einem Schlüssel aus einer Datei, die nur Administratoren lesen (je Sitzung, siehe KeyFile). Einen
-    // festen Namen könnte ein Programm ohne Adminrechte desselben Kontos vorher anlegen und halten (auch unter Global\), dann
-    // beendete sich der Autostart als zweiter Start und geplante Läufe warteten vergeblich: keine Sicherung, ohne Meldung.
-    // Gimbo legt die Sperre mit Administratoren als Besitzer an, was ein Konto ohne Adminrechte nicht kann; hat eine schon
-    // bestehende einen anderen Besitzer, ist sie untergeschoben und es gibt einen neuen Schlüssel. Name und Datei stehen auch
-    // in GimboBackup.iss.
-    // Ebenso die drei Signale an das laufende Programm (gleicher Schlüssel, gleiche Rechte): mit festem Namen könnte ein
-    // Programm ohne Adminrechte sie vorher anlegen, jemanden aussperren (dann ginge kein Auftrag mehr durch, jeder geplante
-    // Lauf über --run scheiterte) oder die Signale selbst abfangen (dann wartete ein zweiter Start ewig).
+    // Sperre und Signale tragen einen Schlüssel aus einer nur für Administratoren lesbaren Datei (je Sitzung, KeyFile): feste Namen könnte ein Programm ohne Adminrechte vorher anlegen und so Autostart und geplante Läufe still verhindern oder Aufträge abfangen.
+    // Besitzer sind die Administratoren; ein anderer Besitzer heißt untergeschoben, dann neuer Schlüssel. Name und Datei stehen auch in GimboBackup.iss.
     private const string MutexPrefix = @"Local\GimboBackup.Instanz.";
     private const string ShowPrefix = @"Local\GimboBackup.Anzeigen.";
     private const string AutoPrefix = @"Local\GimboBackup.Automatik.";
     private const string CommandPrefix = @"Local\GimboBackup.Auftrag.";
     private const string NoKey = "ohne-schluessel";
-    // über alle Sitzungen (Benutzerwechsel): der Installer darf ein Gimbo einer anderen Sitzung nicht hart beenden, dort kann
-    // gerade eine Wiederherstellung laufen. Nur sein Dasein zählt, darum nie besessen; der Name steht auch in GimboBackup.iss.
+    // über alle Sitzungen: der Installer darf ein Gimbo einer anderen Sitzung (vielleicht mitten in einer Wiederherstellung) nicht hart beenden; nie besessen, Name auch in GimboBackup.iss
     private const string RunningName = @"Global\GimboBackup.Laeuft";
 
     private readonly Mutex _mutex;
@@ -67,11 +54,7 @@ public sealed class SingleInstance : IDisposable
     private static string KeyFile => Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder,
         "instanz-" + System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".id");
 
-    /// <summary>
-    /// Die Sperre und die drei Signale öffnen oder anlegen, alle mit demselben Schlüssel im Namen: nur für Administratoren und
-    /// SYSTEM, Besitzer Administratoren (beide Starts laufen erhöht). Ist eines davon untergeschoben, mit neuem Schlüssel noch
-    /// einmal. Der zweite Start liest denselben Schlüssel und öffnet so die Signale des ersten.
-    /// </summary>
+    /// <summary>Sperre und drei Signale mit demselben Schlüssel öffnen oder anlegen (nur Administratoren und SYSTEM, Besitzer Administratoren); ist eines untergeschoben, mit neuem Schlüssel noch einmal.</summary>
     private static (Mutex, EventWaitHandle?, EventWaitHandle?, EventWaitHandle?) CreateHandles()
     {
         var mutexSecurity = new MutexSecurity();
@@ -113,7 +96,7 @@ public sealed class SingleInstance : IDisposable
             }
             catch (IOException ex) when (ex.HResult == unchecked((int)0x8007051B))
             {
-                // Administratoren nicht als Besitzer setzbar (ohne Adminrechte gestartet): wie früher
+                // Administratoren nicht als Besitzer setzbar (ohne Adminrechte gestartet): über den Namen allein
                 DisposeAll(made);
                 break;
             }
@@ -125,7 +108,7 @@ public sealed class SingleInstance : IDisposable
             if (key == null) break;
             discard = key;
         }
-        // Schlüsseldatei nicht nutzbar oder dreimal untergeschoben: wie früher über den Namen allein
+        // Schlüsseldatei nicht nutzbar oder dreimal untergeschoben: über den Namen allein
         Mutex mutex;
         try
         {
@@ -168,10 +151,7 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    /// <summary>
-    /// Schlüssel lesen; fehlt er oder ist es der verworfene, einen neuen zufälligen schreiben. Unter exklusivem Griff, damit
-    /// sich zwei gleichzeitige Starts auf denselben einigen. null: Datei nicht nutzbar.
-    /// </summary>
+    /// <summary>Schlüssel lesen, fehlt er oder ist er verworfen, neu schreiben; unter exklusivem Griff, damit gleichzeitige Starts denselben nehmen. null: Datei nicht nutzbar.</summary>
     private static string? Key(string? discard)
     {
         for (int i = 0; ; i++)
@@ -222,8 +202,7 @@ public sealed class SingleInstance : IDisposable
         return _owner;
     }
 
-    // je Sitzung wie die Sperre (Local\): ein zweites Admin-Konto, das in dieser Sitzung erhöht startet (Deinstallieren), muss
-    // das laufende Programm erreichen, sonst wartete es vergeblich und löschte Dateien unter ihm weg
+    // je Sitzung wie die Sperre: ein zweites Admin-Konto dieser Sitzung (Deinstallieren) muss das Programm erreichen, sonst löschte es Dateien unter ihm weg
     private static readonly string RequestFolder =
         Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder, "requests", System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
@@ -235,16 +214,12 @@ public sealed class SingleInstance : IDisposable
     /// <summary>Ein Auftrag. Reply: Kennung, unter der der zweite Start auf den Exitcode wartet (null = wartet nicht).</summary>
     private sealed record Request(string[] Args, string? Reply);
 
-    /// <summary>
-    /// Auftrag an das laufende Programm übergeben. Rückgabe: Kennung des Auftrags, null, wenn das nicht ging.
-    /// wantReply: das laufende Programm schreibt nach dem Auftrag den Exitcode (abholen mit <see cref="WaitForReply"/>).
-    /// </summary>
+    /// <summary>Auftrag übergeben; Kennung oder null. wantReply: das Programm schreibt danach den Exitcode (<see cref="WaitForReply"/>).</summary>
     public string? SendCommand(string[] args, bool wantReply = false)
     {
         try
         {
-            // wer den Auftrag annimmt: auf genau diesen Prozess wartet WaitForReply (nicht auf irgendein Gimbo, z. B. nach Neustart)
-            // (eine Datei eines beendeten Vorgängers zählt nicht: dann sähe WaitForReply ihn tot und meldete 1)
+            // auf genau den annehmenden Prozess warten (nicht irgendein Gimbo); die Datei eines beendeten Vorgängers zählt nicht, sonst meldete WaitForReply 1
             _receiver = ReadOwner() is { } o && Alive(o) ? o : null;
             Directory.CreateDirectory(RequestFolder);
             string id = $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}";
@@ -344,10 +319,7 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    /// <summary>
-    /// Im zweiten Start: warten, bis das laufende Programm den Auftrag erledigt hat, und dessen Exitcode liefern.
-    /// Endet das laufende Programm vorher (ohne Antwort), ist das Ergebnis 1.
-    /// </summary>
+    /// <summary>Im zweiten Start auf den Exitcode des Auftrags warten; endet das laufende Programm vorher ohne Antwort, 1.</summary>
     public int WaitForReply(string id)
     {
         string file = ReplyFile(id);

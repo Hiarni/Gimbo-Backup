@@ -16,11 +16,7 @@
                 <ResourceDictionary Source="Controls/Visuals.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!--
-                Höchstbreiten der Seiten wie in allen Gimbo-Apps: im schmalen Fenster füllt der Inhalt die Breite, auf Breitbild
-                wächst er nur bis hierhin und bleibt mittig. Narrow: Einstellungen und Rettung, Medium: Liste mit Details daneben
-                (Aufgaben, Berichte), Wide: Übersicht, Verlauf, Zurückholen.
-            -->
+            <!-- Höchstbreiten: schmal füllt der Inhalt die Breite, breiter bleibt er mittig. Narrow: Einstellungen, Rettung; Medium: Liste mit Details (Aufgaben, Berichte); Wide: Übersicht, Verlauf, Zurückholen -->
             <sys:Double x:Key="PageNarrow">1000</sys:Double>
             <sys:Double x:Key="PageMedium">1280</sys:Double>
             <sys:Double x:Key="PageWide">1480</sys:Double>
@@ -66,7 +62,6 @@
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
 
-            <!-- Segmentschalter (Kästchengröße) -->
             <Style x:Key="Segment" TargetType="RadioButton">
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Cursor" Value="Hand" />
@@ -90,7 +85,6 @@
                 </Setter>
             </Style>
 
-            <!-- Reiter einer Seite (Einstellungen), wie beim Gimbo Converter: Text, Akzentstrich, Trennlinie darunter -->
             <Style x:Key="PageTab" TargetType="TabItem">
                 <Setter Property="Template">
                     <Setter.Value>
@@ -144,7 +138,6 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             </Style>
 
-            <!-- Wochentag-Knöpfe -->
             <Style x:Key="DayToggle" TargetType="ToggleButton">
                 <Setter Property="Width" Value="42" />
                 <Setter Property="Height" Value="32" />

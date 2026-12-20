@@ -3,11 +3,7 @@ using System.Windows.Media;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>
-/// Flächenfarben für Diagramme, Ringe und Symbolkreise. Im dunklen Design hellere, im hellen dunklere Töne,
-/// damit Flächen auf beiden Hintergründen gut sichtbar sind (mindestens 3:1). Die Pinsel kommen aus <see cref="ThemeBrushes"/>
-/// und ändern beim Designwechsel ihre Farbe selbst. In XAML: Fill="{Binding Path=(c:Tones.Accent)}".
-/// </summary>
+/// <summary>Flächenfarben (mindestens 3:1 auf beiden Designs) aus <see cref="ThemeBrushes"/>, ändern beim Designwechsel selbst die Farbe. In XAML: Fill="{Binding Path=(c:Tones.Accent)}".</summary>
 public static class Tones
 {
     static Tones()

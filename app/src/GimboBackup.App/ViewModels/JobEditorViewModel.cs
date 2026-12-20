@@ -13,7 +13,6 @@ namespace GimboBackup.App.ViewModels;
 // Laden setzt Felder direkt, damit keine Vorgaben (OnKindIndexChanged) und kein „Name geändert“ ausgelöst werden.
 #pragma warning disable MVVMTK0034
 
-/// <summary>Ordnerpaar im Editor (Quelle → Ziel).</summary>
 public sealed partial class PairRow : ObservableObject
 {
     [ObservableProperty] private string _source = "";
@@ -27,8 +26,7 @@ public sealed partial class PairRow : ObservableObject
 
     public bool TargetPicked { get; set; }
 
-    // Von Hand getippt zählt wieder der Pfad: sonst bände „zurück auf E:\Fotos“ an den fremden Stick, der gerade in E: steckt.
-    // Durchsuchen setzt erst den Pfad, dann das Kennzeichen, darum bleibt es dort stehen.
+    // von Hand getippt zählt wieder der Pfad, sonst bände „E:\Fotos“ an den fremden Stick in E:; Durchsuchen setzt erst den Pfad, dann das Kennzeichen
     partial void OnSourceChanged(string value) => SourcePicked = false;
 
     partial void OnTargetChanged(string value) => TargetPicked = false;
@@ -55,10 +53,7 @@ public sealed partial class SourceRow(VolumeChoice volume, DiskChoice disk) : Ob
     public double UsedFraction => Volume.UsedFraction;
 }
 
-/// <summary>
-/// Neue Aufgabe anlegen oder bearbeiten, in vier Schritten: Art, Was und wohin, Wann, Optionen. Beim Bearbeiten sind alle
-/// Schritte frei wählbar, beim Anlegen geht es mit „Weiter“ der Reihe nach.
-/// </summary>
+/// <summary>Vier Schritte (Art, Was und wohin, Wann, Optionen): beim Anlegen der Reihe nach mit „Weiter“, beim Bearbeiten frei wählbar.</summary>
 public sealed partial class JobEditorViewModel : ObservableObject
 {
     private readonly IMachine _machine;
@@ -93,8 +88,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
     public string Title => IsNew ? L.T("Neue Aufgabe", "New task") : L.T($"Aufgabe bearbeiten: {_job.Name}", $"Edit task: {_job.Name}");
 
     public IReadOnlyList<VolumeChoice> Volumes { get; }
-
-    // ---------------- Schritte ----------------
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFirstStep), nameof(IsLastStep), nameof(NextText))]
@@ -235,8 +228,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
         return true;
     }
 
-    // ---------------- Allgemein ----------------
-
     private bool _nameTouched;
 
     [ObservableProperty] private string _name = "";
@@ -257,10 +248,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
 
     partial void OnAfterCommandChanged(string value) => _ = CheckCommandsAsync();
 
-    /// <summary>
-    /// Die Befehle laufen mit vollen Rechten: liegt eine Datei, die sie starten, dort, wo Konten ohne Adminrechte sie ändern
-    /// können, starten automatische Läufe gar nicht. Im Hintergrund prüfen (die Datei kann auf einem schlafenden NAS liegen).
-    /// </summary>
+    /// <summary>Die Befehle laufen mit vollen Rechten: startet einer eine für Konten ohne Adminrechte änderbare Datei, starten automatische Läufe nicht; im Hintergrund (schlafendes NAS).</summary>
     private async Task CheckCommandsAsync()
     {
         int n = ++_commandChecks;
@@ -280,8 +268,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
             $"{string.Join(", ", files)} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Der Befehl läuft mit vollen Rechten, darum führen geplante und andere automatische Läufe ihn nicht aus (beim Befehl davor starten sie gar nicht); nur von Hand gestartete Läufe führen ihn aus. {MainViewModel.FixHint(files[0], true)}",
             $"{string.Join(", ", files)} is located where accounts without administrator rights can change files (or could not be checked). The command runs with full rights, so scheduled and other automatic runs do not run it (for the command before, they do not start at all); only runs started by hand run it. {MainViewModel.FixHint(files[0], false)}");
     }
-
-    // ---------------- Abbild ----------------
 
     public ObservableCollection<SourceRow> ImageSources { get; } = new();
 
@@ -313,8 +299,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
         foreach (var d in disks)
             foreach (var v in d.Volumes)
                 ImageSources.Add(new SourceRow(v, d) { IsChecked = chosen.Contains(v.Id) });
-        // Gewählte Laufwerke, die gerade fehlen, nicht still aus der Aufgabe fallen lassen (sonst würden sie nach dem Speichern
-        // nie mehr gesichert)
+        // fehlende gewählte Laufwerke nicht still entfernen, sonst würden sie nach dem Speichern nie mehr gesichert
         var none = new DiskChoice(-1, "", "", 0, false, false, "", []);
         foreach (var s in _job.Image.Sources.Where(s => s.Kind == ImageSourceKind.Volume && s.Id.Length > 0))
             if (!ImageSources.Any(r => r.Volume.Id.Equals(s.Id, StringComparison.OrdinalIgnoreCase)))
@@ -328,8 +313,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
         _bitLocker = await Task.Run(() => BitLockerVolumes(ids));
         OnPropertyChanged(nameof(BitLockerWarning));
     }
-
-    // ---------------- BitLocker ----------------
 
     private HashSet<string> _bitLocker = [];
 
@@ -347,10 +330,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Das Abbild liest durch die Schattenkopie, also entschlüsselt: ohne eigene Verschlüsselung läge ein BitLocker-Laufwerk
-    /// im Klartext am Ziel. Leer, wenn nichts zu sagen ist.
-    /// </summary>
+    /// <summary>Das Abbild liest entschlüsselt durch die Schattenkopie: ohne eigene Verschlüsselung läge ein BitLocker-Laufwerk im Klartext am Ziel.</summary>
     public string BitLockerWarning
     {
         get
@@ -364,8 +344,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
                        $"Drive {list} is encrypted with BitLocker – the image is only encrypted with encryption switched on.");
         }
     }
-
-    // ---------------- Abgleich ----------------
 
     public ObservableCollection<PairRow> Pairs { get; } = new();
 
@@ -446,8 +424,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
         return dlg.ShowDialog() == true ? dlg.FolderName : null;
     }
 
-    // ---------------- Zeitplan ----------------
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowTime), nameof(ShowDays), nameof(ShowMonthDay), nameof(ShowInterval), nameof(ShowIdle), nameof(ShowGap),
         nameof(ShowRealTime), nameof(ShowTimedOptions), nameof(ScheduleHint), nameof(SchedulePreview))]
@@ -503,8 +479,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
             return next == null ? ScheduleMath.Describe(s) : ScheduleMath.Describe(s) + " · " + L.T("nächster Lauf ", "next run ") + JobViewModel.Relative(next.Value);
         }
     }
-
-    // ---------------- Laden und Speichern ----------------
 
     private void Load(BackupJob j)
     {
@@ -634,8 +608,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     var written = pairs.SelectMany(p => IsTwoWay ? new[] { Full(p.Source), Full(p.Target) } : new[] { Full(p.Target) }).ToList();
                     if (written.Distinct(StringComparer.OrdinalIgnoreCase).Count() < written.Count)
                         return L.T("Zwei Paare nutzen denselben Ordner. Jedes Paar braucht einen eigenen Zielordner.", "Two pairs use the same folder. Every pair needs its own target folder.");
-                    // Ziel eines Paars im Zielordner eines anderen: Spiegeln löschte dort, was nicht aus der eigenen Quelle kommt.
-                    // Eine Einweg-Quelle darin wird nur gelesen (der Abgleich nimmt sie aus), darum hier nicht geprüft
+                    // Ziel eines Paars im Zielordner eines anderen: Spiegeln löschte dort Fremdes; eine Einweg-Quelle darin wird nur gelesen, daher nicht geprüft
                     var all = pairs.SelectMany((p, i) => IsTwoWay ? new[] { (i, Full(p.Source)), (i, Full(p.Target)) } : new[] { (i, Full(p.Target)) }).ToList();
                     foreach (var (i, w) in all)
                         if (all.Any(o => o.Item1 != i && o.Item2.StartsWith(w.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
@@ -664,10 +637,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// <see cref="Validate"/> und bei Abbildern dazu die Prüfungen am vorhandenen Sicherungsspeicher. Die lesen am Ziel (bei
-    /// schlafendem NAS 20–60 s) und leiten den Schlüssel ab: darum außerhalb der Oberfläche und höchstens 10 s.
-    /// </summary>
+    /// <summary><see cref="Validate"/> und bei Abbildern die Prüfungen am Speicher: lesen am Ziel (schlafendes NAS 20–60 s) und leiten den Schlüssel ab, darum im Hintergrund und höchstens 10 s.</summary>
     private async Task<string?> ValidateAsync(int step)
     {
         string? error = Validate(step);
@@ -842,7 +812,6 @@ public sealed partial class JobEditorViewModel : ObservableObject
         text.Split('\n').Select(l => l.Trim().Trim('"')).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 }
 
-/// <summary>Wochentag-Knopf im Zeitplan.</summary>
 public sealed partial class DayToggle(string label, int dayOfWeek, bool isChecked) : ObservableObject
 {
     public string Label { get; } = label;

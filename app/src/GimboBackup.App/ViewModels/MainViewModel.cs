@@ -16,10 +16,7 @@ namespace GimboBackup.App.ViewModels;
 /// <summary>Ende eines Laufs (für Danach-Aktion, Beenden nach Zeitplan-Start und die Befehlszeile).</summary>
 public sealed record RunFinished(JobViewModel Job, RunResult Result, string Trigger, DateTime Started, bool QueueEmpty);
 
-/// <summary>
-/// Herz der Oberfläche: die Aufgaben, ihre Läufe (Warteschlange, Pause, Abbruch), die Übersicht und die Navigation.
-/// Einstellungen, Verlauf, Wiederherstellen und Rettung stehen in den Teildateien.
-/// </summary>
+/// <summary>Aufgaben, Läufe (Warteschlange, Pause, Abbruch), Übersicht und Navigation; der Rest steht in den Teildateien.</summary>
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly DispatcherTimer _clock;
@@ -78,8 +75,6 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Angezeigte Seite des Hauptfensters (overview, jobs, history, reports …); setzt MainWindow.ShowPage.</summary>
     public string Page { get; set; } = "overview";
 
-    // ---------------- Verbindungen zur App ----------------
-
     public event Action<string>? NavigateRequested;
 
     public event Action<Notice>? Notify;
@@ -103,8 +98,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand]
     private void Navigate(string page) => NavigateRequested?.Invoke(page);
-
-    // ---------------- Aufgaben verwalten ----------------
 
     [RelayCommand]
     private void NewJob(string? preset)
@@ -225,8 +218,6 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) { Raise(new Notice(NoticeKind.Error, L.T("Aufgaben nicht gespeichert", "Tasks not saved"), ex.Message)); }
     }
 
-    // ---------------- Aufgabenplanung von Windows ----------------
-
     /// <summary>schtasks-Aufrufe nacheinander im Hintergrund (können Sekunden dauern, Reihenfolge muss bleiben).</summary>
     private Task _taskChain = Task.CompletedTask;
 
@@ -266,8 +257,6 @@ public sealed partial class MainViewModel : ObservableObject
         });
     }
 
-    // ---------------- Läufe ----------------
-
     /// <summary>Wird bei jedem Ende eines Laufs ausgelöst, damit wartende Läufe prüfen, ob sie dran sind.</summary>
     private TaskCompletionSource _slotChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -276,11 +265,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool AnyRunning => Jobs.Any(j => j.IsBusy);
 
-    /// <summary>
-    /// Eine Platte wird zurückgeschrieben oder der Rettungsstick/Starteintrag eingerichtet. Das dürfen weder Update noch Beenden
-    /// oder Neustart abbrechen (eine halb beschriebene Platte bzw. ein halb eingerichteter Stick wäre unbrauchbar). Prüfen,
-    /// Einbinden und VHDX-Ausgabe zählen nicht dazu: die lassen sich gefahrlos abbrechen.
-    /// </summary>
+    /// <summary>Platte wird zurückgeschrieben oder Rettungsstick/Starteintrag eingerichtet: weder Update noch Beenden dürfen das abbrechen (Prüfen, Einbinden, VHDX-Ausgabe schon).</summary>
     public bool ExclusiveWork => RestoreWriting || RescueBusy;
 
     /// <summary>Text für den Hinweis, warum gerade nicht beendet oder aktualisiert wird.</summary>
@@ -294,10 +279,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasActive => Jobs.Any(j => j.IsBusy);
 
-    /// <summary>
-    /// Zwei Läufe dürfen nicht gleichzeitig: ohne „parallel“ nie; sonst nie zwei Abbilder, nicht auf dasselbe Ziellaufwerk und
-    /// nicht, wenn einer in Ordner schreibt, die der andere liest oder schreibt.
-    /// </summary>
+    /// <summary>Ohne „parallel“ nie gleichzeitig; sonst nie zwei Abbilder, nicht dasselbe Ziellaufwerk und nicht, wenn einer Ordner schreibt, die der andere nutzt.</summary>
     private bool Conflicts(JobViewModel a, JobViewModel b)
     {
         if (!Settings.ParallelJobs) return true;
@@ -335,8 +317,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (ShuttingDown || j.IsBusy) return null;
         bool automatic = trigger is not ("manual" or "tray" or "cli");
         if (automatic && !j.Enabled) return null;
-        // Während einer Wiederherstellung startet nichts automatisch (die Zielplatte ist offline und halb beschrieben); der
-        // Termin bleibt fällig und wird danach nachgeholt
+        // während einer Wiederherstellung startet nichts automatisch (Zielplatte offline und halb beschrieben); der Termin bleibt fällig
         if (automatic && RestoreWriting) return null;
         j.Trigger = trigger;
         j.Cts = new CancellationTokenSource();
@@ -349,8 +330,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             while (Jobs.Any(o => o != j && o.IsRunning && Conflicts(j, o)))
             {
-                // Von Hand gestartet: ein automatisch angehaltener Lauf davor ginge erst weiter, wenn der PC frei ist, und der
-                // eigene wartete so lange ohne Grund
+                // von Hand gestartet: nicht hinter einem automatisch angehaltenen Lauf warten, bis der PC frei ist
                 if (!automatic)
                     foreach (var o in Jobs.Where(o => o != j && o.IsRunning && o.AutoPaused && Conflicts(j, o)).ToList())
                     {
@@ -370,8 +350,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (ct.IsCancellationRequested)
             {
                 j.State = JobState.Idle;
-                // Automatischer Lauf, der noch wartete und abgebrochen wurde: als Lauf vermerken, sonst stellt ihn der
-                // Zeitplan nach einer halben Minute gleich wieder in die Schlange
+                // wartender automatischer Lauf abgebrochen: als Lauf vermerken, sonst reiht ihn der Zeitplan nach einer halben Minute wieder ein
                 if (automatic)
                 {
                     var cur = j.Job;
@@ -444,8 +423,7 @@ public sealed partial class MainViewModel : ObservableObject
         bool beforeRan = false;
         try
         {
-            // automatisch: beide Befehle prüfen, bevor einer läuft. Sonst hielte der Befehl davor z. B. einen Dienst an, und erst
-            // danach würde der Befehl danach (der ihn wieder startet) abgelehnt: der Dienst bliebe angehalten
+            // automatisch beide Befehle vorab prüfen: sonst hielte der davor etwa einen Dienst an, und erst der danach, der ihn startet, würde abgelehnt
             string? before = automatic ? await RefusedHooksAsync(job, runLog) : null;
             before ??= await RunHookAsync(job.BeforeCommand, runLog, automatic, ct);
             if (before != null)
@@ -465,8 +443,7 @@ public sealed partial class MainViewModel : ObservableObject
             runLog.Error(ex.ToString());
             result = RunResult.Failed(GimboBackup.Core.Runs.Problems.Explain(ex));
         }
-        // Der Befehl danach läuft auch nach Fehler oder Abbruch, sobald der Befehl davor gelungen ist: er startet z. B. einen
-        // Dienst wieder, den der Befehl davor angehalten hat
+        // der Befehl danach läuft auch nach Fehler oder Abbruch, sobald der davor gelang (startet etwa einen angehaltenen Dienst wieder)
         if (beforeRan && !string.IsNullOrWhiteSpace(job.AfterCommand))
         {
             string? after;
@@ -478,8 +455,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (log is { Errors: > 0 } && result.Outcome == RunOutcome.Success)
             result = result with { Outcome = RunOutcome.Warning };
 
-        // Ergebnis in die Aufgabe, den Verlauf und die Oberfläche. In die aktuelle Fassung: wurde die Aufgabe während des
-        // Laufs bearbeitet, ersetzt der Editor j.Job, und das Ergebnis ginge sonst in der alten Fassung verloren
+        // in die aktuelle Fassung: wurde die Aufgabe während des Laufs bearbeitet, ersetzt der Editor j.Job
         var current = j.Job;
         current.LastRun = start;
         current.LastOutcome = result.Outcome;
@@ -487,8 +463,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (result.Outcome.IsOk()) current.LastSuccess = start;
         SaveJobs();
         var problems = log?.Problems.Take(10).ToList() ?? new List<string>();
-        // Echtzeit-Lauf ohne jede Änderung: weder Protokolldatei noch Verlaufseintrag (sonst entstünden täglich tausende, und die
-        // Echtzeit-Läufe verdrängten die Abbild-Sicherungen aus dem Verlauf)
+        // Echtzeit-Lauf ohne Änderung: weder Protokoll noch Verlauf, sonst täglich tausende Einträge, die die Abbild-Sicherungen verdrängen
         bool quiet = trigger == "realtime" && result.Outcome == RunOutcome.Skipped && problems.Count == 0;
         if (quiet && log?.Path is { } quietLog)
         {
@@ -558,10 +533,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception) { return false; }
     }
 
-    /// <summary>
-    /// Vor einem automatischen Lauf: startet der Befehl davor oder danach eine ungeschützte (oder nicht prüfbare) Datei, den
-    /// Lauf gar nicht beginnen. Rückgabe: Fehlertext oder null.
-    /// </summary>
+    /// <summary>Vor automatischem Lauf: startet ein Befehl davor/danach eine ungeschützte oder nicht prüfbare Datei, gar nicht beginnen; Fehlertext oder null.</summary>
     private static async Task<string?> RefusedHooksAsync(BackupJob job, IRunLog log)
     {
         // den Befehl danach nur vorab prüfen, wenn es einen davor gibt: ohne ihn läuft die Sicherung, nur der Befehl danach entfällt
@@ -589,8 +561,7 @@ public sealed partial class MainViewModel : ObservableObject
         string cmd = command.Trim();
         string exe = cmd.StartsWith('"') ? cmd.Split('"', 3)[1] : cmd.Split(' ', 2)[0];
         log.Info(L.T("Befehl: ", "Command: ") + exe + (cmd.Length > exe.Length + (cmd.StartsWith('"') ? 2 : 0) ? " …" : ""));
-        // läuft mit vollen Rechten: liegt das Programm oder Skript ungeschützt, könnte ein Konto ohne Adminrechte es vorher
-        // austauschen. Ohne Zutun (Zeitplan, Auslöser) dann nicht ausführen, von Hand gestartet nur warnen
+        // läuft mit vollen Rechten: ein ungeschütztes Programm oder Skript könnte ein Konto ohne Adminrechte austauschen; automatisch nicht ausführen, von Hand nur warnen
         if (await Task.Run(() => HookCommand.Unsafe(command, AppContext.BaseDirectory), CancellationToken.None) is { } unsafeFile)
         {
             if (automatic)
@@ -749,8 +720,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string PauseAllText => AllPaused ? L.T("Alle fortsetzen", "Resume all") : L.T("Alle pausieren", "Pause all");
 
-    // ---------------- Automatische Pause (Benutzung, Vollbild, Akku) ----------------
-
     /// <summary>Grund, warum automatische Läufe gerade angehalten sind (leer: keiner).</summary>
     [ObservableProperty] private string _autoPauseReason = "";
 
@@ -780,8 +749,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (changed) RunsChanged();
     }
-
-    // ---------------- Übersicht ----------------
 
     [ObservableProperty] private UiTone _protectionTone = UiTone.Neutral;
     [ObservableProperty] private SymbolRegular _protectionSymbol = SymbolRegular.Shield24;

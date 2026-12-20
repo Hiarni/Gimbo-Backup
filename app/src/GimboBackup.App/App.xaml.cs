@@ -16,11 +16,7 @@ using Wpf.Ui.Appearance;
 
 namespace GimboBackup.App;
 
-/// <summary>
-/// Start: <c>--demo</c> Beispieldaten (nichts wird gesichert oder geändert), <c>--tray</c> nur im Infobereich starten,
-/// <c>--run</c>/<c>--run-all</c>/<c>--list</c> Befehlszeile (auch aus der Aufgabenplanung), <c>--screenshots &lt;Ordner&gt; --lang de|en</c>
-/// fotografiert die Oberfläche unsichtbar mit Beispieldaten.
-/// </summary>
+/// <summary>Start: <c>--demo</c> Beispieldaten, <c>--tray</c> nur im Infobereich, <c>--run</c>/<c>--run-all</c>/<c>--list</c> Befehlszeile, <c>--screenshots &lt;Ordner&gt; --lang de|en</c> unsichtbar fotografieren.</summary>
 public partial class App
 {
     public static string Title => "Gimbo Backup";
@@ -32,8 +28,7 @@ public partial class App
 
     static App()
     {
-        // vor jedem Dateizugriff: Gimbo läuft mit vollen Rechten und folgt so keiner Junction, die ein Programm ohne Adminrechte
-        // unterschoben hat (ein umbenannter oder getauschter Ordner führte sonst Schreiben und Löschen woandershin)
+        // vor jedem Dateizugriff: mit vollen Rechten keiner Junction folgen, die ein Programm ohne Adminrechte unterschoben hat
         if (!RedirectionGuard.Enable()) Debug.WriteLine("Schutz vor Junctions normaler Konten von Windows nicht unterstützt");
         ExePath = Environment.ProcessPath is { } p ? AppInstall.RealPath(p) : "";
         FocusFrames.Install();
@@ -102,9 +97,7 @@ public partial class App
 
         if (!demo)
         {
-            // Aufgaben (mit Befehlen davor/danach), Aufträge, Einstellungen und Stände: nur unter ProgramData, das allein Administratoren
-            // ändern dürfen (je Konto ein Unterordner, die anderer Konten gehören ebenfalls den Administratoren und bleiben). Vor dem
-            // ersten Lesen; lässt es sich nicht absichern, nicht mit womöglich untergeschobenen Dateien weiter
+            // Aufgaben (Befehle davor/danach), Einstellungen und Stände nur unter ProgramData, das allein Administratoren ändern; vor dem ersten Lesen, ungesichert nicht weiter
             try { GimboBackup.Core.Rescue.SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), JobStore.UserFolder); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -162,14 +155,11 @@ public partial class App
             AppSettings.MigrateFrom(AppSettings.LegacyFolder, AppSettings.Folder);
             SingleInstance.DropStaleCommands();
             _single.PublishOwner();
-            // erst mit der Sperre: ein altes Programm (Neustart) speichert ab ihrer Freigabe nichts mehr und kann die eingespielten
-            // Dateien nicht überschreiben
+            // erst mit der Sperre: ein altes Programm (Neustart) speichert danach nichts mehr und überschreibt die eingespielten Dateien nicht
             _configImported = ConfigBackup.ApplyPending();
             // Neustart: das alte Programm hat vor der Freigabe noch gespeichert, also frisch lesen
             LoadSettings(lang);
-            // Neustart durch 1.1.16 oder älter (ohne RestartMarker): es wartet höchstens eine Minute auf die Datei im alten Ordner,
-            // darum hier, wo es sie selbst schrieb, und nicht erst am Ende des Starts (sonst nähme es das Update bei einem
-            // langsamen Start zurück)
+            // Neustart durch eine alte Version ohne RestartMarker: sie wartet höchstens eine Minute auf die Datei im alten Ordner, darum schon hier
             if (restart && !Has(args, RestartMarker))
                 StartChecks.WriteLegacyStarted(AppSettings.LegacyFolder, StartedName, Environment.ProcessId);
         }
@@ -266,7 +256,6 @@ public partial class App
         _tray.AvailableChanged += OnTrayAvailableChanged;
         WarnBrokenSettings();
 
-        // Leerlauf, Ziel angeschlossen, Echtzeit und verpasste Termine (nur echte Aufgaben)
         if (!demo)
         {
             _triggers = new AutoTriggers(_vm, OnBattery);
@@ -320,8 +309,7 @@ public partial class App
             _ = engines.Catalog.UnmountAllAsync();
         }
         _ = UpdateLoopAsync();
-        // erst jetzt (Fenster und Infobereich stehen) dem alten Programm sagen, dass dieses hochkam: stürzt der Start vorher ab,
-        // läuft das alte weiter bzw. das Update wird zurückgenommen
+        // erst jetzt dem alten Programm melden, dass dieses hochkam: stürzt der Start vorher ab, läuft das alte weiter bzw. nimmt das Update zurück
         if (restart)
             try { File.WriteAllText(StartedFile, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -330,17 +318,12 @@ public partial class App
         if (!demo) IconCache.RefreshOnce(_settings, MainViewModel.AppVersion);
     }
 
-    /// <summary>
-    /// Vom Installer beim Deinstallieren gestartet: ein laufendes Gimbo bitten, Läufe abzubrechen und sich zu beenden, darauf
-    /// warten und die Einträge der Aufgabenplanung entfernen, die diese EXE starten. Dazu den Starteintrag der Rettung samt Abbild,
-    /// den Arbeitsordner der Rettung und die Ablage für Zwischendateien. Aufgaben, Einstellungen, Verlauf und Sicherungen bleiben.
-    /// </summary>
+    /// <summary>Vom Installer beim Deinstallieren: laufendes Gimbo beenden, Einträge der Aufgabenplanung, Starteintrag, Arbeitsordner und Zwischendateien der Rettung entfernen; Aufgaben, Einstellungen, Verlauf und Sicherungen bleiben.</summary>
     private static void UninstallCleanup()
     {
         AskRunningToQuit(out bool exclusive);
         try { WindowsTasks.RemoveAllFor(ExePath); } catch { }
-        // läuft noch eine Wiederherstellung oder der Bau eines Sticks, braucht sie Starteintrag, Arbeitsordner und Zwischendateien.
-        // Nur wenn das laufende Gimbo das ausdrücklich meldet: hängt es oder antwortet nicht, blieben sie sonst für immer
+        // laufende Wiederherstellung oder Stickbau braucht Starteintrag und Arbeitsordner; nur auf ausdrückliche Meldung, sonst blieben sie bei hängendem Gimbo für immer
         if (exclusive) return;
         // sonst bliebe ein Eintrag im Startmenü von Windows, dessen Abbild niemand mehr aktualisiert
         try { GimboBackup.Core.Rescue.RescueBootEntry.RemoveAsync(null, CancellationToken.None).GetAwaiter().GetResult(); } catch { }
@@ -348,11 +331,7 @@ public partial class App
         GimboBackup.Core.Rescue.RescueImageBuilder.TryDeleteDir(Path.Combine(JobStore.Folder, "Temp"));
     }
 
-    /// <summary>
-    /// Ein laufendes Gimbo bitten, Läufe abzubrechen und sich zu beenden, und darauf warten (höchstens zwei Minuten).
-    /// Bei einer laufenden Wiederherstellung oder einem Rettungsstick bleibt es offen (dann <paramref name="exclusive"/>).
-    /// True, wenn danach keins mehr läuft.
-    /// </summary>
+    /// <summary>Laufendes Gimbo bitten, Läufe abzubrechen und sich zu beenden (höchstens zwei Minuten); bei Wiederherstellung oder Rettungsstick bleibt es offen. True, wenn danach keins mehr läuft.</summary>
     private static bool AskRunningToQuit() => AskRunningToQuit(out _);
 
     private static bool AskRunningToQuit(out bool exclusive)
@@ -366,8 +345,7 @@ public partial class App
                 if (first.IsFirst) return true;
                 if ((id = first.SendCommand([AppInstall.QuitArg], wantReply: true)) == null) return false;
             }
-            // gibt das laufende Gimbo die Sperre frei, ist es beendet (Läufe brechen sauber ab, das kann etwas dauern). Meldet es
-            // vorher, dass es offen bleibt, nicht die vollen zwei Minuten warten
+            // gibt das laufende Gimbo die Sperre frei, ist es beendet; meldet es vorher, dass es offen bleibt, nicht die vollen zwei Minuten warten
             for (var until = DateTime.UtcNow.AddMinutes(2); ;)
             {
                 using var again = new SingleInstance(TimeSpan.FromMilliseconds(500));
@@ -432,8 +410,7 @@ public partial class App
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht übernommen", "Tasks not taken over"),
                 L.T($"Aufgabenliste aus einer älteren Version nicht übernommen (nicht geschützt): {aside}. Bei Bedarf die Aufgaben neu anlegen oder eine Sicherung über Einstellungen › Wiederherstellen einspielen.",
                     $"Task list from an older version not taken over (not protected): {aside}. If needed, create the tasks again or apply a backup via Settings › Restore.")));
-        // Aufgabenliste unlesbar (auch die Sicherung): nicht still mit leerer Liste weitermachen. Die Windows-Aufgaben bleiben
-        // stehen, und beim nächsten Speichern wird die alte Datei als Kopie beiseitegelegt statt überschrieben
+        // Aufgabenliste unlesbar: nicht still leer weitermachen; die Windows-Aufgaben bleiben, beim Speichern wird die alte Datei beiseitegelegt
         if (_vm is { Demo: false } && StartChecks.WarnTasksUnreadable(JobStore.LoadDamaged, JobStore.MigrationFailed, _notTakenOver))
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Aufgaben nicht lesbar", "Tasks unreadable"), JobStore.MigrationFailed is { } notMoved
                 ? L.T($"Die Aufgaben aus {notMoved} ließen sich nicht übernehmen und bleiben dort liegen. Bis zum nächsten Speichern bleiben die Einträge der Aufgabenplanung stehen.",
@@ -441,8 +418,6 @@ public partial class App
                 : L.T($"Die Aufgabenliste {JobStore.FilePath} ist beschädigt und ließ sich nicht lesen. Beim nächsten Speichern bleibt sie als Kopie („.defekt-…“) daneben erhalten.",
                     $"The task list {JobStore.FilePath} is damaged and could not be read. When tasks are next saved, it is kept next to it as a copy (“.defekt-…”).")));
     }
-
-    // ================= Dialoge =================
 
     private BackupJob? EditJob(BackupJob? job, string? preset)
     {
@@ -452,8 +427,7 @@ public partial class App
         if (_win is { IsVisible: true }) w.Owner = _win;
         else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (w.ShowDialog() != true || w.Result is not { } result) return null;
-        // Kennwort, das nicht gespeichert werden soll: bis zum Beenden merken, damit der erste Lauf nicht noch einmal fragt
-        // (bzw. ohne Rückfrage scheitert, wenn er von der Aufgabenplanung kommt)
+        // nicht zu speicherndes Kennwort bis zum Beenden merken, sonst fragt der erste Lauf erneut bzw. scheitert aus der Aufgabenplanung
         if (_engines?.Passwords is { } pw)
         {
             if (result.Kind != JobKind.Image || !result.Image.Encrypt) pw.Forget(result.Id);
@@ -470,8 +444,6 @@ public partial class App
         var w = new Views.RestoreWindow(new Views.RestoreTargetModel(job, snap, manifest, part, disks)) { Owner = _win };
         return w.ShowDialog() == true ? w.Result : null;
     }
-
-    // ================= Fenster, Beenden =================
 
     public void ShowMainWindow()
     {
@@ -593,8 +565,7 @@ public partial class App
             await WaitForWindowsTasksAsync();
             try { File.Delete(StartedFile); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             using var started = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
-            // erst beenden, wenn das neue Programm hochkam: stürzte es beim Start ab (etwa ein kaputtes Update), liefe sonst keine Sicherung mehr
-            // vor der Freigabe: ab da liest das neue Programm Einstellungen und Aufgaben, ein spätes Speichern hier überschriebe sie
+            // erst beenden, wenn das neue Programm hochkam (sonst liefe nach kaputtem Update keine Sicherung mehr); ab der Freigabe liest es, späteres Speichern überschriebe
             AppSettings.SavingPaused = true;
             _single?.Release();
             if (started != null && !await CameUpAsync(started))
@@ -606,8 +577,7 @@ public partial class App
         }
         catch (Exception ex)
         {
-            // ein anderes Programm hat die Sperre schon (etwa das neue, das sich nur zu spät meldete): beenden statt doppelt zu
-            // laufen. Rückgabe true: die EXE gehört jetzt ihm, also nicht zurücktauschen
+            // die Sperre hat schon ein anderes Programm (etwa das zu spät gemeldete neue): beenden; true heißt, die EXE gehört ihm, nicht zurücktauschen
             if (_single?.Reacquire() != false)
             {
                 AppSettings.SavingPaused = false;
@@ -635,15 +605,14 @@ public partial class App
         return true;
     }
 
-    /// <summary>Das neue Programm schreibt nach einem Neustart seine Prozess-Id hierher, sobald es fertig gestartet ist.</summary>
-    /// <remarks>Demo: neben ihren Dateien unter Temp, sonst schriebe ein Neustart der Demo in den echten Ordner.</remarks>
+    /// <summary>Hierher schreibt das neue Programm nach einem Neustart seine Prozess-Id; Demo unter Temp, sonst schriebe sie in den echten Ordner.</summary>
     private static string StartedFile => JobStore.OverridePath is { } demo
         ? Path.ChangeExtension(demo, null) + "-" + StartedName
         : Path.Combine(AppSettings.Folder, StartedName);
 
     private const string StartedName = "restart-ok.txt";
 
-    /// <summary>Neustart durch diese Version (1.1.17 und neuer); fehlt er bei --restart, kam der Neustart von 1.1.16 oder älter.</summary>
+    /// <summary>Fehlt er bei --restart, kam der Neustart von einer alten Version ohne diesen Marker.</summary>
     private const string RestartMarker = "--restart-neu";
 
     /// <summary>Wartet bis zu drei Minuten, bis das neu gestartete Programm ganz hochkam; false, wenn es vorher endete oder schwieg.</summary>
@@ -685,8 +654,6 @@ public partial class App
         }
     }
 
-    // ================= Design =================
-
     private void ApplyTheme()
     {
         var window = MainWindow;
@@ -703,8 +670,6 @@ public partial class App
         }
         ThemeBrushes.Refresh();
     }
-
-    // ================= Start mit Windows, Infobereich =================
 
     /// <summary>Aufrufe der Aufgabenplanung der Reihe nach im Hintergrund (schtasks kann Sekunden dauern).</summary>
     private Task _autostartChain = Task.CompletedTask;
@@ -725,8 +690,6 @@ public partial class App
             if (err != null) Dispatcher.BeginInvoke(() => ShowNotice(new Notice(NoticeKind.Warning, L.T("Autostart", "Autostart"), err)));
         }, TaskScheduler.Default);
     }
-
-    // ================= Hinweise =================
 
     private void ShowNotice(Notice n)
     {
@@ -765,12 +728,7 @@ public partial class App
         }
     }
 
-    // ================= Befehlszeile und Läufe =================
-
-    /// <summary>
-    /// Auftrag von der Befehlszeile oder aus der Aufgabenplanung. startedByIt: dieser Start hat das Programm geöffnet.
-    /// reply: ein zweiter Start wartet auf den Exitcode (siehe <see cref="SingleInstance.WaitForReply"/>).
-    /// </summary>
+    /// <summary>Auftrag von Befehlszeile oder Aufgabenplanung; startedByIt: dieser Start hat das Programm geöffnet, reply: ein zweiter Start wartet auf den Exitcode.</summary>
     private async Task RunCommandAsync(CliCommand cmd, bool startedByIt, string? reply = null)
     {
         int code = 1;
@@ -823,30 +781,26 @@ public partial class App
                     }
                     jobs.Add(j);
                 }
-                // Termin der Aufgabenplanung, inzwischen schon nachgeholt (z. B. von der App selbst): nicht doppelt sichern
-                // (die Windows-Aufgabe startet manchmal ein paar Sekunden vor dem Termin: der zählt dann schon)
+                // Termin schon nachgeholt: nicht doppelt sichern (die Windows-Aufgabe startet manchmal Sekunden vor dem Termin, der zählt dann schon)
                 if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job.Schedule, DateTime.Now, Last(j.Job), ScheduleMath.Slack, neverRan: j.Job.LastRun <= j.Job.Created)).ToList();
-                // „Nicht im Akkubetrieb“: Windows holt einen wegen Akku ausgelassenen Start nie nach, darum startet die Aufgabe immer
-                // und Gimbo wartet im Infobereich, bis AutoTriggers den Termin am Netzstrom nachholt
+                // Windows holt einen wegen Akku ausgelassenen Start nie nach: die Aufgabe startet immer, und AutoTriggers holt ihn am Netzstrom nach
                 if (cmd.Trigger == "schedule" && OnBattery())
                 {
                     onBatteryLater = jobs.Any(j => j.Job.Schedule.NotOnBattery);
                     jobs = jobs.Where(j => !j.Job.Schedule.NotOnBattery).ToList();
                 }
-                // Anmeldung: der Mindestabstand gilt wie bei den anderen Auslösern
                 if (cmd.Trigger == "logon") jobs = jobs.Where(j => ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun)).ToList();
                 results.AddRange(await Task.WhenAll(jobs.Select(j => _vm.RunJobAsync(j, cmd.Trigger))));
                 break;
         }
-        // Exitcode für Skripte: 1, wenn ein Lauf fehlschlug, abgebrochen wurde oder eine Aufgabe fehlte
-        // (beim Beenden nicht gestartet ist kein Erfolg, sonst holte die Aufgabenplanung den Termin nie nach)
+        // Exitcode 1 bei Fehlschlag, Abbruch oder fehlender Aufgabe; beim Beenden nicht gestartet ist kein Erfolg, sonst holte die Aufgabenplanung nie nach
         int code = failed || results.Any(r => r != null && !r.Outcome.IsOk()) || (_vm.ShuttingDown && results.Any(r => r == null)) ? 1 : 0;
         if (!startedByIt) return code;
         if (code != 0) _exitCode = code;
         // --exit gilt immer; von der Aufgabenplanung gestartet bleibt Gimbo nur, wenn es ohnehin mit Windows startet
         if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows))
         {
-            // lief noch ein anderer Lauf (Echtzeit, weitergereichter Auftrag), blieb Gimbo bisher für immer unsichtbar offen
+            // läuft noch ein anderer Lauf (Echtzeit, weitergereichter Auftrag), bliebe Gimbo sonst für immer unsichtbar offen
             if (_vm.AnyRunning || onBatteryLater || AnyWindowVisible) _exitWhenIdle = true;
             else ExitApp();
         }
@@ -896,17 +850,13 @@ public partial class App
                         : L.T("Ein anderer Benutzer ist angemeldet, der PC wurde nicht heruntergefahren.", "Another user is signed in, the PC was not shut down."));
                 break;
         }
-        // von der Aufgabenplanung gestartet, Fenster nie geöffnet: nach dem letzten Lauf beenden
         ExitIfIdle();
     }
 
-    /// <summary>
-    /// Nur zum Lauf gestartet (<see cref="_exitWhenIdle"/>): beenden, sobald nichts mehr läuft und kein wegen Akku verschobener
-    /// Termin mehr wartet. Auch vom 2-s-Takt: ohne Nachholen verfällt der Termin, und Gimbo bliebe sonst unsichtbar offen.
-    /// </summary>
     /// <summary>Ein Fenster ist zu sehen (etwa ein Bericht aus einer Benachrichtigung): dann nicht still beenden.</summary>
     private bool AnyWindowVisible => Windows.OfType<Window>().Any(w => w.IsVisible);
 
+    /// <summary>Nur zum Lauf gestartet: beenden, sobald nichts mehr läuft und kein wegen Akku verschobener Termin wartet; auch vom 2-s-Takt, sonst bliebe Gimbo unsichtbar offen.</summary>
     private void ExitIfIdle()
     {
         if (_exitWhenIdle && !_windowShown && !AnyWindowVisible && !_exiting && _vm is { AnyRunning: false }
@@ -933,8 +883,6 @@ public partial class App
             ? L.T("Windows hat den Wunsch abgelehnt, z. B. weil der Ruhezustand abgeschaltet ist (powercfg /h on).",
                   "Windows refused the request, e.g. because hibernation is disabled (powercfg /h on).")
             : L.T("Windows hat den Wunsch abgelehnt.", "Windows refused the request."))));
-
-    // ================= Update =================
 
     private async Task UpdateLoopAsync()
     {
@@ -981,8 +929,7 @@ public partial class App
             _vm.UpdateAvailable = true;
             _vm.UpdateStatus = L.T($"Neue Version {_release.VersionText} verfügbar.", $"New version {_release.VersionText} available.");
             bool canWrite = AppUpdate.CanWrite(ExePath);
-            // Auto-Update nur, wenn gerade nichts gesichert oder wiederhergestellt wird und kein Dialog offen ist (sonst bliebe ein
-            // halber Lauf zurück bzw. gingen Eingaben im Aufgaben-Editor verloren); sonst nur anbieten, die nächste Prüfung versucht es wieder
+            // Auto-Update nur ohne laufende Sicherung, Wiederherstellung oder offenen Dialog (sonst halber Lauf oder verlorene Eingaben); sonst nur anbieten
             if (_settings.AutoUpdate && canWrite && !manual && !BusyForAutoUpdate(_vm))
             {
                 await InstallUpdateAsync(auto: true);
@@ -1041,8 +988,7 @@ public partial class App
                 return;
             }
             AppUpdate.Swap(files);
-            // das Fenster nur wieder zeigen, wenn es gerade offen ist (nicht: irgendwann seit dem Start gezeigt): ein
-            // Auto-Update um drei Uhr holte es sonst nach vorn
+            // das Fenster nur zeigen, wenn es gerade offen ist: ein Auto-Update um drei Uhr holte es sonst nach vorn
             if (!await RestartAsync([_win is { IsVisible: true, WindowState: not WindowState.Minimized } ? "" : "--tray"]))
             {
                 AppUpdate.Unswap(files);
@@ -1084,8 +1030,6 @@ public partial class App
         vm.UpdateAvailable = true;
         vm.UpdateStatus = L.T($"Neue Version {release.VersionText} verfügbar.", $"New version {release.VersionText} available.");
     }
-
-    // ================= Screenshots =================
 
     private void StartScreenshots()
     {

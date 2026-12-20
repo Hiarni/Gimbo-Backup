@@ -27,10 +27,7 @@ public sealed partial class MainViewModel
         (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(App).Assembly)?.InformationalVersion
          ?? typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?").Split('+')[0];
 
-    /// <summary>
-    /// Offener Reiter der Einstellungen (0 Start und Fenster, 1 Arbeitsweise, 2 Hinweise und Darstellung, 3 Updates und Info).
-    /// Bleibt nur, solange Gimbo läuft, und wird nicht gespeichert: nach jedem Start beginnen die Einstellungen beim ersten Reiter.
-    /// </summary>
+    /// <summary>Offener Reiter (0 Start und Fenster, 1 Arbeitsweise, 2 Hinweise und Darstellung, 3 Updates und Info); nicht gespeichert, nach jedem Start der erste.</summary>
     [ObservableProperty] private int _settingsTab;
 
     /// <summary>„Pause bei PC-Nutzung“: über das ViewModel, damit Einstellungsseite und Infobereich-Menü denselben Stand zeigen.</summary>
@@ -44,8 +41,6 @@ public sealed partial class MainViewModel
             OnPropertyChanged();
         }
     }
-
-    // ---------------- Zusammengefasste Auswahl (ein Feld statt mehrerer Schalter) ----------------
 
     /// <summary>Schonend arbeiten: 0 aus, 1 nur automatische Läufe, 2 alle Läufe.</summary>
     public int GentleIndex
@@ -103,8 +98,6 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void ResetWindow() => ResetWindowRequested?.Invoke();
 
-    // ---------------- Darstellung ----------------
-
     public int ThemeIndex
     {
         get => (int)Settings.Theme;
@@ -133,8 +126,6 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void Restart() => RestartApp?.Invoke();
 
-    // ---------------- Start und Infobereich ----------------
-
     public bool StartWithWindows
     {
         get => Settings.StartWithWindows;
@@ -159,8 +150,6 @@ public sealed partial class MainViewModel
         set { Settings.TrayIcon = value; Settings.Save(); ApplyStartOptions?.Invoke(); OnPropertyChanged(); }
     }
 
-    // ---------------- Läufe ----------------
-
     public int AfterRunIndex
     {
         get => (int)Settings.After;
@@ -181,8 +170,6 @@ public sealed partial class MainViewModel
         get => Settings.WarnStale;
         set { Settings.WarnStale = value; Settings.Save(); OnPropertyChanged(); RefreshOverview(); }
     }
-
-    // ---------------- Verlauf und Protokolle ----------------
 
     private static readonly int[] KeepDays = [30, 90, 365, 0];
 
@@ -285,8 +272,6 @@ public sealed partial class MainViewModel
         }
     }
 
-    // ---------------- Hinweise ----------------
-
     private static string PushUrlError => L.T("Das ist keine gültige Adresse: https, http nur im eigenen Netz (sonst ginge die Meldung unverschlüsselt durchs Internet).",
                                               "That is not a valid address: https, or http only inside your own network (otherwise the message would travel unencrypted over the internet).");
 
@@ -316,8 +301,6 @@ public sealed partial class MainViewModel
             : L.T("Senden fehlgeschlagen: ", "Sending failed: ") + err;
     }
 
-    // ---------------- Update ----------------
-
     [RelayCommand]
     private async Task CheckUpdateNowAsync()
     {
@@ -329,8 +312,6 @@ public sealed partial class MainViewModel
     {
         if (InstallUpdate != null) await InstallUpdate();
     }
-
-    // ---------------- Über ----------------
 
     [RelayCommand]
     private static void OpenGitHub()

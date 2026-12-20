@@ -17,14 +17,12 @@ public sealed record VolumeChoice(string Id, string Letter, string Label, string
     /// <summary>Länge der Partition unter dem Laufwerk (0 = unbekannt); das Dateisystem ist meist etwas kleiner.</summary>
     public long PartitionLength { get; init; }
 
-    /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
     public bool HasPageFile { get; init; }
 
     /// <summary>Hier liegt Gimbo Backup selbst bzw. seine Einstellungen und Arbeitsdateien.</summary>
     public bool HoldsProgram { get; init; }
 }
 
-/// <summary>Eine Platte mit ihren Laufwerken.</summary>
 public sealed record DiskChoice(int Number, string Id, string Model, long Size, bool IsSystem, bool IsRemovable, string Bus, IReadOnlyList<VolumeChoice> Volumes)
 {
     /// <summary>Merkmale zum Wiedererkennen beim Schreiben (null = unbekannt, z. B. Demo oder ohne Plattenliste: dann kein Zurückschreiben).</summary>
@@ -33,7 +31,6 @@ public sealed record DiskChoice(int Number, string Id, string Model, long Size, 
     /// <summary>Hier liegt die Startpartition des laufenden Windows.</summary>
     public bool HoldsBoot { get; init; }
 
-    /// <summary>Hier liegt eine aktive Auslagerungsdatei.</summary>
     public bool HasPageFile { get; init; }
 
     /// <summary>Hier liegt Gimbo Backup selbst bzw. seine Einstellungen und Arbeitsdateien.</summary>

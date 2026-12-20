@@ -25,7 +25,6 @@ public static class UiConverters
     /// <summary>Getönter Grund zu einem UiTone (folgt dem Design beim nächsten Neuzeichnen der Bindung).</summary>
     public static readonly IValueConverter ToneFill = new Fn((v, _) => v is UiTone t ? System.Windows.Application.Current.TryFindResource(UiTheme.FillKey(t)) ?? Binding.DoNothing : Binding.DoNothing);
 
-    /// <summary>Rahmenfarbe zu einem UiTone.</summary>
     public static readonly IValueConverter ToneStroke = new Fn((v, _) => v is UiTone t ? System.Windows.Application.Current.TryFindResource(UiTheme.StrokeKey(t)) ?? Binding.DoNothing : Binding.DoNothing);
 
 
@@ -36,7 +35,6 @@ public static class UiConverters
     /// <summary>Sichtbar ab 1 (z. B. eine Gruppe der Legende nur, wenn sie Einträge hat).</summary>
     public static readonly IValueConverter NonZeroVisible = new Fn((v, _) => v is int n && n > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed);
 
-    /// <summary>Sichtbar, wenn ein Text da ist.</summary>
     public static readonly IValueConverter NotEmptyVisible = new Fn((v, _) => v is string { Length: > 0 } ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed);
 
     /// <summary>Sichtbar, wenn eine Aufzählung leer ist (Hinweis über einer leeren, gefilterten Liste).</summary>

@@ -2,11 +2,7 @@ using System.Diagnostics;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>
-/// Dateien, Ordner und Webadressen über den Explorer öffnen. Die App läuft erhöht: ShellExecute nähme die Zuordnungen aus HKCU
-/// (vom Konto ohne Adminrechte änderbar) und startete das Programm dazu mit vollen Rechten. Der Explorer gibt das Öffnen an
-/// die Shell des Benutzers ab, dort läuft es ohne erhöhte Rechte.
-/// </summary>
+/// <summary>Öffnen über den Explorer: die erhöhte App nähme mit ShellExecute Zuordnungen aus HKCU (vom Konto änderbar) und startete sie mit vollen Rechten.</summary>
 internal static class Explorer
 {
     // fester Pfad ohne ShellExecute: „explorer.exe“ allein fände auch einen Eintrag unter HKCU\…\App Paths

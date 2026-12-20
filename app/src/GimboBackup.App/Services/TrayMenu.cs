@@ -8,7 +8,7 @@ using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>Rechtsklick-Menü am Infobereich im Stil des Programms (WPF-UI), wie beim Gimbo Converter.</summary>
+/// <summary>Rechtsklick-Menü am Infobereich im Stil des Programms (WPF-UI).</summary>
 internal static class TrayMenu
 {
     public static readonly (AfterRunAction Value, string De, string En)[] AfterRunTexts =
