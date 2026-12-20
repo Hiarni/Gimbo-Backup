@@ -8,13 +8,17 @@ internal sealed class VolumeFlusher : IDisposable
     private readonly Func<bool> _flush;
     private readonly IDisposable? _owner;
     private readonly object _gate = new();
+    private readonly TimeSpan _slowLimit;
     private long _ticket, _flushed;
-    private bool _busy, _failed;
+    private int _slow;
+    private bool _busy, _failed, _disposed;
 
-    internal VolumeFlusher(Func<bool> flush, IDisposable? owner = null)
+    /// <summary><paramref name="slowLimit"/>: länger wartet keine Kopie auf das Laufwerk, dann leert sie sich selbst; nach drei so langsamen Leerungen nur noch je Datei (beschäftigtes Systemlaufwerk: jedes Leeren schreibt alles Offene des ganzen Laufwerks).</summary>
+    internal VolumeFlusher(Func<bool> flush, IDisposable? owner = null, TimeSpan? slowLimit = null)
     {
         _flush = flush;
         _owner = owner;
+        _slowLimit = slowLimit ?? TimeSpan.FromMilliseconds(100);
     }
 
     /// <summary>Wie oft das Laufwerk geleert wurde (für Tests und Messungen).</summary>
@@ -50,34 +54,51 @@ internal sealed class VolumeFlusher : IDisposable
         lock (_gate)
         {
             long mine = ++_ticket;
+            long deadline = Environment.TickCount64 + (long)_slowLimit.TotalMilliseconds;
             while (_flushed < mine && !_failed)
             {
-                if (_busy)
-                {
-                    Monitor.Wait(_gate);
-                    continue;
-                }
-                _busy = true;
-                long upTo = _ticket; // alle bis hierher sind fertig geschrieben: dieses Leeren deckt sie ab
-                bool ok = false;
-                Monitor.Exit(_gate);
-                try
-                {
-                    ok = _flush();
-                }
-                finally
-                {
-                    Monitor.Enter(_gate);
-                    _busy = false;
-                    VolumeFlushes++;
-                    if (ok) _flushed = upTo;
-                    else _failed = true;
-                    Monitor.PulseAll(_gate);
-                }
+                if (!_busy) Start(_ticket); // alle bis hierher sind fertig geschrieben: dieses Leeren deckt sie ab
+                long left = deadline - Environment.TickCount64;
+                if (left <= 0) break;
+                Monitor.Wait(_gate, (int)Math.Min(left, int.MaxValue));
             }
             if (_flushed >= mine) return 0;
         }
         return FlushOne(file);
+    }
+
+    /// <summary>Eigener Thread: auch ein hängendes Leeren hält keine Kopie länger als die Grenze auf.</summary>
+    private void Start(long upTo)
+    {
+        _busy = true;
+        new Thread(() =>
+        {
+            bool ok = false;
+            long start = Environment.TickCount64;
+            try
+            {
+                ok = _flush();
+            }
+            catch (Exception)
+            {
+                // wie ein Fehler: ab jetzt je Datei
+            }
+            finally
+            {
+                bool dispose;
+                lock (_gate)
+                {
+                    _busy = false;
+                    VolumeFlushes++;
+                    if (ok) _flushed = Math.Max(_flushed, upTo);
+                    else _failed = true;
+                    if (Environment.TickCount64 - start > _slowLimit.TotalMilliseconds && ++_slow >= 3) _failed = true;
+                    dispose = _disposed;
+                    Monitor.PulseAll(_gate);
+                }
+                if (dispose) _owner?.Dispose();
+            }
+        }) { IsBackground = true, Name = "Laufwerk leeren" }.Start();
     }
 
     /// <summary>Eine Datei leeren: 0 oder Win32-Fehler. Ziele, die nicht leeren können (WebDAV, manche NAS/Cloud), sind kein Fehler.</summary>
@@ -88,5 +109,14 @@ internal sealed class VolumeFlusher : IDisposable
         return err is 1 or 50 ? 0 : err; // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED
     }
 
-    public void Dispose() => _owner?.Dispose();
+    /// <summary>Läuft gerade ein Leeren, schließt dessen Thread das Laufwerk danach (sonst leerte er einen schon geschlossenen Griff).</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            if (_busy) return;
+        }
+        _owner?.Dispose();
+    }
 }

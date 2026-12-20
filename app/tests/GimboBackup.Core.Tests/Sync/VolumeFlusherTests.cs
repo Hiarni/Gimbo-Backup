@@ -17,7 +17,7 @@ public class VolumeFlusherTests
             long cur;
             while ((cur = Interlocked.Read(ref durable)) < snap && Interlocked.CompareExchange(ref durable, snap, cur) != cur) { }
             return true;
-        });
+        }, slowLimit: TimeSpan.FromMinutes(1)); // im vollen Testlauf darf ein Leeren auch einmal länger dauern
         // eigene Threads statt des Pools: im vollen Testlauf ist der Pool ausgelastet und liefe kaum gleichzeitig
         const int threads = 16, each = 25, n = threads * each;
         int bad = 0;
@@ -33,6 +33,59 @@ public class VolumeFlusherTests
         all.ForEach(t => t.Join());
         Assert.Equal(0, bad); // keiner kam zurück, bevor seine Daten geleert waren
         Assert.True(flushes < n / 2, $"nicht gebündelt: {flushes} Leerungen für {n} Dateien");
+    }
+
+    [Fact]
+    public async Task SlowVolumeFlush_IsNotAwaited_AndAfterThreeSlowOnesOnlyFilesAreFlushed()
+    {
+        int calls = 0;
+        using var gate = new SemaphoreSlim(0);
+        using var f = new VolumeFlusher(() => { Interlocked.Increment(ref calls); gate.Wait(TimeSpan.FromSeconds(10)); return true; },
+            slowLimit: TimeSpan.FromMilliseconds(50));
+        string path = Path.Combine(Path.GetTempPath(), $"gimbo-flush-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using var fs = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite);
+            fs.Write([1, 2, 3]);
+            nint h = fs.SafeFileHandle.DangerousGetHandle();
+            // eine Kopie stößt das Leeren an, das hängt; eine zweite wartet nicht darauf, sondern leert ihre Datei selbst
+            var first = Task.Run(() => f.Flush(h));
+            Until(() => Volatile.Read(ref calls) == 1);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Assert.Equal(0, f.Flush(h));
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"auf das langsame Leeren gewartet: {sw.Elapsed}");
+            Assert.Equal(0, await first);
+            gate.Release();
+            Until(() => Volatile.Read(ref f.VolumeFlushes) == 1);
+
+            // drei langsame Leerungen: danach nur noch je Datei
+            for (int i = 2; i <= 3; i++)
+            {
+                int n = i;
+                var t = Task.Run(() => f.Flush(h));
+                Until(() => Volatile.Read(ref calls) == n);
+                Thread.Sleep(80);
+                gate.Release();
+                Assert.Equal(0, await t);
+                Until(() => Volatile.Read(ref f.VolumeFlushes) == n);
+            }
+            Assert.Equal(0, f.Flush(h));
+            Assert.Equal(3, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void Until(Func<bool> done)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), "Zeitüberschreitung");
+            Thread.Sleep(1);
+        }
     }
 
     [Fact]
