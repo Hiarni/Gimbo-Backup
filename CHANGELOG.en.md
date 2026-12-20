@@ -12,6 +12,39 @@
 
 </div>
 
+## 2.8.0
+
+- Faster folder sync: many small files are copied about twice as fast. Gimbo flushes finished copies to disk in groups instead of one by one and moves each copy into place through its open handle, which is also safer
+- More protection against programs without admin rights: they can no longer silently switch Gimbo off with a planted lock. Before and after commands whose program or script lies in a folder any account may change no longer run with full rights in automatic runs, and the task editor warns beforehand
+- Changed behaviour: if a script for the commands lies for example under `C:\Scripts` or in the user folder, automatic runs no longer run that command until the script moves to a protected folder (such as under “Program Files”). If it is the before command, or there is a before command, the run does not start at all, so that for example a stopped service is never left off. Commands with `cd`, `if`, `for` or a change of `PATH` cannot be checked and count the same, as does `powershell` without `-NoProfile` when there is a PowerShell profile in “Documents”, and an inner `cmd` without `/d` when an AutoRun command is set for the account. Runs started by hand only warn
+- Backup store: cleanup and verification read identical parts of the block lists only once and are much faster with many snapshots; “verify only new” no longer leaves gaps
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-16.svg" alt="16 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | When comparing by content, the next pair of files no longer counts as different by mistake after a read error (for example on a locked database), and verification after copying no longer fails for no reason |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If replacing fails after the old version went to the recycle bin, it is reliably put back in place |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | “Verify only new” reads every pack it touches in full, so damage in blocks of an aborted run no longer goes unnoticed until the next full verification |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Verifying a single snapshot no longer fails because of damage that this snapshot does not use |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A pack file that is too short no longer counts as verified |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | A locked BitLocker stick (also with FAT32 or exFAT) is never erased as a rescue stick, and the erase protection also finds backups in folders such as “Windows” |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue boot entry is safely written to disk right after it is created |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | With the built-in Administrator account or without UAC, fixed schedules and autostart are kept instead of being removed |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Logs of real-time runs that drop out of the history are deleted with them and no longer pile up by the hundred thousand |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Before and after commands: redirections like `2>&1` and `>nul` are understood correctly; an unsafe after command stops the run before the before command, so a stopped service is never left off |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | After importing settings, the previous state stays as `.vor-import`, even after further saves |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Importing shows a new push address and a new report folder before they are taken over |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | After an automatic update the window only opens if it was open before |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If the NAS of an image target is asleep, the window no longer freezes at start, after image runs or on “Restore” |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Leaving the “Restore” page and coming back quickly no longer shows the snapshots twice or asks for the password twice |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Scrolling the history no longer accesses the report folder; if a report is gone, double-clicking opens the log again |
+
+</details>
+
 ## 2.7.3
 
 - What's new in a found update now uses the same text colour as the changelog, in light and dark mode

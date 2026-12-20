@@ -12,6 +12,39 @@
 
 </div>
 
+## 2.8.0
+
+- Ordner-Abgleich schneller: Viele kleine Dateien werden etwa doppelt so schnell kopiert. Gimbo schreibt fertige Kopien gebündelt auf die Platte statt einzeln und setzt jede Kopie über ihren offenen Griff an ihren Platz, das ist auch sicherer
+- Mehr Schutz vor Programmen ohne Adminrechte: Sie können Gimbo nicht mehr über eine untergeschobene Sperre still abschalten. Befehle davor und danach, deren Programm oder Skript in einem Ordner liegt, den jedes Konto ändern darf, laufen bei automatischen Läufen nicht mehr mit vollen Rechten, der Aufgaben-Editor warnt vorher
+- Geändertes Verhalten: Liegt ein Skript für die Befehle zum Beispiel unter `C:\Scripts` oder im Benutzerordner, führen automatische Läufe diesen Befehl nicht mehr aus, bis das Skript in einen geschützten Ordner (etwa unter „Programme“) zieht. Betrifft es den Befehl davor oder gibt es einen davor, startet der Lauf gar nicht, damit z. B. ein angehaltener Dienst nie aus bleibt. Befehle mit `cd`, `if`, `for` oder einer Änderung von `PATH` lassen sich nicht prüfen und gelten ebenso, ebenso `powershell` ohne `-NoProfile`, wenn es ein PowerShell-Profil in „Dokumente“ gibt, und ein inneres `cmd` ohne `/d`, wenn für das Konto ein AutoRun-Befehl eingetragen ist. Von Hand gestartete Läufe warnen nur
+- Sicherungsspeicher: Aufräumen und Prüfen lesen gleiche Teile der Blocklisten nur noch einmal und sind bei vielen Ständen deutlich schneller; „nur Neues prüfen“ lässt keine Lücken mehr
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-16.svg" alt="16 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Beim Vergleich nach Inhalt gilt nach einem Lesefehler (etwa an einer gesperrten Datenbank) das nächste Dateipaar nicht mehr fälschlich als verschieden, Prüfungen nach dem Kopieren schlagen nicht mehr grundlos fehl |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Schlägt das Ersetzen fehl, nachdem die alte Fassung im Papierkorb liegt, liegt sie danach sicher wieder am Platz |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | „Nur Neues prüfen“ liest jedes angefasste Pack ganz, ein Schaden in Blöcken eines abgebrochenen Laufs bleibt nicht mehr bis zur nächsten vollständigen Prüfung unentdeckt |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Das Prüfen eines einzelnen Stands scheitert nicht mehr an einem Schaden, den dieser Stand gar nicht braucht |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Eine zu kurze Pack-Datei gilt nicht mehr als geprüft |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Ein gesperrter BitLocker-Stick (auch mit FAT32 oder exFAT) wird nie als Rettungsstick gelöscht, der Löschschutz findet Sicherungen auch in Ordnern wie „Windows“ |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Der Starteintrag der Rettung ist gleich nach dem Anlegen fest auf der Platte gespeichert |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Mit dem eingebauten Administrator-Konto oder ohne UAC bleiben feste Termine und Autostart erhalten, statt entfernt zu werden |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Protokolle von Echtzeit-Läufen, die aus dem Verlauf fallen, werden mitgelöscht und sammeln sich nicht mehr zu Hunderttausenden |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Befehle davor und danach: Umleitungen wie `2>&1` und `>nul` werden richtig verstanden; ein unsicherer Befehl danach verhindert den Lauf schon vor dem Befehl davor, ein angehaltener Dienst bleibt so nie aus |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Nach dem Einspielen von Einstellungen bleibt der vorige Stand als `.vor-import` erhalten, auch nach weiterem Speichern |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Das Einspielen zeigt eine neue Push-Adresse und einen neuen Berichtsordner, bevor sie übernommen werden |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Nach einem automatischen Update öffnet sich das Fenster nur, wenn es vorher offen war |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Schläft das NAS eines Abbild-Ziels, hängt das Fenster beim Start, nach Abbild-Läufen und auf „Wiederherstellen“ nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Wer die Seite „Wiederherstellen“ schnell verlässt und wiederkommt, sieht die Stände nicht mehr doppelt und wird nur einmal nach dem Kennwort gefragt |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Scrollen im Verlauf greift nicht mehr auf den Berichtsordner zu; fehlt ein Bericht, öffnet der Doppelklick wieder das Protokoll |
+
+</details>
+
 ## 2.7.3
 
 - Die Neuerungen eines gefundenen Updates stehen jetzt in derselben Schriftfarbe wie der Changelog, im hellen und dunklen Design
