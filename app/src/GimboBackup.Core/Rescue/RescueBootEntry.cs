@@ -118,7 +118,7 @@ public static partial class RescueBootEntry
 
     /// <summary>
     /// Startsektor eines BitLocker-Laufwerks? NTFS trägt „-FVE-FS-“ als Kennung; FAT32 und exFAT (Sticks) behalten „MSWIN4.1“ und
-    /// tragen dafür die BitLocker-GUID an Stelle 160 (ab Windows 7) oder 424 (Windows Vista).
+    /// tragen dafür die BitLocker-GUID an Stelle 160 (ab Windows 7) oder 424 (BitLocker To Go).
     /// </summary>
     internal static bool IsBitLockerBootSector(ReadOnlySpan<byte> sector)
     {

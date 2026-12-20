@@ -539,7 +539,9 @@ public sealed partial class MainViewModel : ObservableObject
             return german ? "Abhilfe: cmd mit /d aufrufen (cmd /d /c …) oder den AutoRun-Eintrag entfernen."
                           : "To fix this, call cmd with /d (cmd /d /c …) or remove the AutoRun entry.";
         if (Path.GetFileName(file) is { } fn && (fn.Equals("profile.ps1", StringComparison.OrdinalIgnoreCase)
-                                                 || fn.Equals("Microsoft.PowerShell_profile.ps1", StringComparison.OrdinalIgnoreCase)))
+                                                 || fn.Equals("Microsoft.PowerShell_profile.ps1", StringComparison.OrdinalIgnoreCase))
+            && Path.GetFileName(Path.GetDirectoryName(file)) is { } d
+            && (d.Equals("WindowsPowerShell", StringComparison.OrdinalIgnoreCase) || d.Equals("PowerShell", StringComparison.OrdinalIgnoreCase)))
             return german ? "Abhilfe: powershell mit -NoProfile aufrufen."
                           : "To fix this, call powershell with -NoProfile.";
         // nicht gefunden oder nicht prüfbar (if, for, cd, verschlüsselt …): kein Pfad, keine Datei oder eine geschützte Datei

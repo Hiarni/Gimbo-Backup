@@ -186,8 +186,12 @@ public static partial class HookCommand
     {
         // powershell nimmt / und Gedankenstriche wie -, und Anführungszeichen um einen Schalter entfernt schon die Zerlegung
         var x = seg.Select(t => t.Text.Length > 0 && t.Text[0] is '/' or '–' or '—' or '―' ? "-" + t.Text[1..] : t.Text).ToList();
-        int cmdAt = Enumerable.Range(1, Math.Max(0, seg.Count - 1)).FirstOrDefault(i => IsPrefix(x[i], "-command") || IsPrefix(x[i], "-file"));
-        int limit = cmdAt > 0 ? cmdAt + 1 : seg.Count;
+        // Schalterbereich: bis zum ersten Wort, das weder Schalter noch Wert direkt nach einem Schalter ist (eher zu weit als zu
+        // kurz); danach beginnt der Befehlstext, dessen -File, -f oder /e gehören nicht powershell
+        int end = 1;
+        while (end < seg.Count && (x[end].StartsWith('-') || x[end - 1].StartsWith('-'))) end++;
+        int cmdAt = Enumerable.Range(1, end - 1).FirstOrDefault(i => IsPrefix(x[i], "-command") || IsPrefix(x[i], "-file"));
+        int limit = cmdAt > 0 ? cmdAt + 1 : end;
         var switches = x.Take(limit).Skip(1).ToList();
         // verschlüsselt oder über die Standardeingabe (-Command -, -File -): nicht prüfbar
         if (switches.Any(IsEncodedSwitch) || switches.Contains("-") || cmdAt > 0 && cmdAt + 1 < seg.Count && seg[cmdAt + 1] is { Text: "-", Quoted: false })

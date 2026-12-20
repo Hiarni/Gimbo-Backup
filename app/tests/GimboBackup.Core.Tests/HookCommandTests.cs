@@ -278,6 +278,10 @@ public class HookCommandTests : IDisposable
         // verschlüsselt in jeder Schreibweise, auch nach Schaltern mit Wert
         foreach (var c in new[] { "powershell \"-enc\" AAA", "powershell –enc AAA", "pwsh -NoProfile -wd C:\\Temp -ec AAA" })
             Assert.Contains(Programs(c, tools), p => !p.Found);
+        // ohne -c: Schalter des Befehls selbst gehören nicht powershell
+        string pwshExe = Path.Combine(tools, "powershell.exe");
+        Assert.Equal([(pwshExe, true)], Programs("powershell -NoProfile Get-ChildItem D:\\Logs -File -Recurse", tools));
+        Assert.Equal([(pwshExe, true)], Programs("powershell -NoProfile robocopy C:\\Daten D:\\Backup /e", tools));
         // Skript über die Standardeingabe
         Assert.Contains(Programs("powershell -NoProfile -c - < x.ps1", tools), p => !p.Found);
         Assert.Contains(Programs("powershell -NoProfile -File -", tools), p => !p.Found);
