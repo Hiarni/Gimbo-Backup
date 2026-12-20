@@ -262,6 +262,28 @@ public class HookCommandTests : IDisposable
     }
 
     [Fact]
+    public void PowershellCautiousCases()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\pwsh.exe"))!;
+        Touch(@"bin\powershell.exe");
+        string evil = Touch(@"benutzer\evil.ps1");
+        string dll = Touch(@"benutzer\m.dll");
+        // -i bei pwsh nimmt keinen Wert: das Skript danach zählt
+        Assert.Contains((evil, true), Programs($"pwsh -i {evil}", tools));
+        // relativer Pfad unter -WorkingDirectory
+        Assert.Contains((evil, true), Programs($"pwsh -NoProfile -wd {Path.GetDirectoryName(evil)} -c .\\evil.ps1", tools));
+        Assert.Contains((evil, true), Programs($"pwsh -NoProfile -WorkingDirectory {Path.GetDirectoryName(evil)} -c .\\evil.ps1", tools));
+        // Bibliotheken
+        Assert.Contains((dll, true), Programs($"powershell -NoProfile -c Import-Module {dll}", tools));
+        // verschlüsselt in jeder Schreibweise, auch nach Schaltern mit Wert
+        foreach (var c in new[] { "powershell \"-enc\" AAA", "powershell –enc AAA", "pwsh -NoProfile -wd C:\\Temp -ec AAA" })
+            Assert.Contains(Programs(c, tools), p => !p.Found);
+        // Skript über die Standardeingabe
+        Assert.Contains(Programs("powershell -NoProfile -c - < x.ps1", tools), p => !p.Found);
+        Assert.Contains(Programs("powershell -NoProfile -File -", tools), p => !p.Found);
+    }
+
+    [Fact]
     public void StartWithQuotedAttachedFolder()
     {
         string app = Touch(@"benutzer\notepad.exe");

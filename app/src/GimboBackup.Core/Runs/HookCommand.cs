@@ -177,72 +177,62 @@ public static partial class HookCommand
     }
 
     /// <summary>
-    /// powershell/pwsh: Schalter stehen vor dem Befehlstext bzw. vor -File; was danach kommt, gehört dem Befehl oder Skript
-    /// (ein /E von robocopy ist kein -EncodedCommand). Im Befehlstext zählt jede vorhandene Programm- oder Skriptdatei, die er
-    /// nennt – auch nach Start-Process oder als Argument; lieber einmal zu streng als ein ungeprüfter Start mit vollen Rechten.
+    /// powershell/pwsh, bewusst vorsichtig statt genau nachgebaut: in allen Argumenten zählt jede vorhandene Programm-, Skript-
+    /// oder Bibliotheksdatei (auch nach Start-Process, als Argument oder unter -WorkingDirectory); lieber einmal zu streng als
+    /// ein ungeprüfter Start mit vollen Rechten. Schalter (-EncodedCommand, -NoProfile, -File) gelten bis zu -Command/-File;
+    /// was danach steht, gehört dem Befehl oder Skript (ein -e dort ist kein -EncodedCommand).
     /// </summary>
     private static void Powershell(List<Word> seg, string first, bool pwsh, string workDir, string pathVar, string pathExt, List<(string, bool)> list)
     {
-        int start = 1;
-        bool byFile = false;
-        for (; start < seg.Count; start++)
+        // powershell nimmt / und Gedankenstriche wie -, und Anführungszeichen um einen Schalter entfernt schon die Zerlegung
+        var x = seg.Select(t => t.Text.Length > 0 && t.Text[0] is '/' or '–' or '—' or '―' ? "-" + t.Text[1..] : t.Text).ToList();
+        int cmdAt = Enumerable.Range(1, Math.Max(0, seg.Count - 1)).FirstOrDefault(i => IsPrefix(x[i], "-command") || IsPrefix(x[i], "-file"));
+        int limit = cmdAt > 0 ? cmdAt + 1 : seg.Count;
+        var switches = x.Take(limit).Skip(1).ToList();
+        // verschlüsselt oder über die Standardeingabe (-Command -, -File -): nicht prüfbar
+        if (switches.Any(IsEncodedSwitch) || switches.Contains("-") || cmdAt > 0 && cmdAt + 1 < seg.Count && seg[cmdAt + 1] is { Text: "-", Quoted: false })
         {
-            var t = seg[start];
-            string x = t.Quoted ? "" : t.Text.Replace('/', '-');
-            if (!x.StartsWith('-'))
-            {
-                if (start > 1 && !seg[start - 1].Quoted && TakesValue(seg[start - 1].Text.Replace('/', '-'))) continue;
-                break; // erstes Wort des Befehlstexts
-            }
-            if (IsPrefix(x, "-file")) { byFile = true; start++; break; }
-            if (IsPrefix(x, "-command")) { start++; break; }
-        }
-        var switches = seg.Take(Math.Min(start, seg.Count)).Skip(1).Where(t => !t.Quoted).Select(t => t.Text.Replace('/', '-')).ToList();
-        if (switches.Any(IsEncodedSwitch))
-        {
-            list.Add((first, false)); // verschlüsselter Befehlstext: nicht prüfbar
+            list.Add((first, false));
             return;
         }
         // ohne -NoProfile lädt powershell das Profil aus „Dokumente“ (darf jedes Programm des Kontos schreiben); nur vorhandene zählen
-        if (!switches.Any(x => x.Length >= 4 && IsPrefix(x, "-noprofile")))
+        if (!switches.Any(s => s.Length >= 4 && IsPrefix(s, "-noprofile")))
             foreach (var profile in UserProfiles(pwsh))
                 if (File.Exists(profile) && !list.Contains((profile, true))) list.Add((profile, true));
-        if (byFile)
+        // -File: das Skript danach; fehlt es, ist das nicht prüfbar
+        if (cmdAt > 0 && IsPrefix(x[cmdAt], "-file") && cmdAt + 1 < seg.Count)
         {
-            if (start < seg.Count)
-            {
-                string f = seg[start].Text;
-                list.Add(Full(f, workDir) is { } p && File.Exists(p) ? (p, true) : (f, false));
-            }
-            return;
+            string f = seg[cmdAt + 1].Text;
+            list.Add(Full(f, workDir) is { } p && File.Exists(p) ? (p, true) : (f, false));
         }
-        // Befehlstext: ein Argument in Anführungszeichen kann selbst ein Pfad mit Leerzeichen sein; sonst die Wörter darin
-        // (Wörter mit Leerzeichen in Anführungszeichen bleiben ganz). Platzhalter und Adressen zählen nicht
-        var exts = pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Concat([".ps1", ".psm1"]).ToArray();
-        foreach (var (arg, argQuoted, _) in seg.Skip(start))
+        // -WorkingDirectory/-wd: relative Pfade (.\x.ps1) auch dort suchen
+        var dirs = new List<string> { workDir };
+        for (int i = 1; i + 1 < limit; i++)
+            if ((x[i].Equals("-wd", StringComparison.OrdinalIgnoreCase) || x[i].Length >= 3 && IsPrefix(x[i], "-workingdirectory"))
+                && Full(seg[i + 1].Text, workDir) is { } wd)
+                dirs.Add(wd);
+        var exts = pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Concat([".ps1", ".psm1", ".psd1", ".dll"]).ToArray();
+        foreach (var (arg, argQuoted, _) in seg.Skip(1))
         {
+            // ein Argument in Anführungszeichen kann selbst ein Pfad mit Leerzeichen sein; sonst die Wörter darin (Wörter mit
+            // Leerzeichen in Anführungszeichen bleiben ganz). Platzhalter und Adressen zählen nicht
             IEnumerable<string> words = (argQuoted ? [arg] : Array.Empty<string>())
                 .Concat(PsWord().Matches(arg).Select(m => m.Value.Trim('\'', '"')));
             foreach (var w in words)
             {
                 if (w.Contains("://") || w.IndexOfAny(['*', '?']) >= 0 || !exts.Any(e => w.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
                 // ohne Pfad sucht powershell nur in PATH (nicht im Arbeitsordner); nicht gefunden: ein Befehl von powershell selbst
-                string? hit = w.IndexOfAny(['\\', '/', ':']) >= 0
-                    ? Full(w, workDir) is { } p && File.Exists(p) ? p : null
-                    : Resolve(w, workDir, pathVar, pathExt);
-                if (hit != null && !list.Contains((hit, true))) list.Add((hit, true));
+                IEnumerable<string?> hits = w.IndexOfAny(['\\', '/', ':']) >= 0
+                    ? dirs.Select(d => Full(w, d) is { } p && File.Exists(p) ? p : null)
+                    : [Resolve(w, workDir, pathVar, pathExt)];
+                foreach (var hit in hits)
+                    if (hit != null && !list.Contains((hit, true))) list.Add((hit, true));
             }
         }
     }
 
     private static bool IsPrefix(string x, string full) => x.Length >= 2 && full.StartsWith(x, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Schalter von powershell/pwsh, denen ein Wert folgt (-ExecutionPolicy Bypass, -WindowStyle Hidden …).</summary>
-    private static bool TakesValue(string x) =>
-        x.Equals("-ep", StringComparison.OrdinalIgnoreCase) || x.Equals("-ex", StringComparison.OrdinalIgnoreCase)
-        || new[] { "-executionpolicy", "-windowstyle", "-workingdirectory", "-version", "-psconsolefile", "-inputformat", "-outputformat",
-                   "-configurationname", "-configurationfile", "-settingsfile", "-custompipename", "-encodedcommand", "-encodedarguments" }
-            .Any(f => IsPrefix(x, f));
 
     private const string AutoRunKey = @"HKCU\Software\Microsoft\Command Processor\AutoRun";
 
@@ -268,13 +258,10 @@ public static partial class HookCommand
 
     private static readonly char[] BuiltInEnd = ['.', ':', '/', '\\', '[', ']', '+', ',', ';', '='];
 
-    /// <summary>-EncodedCommand und jede Abkürzung davon (-e, -en, -enc …), auch mit / statt -, sowie -ec.</summary>
-    private static bool IsEncodedSwitch(string text)
-    {
-        string x = text.Replace('/', '-');
-        return x.Length >= 2 && x[0] == '-' && ("-encodedcommand".StartsWith(x, StringComparison.OrdinalIgnoreCase)
-                                               || x.Equals("-ec", StringComparison.OrdinalIgnoreCase));
-    }
+    /// <summary>-EncodedCommand und jede Abkürzung davon (-e, -en, -enc …), sowie -ec (/ und Gedankenstriche schon zu - gemacht).</summary>
+    private static bool IsEncodedSwitch(string x) =>
+        x.Length >= 2 && x[0] == '-' && ("-encodedcommand".StartsWith(x, StringComparison.OrdinalIgnoreCase)
+                                         || x.Equals("-ec", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Was cmd /c ausführt (Regel von cmd): genau zwei Anführungszeichen ohne Sonderzeichen dazwischen, mit Leerzeichen, und
