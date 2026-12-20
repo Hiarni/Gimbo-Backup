@@ -112,6 +112,44 @@ public sealed class RunHistoryTests : IDisposable
     }
 
     [Fact]
+    public void EvictedRunsTakeTheirLogFilesAlong()
+    {
+        var now = DateTime.Now;
+        string Log(string folder, string name)
+        {
+            string f = _dir.File(folder + @"\" + name + ".log");
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(f)!);
+            File.WriteAllText(f, "x");
+            return f;
+        }
+        // Junction im Protokollordner auf einen fremden Ordner: dahinter wird nie gelöscht
+        string foreign = _dir.File("fremd");
+        Directory.CreateDirectory(foreign);
+        string foreignLog = System.IO.Path.Combine(foreign, "e1999.log");
+        File.WriteAllText(foreignLog, "x");
+        bool junction = Rescue.RescueSafetyTests.MakeJunction(_dir.File(@"logs\umgelenkt"), foreign);
+
+        // 2000 Echtzeit-Läufe mit Protokoll, die ältesten zuerst verdrängt; einer nennt eine Datei außerhalb des Protokollordners
+        string outside = _dir.File("wichtig.log");
+        File.WriteAllText(outside, "x");
+        var logs = Enumerable.Range(0, 2000).Select(i => i switch
+        {
+            1999 when junction => _dir.File(@"logs\umgelenkt\e1999.log"),
+            1998 => outside,
+            _ => Log(@"logs\echtzeit", "e" + i),
+        }).ToList();
+        File.WriteAllText(RunHistory.OverridePath!, System.Text.Json.JsonSerializer.Serialize(
+            Enumerable.Range(0, 2000).Select(i => new { JobName = "E" + i, Start = now.AddMinutes(-i - 1), Trigger = "realtime", LogFile = logs[i] })));
+
+        for (int n = 0; n < 3; n++) RunHistory.Add(Run("neu" + n, now));
+        Assert.Equal(2000, RunHistory.Load().Count);
+        Assert.False(File.Exists(logs[1997])); // verdrängt: Protokoll weg
+        Assert.True(File.Exists(outside)); // nicht im Protokollordner: bleibt
+        Assert.True(File.Exists(foreignLog)); // hinter einer Verknüpfung: bleibt
+        Assert.All(logs.Take(1997), f => Assert.True(File.Exists(f))); // noch im Verlauf: bleiben
+    }
+
+    [Fact]
     public void LogFilesArePrunedByAgeOnly()
     {
         string Log(string name, int daysOld)

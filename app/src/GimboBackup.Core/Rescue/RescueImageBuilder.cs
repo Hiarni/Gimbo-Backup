@@ -207,7 +207,8 @@ public sealed class RescueImageBuilder(string workDir)
     }
 
     /// <param name="mode">FileMode.CreateNew, wo eine schon vorhandene Datei nie weiterverwendet werden darf (Starteintrag).</param>
-    internal static async Task CopyWithProgressAsync(string from, string to, Action<long, long>? progress, CancellationToken ct, FileMode mode = FileMode.Create)
+    /// <param name="durable">Am Ende bis auf die Platte schreiben (Starteintrag: das Startmenü zeigt gleich danach darauf, ein Stromausfall darf kein halbes Abbild hinterlassen).</param>
+    internal static async Task CopyWithProgressAsync(string from, string to, Action<long, long>? progress, CancellationToken ct, FileMode mode = FileMode.Create, bool durable = false)
     {
         const int Buffer = 4 << 20;
         await using var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, Buffer, FileOptions.SequentialScan | FileOptions.Asynchronous);
@@ -223,6 +224,7 @@ public sealed class RescueImageBuilder(string workDir)
             progress?.Invoke(done, total);
         }
         await dst.FlushAsync(ct).ConfigureAwait(false);
+        if (durable) dst.Flush(true);
     }
 
     internal static string HashFile(string path)

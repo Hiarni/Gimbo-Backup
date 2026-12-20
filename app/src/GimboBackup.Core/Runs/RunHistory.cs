@@ -88,16 +88,39 @@ public static class RunHistory
             var list = LoadRaw(out bool damaged);
             if (damaged) SafeFile.KeepDamaged(FilePath);
             list.Insert(0, JsonSerializer.SerializeToElement(r, Json));
+            var evicted = new List<JsonElement>();
             // zuerst die ältesten Echtzeit-Läufe: sie kommen oft und verdrängten sonst die wöchentlichen Abbild-Sicherungen
             for (int i = list.Count - 1; i >= 0 && list.Count > Max; i--)
                 if (list[i].ValueKind == JsonValueKind.Object && list[i].TryGetProperty(nameof(RunRecord.Trigger), out var t) && t.ValueEquals("realtime"))
+                {
+                    evicted.Add(list[i]);
                     list.RemoveAt(i);
-            if (list.Count > Max) list.RemoveRange(Max, list.Count - Max);
+                }
+            if (list.Count > Max)
+            {
+                evicted.AddRange(list.Skip(Max));
+                list.RemoveRange(Max, list.Count - Max);
+            }
             int days = KeepDays?.Invoke() ?? 0;
             bool expired = days > 0 && list.RemoveAll(x => Expired(TimeOf(x), days)) > 0;
             Write(list, expired);
+            if (evicted.Count > 0) DeleteLogs(evicted, list);
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Protokolle verdrängter Läufe löschen: sonst blieben bei einem Echtzeit-Abgleich Hunderttausende Dateien im Jahr liegen, die
+    /// niemand mehr öffnet und die jeder Start beim Kürzen durchgeht. Nur eigene Protokolle im Protokollordner, die kein
+    /// verbliebener Lauf nennt.
+    /// </summary>
+    private static void DeleteLogs(List<JsonElement> evicted, List<JsonElement> kept)
+    {
+        static string? LogOf(JsonElement e) =>
+            e.ValueKind == JsonValueKind.Object && e.TryGetProperty(nameof(RunRecord.LogFile), out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null;
+        var still = new HashSet<string>(kept.Select(LogOf).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var log in evicted.Select(LogOf).OfType<string>())
+            if (!still.Contains(log)) RunLogFile.DeleteOwn(log);
     }
 
     public static int Prune(int? keepDays = null)
@@ -221,6 +244,32 @@ public sealed class RunLogFile : IRunLog, IDisposable
         {
             try { _w?.Flush(); _w?.Dispose(); } catch { }
             _pending = false;
+        }
+    }
+
+    /// <summary>
+    /// Löscht ein Protokoll, wenn es wirklich in einem Aufgaben-Ordner direkt unter dem Protokollordner liegt (*.log). Verknüpfungen
+    /// wird nicht gefolgt: zeigt der Aufgaben-Ordner woanders hin oder ist die Datei selbst eine, bleibt das Ziel unberührt.
+    /// </summary>
+    internal static bool DeleteOwn(string path)
+    {
+        try
+        {
+            string full = System.IO.Path.GetFullPath(path);
+            string? dir = System.IO.Path.GetDirectoryName(full);
+            string logs = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(Folder));
+            if (dir == null || !System.IO.Path.GetExtension(full).Equals(".log", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(System.IO.Path.GetDirectoryName(dir), logs, StringComparison.OrdinalIgnoreCase))
+                return false;
+            // wirkliche Orte: der Aufgaben-Ordner muss auch nach Auflösen aller Verknüpfungen direkt im Protokollordner liegen
+            if (Util.RedirectionGuard.FinalDirectory(logs) is not { } realLogs || Util.RedirectionGuard.FinalDirectory(dir) is not { } realDir
+                || !string.Equals(System.IO.Path.GetDirectoryName(realDir.TrimEnd('\\')), realLogs.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                return false;
+            return Automation.ReportFiles.DeleteInside(realDir, full);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
