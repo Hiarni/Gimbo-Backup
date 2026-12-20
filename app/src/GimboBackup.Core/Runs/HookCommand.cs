@@ -9,7 +9,7 @@ namespace GimboBackup.Core.Runs;
 /// den Arbeitsordner, PATH und PATHEXT; bei Interpretern wie powershell oder python dazu das Skript) und ob eine davon
 /// ungeschützt liegt.
 /// </summary>
-public static class HookCommand
+public static partial class HookCommand
 {
     private const string DefaultPathExt = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC";
 
@@ -92,18 +92,19 @@ public static class HookCommand
             string dir = workDir;
             while (i < seg.Count)
             {
-                if (seg[i].Quoted && !title) { title = true; i++; }
+                // /d"C:\Ordner" (angehängt, in Anführungszeichen) ist der Ordner, kein Titel
+                if (seg[i].Text.StartsWith("/d", StringComparison.OrdinalIgnoreCase) && seg[i].Text.Length > 2)
+                {
+                    dir = Full(seg[i].Text[2..], workDir) ?? workDir;
+                    i++;
+                }
+                else if (seg[i].Quoted && !title) { title = true; i++; }
                 else if (!seg[i].Quoted && seg[i].Text.StartsWith('/'))
                 {
                     if (seg[i].Text.Equals("/d", StringComparison.OrdinalIgnoreCase) && i + 1 < seg.Count)
                     {
                         dir = Full(seg[i + 1].Text, workDir) ?? workDir;
                         i += 2;
-                    }
-                    else if (seg[i].Text.StartsWith("/d", StringComparison.OrdinalIgnoreCase) && seg[i].Text.Length > 2)
-                    {
-                        dir = Full(seg[i].Text[2..], workDir) ?? workDir;
-                        i++;
                     }
                     else i++;
                 }
@@ -126,10 +127,22 @@ public static class HookCommand
         if (name.Equals("cmd", StringComparison.OrdinalIgnoreCase))
         {
             // cmd /c …: was danach steht, ist selbst ein Befehl (ein einzelnes Wort in Anführungszeichen ohne diese, wie cmd es
-            // liest); mit eigenen Teilbefehlen, ^ hat die äußere Zerlegung schon entfernt
-            int k = seg.FindIndex(1, t => !t.Quoted && (t.Text.Equals("/c", StringComparison.OrdinalIgnoreCase) || t.Text.Equals("/k", StringComparison.OrdinalIgnoreCase)));
-            if (k < 0 || k + 1 >= seg.Count) return;
-            var rest = seg[(k + 1)..];
+            // liest); mit eigenen Teilbefehlen, ^ hat die äußere Zerlegung schon entfernt. /r wirkt wie /c, auch angehängt (/cbefehl)
+            int k = seg.FindIndex(1, t => !t.Quoted && t.Text.Length >= 2 && t.Text[0] == '/' && char.ToLowerInvariant(t.Text[1]) is 'c' or 'k' or 'r');
+            if (k < 0)
+            {
+                if (seg.Skip(1).Any(t => !t.Text.StartsWith('/'))) list.Add((first, false)); // cmd mit Argumenten, aber ohne /c: unklar
+                return;
+            }
+            var rest = (seg[k].Text.Length > 2 ? [(seg[k].Text[2..], false)] : new List<(string Text, bool Quoted)>()).Concat(seg.Skip(k + 1)).ToList();
+            if (rest.Count == 0) return;
+            // mehrere Wörter in Anführungszeichen: cmd entfernt dann das erste und das letzte Anführungszeichen, und das erste Wort
+            // zerfällt an seinem Leerzeichen – was dann startet, lässt sich nicht sicher sagen
+            if (rest.Count > 1 && rest[0].Quoted && rest[0].Text.Contains(' ') && rest.Skip(1).Any(t => t.Quoted))
+            {
+                list.Add((rest[0].Text, false));
+                return;
+            }
             string inner = rest.Count == 1 && rest[0].Quoted ? rest[0].Text
                 : string.Join(' ', rest.Select(t => t.Quoted ? "\"" + t.Text + "\"" : t.Text));
             foreach (var s in Segments(inner)) Collect(s, workDir, pathVar, pathExt, list);
@@ -148,16 +161,31 @@ public static class HookCommand
                 break;
             }
         }
-        // powershell -Command "& 'C:\x.ps1'": Skripte, die der Befehlstext aufruft
+        // powershell -Command "& 'C:\x.ps1'": Skripte und Programme, die der Befehlstext aufruft (Wörter mit Leerzeichen in
+        // Anführungszeichen bleiben ganz; ein Argument, das selbst in Anführungszeichen stand, ist ein Wort)
         if (powershell)
-            foreach (var (arg, _) in seg.Skip(1))
-                foreach (var word in arg.Split([' ', '\t', ';', '&', '(', ')', '{', '}'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var exts = pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Append(".ps1").ToArray();
+            foreach (var (arg, argQuoted) in seg.Skip(1))
+            {
+                IEnumerable<string> words = argQuoted && exts.Any(e => arg.EndsWith(e, StringComparison.OrdinalIgnoreCase))
+                    ? [arg]
+                    : PsWord().Matches(arg).Select(m => m.Value.Trim('\'', '"'));
+                foreach (var w in words)
                 {
-                    string w = word.Trim('\'', '"');
-                    if (w.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) && Full(w, workDir) is { } ps && !list.Contains((ps, true)))
-                        list.Add(File.Exists(ps) ? (ps, true) : (w, false));
+                    if (!exts.Any(e => w.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
+                    // ohne Pfad sucht powershell nur in PATH (nicht im Arbeitsordner); nicht gefunden: ein Befehl von powershell selbst
+                    (string, bool)? hit = w.IndexOfAny(['\\', '/', ':']) >= 0
+                        ? Full(w, workDir) is { } p ? (File.Exists(p) ? (p, true) : (w, false)) : (w, false)
+                        : Resolve(w, workDir, pathVar, pathExt) is { } r ? (r, true) : null;
+                    if (hit is { } h && !list.Contains(h)) list.Add(h);
                 }
+            }
+        }
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"'[^']*'|""[^""]*""|[^\s;&(){}|]+")]
+    private static partial System.Text.RegularExpressions.Regex PsWord();
 
     /// <summary>„set PATH=…“, „set "PathExt=…"“, „set /p PATH=“: setzt die Variable, nach der cmd Programme sucht.</summary>
     private static bool SetsLookup(List<(string Text, bool Quoted)> seg)

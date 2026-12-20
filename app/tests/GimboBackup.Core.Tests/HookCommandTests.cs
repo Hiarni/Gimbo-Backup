@@ -153,6 +153,36 @@ public class HookCommandTests : IDisposable
     }
 
     [Fact]
+    public void ScriptPathsWithSpacesAndOtherCmdForms()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\powershell.exe"))!;
+        string cmd = Touch(@"bin\cmd.exe");
+        string ps = Touch(@"Program Files\X\s.ps1");
+        string exe = Touch(@"benutzer\x.exe");
+        string bat = Touch(@"benutzer\x.bat");
+        string pwsh = Path.Combine(tools, "powershell.exe");
+        // geschützter Pfad mit Leerzeichen: genau diese Datei, kein Bruchstück
+        Assert.Equal([(pwsh, true), (ps, true)], Programs($"powershell -ExecutionPolicy Bypass -File \"{ps}\"", tools));
+        Assert.Equal([(pwsh, true), (ps, true)], Programs($"powershell -Command \"& '{ps}'\"", tools));
+        // Programme im Befehlstext, nicht nur .ps1
+        Assert.Contains((exe, true), Programs($"powershell -c \"& '{exe}'\"", tools));
+        // /r wie /c, auch angehängt
+        Assert.Contains((bat, true), Programs($"cmd /r {bat}", tools));
+        Assert.Contains((bat, true), Programs($"cmd /c{bat}", tools));
+        // cmd mit Argumenten ohne /c: nicht prüfbar
+        Assert.Contains(("cmd", false), Programs($"cmd {bat}", tools));
+        // mehrere Wörter in Anführungszeichen nach /c: cmd zerlegt das erste anders, nicht prüfbar
+        Assert.Contains((ps, false), Programs($"cmd /c \"{ps}\" \"x\"", tools));
+    }
+
+    [Fact]
+    public void StartWithQuotedAttachedFolder()
+    {
+        string app = Touch(@"benutzer\notepad.exe");
+        Assert.Equal([(app, true)], Programs($"start /d\"{Path.GetDirectoryName(app)}\" notepad.exe"));
+    }
+
+    [Fact]
     public void ChangingFolderOrPathCannotBeChecked()
     {
         string tools = Path.GetDirectoryName(Touch(@"bin\robocopy.exe"))!;
