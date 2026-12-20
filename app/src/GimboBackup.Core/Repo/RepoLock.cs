@@ -7,12 +7,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Schreibsperre eines Sicherungsordners (Datei „lock“). Die Datei bleibt offen (nur Lesen geteilt, DeleteOnClose): solange
-/// der Halter lebt, kann sie niemand löschen oder übernehmen; endet der Prozess, verschwindet sie von selbst. Bleibt sie nach
-/// einem Stromausfall liegen, wird sie übernommen, wenn sie vom selben Rechner stammt und der Prozess nicht mehr läuft.
-/// Von einem anderen Rechner nur mit ausdrücklicher Erlaubnis.
-/// </summary>
+/// <summary>Schreibsperre „lock“, offen gehalten (DeleteOnClose): verschwindet mit dem Prozess. Verwaist übernommen nur vom selben Rechner bei beendetem Prozess, von einem anderen nur mit ausdrücklicher Erlaubnis.</summary>
 internal sealed class RepoLock : IDisposable
 {
     private static readonly ConcurrentDictionary<string, int> s_held = new(StringComparer.OrdinalIgnoreCase);
@@ -36,11 +31,7 @@ internal sealed class RepoLock : IDisposable
         s_held.AddOrUpdate(key, 1, (_, n) => n + 1);
     }
 
-    /// <summary>
-    /// Prüft, ob die Sperre noch gilt: das eigene Handle lässt sich lesen, und unter dem Pfad liegt noch genau unsere Datei.
-    /// Auf einer Netzfreigabe kann eine getrennte Sitzung die Sperre lautlos verlieren (der Server schließt das Handle und
-    /// löscht die Datei), und ein anderer Rechner hat sie dann womöglich schon übernommen. Wirft <see cref="RepoException"/>.
-    /// </summary>
+    /// <summary>Gilt die Sperre noch (Handle lesbar, unter dem Pfad noch unsere Datei)? Auf Freigaben kann eine getrennte Sitzung sie lautlos verlieren. Wirft <see cref="RepoException"/>.</summary>
     public void EnsureHeld()
     {
         bool ok;
@@ -184,11 +175,7 @@ internal sealed class RepoLock : IDisposable
         return true;
     }
 
-    /// <summary>
-    /// Wird nur gefragt, wenn die Datei exklusiv geöffnet werden konnte, also kein Halter sie mehr offen hat. Vom selben
-    /// Rechner ist das eindeutig (jeder Halter hält sie offen, bis er fertig ist). Von einem anderen Rechner könnte nur die
-    /// Netzverbindung kurz weg sein: dann nur mit ausdrücklicher Erlaubnis.
-    /// </summary>
+    /// <summary>Nur gefragt, wenn kein Halter die Datei mehr offen hat: vom selben Rechner eindeutig verwaist, von einem anderen vielleicht nur Netz weg, dann nur mit Erlaubnis.</summary>
     private static bool IsStale(RepoLockInfo h, bool takeOverForeign) =>
         string.Equals(h.Machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase) || takeOverForeign;
 

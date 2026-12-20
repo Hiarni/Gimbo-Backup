@@ -4,11 +4,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Imaging;
 
-/// <summary>
-/// Eine geöffnete Partition zum Lesen: Gerät (Platte mit Offset, Schattenkopie oder Volume mit Offset 0), Belegung (null = roh)
-/// und ausgeschlossene Cluster. Der Bereich hinter dem Ende des Geräts bzw. ein dort nicht lesbarer Rest hinter dem letzten Cluster
-/// kommt aus <see cref="TailDevice"/> (Schattenkopien geben den NTFS-Sicherungs-Bootsektor nicht immer heraus).
-/// </summary>
+/// <summary>Geöffnete Partition: Gerät, Belegung (null = roh) und Ausschlüsse. Was hinter dem Gerät liegt oder dort nicht lesbar ist, kommt aus <see cref="TailDevice"/> (Schattenkopien liefern den NTFS-Sicherungs-Bootsektor nicht immer).</summary>
 public sealed class PartitionSource : IDisposable
 {
     public PartitionSource(IBlockDevice device, long deviceOffset, long length, IVolumeAllocation? allocation)
@@ -56,7 +52,6 @@ public sealed class PartitionSource : IDisposable
 
     private long DataEnd => Allocation != null ? BlockMath.DataEnd(Allocation.DataOffset, Allocation.ClusterSize, Allocation.ClusterCount) : Length;
 
-    /// <summary>Liest [offset, offset + dest.Length) der Partition.</summary>
     public void Read(long offset, Span<byte> dest)
     {
         if (offset < 0 || offset + dest.Length > Length) throw new ArgumentOutOfRangeException(nameof(offset));
@@ -118,10 +113,7 @@ public interface IImageSourceProvider
     byte[]? ReadDiskHead(DiskInfo disk, int length);
 }
 
-/// <summary>
-/// Liest alles direkt von den Platten, Belegung vom eingehängten Volume (ohne Schattenkopie). Für die Rettungsumgebung
-/// (dort ist nichts in Benutzung) und als Grundlage für <c>ShadowImageSourceProvider</c>, der Datenvolumes aus Schattenkopien liest.
-/// </summary>
+/// <summary>Liest alles direkt von den Platten, Belegung vom eingehängten Volume: für die Rettungsumgebung und als Grundlage von <c>ShadowImageSourceProvider</c>.</summary>
 public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
 {
     private readonly Dictionary<int, WindowsBlockDevice> _disks = new();
@@ -188,12 +180,7 @@ public class DirectImageSourceProvider : IImageSourceProvider, IDisposable
         return src;
     }
 
-    /// <summary>
-    /// Datenvolume ohne Schattenkopie (FAT/exFAT, Wechseldatenträger): sperren (stimmig) oder wenigstens leeren (Warnung) und
-    /// über das Volume lesen, mit demselben Handle wie die Sperre (ein zweites ließe die Sperre nicht zu). So passen Daten und
-    /// Belegung zusammen, auch mit BitLocker (auf der Platte stünde dort nur Geheimtext). Ein Rest hinter dem Ende des Volumes
-    /// kommt von der Platte; lässt sich das Volume nicht als Gerät lesen, alles wie bisher von der Platte.
-    /// </summary>
+    /// <summary>Datenvolume ohne Schattenkopie: sperren oder wenigstens leeren und über das Handle der Sperre lesen (ein zweites ließe sie nicht zu), damit Daten und Belegung passen, auch mit BitLocker; Rest hinter dem Volume und Fehlschlag: von der Platte.</summary>
     private static PartitionSource OpenLive(PlannedPartition p, WindowsBlockDevice disk)
     {
         string dev = Native.VolumeDevicePath(p.Partition.Volume!.GuidPath);

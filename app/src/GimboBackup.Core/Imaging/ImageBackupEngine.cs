@@ -29,8 +29,7 @@ public sealed class ImageBackupOptions
     /// <summary>So viele unlesbare Stellen werden einzeln protokolliert, danach nur noch gezählt.</summary>
     public int MaxLoggedReadErrors { get; set; } = 50;
 
-    /// <summary>So viel ganz unlesbare Anforderungen (Summe) brechen ab: eine sterbende Platte mit ein paar MB defekter Fläche
-    /// soll noch ein Teilabbild ergeben, ein USB-Adapter, der nach einem Reset auf alles mit Fehlern antwortet, nicht.</summary>
+    /// <summary>Summe ganz unlesbarer Anforderungen, ab der abgebrochen wird: eine sterbende Platte ergibt noch ein Teilabbild, ein USB-Adapter, der nach einem Reset alles mit Fehlern beantwortet, nicht.</summary>
     public long MaxDeadBytes { get; set; } = 64L << 20;
 
     public int EffectiveWorkers => Workers > 0 ? Workers : Math.Clamp(Environment.ProcessorCount, 1, 16);
@@ -43,7 +42,6 @@ public sealed class ImageBackupResult
     /// <summary>Success oder Warning (unlesbare Stellen, Partitionen roh statt belegt).</summary>
     public RunOutcome Outcome { get; init; }
 
-    /// <summary>Gelesene (gesicherte) Bytes.</summary>
     public long BytesRead { get; init; }
 
     public int UnreadableRanges { get; init; }
@@ -56,12 +54,7 @@ public sealed class ImageBackupResult
     public string Summary { get; init; } = "";
 }
 
-/// <summary>
-/// Sichert die Partitionen eines Plans blockweise: nur Blöcke mit belegten Clustern werden gelesen, freie Cluster darin
-/// genullt und jeder Block an den <see cref="IChunkSink"/> gegeben. Ein Lese-Thread je Platte mit großen, sequenziellen
-/// Anforderungen; N Arbeiter nullen und speichern parallel; begrenzt durch einen festen Pufferbestand (Speicher bleibt klein).
-/// Defekte Sektoren werden in kleinen Stücken erneut gelesen, Unlesbares wird genullt und protokolliert (Ergebnis „Warnung“).
-/// </summary>
+/// <summary>Sichert nur Blöcke mit belegten Clustern (freie darin genullt): ein Lese-Thread je Platte, N Arbeiter, fester Pufferbestand; Unlesbares wird stückweise erneut gelesen, sonst genullt und protokolliert.</summary>
 public sealed class ImageBackupEngine
 {
     private readonly IChunkSink _sink;
@@ -108,10 +101,7 @@ public sealed class ImageBackupEngine
         public long Dead;
     }
 
-    /// <summary>
-    /// Führt die Sicherung aus. Abbruch: <see cref="OperationCanceledException"/>. Der Sicherungsstand im Ergebnis hat noch
-    /// keine Id; der Aufrufer committet ihn im Repository.
-    /// </summary>
+    /// <summary>Der Sicherungsstand im Ergebnis hat noch keine Id; der Aufrufer committet ihn im Repository.</summary>
     public async Task<ImageBackupResult> RunAsync(ImagePlan plan, IProgress<RunProgress>? progress = null, PauseGate? pause = null,
         IRunLog? log = null, CancellationToken ct = default)
     {
@@ -129,7 +119,6 @@ public sealed class ImageBackupEngine
         bool warned = false;
         try
         {
-            // ---------------- Belegung lesen, zu sichernde Blöcke bestimmen ----------------
             progress?.Report(new RunProgress(RunPhase.Scan, 0, 0, 0, plan.Partitions.Count()));
             foreach (var pd in plan.Disks)
             {
@@ -175,7 +164,6 @@ public sealed class ImageBackupEngine
             long total = work.Sum(w => w.Bytes);
             log.Info(L.T($"Zu sichern: {Fmt.Bytes(total)} in {work.Count} Partitionen.", $"To back up: {Fmt.Bytes(total)} in {work.Count} partitions."));
 
-            // ---------------- Lesen und Speichern ----------------
             var errors = new ReadErrors();
             long done = await CopyAsync(work, total, progress, pause, log, errors, ct).ConfigureAwait(false);
             foreach (var w in work)
@@ -187,7 +175,6 @@ public sealed class ImageBackupEngine
                 }
             }
 
-            // ---------------- Sicherungsstand ----------------
             progress?.Report(new RunProgress(RunPhase.Commit, done, total));
             var manifest = new SnapshotManifest
             {
@@ -322,7 +309,6 @@ public sealed class ImageBackupEngine
             progress.Report(new RunProgress(RunPhase.Backup, d, total, Interlocked.Read(ref items), itemsTotal, current, speed));
         }
 
-        // ---- Leser: ein Thread je Platte ----
         var readerTasks = readers.Select(group => Task.Factory.StartNew(() =>
         {
             var zero = new List<(int, int)>();
@@ -376,7 +362,6 @@ public sealed class ImageBackupEngine
             channel.Writer.TryComplete(t.Exception?.GetBaseException());
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-        // ---- Arbeiter: nullen und speichern ----
         var workerTasks = Enumerable.Range(0, workers).Select(_ => Task.Run(async () =>
         {
             try
@@ -438,10 +423,7 @@ public sealed class ImageBackupEngine
         return done;
     }
 
-    /// <summary>
-    /// Im Betrieb gelesene kleine Partitionen (EFI, Wiederherstellung): gesicherte Blöcke noch einmal lesen und vergleichen. Änderungen
-    /// in schon belegten Clustern zeigt die Belegung nicht. Warnung oder null (auch, wenn nicht mehr lesbar).
-    /// </summary>
+    /// <summary>Im Betrieb gelesene kleine Partitionen erneut lesen und vergleichen: Änderungen in schon belegten Clustern zeigt die Belegung nicht. Warnung oder null.</summary>
     private string? ContentChanged(PartWork w, CancellationToken ct)
     {
         if (w.Hashes is not { Count: > 0 } hs) return null;
@@ -475,11 +457,7 @@ public sealed class ImageBackupEngine
         return all.FirstOrDefault(e => e is not OperationCanceledException) ?? all.FirstOrDefault() ?? new OperationCanceledException();
     }
 
-    /// <summary>
-    /// Liest einen Bereich; bei Medienfehlern in 64-KiB-Stücken, dann sektorweise erneut. Unlesbare Sektoren werden genullt und
-    /// gezählt – außer sie liegen nur in freien bzw. ausgelassenen Clustern, die ohnehin genullt werden. Ist das Gerät weg
-    /// (abgezogen, Schattenkopie gelöscht), bricht die Sicherung ab. cursor: Belegung des Lese-Threads (null = roh).
-    /// </summary>
+    /// <summary>Bei Medienfehlern erst in 64-KiB-Stücken, dann sektorweise erneut lesen; Unlesbares wird genullt und gezählt (außer in freien Clustern). Ist das Gerät weg, bricht die Sicherung ab. cursor null = roh.</summary>
     private void ReadResilient(PartWork w, BitmapCursor? cursor, long offset, Span<byte> dest, ReadErrors errors, IRunLog? log, CancellationToken ct)
     {
         try
@@ -498,8 +476,7 @@ public sealed class ImageBackupEngine
                                       $"{w.Planned.Display}: source no longer reachable (disconnected or shadow copy deleted by Windows). {ex.Message}"), ex);
         }
         int piece = Math.Max(w.Source.SectorSize, 64 * 1024);
-        // Einzelne defekte Sektoren füllen wir mit Nullen; sind aber schon viele ganze Anforderungen unlesbar oder über 1 GiB, antwortet
-        // die Platte (oft ein USB-Adapter nach einem Reset) auf alles mit Fehlern: sonst liefe die Sicherung ewig oder ergäbe ein Abbild aus Nullen
+        // Einzelne defekte Sektoren werden genullt; sind viele ganze Anforderungen oder über 1 GiB unlesbar, antwortet die Platte (oft ein USB-Adapter nach Reset) auf alles mit Fehlern: abbrechen statt ewig laufen
         if ((ReadPieces(w, cursor, offset, dest, piece, errors, log, ct) == dest.Length && dest.Length > piece
              && Interlocked.Add(ref errors.Dead, dest.Length) >= _o.MaxDeadBytes)
             || Interlocked.Read(ref errors.Bytes) > MaxUnreadableBytes)

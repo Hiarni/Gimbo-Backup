@@ -4,13 +4,11 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Imaging;
 
-/// <summary>Wie eine Partition gelesen wird.</summary>
 public enum ReadMethod
 {
     /// <summary>NTFS/ReFS-Datenvolume: aus einer Schattenkopie (in sich stimmiger Stand im laufenden Betrieb), nur belegte Cluster.</summary>
     ShadowCopy,
-    /// <summary>Direkt von der Platte, belegte Cluster laut Dateisystem (EFI/FAT32, Wiederherstellung): ändert sich im Betrieb praktisch nicht.
-    /// Datenvolumes ohne Schattenkopie (FAT/exFAT, Wechseldatenträger) werden dafür gesperrt oder wenigstens geleert (<see cref="ImagePlanner.IsLiveDataVolume"/>).</summary>
+    /// <summary>Direkt von der Platte, belegte Cluster (EFI/FAT32, Wiederherstellung: ändern sich im Betrieb kaum); Datenvolumes ohne Schattenkopie werden dafür gesperrt oder geleert (<see cref="ImagePlanner.IsLiveDataVolume"/>).</summary>
     DirectUsed,
     /// <summary>Jeder Sektor, roh (MSR, kein lesbares Dateisystem).</summary>
     Raw,
@@ -124,16 +122,11 @@ public static class ImagePlanner
             : d.Style == DiskStyle.Raw ? L.T("Platte ohne Partitionstabelle.", "disk without a partition table.")
             : null);
 
-    /// <summary>
-    /// Startpartition (EFI bzw. aktive „System-reserviert“) des laufenden Windows, wenn sie auf einer anderen Platte liegt als
-    /// Windows (z. B. Windows auf eine neue SSD installiert, während die alte Platte mit ihrer EFI-Partition angeschlossen war):
-    /// Ohne sie startet ein wiederhergestelltes Windows nicht. Sie wird als einzelne Partition jener Platte mitgesichert (im
-    /// Abbild eine Teilplatte, einzeln wiederherstellbar); geht das nicht, steht es deutlich in den Problemen.
-    /// </summary>
+    /// <summary>Liegt die Startpartition des laufenden Windows auf einer anderen Platte, wird sie dort als Einzelpartition mitgesichert (ohne sie startet ein wiederhergestelltes Windows nicht); geht das nicht, steht es in den Problemen.</summary>
     private static void AddBootPartition(ImagePlan plan, DiskCatalogSnapshot catalog, DiskInfo system)
     {
         var boot = catalog.Volumes.FirstOrDefault(v => v.IsBoot);
-        if (boot == null) return; // unbekannt (Rettungsumgebung, Registry nicht lesbar): wie bisher nur die Systemplatte
+        if (boot == null) return; // unbekannt (Rettungsumgebung, Registry nicht lesbar): nur die Systemplatte
         var loc = catalog.Locate(boot);
         if (loc == null)
         {
@@ -187,12 +180,7 @@ public static class ImagePlanner
         pd.Partitions.Add(new PlannedPartition { Disk = d, Partition = p, Method = ChooseMethod(p, d.IsRemovable) });
     }
 
-    /// <summary>
-    /// Lesart je Partition: NTFS/ReFS-Datenvolumes über eine Schattenkopie; EFI, Wiederherstellung und FAT/exFAT direkt mit der
-    /// Belegung des Dateisystems (keine Schattenkopie möglich bzw. nötig); MSR und alles ohne lesbares Dateisystem roh.
-    /// Auf Wechseldatenträgern (USB-Stick, Speicherkarte) gibt es keine Schattenkopien: NTFS/ReFS dort wie FAT direkt lesen
-    /// (mit Sperre, <see cref="IsLiveDataVolume"/>), sonst scheiterte die ganze Sicherung.
-    /// </summary>
+    /// <summary>NTFS/ReFS über Schattenkopie; EFI, Wiederherstellung und FAT/exFAT direkt mit Belegung; MSR und Unlesbares roh. Wechseldatenträger haben keine Schattenkopien: dort NTFS/ReFS direkt (mit Sperre, <see cref="IsLiveDataVolume"/>).</summary>
     public static ReadMethod ChooseMethod(PartitionInfo p, bool removableMedia = false)
     {
         if (p.Role is PartitionRole.Msr) return ReadMethod.Raw;
@@ -208,11 +196,7 @@ public static class ImagePlanner
     private static bool IsFat(string fs) =>
         fs.StartsWith("FAT", StringComparison.OrdinalIgnoreCase) || fs.Equals("exFAT", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Datenvolume, das im Betrieb ohne Schattenkopie direkt gelesen wird (FAT/exFAT, NTFS/ReFS auf Wechseldatenträgern):
-    /// Es wird dafür gesperrt oder wenigstens geleert und über das Volume gelesen. EFI und Wiederherstellung nicht (Windows
-    /// benutzt sie im Betrieb kaum, und eine Sperre könnte Firmware- oder Startdienste stören).
-    /// </summary>
+    /// <summary>Im Betrieb ohne Schattenkopie gelesenes Datenvolume: wird gesperrt oder geleert und über das Volume gelesen. EFI und Wiederherstellung nicht (eine Sperre könnte Firmware- oder Startdienste stören).</summary>
     public static bool IsLiveDataVolume(PlannedPartition p) =>
         p.Method == ReadMethod.DirectUsed && p.Partition.Role == PartitionRole.Basic && (p.Partition.Volume?.FileSystem.Length ?? 0) > 0;
 }

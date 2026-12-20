@@ -11,10 +11,7 @@ public sealed class RestoreLayoutException(string code, string message) : Except
     public string Code { get; } = code;
 }
 
-/// <summary>
-/// Berechnet die Partitionstabelle für die Wiederherstellung einer ganzen Platte (rein, getestet): gleiche Offsets und Längen
-/// wie im Original; größere Zielplatte: Rest bleibt frei; kleinere: nur, wenn die letzte Partition hineinpasst.
-/// </summary>
+/// <summary>Partitionstabelle für eine ganze Platte: Offsets und Längen wie im Original; größeres Ziel lässt den Rest frei, kleineres nur, wenn die letzte Partition passt.</summary>
 public static class RestoreLayout
 {
     private const int GptEntryBytes = 128 * 128;
@@ -32,17 +29,13 @@ public static class RestoreLayout
         _ => DiskStyle.Raw,
     };
 
-    /// <summary>Mindestgröße der Zielplatte.</summary>
     public static long RequiredSize(DiskImage img)
     {
         long end = img.Partitions.Count > 0 ? img.Partitions.Max(p => p.Offset + p.Length) : 0;
         return ParseStyle(img.Style) == DiskStyle.Gpt ? end + GptTail(img.SectorSize) : end;
     }
 
-    /// <summary>
-    /// Layout für eine Zielplatte. newIds: neue Datenträger- und Partitions-GUIDs bzw. MBR-Signatur (sonst gleiche wie im
-    /// Original, nötig damit Windows ohne Reparatur des Startmenüs (BCD) startet). Wirft <see cref="RestoreLayoutException"/>.
-    /// </summary>
+    /// <summary>newIds: neue GUIDs bzw. MBR-Signatur; sonst wie im Original, damit Windows ohne BCD-Reparatur startet. Wirft <see cref="RestoreLayoutException"/>.</summary>
     public static DiskLayout Plan(DiskImage img, long targetSize, int targetSectorSize, bool newIds, bool mbrExtended = false,
         Func<Guid>? newGuid = null, Func<uint>? newSignature = null)
     {
@@ -120,10 +113,7 @@ public static class RestoreLayout
         return s;
     }
 
-    /// <summary>
-    /// Stimmen die Partitionen, die Windows nach dem Schreiben meldet, mit dem gewünschten Layout überein? Fehlertext oder null.
-    /// Wird vor dem Schreiben der Daten geprüft, damit nie in falsche Bereiche geschrieben wird.
-    /// </summary>
+    /// <summary>Vergleicht das von Windows gemeldete Layout vor dem Schreiben der Daten, damit nie in falsche Bereiche geschrieben wird; Fehlertext oder null.</summary>
     public static string? Compare(DiskLayout wanted, DiskLayout actual)
     {
         if (wanted.Style != actual.Style) return $"Stil {actual.Style} statt {wanted.Style}";

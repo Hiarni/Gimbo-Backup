@@ -2,11 +2,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Binäre Blockliste: „GBL1“, Anzahl (Varint), dann je Block Index-Abstand zum vorigen (Varint, der erste absolut), ChunkId
-/// (16 Byte) und Länge (Varint). Teile höchstens 1 MiB; jeder Teil steht für sich und wird wie ein Block gespeichert, also
-/// auch entdoppelt (unveränderte Partitionen kosten so fast nichts).
-/// </summary>
+/// <summary>„GBL1“, Anzahl (Varint), je Block Index-Abstand zum vorigen (Varint, erster absolut), ChunkId (16 Byte) und Länge (Varint). Teile höchstens 1 MiB, je für sich wie ein Block gespeichert und entdoppelt.</summary>
 internal static class BlockListCodec
 {
     private static ReadOnlySpan<byte> Magic => "GBL1"u8;

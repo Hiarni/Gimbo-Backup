@@ -4,10 +4,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Imaging.Vhdx;
 
-/// <summary>
-/// VHDX-Datei über virtdisk.dll: dynamisch anlegen, öffnen, anhängen (als Platte einbinden), Gerätepfad ermitteln, trennen.
-/// Ohne „dauerhaft“ angehängt: stürzt das Programm ab, trennt Windows die Platte beim Schließen des Handles von selbst.
-/// </summary>
+/// <summary>VHDX über virtdisk.dll. Nicht dauerhaft angehängt: stürzt das Programm ab, trennt Windows die Platte beim Schließen des Handles.</summary>
 public sealed unsafe partial class VirtualDisk : IDisposable
 {
     private const uint DeviceVhdx = 3;

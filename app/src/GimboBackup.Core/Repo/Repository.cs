@@ -5,11 +5,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Sicherungsspeicher eines Ordners: Packs mit entdoppelten, komprimierten, optional verschlüsselten Blöcken, Indizes und
-/// Sicherungsstände. Lesen geht immer (auch parallel zu einer laufenden Sicherung und in der Rettungsumgebung); alles, was
-/// schreibt oder löscht, nimmt die Sperrdatei. Format siehe <see cref="RepoFormat"/>.
-/// </summary>
+/// <summary>Lesen geht immer (auch parallel zu einer Sicherung und in der Rettungsumgebung); alles, was schreibt oder löscht, nimmt die Sperrdatei. Format: <see cref="RepoFormat"/>.</summary>
 public sealed partial class Repository : IDisposable
 {
     private readonly object _indexGate = new();
@@ -39,8 +35,7 @@ public sealed partial class Repository : IDisposable
     /// <summary>Puffer je Pack-Schreiber (zwei davon). Tests stellen kleiner ein.</summary>
     internal int WriteBufferSize { get; set; } = 8 << 20;
 
-    /// <summary>Nach so vielen fertigen Packs schreibt eine laufende Sicherung schon eine Indexdatei (Wiederaufnahme nach Absturz
-    /// entdoppelt dann gegen das bereits Geschriebene).</summary>
+    /// <summary>Nach so vielen fertigen Packs schon eine Indexdatei: ein Neuversuch nach Absturz entdoppelt dagegen.</summary>
     internal int IndexEveryPacks { get; set; } = 32;
 
     /// <summary>Ab so vielen Indexdateien fasst das Aufräumen sie zusammen.</summary>
@@ -62,8 +57,6 @@ public sealed partial class Repository : IDisposable
         Keys = keys;
         Codec = new ChunkCodec(keys);
     }
-
-    // ---------------- Anlegen und Öffnen ----------------
 
     public static bool Exists(string folder) =>
         File.Exists(Path.Combine(folder, RepoFormat.ConfigFile)) || File.Exists(Path.Combine(folder, RepoFormat.ConfigBackupFile));
@@ -108,10 +101,7 @@ public sealed partial class Repository : IDisposable
         return new Repository(folder, cfg, keys);
     }
 
-    /// <summary>
-    /// Konfiguration einer neuen Sicherung: Hauptdatei ohne Überschreiben (legen zwei Vorgänge gleichzeitig an, gewinnt genau
-    /// einer; der andere ersetzt nie Seed und Schlüssel des ersten), erst danach die Kopie.
-    /// </summary>
+    /// <summary>Hauptdatei ohne Überschreiben (bei zwei gleichzeitigen Anlegern ersetzt keiner Seed und Schlüssel des anderen), erst danach die Kopie.</summary>
     private static void WriteNewConfig(string folder, RepoConfig cfg)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(cfg, GimboJson.Default.RepoConfig);
@@ -210,12 +200,7 @@ public sealed partial class Repository : IDisposable
         throw ioError!;
     }
 
-    /// <summary>
-    /// Schreibt Konfiguration und Kopie. Erst die Kopie, dann die Hauptdatei: <see cref="Open"/> liest die Hauptdatei zuerst.
-    /// Scheitert die Hauptdatei, kommt die Kopie wieder auf <paramref name="previous"/> (ohne: weg). So bleibt nie ein
-    /// altes Kennwort über eine der beiden Dateien gültig, wenn die Änderung als gelungen gemeldet wurde, und nach einer
-    /// gescheiterten Änderung öffnet auch kein halb übernommenes neues.
-    /// </summary>
+    /// <summary>Erst Kopie, dann Hauptdatei (<see cref="Open"/> liest sie zuerst); scheitert die Hauptdatei, kommt die Kopie zurück auf <paramref name="previous"/>. So gilt nach Erfolg nie das alte, nach Fehlschlag nie ein halbes neues Kennwort.</summary>
     private static void WriteConfig(string folder, RepoConfig cfg, byte[]? previous = null)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(cfg, GimboJson.Default.RepoConfig);
@@ -259,8 +244,6 @@ public sealed partial class Repository : IDisposable
         WriteConfig(Folder, cfg, CurrentConfigBytes());
         Config = cfg;
     }
-
-    // ---------------- Index ----------------
 
     internal ChunkIndex Index
     {
@@ -350,8 +333,7 @@ public sealed partial class Repository : IDisposable
         return sb.ToString();
     }
 
-    /// <summary>Index neu laden, wenn sich die Indexdateien geändert haben (z. B. nach Aufräumen in einem anderen Prozess).
-    /// Nicht während eines eigenen Schreibvorgangs: dessen frische Packs stehen nur im Speicher.</summary>
+    /// <summary>Index neu laden, wenn sich die Indexdateien geändert haben; nicht während eines eigenen Schreibvorgangs (dessen Packs stehen nur im Speicher).</summary>
     internal bool RefreshIndexIfChanged(bool force = false, bool forWriterStart = false)
     {
         lock (_writerGate)
@@ -378,11 +360,7 @@ public sealed partial class Repository : IDisposable
         }
     }
 
-    /// <summary>
-    /// Index im Speicher verwerfen (beim nächsten Zugriff frisch von der Platte). Nach einem abgebrochenen Schreiber, dessen
-    /// fertige Packs keine Indexdatei mehr bekamen: sonst entdoppelte eine spätere Sicherung gegen Blöcke in Packs ohne Index,
-    /// die das Aufräumen als unvollständig löscht.
-    /// </summary>
+    /// <summary>Index verwerfen nach einem abgebrochenen Schreiber ohne Indexdatei: sonst entdoppelte eine spätere Sicherung gegen Packs, die das Aufräumen löscht.</summary>
     internal void InvalidateIndex()
     {
         lock (_indexGate)
@@ -400,8 +378,6 @@ public sealed partial class Repository : IDisposable
             _indexSignature = Signature(ListIndexFiles());
         }
     }
-
-    // ---------------- Sicherungsstände ----------------
 
     internal string SnapshotsFolder => Path.Combine(Folder, RepoFormat.SnapshotsDir);
 
@@ -545,10 +521,7 @@ public sealed partial class Repository : IDisposable
     public void SetNote(string id, string? note) =>
         UpdateManifest(id, m => m.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim());
 
-    /// <summary>
-    /// Ändert ein Manifest unter der Sperre (oder, wenn dieser Prozess gerade sichert, unter dem prozessweiten Schloss: eine
-    /// Sicherung legt nur Neues an). So kann ein gleichzeitiges Löschen den Stand nie „wiederbeleben“.
-    /// </summary>
+    /// <summary>Ändert ein Manifest unter der Sperre (sichert dieser Prozess gerade: unter dem prozessweiten Schloss), damit gleichzeitiges Löschen den Stand nie wiederbelebt.</summary>
     private void UpdateManifest(string id, Action<SnapshotManifest> change)
     {
         ThrowIfDisposed();
@@ -579,10 +552,7 @@ public sealed partial class Repository : IDisposable
         }
     }
 
-    /// <summary>
-    /// Löscht Stände (nur die Beschreibung; den Platz gibt erst <see cref="PruneAsync"/> frei). Auch Angeheftete, denn das ist
-    /// eine ausdrückliche Entscheidung. Liefert die Zahl gelöschter Stände.
-    /// </summary>
+    /// <summary>Löscht nur die Beschreibung (Platz gibt <see cref="PruneAsync"/> frei), auch angeheftete: ausdrückliche Entscheidung.</summary>
     public Task<int> DeleteSnapshotsAsync(IEnumerable<string> ids, CancellationToken ct = default)
     {
         ThrowIfDisposed();
@@ -607,8 +577,6 @@ public sealed partial class Repository : IDisposable
         }, ct);
     }
 
-    // ---------------- Schreiben und Lesen ----------------
-
     /// <summary>Beginnt eine Sicherung: nimmt die Sperre und lädt den aktuellen Index. Ende mit Commit oder Abort/Dispose.</summary>
     public RepoWriter BeginWrite(bool takeOverForeignLock = false, int? compression = null)
     {
@@ -626,8 +594,7 @@ public sealed partial class Repository : IDisposable
             var lk = RepoLock.Acquire(Folder, L.T("Sicherung", "backup"), takeOverForeignLock);
             try
             {
-                // Unter der Sperre ist der Stand auf dem Ziel fest: Index neu laden, falls andere Prozesse geschrieben haben
-                // (Indexdateien werden nie verändert, nur neu angelegt oder gelöscht: Namen und Längen genügen als Vergleich).
+                // Unter der Sperre ist der Stand fest: Index neu laden, falls andere geschrieben haben (Indexdateien werden nie verändert, Namen und Längen genügen).
                 RefreshIndexIfChanged(forWriterStart: true);
                 var w = new RepoWriter(this, lk, ChunkCodec.ZstdLevel(level));
                 lock (_writerGate) _writer = w;
@@ -653,10 +620,7 @@ public sealed partial class Repository : IDisposable
         }
     }
 
-    /// <summary>
-    /// Leser für Blöcke und Blocklisten (thread-sicher). Wird mit der Sicherung entsorgt, darf aber auch selbst. Solange er
-    /// offen ist, liegt eine Lesemarke im Ordner: Aufräumen und Aufbewahrung (auch in anderen Prozessen) warten dann.
-    /// </summary>
+    /// <summary>Thread-sicherer Leser; solange offen, liegt eine Lesemarke im Ordner und Aufräumen sowie Aufbewahrung warten.</summary>
     public ChunkReader OpenReader()
     {
         ThrowIfDisposed();

@@ -3,11 +3,7 @@ using GimboBackup.Core.Disks;
 
 namespace GimboBackup.Core.Imaging;
 
-/// <summary>
-/// Abbildung zwischen Clustern eines Dateisystems und Blöcken einer Partition (reine Funktionen). Blöcke sind am
-/// Partitionsanfang ausgerichtet, der letzte darf kürzer sein. Cluster beginnen bei DataOffset und müssen nicht auf
-/// Blockgrenzen liegen (FAT: Datenbereich hinter den FAT-Tabellen); ein Cluster kann so zwei Blöcke berühren.
-/// </summary>
+/// <summary>Cluster ↔ Blöcke einer Partition: Blöcke ab Partitionsanfang (der letzte darf kürzer sein), Cluster ab DataOffset und nicht blockbündig (FAT), ein Cluster kann zwei Blöcke berühren.</summary>
 public static class BlockMath
 {
     public const int DefaultBlockSize = 1 << 20;
@@ -131,11 +127,7 @@ public sealed class BlockSet
     }
 }
 
-/// <summary>
-/// Liest die Cluster-Bitmap eines Volumes in einem gleitenden Fenster (1 MiB Bitmap = 8 Mio. Cluster) statt ganz in den
-/// Speicher, und zieht ausgeschlossene Bereiche (Auslagerungsdatei …) ab. Für fortlaufenden Zugriff gebaut; rückwärts geht,
-/// lädt aber neu. Nicht thread-sicher (ein Cursor je Thread).
-/// </summary>
+/// <summary>Liest die Cluster-Bitmap in einem gleitenden Fenster (1 MiB = 8 Mio. Cluster) und zieht Ausschlüsse ab; für fortlaufenden Zugriff, nicht thread-sicher.</summary>
 public sealed class BitmapCursor
 {
     private const int WindowBytes = 1 << 20;
@@ -260,11 +252,7 @@ public sealed class BitmapCursor
 /// <summary>Welche Blöcke einer Partition gesichert werden und welche Bytes darin zu nullen sind.</summary>
 public static class SaveMap
 {
-    /// <summary>
-    /// Zu sichernde Blöcke: alles vor Cluster 0, alles hinter dem letzten Cluster, jeder Block mit einem belegten Cluster und
-    /// die Blöcke der Bytes in <paramref name="forcedOffsets"/> (z. B. Anfang der ausgelassenen Ruhezustandsdatei, damit dort
-    /// nach dem Wiederherstellen Nullen statt alter Daten stehen). Ohne Belegung: alle Blöcke.
-    /// </summary>
+    /// <summary>Zu sichern: alles vor Cluster 0 und hinter dem letzten, Blöcke mit belegten Clustern und die von <paramref name="forcedOffsets"/> (dort nach dem Wiederherstellen Nullen statt alter Daten); ohne Belegung alle.</summary>
     public static BlockSet Compute(long length, int blockSize, IVolumeAllocation? alloc, BitmapCursor? cursor,
         IEnumerable<long>? forcedOffsets, CancellationToken ct, out long usedClusters)
     {
@@ -298,10 +286,7 @@ public static class SaveMap
         return set;
     }
 
-    /// <summary>
-    /// Berührt der Bytebereich [start, end) der Partition gesicherte Daten: Bytes vor Cluster 0 oder hinter dem letzten Cluster
-    /// oder einen belegten (nicht ausgeschlossenen) Cluster? Sonst liegt er nur in freiem Platz, der ohnehin genullt wird.
-    /// </summary>
+    /// <summary>Berührt [start, end) Bytes vor Cluster 0, hinter dem letzten oder einen belegten Cluster? Sonst nur freier Platz, der ohnehin genullt wird.</summary>
     public static bool TouchesSavedData(long start, long end, IVolumeAllocation alloc, BitmapCursor cursor)
     {
         if (end <= start) return false;
@@ -312,10 +297,7 @@ public static class SaveMap
         return cursor.IsUsed(c) || cursor.RunEnd(c, c1) < c1;
     }
 
-    /// <summary>
-    /// Bytebereiche (relativ zum Block) freier bzw. ausgeschlossener Cluster im Block [blockStart, blockStart + blockLength):
-    /// diese werden vor dem Speichern genullt (spart Platz, keine gelöschten Daten im Abbild).
-    /// </summary>
+    /// <summary>Bereiche (relativ zum Block) freier bzw. ausgeschlossener Cluster: werden vor dem Speichern genullt (spart Platz, keine gelöschten Daten im Abbild).</summary>
     public static void FreeRanges(long blockStart, int blockLength, IVolumeAllocation alloc, BitmapCursor cursor, List<(int Offset, int Length)> output)
     {
         output.Clear();

@@ -5,7 +5,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>Schlüsselmaterial einer geöffneten Sicherung.</summary>
 internal sealed class RepoKeys
 {
     /// <summary>Seed für den Inhaltsschlüssel (XxHash128). Bei Verschlüsselung geheim, sonst nur zufällig.</summary>
@@ -17,11 +16,7 @@ internal sealed class RepoKeys
     public bool Encrypted => DataKey != null;
 }
 
-/// <summary>
-/// Verschlüsselung: Ein zufälliger Hauptschlüssel (32 Byte) plus Hash-Seed (8 Byte) wird mit einem aus dem Kennwort
-/// abgeleiteten Schlüssel (PBKDF2-SHA256) per AES-256-GCM verpackt. Kennwort ändern = nur neu verpacken.
-/// Daten: AES-256-GCM mit zufälliger 96-Bit-Nonce je Eintrag (sicher bis weit über 2^32 Einträge hinaus nicht erreicht).
-/// </summary>
+/// <summary>Zufälliger Hauptschlüssel (32 Byte) + Hash-Seed (8 Byte), per AES-256-GCM mit PBKDF2-SHA256-Schlüssel aus dem Kennwort verpackt (Kennwortwechsel = neu verpacken). Daten: AES-256-GCM, zufällige 96-Bit-Nonce je Eintrag (Grenze 2^32 Einträge wird nie erreicht).</summary>
 internal static class RepoCrypto
 {
     public const int KeySize = 32;

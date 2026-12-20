@@ -2,12 +2,7 @@ using System.Globalization;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Aufbewahrung wie bei restic: Stände neueste zuerst; die letzten <see cref="RetentionPolicy.KeepLast"/> bleiben, dazu je
-/// Tag/Woche (ISO 8601)/Monat/Jahr der jeweils neueste Stand für die angegebene Zahl solcher Zeiträume (Zeiträume ohne Stand
-/// zählen nicht). Immer behalten: angeheftete Stände, den neuesten Stand und Stände mit Zeitpunkt in der Zukunft (Uhr
-/// falsch gestellt – lieber behalten als falsch löschen). Reine Funktion ohne Zugriff auf Dateien oder Uhr.
-/// </summary>
+/// <summary>Die letzten <see cref="RetentionPolicy.KeepLast"/> plus je Tag/Woche (ISO 8601)/Monat/Jahr der neueste Stand (leere Zeiträume zählen nicht). Immer: angeheftete, der neueste und Stände aus der Zukunft (Uhr falsch).</summary>
 public static class Retention
 {
     public const string ReasonPinned = "pinned";
@@ -21,7 +16,6 @@ public static class Retention
     public const string ReasonKeepAll = "keep-all";
 
     /// <param name="snapshots">Alle Stände (Reihenfolge egal).</param>
-    /// <param name="policy">Regeln.</param>
     /// <param name="now">Jetzt (UTC); nur für die Erkennung von Ständen aus der Zukunft.</param>
     /// <param name="zone">Zeitzone, in der Tage/Wochen/Monate/Jahre gezählt werden; null = UTC (unabhängig vom Rechner).</param>
     public static RetentionPlan Select(IReadOnlyList<SnapshotInfo> snapshots, RetentionPolicy policy, DateTime now, TimeZoneInfo? zone = null)

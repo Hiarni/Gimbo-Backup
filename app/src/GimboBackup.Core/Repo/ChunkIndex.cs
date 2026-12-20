@@ -8,12 +8,7 @@ internal readonly record struct ChunkLocation(int Pack, uint Offset, int StoredL
 
 internal sealed record PackInfo(string Name, long Length);
 
-/// <summary>
-/// Index im Speicher, kompakt für Millionen Blöcke: Einträge zu 32 Byte in Segmenten (keine Objekte je Eintrag, kein
-/// Umkopieren großer Felder) plus eine offene Hashtabelle aus int. Etwa 40–45 Byte je Block, 2 Mio. Blöcke ≈ 90 MB.
-/// Doppelte Einträge (derselbe Block in zwei Packs) sind erlaubt; maßgeblich ist der zuerst eingetragene („kanonisch“).
-/// Thread-sicher.
-/// </summary>
+/// <summary>Kompakt für Millionen Blöcke: 32-Byte-Einträge in Segmenten plus offene int-Hashtabelle (≈ 45 Byte je Block). Doppel erlaubt, maßgeblich ist der zuerst eingetragene. Thread-sicher.</summary>
 internal sealed class ChunkIndex
 {
     private struct Entry

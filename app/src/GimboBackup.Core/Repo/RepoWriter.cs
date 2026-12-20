@@ -5,13 +5,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Schreibt eine Sicherung: Blöcke entdoppeln, komprimieren, verschlüsseln, in Packs anhängen; am Ende <see cref="Commit"/>.
-/// Hält die Sperre bis Commit/Abort/Dispose. <see cref="PutAsync"/> ist thread-sicher: Hash, Kompression und Verschlüsselung
-/// laufen auf dem aufrufenden Thread, nur das Kopieren in den Pack-Puffer unter einer kurzen Sperre.
-/// Absturz an beliebiger Stelle: es entstehen höchstens Packs ohne Index bzw. ohne Stand, die das Aufräumen entfernt;
-/// bestehende Stände bleiben unberührt (es wird nie eine vorhandene Datei verändert).
-/// </summary>
+/// <summary>Hält die Sperre bis Commit/Abort/Dispose; <see cref="PutAsync"/> thread-sicher (nur das Kopieren in den Pack-Puffer unter Sperre). Ein Absturz hinterlässt höchstens Packs ohne Index bzw. Stand; vorhandene Dateien werden nie verändert.</summary>
 public sealed class RepoWriter : IChunkSink, IDisposable
 {
     private readonly record struct Pending(PackAppender Pack, int RawLength);
@@ -286,11 +280,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
         }
     }
 
-    /// <summary>
-    /// Merkt vor jeder Indexdatei alle bisher fertigen Packs dieses Laufs (unfinished\&lt;name&gt;.run). Bricht der Lauf ab oder
-    /// stürzt er ab, lässt das Aufräumen diese Packs für den nächsten Versuch stehen, der dagegen entdoppelt; ein erfolgreicher
-    /// Stand löscht die Merkdateien wieder. Gelingt das Schreiben nicht, fehlt nur diese Erleichterung.
-    /// </summary>
+    /// <summary>Merkt vor jeder Indexdatei die fertigen Packs dieses Laufs (unfinished\&lt;name&gt;.run): Aufräumen lässt sie für den nächsten Versuch stehen, ein erfolgreicher Stand löscht die Merkdateien.</summary>
     private void WriteUnfinishedMarker()
     {
         string text;
@@ -333,11 +323,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
         return refs;
     }
 
-    /// <summary>
-    /// Schließt die Sicherung ab: offene Packs fertigstellen, Indizes schreiben, Verweise prüfen, dann das Manifest als
-    /// letzten Schritt atomar anlegen. Vergibt Id, setzt NewBytes/StoredBytes (und Created/Seconds, falls leer), gibt die Sperre
-    /// frei. Schlägt nur das Schreiben des Manifests fehl (z. B. Ziel voll), darf Commit erneut versucht werden.
-    /// </summary>
+    /// <summary>Packs fertigstellen, Indizes schreiben, Verweise prüfen, Manifest als Letztes atomar anlegen. Scheitert nur das Manifest (z. B. Ziel voll), darf Commit erneut versucht werden.</summary>
     public string Commit(SnapshotManifest manifest)
     {
         ArgumentNullException.ThrowIfNull(manifest);
@@ -406,8 +392,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
             }
         }
         _state = 1;
-        // Ein erfolgreicher Stand hatte alle Packs abgebrochener Läufe im Index und konnte dagegen entdoppeln: was er nicht
-        // braucht, darf das Aufräumen nun entfernen.
+        // Ein erfolgreicher Stand konnte gegen alle Packs abgebrochener Läufe entdoppeln: den Rest darf das Aufräumen nun entfernen.
         Repository.ClearUnfinishedMarkers(_repo.Folder);
         Release();
     }
@@ -466,9 +451,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
             unindexed = _sealedWithoutIndex.Count > 0;
             if (dropUnindexed) _sealedWithoutIndex.Clear();
         }
-        // Fertige Packs ohne Indexdatei stehen schon im gemeinsamen Index im Speicher: verwerfen, sonst entdoppelte die
-        // nächste Sicherung dagegen, und der neue Stand zeigte auf Packs, die das Aufräumen als unvollständig löscht.
-        // Vor WriterFinished, damit kein neuer Schreiber den alten Index übernimmt.
+        // Fertige Packs ohne Indexdatei aus dem Index im Speicher verwerfen (sonst entdoppelte die nächste Sicherung gegen Packs, die das Aufräumen löscht); vor WriterFinished, damit kein neuer Schreiber den alten Index übernimmt.
         if (unindexed) _repo.InvalidateIndex();
         _lock.Dispose();
         _repo.WriterFinished(this);

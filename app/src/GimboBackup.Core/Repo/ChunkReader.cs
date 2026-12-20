@@ -6,11 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Repo;
 
-/// <summary>
-/// Liest Blöcke positionsgenau (RandomAccess) aus den Packs, prüft jeden gegen seinen Inhaltsschlüssel. Thread-sicher; offene
-/// Pack-Dateien bleiben in einem kleinen Zwischenspeicher. Fehlt ein Block oder Pack (z. B. weil ein anderer Prozess gerade
-/// umgepackt hat), wird der Index einmal neu geladen und erneut versucht.
-/// </summary>
+/// <summary>Liest und prüft Blöcke positionsgenau, thread-sicher. Fehlt ein Block oder Pack (ein anderer Prozess hat umgepackt), wird der Index einmal neu geladen.</summary>
 public sealed class ChunkReader : IChunkSource, IDisposable
 {
     private readonly Repository _repo;
@@ -20,7 +16,6 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     private readonly bool _uncached;
     private int _disposed;
 
-    /// <param name="repo">Sicherung.</param>
     /// <param name="fixedIndex">Fester Index (Prüfen, Aufräumen); null = jeweils der aktuelle der Sicherung.</param>
     /// <param name="marker">Lesemarke, die mit dem Leser endet (hält das Aufräumen in anderen Vorgängen zurück).</param>
     /// <param name="uncached">Am Zwischenspeicher vorbei lesen (FILE_FLAG_NO_BUFFERING), fürs Prüfen.</param>

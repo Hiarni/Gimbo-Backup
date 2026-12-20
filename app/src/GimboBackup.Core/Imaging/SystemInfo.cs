@@ -21,9 +21,7 @@ public static class SystemInfo
         }
     }
 
-    /// <summary>
-    /// Baut den Text. Windows 11 meldet in ProductName noch „Windows 10“ (Kompatibilität): ab Build 22000 wird korrigiert.
-    /// </summary>
+    /// <summary>Windows 11 meldet in ProductName noch „Windows 10“: ab Build 22000 korrigieren.</summary>
     public static string Describe(string? product, string? displayVersion, string? build, int ubr)
     {
         string name = string.IsNullOrWhiteSpace(product) ? "Windows" : product.Trim();
