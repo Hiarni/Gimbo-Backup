@@ -14,7 +14,7 @@
 
 ## 2.8.0
 
-- Folder sync: many small files are copied about twice as fast
+- Folder sync: many small files are copied faster
 - More protection against programs without admin rights: no more planted lock, warnings about unprotected before and after commands
 - Changed behaviour: commands with scripts in folders any account can change (e.g. `C:\Scripts`, user folder), `powershell` without `-NoProfile` when a profile exists and `cmd` with AutoRun no longer run automatically with full rights; if the before command is affected, the run does not start. Runs started by hand only warn
 - Backup store: cleanup and verification are much faster with many snapshots; “verify only new” no longer leaves gaps

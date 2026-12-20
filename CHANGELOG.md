@@ -14,7 +14,7 @@
 
 ## 2.8.0
 
-- Ordner-Abgleich: Viele kleine Dateien werden etwa doppelt so schnell kopiert
+- Ordner-Abgleich: Viele kleine Dateien werden schneller kopiert
 - Mehr Schutz vor Programmen ohne Adminrechte: keine untergeschobene Sperre mehr, Warnung vor ungeschützten Befehlen davor und danach
 - Geändertes Verhalten: Befehle mit Skripten in Ordnern, die jedes Konto ändern darf (z. B. `C:\Scripts`, Benutzerordner), `powershell` ohne `-NoProfile` bei vorhandenem Profil und `cmd` mit AutoRun laufen nicht mehr automatisch mit vollen Rechten; betrifft es den Befehl davor, startet der Lauf nicht. Von Hand gestartete Läufe warnen nur
 - Sicherungsspeicher: Aufräumen und Prüfen sind bei vielen Ständen deutlich schneller, „nur Neues prüfen“ lässt keine Lücken mehr
