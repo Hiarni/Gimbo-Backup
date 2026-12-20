@@ -132,6 +132,26 @@ begin
   Result := WasRunning;
 end;
 
+function GetCurrentProcessId: Cardinal;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+function ProcessIdToSessionId(ProcessId: Cardinal; var SessionId: Cardinal): Integer;
+  external 'ProcessIdToSessionId@kernel32.dll stdcall';
+
+// Sperre des Gimbo in dieser Sitzung wie in SingleInstance.cs: Local\GimboBackup.Instanz.<Schlüssel>, der Schlüssel steht in
+// ProgramData\GimboBackup\instanz-<Sitzung>.id (nur für Administratoren lesbar). Dazu der alte Name Local\GimboBackup.Instanz,
+// den Fassungen bis 2.7.3 anlegen
+function InstanceMutexes: String;
+var
+  Session: Cardinal;
+  Key: AnsiString;
+begin
+  Result := 'Local\GimboBackup.Instanz';
+  if (ProcessIdToSessionId(GetCurrentProcessId, Session) <> 0)
+    and LoadStringFromFile(ExpandConstant('{commonappdata}\GimboBackup\instanz-') + IntToStr(Session) + '.id', Key)
+    and (Length(Trim(String(Key))) = 32) then
+    Result := Result + ',Local\GimboBackup.Instanz.' + Trim(String(Key));
+end;
+
 // Update über eine installierte Fassung: das laufende Gimbo über die installierte EXE bitten, sich zu beenden (wie beim
 // Deinstallieren, Läufe brechen sauber ab). Bleibt es offen (Wiederherstellung, Rettungsstick), bricht der Installer ab.
 // Eine tragbare Kopie bei einer Erstinstallation bleibt unberührt.
@@ -146,7 +166,7 @@ begin
   Exe := ExpandConstant('{app}\{#ExeName}');
   if not FileExists(Exe) then
     exit;
-  WasRunning := CheckForMutexes('Local\GimboBackup.Instanz');
+  WasRunning := CheckForMutexes(InstanceMutexes);
   if WasRunning then
   begin
     if Exec(Exe, '--fuer-update-beenden', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code <> 0) then

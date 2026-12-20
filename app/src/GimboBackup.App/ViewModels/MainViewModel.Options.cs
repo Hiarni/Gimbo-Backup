@@ -261,10 +261,15 @@ public sealed partial class MainViewModel
         try
         {
             File.Copy(dlg.FileName, copy, true);
-            var commands = ConfigBackup.Commands(ConfigBackup.Read(copy));
+            var found = ConfigBackup.Read(copy);
+            var commands = ConfigBackup.Commands(found);
             string list = commands.Count == 0 ? L.T("keine", "none") : "\n" + string.Join("\n", commands.Select(c => "• " + c));
+            // Ergebnisse gehen danach an diese Adresse bzw. in diesen Ordner: wie die Befehle offen zeigen
+            var destinations = ConfigBackup.Destinations(found, Settings);
+            string targets = destinations.Count == 0 ? "" : L.T("\n\nNeue Ziele für Meldungen und Berichte:", "\n\nNew destinations for notices and reports:")
+                + "\n" + string.Join("\n", destinations.Select(d => "• " + d));
             if (!Dialog.Ask(L.T("Die jetzigen Einstellungen und Aufgaben werden durch die aus der Datei ersetzt. Gimbo Backup startet dafür neu.\n\nDie Aufgaben sind danach ausgeschaltet – bitte prüfen und einschalten.\n\nGespeicherte Kennwörter verschlüsselter Aufgaben sichert Gimbo nicht mit: fehlt eines, fragt Gimbo beim nächsten Lauf danach.\n\nBefehle vor/nach Aufgaben (laufen mit Administratorrechten): ",
-                                "The current settings and tasks are replaced by those from the file. Gimbo Backup restarts for this.\n\nThe tasks are switched off afterwards – please check them and switch them on.\n\nGimbo does not back up saved passwords of encrypted tasks: if one is missing, Gimbo asks for it at the next run.\n\nCommands before/after tasks (run with administrator rights): ") + list,
+                                "The current settings and tasks are replaced by those from the file. Gimbo Backup restarts for this.\n\nThe tasks are switched off afterwards – please check them and switch them on.\n\nGimbo does not back up saved passwords of encrypted tasks: if one is missing, Gimbo asks for it at the next run.\n\nCommands before/after tasks (run with administrator rights): ") + list + targets,
                                 DialogKind.Question, defaultNo: true))
                 return;
             File.Move(copy, ConfigBackup.PendingPath, true);

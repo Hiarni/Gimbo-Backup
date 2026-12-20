@@ -176,20 +176,40 @@ public sealed partial class MainViewModel
         else _ = LoadSnapshotsAsync();
     }
 
-    private async Task LoadSnapshotsAsync()
+    /// <summary>Zählt die Ladevorgänge: nur der jüngste füllt die Liste (sonst stünde jeder Stand doppelt darin).</summary>
+    private int _snapLoads;
+
+    /// <summary>Laufendes Laden der Stände und für welche Aufgabe.</summary>
+    private (JobViewModel Job, Task<IReadOnlyList<SnapshotInfo>> List)? _snapPending;
+
+    /// <param name="fresh">Nach Ändern (Anheften, Löschen): neu lesen statt ein noch laufendes Laden abzuwarten.</param>
+    private async Task LoadSnapshotsAsync(bool fresh = false)
     {
+        int n = ++_snapLoads;
         var job = RestoreJob;
         Snapshots.Clear();
         Partitions.Clear();
         Manifest = null;
         SelectedSnapshot = null;
         RestoreStatus = "";
-        if (job == null) return;
+        if (job == null)
+        {
+            SnapshotsLoading = false;
+            return;
+        }
         SnapshotsLoading = true;
         try
         {
-            var list = await Catalog.ListAsync(job.Job);
-            if (job != RestoreJob) return;
+            // Seite verlassen und gleich wieder geöffnet: das noch laufende Laden derselben Aufgabe abwarten, ein zweites fragte
+            // sonst ein zweites Mal nach dem Kennwort
+            var pending = !fresh && _snapPending is { } p && p.Job == job && !p.List.IsCompleted ? p.List : null;
+            if (pending == null)
+            {
+                pending = Catalog.ListAsync(job.Job);
+                _snapPending = (job, pending);
+            }
+            var list = await pending;
+            if (n != _snapLoads || job != RestoreJob) return;
             bool first = true;
             foreach (var s in list)
             {
@@ -204,13 +224,14 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
+            if (n != _snapLoads) return;
             RestoreStatus = ex is WrongPasswordException
                 ? L.T("Das Passwort passt nicht zu diesem Sicherungsspeicher.", "The password does not match this backup store.")
                 : ex.Message;
         }
         finally
         {
-            SnapshotsLoading = false;
+            if (n == _snapLoads) SnapshotsLoading = false;
         }
     }
 
@@ -388,7 +409,7 @@ public sealed partial class MainViewModel
             return;
         }
         string id = snap.Id;
-        await LoadSnapshotsAsync();
+        await LoadSnapshotsAsync(fresh: true);
         SelectedSnapshot = Snapshots.FirstOrDefault(s => s.Id == id) ?? Snapshots.FirstOrDefault();
     }
 
@@ -407,7 +428,7 @@ public sealed partial class MainViewModel
             RestoreStatus = ex.Message;
             return;
         }
-        await LoadSnapshotsAsync();
+        await LoadSnapshotsAsync(fresh: true);
         _ = LoadStatsAsync(job);
     }
 

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using GimboBackup.App.Services;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Repo;
+using GimboBackup.Core.Runs;
 using GimboBackup.Core.Util;
 
 namespace GimboBackup.App.ViewModels;
@@ -246,6 +247,39 @@ public sealed partial class JobEditorViewModel : ObservableObject
     [ObservableProperty] private string _beforeCommand = "";
     [ObservableProperty] private string _afterCommand = "";
     [ObservableProperty] private int _warnAfterDays = 7;
+
+    /// <summary>Hinweis, wenn ein Befehl ein ungeschützt liegendes Programm oder Skript startet; leer, wenn nichts zu sagen ist.</summary>
+    [ObservableProperty] private string _commandWarning = "";
+
+    private int _commandChecks;
+
+    partial void OnBeforeCommandChanged(string value) => _ = CheckCommandsAsync();
+
+    partial void OnAfterCommandChanged(string value) => _ = CheckCommandsAsync();
+
+    /// <summary>
+    /// Die Befehle laufen mit vollen Rechten: liegt eine Datei, die sie starten, dort, wo Konten ohne Adminrechte sie ändern
+    /// können, führen automatische Läufe sie nicht aus. Im Hintergrund prüfen (die Datei kann auf einem schlafenden NAS liegen).
+    /// </summary>
+    private async Task CheckCommandsAsync()
+    {
+        int n = ++_commandChecks;
+        string before = BeforeCommand, after = AfterCommand;
+        string?[] found;
+        try
+        {
+            found = await Task.Run(() => new[] { HookCommand.Unsafe(before, AppContext.BaseDirectory), HookCommand.Unsafe(after, AppContext.BaseDirectory) });
+        }
+        catch
+        {
+            return; // Prüfung selbst gescheitert: der Lauf prüft noch einmal
+        }
+        if (n != _commandChecks) return;
+        var files = found.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        CommandWarning = files.Count == 0 ? "" : L.T(
+            $"{string.Join(", ", files)} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Der Befehl läuft mit vollen Rechten, darum führen geplante und andere automatische Läufe ihn nicht aus; nur von Hand gestartete Läufe. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
+            $"{string.Join(", ", files)} is located where accounts without administrator rights can change files (or could not be checked). The command runs with full rights, so scheduled and other automatic runs do not run it; only runs started by hand do. To fix this, put the file in a protected folder such as “C:\\Program Files”.");
+    }
 
     // ---------------- Abbild ----------------
 
