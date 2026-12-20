@@ -57,7 +57,9 @@ public sealed class HistoryRow(RunRecord r)
 
     public string Detail => string.Join("\n", new[] { Record.Summary }.Concat(Record.Problems.Take(8)));
 
-    public bool HasReport => ReportWriter.Locate(Record.ReportFile) != null;
+    // ohne Blick auf die Platte: je sichtbarer Zeile ein File.Exists ließe die Liste bei einem Berichtsordner auf dem NAS
+    // stocken. Fehlt die Datei inzwischen, sagt das Öffnen es (OpenRunReport)
+    public bool HasReport => !string.IsNullOrEmpty(Record.ReportFile);
 }
 
 /// <summary>Verlauf aller Läufe mit Filtern.</summary>

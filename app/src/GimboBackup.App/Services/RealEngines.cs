@@ -645,7 +645,9 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
     /// <summary>Speicher öffnen; bei Verschlüsselung mit gespeichertem oder erfragtem Kennwort (interactive = darf fragen).</summary>
     private async Task<Repository?> OpenAsync(BackupJob job, bool interactive)
     {
-        if (FolderOf(job) is not { } folder) return null;
+        // im Hintergrund: ein schlafendes NAS als Ziel hielte sonst die Oberfläche bis zu einer Minute an (Start, nach jedem
+        // Abbild-Lauf, Seite Wiederherstellen)
+        if (await Task.Run(() => FolderOf(job)) is not { } folder) return null;
         string? pw = null;
         if (job.Image.Encrypt)
         {

@@ -40,9 +40,32 @@ public class ConfigBackupTests : IDisposable
         var job = Assert.Single(JobStore.Load());
         Assert.Equal("A", job.Name);
         Assert.False(job.Enabled); // eingespielte Aufgaben erst nach Prüfung einschalten
-        Assert.Equal("[]", File.ReadAllText(JobStore.FilePath + ".bak"));
+        Assert.Equal("[]", File.ReadAllText(ConfigBackup.BeforeImport(JobStore.FilePath)));
         Assert.False(File.Exists(ConfigBackup.PendingPath));
         Assert.Null(ConfigBackup.ApplyPending());
+    }
+
+    [Fact]
+    public void StateBeforeImportSurvivesLaterSaves()
+    {
+        // die „.bak“ dreht jedes Speichern weiter: der Stand vor dem Einspielen muss trotzdem bleiben
+        File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");
+        File.WriteAllText(JobStore.FilePath, """[{"Name":"Neu"}]""");
+        string zip = Path.Combine(_dir, "sicherung.zip");
+        ConfigBackup.Export(zip);
+        File.WriteAllText(AppSettings.OverridePath!, """{"Language":2}""");
+        File.WriteAllText(JobStore.FilePath, """[{"Name":"Alt"}]""");
+        File.Copy(zip, ConfigBackup.PendingPath);
+
+        Assert.True(ConfigBackup.ApplyPending());
+        JobStore.Save([new BackupJob { Name = "Eins" }]);
+        JobStore.Save([new BackupJob { Name = "Zwei" }]);
+        AppSettings.Load().Save();
+        AppSettings.Load().Save();
+
+        Assert.Equal("""[{"Name":"Alt"}]""", File.ReadAllText(ConfigBackup.BeforeImport(JobStore.FilePath)));
+        Assert.Equal("""{"Language":2}""", File.ReadAllText(ConfigBackup.BeforeImport(AppSettings.OverridePath!)));
+        Assert.DoesNotContain("Alt", File.ReadAllText(JobStore.FilePath + ".bak"));
     }
 
     [Fact]
@@ -59,6 +82,21 @@ public class ConfigBackupTests : IDisposable
         Assert.Contains("net stop x", cmds[0]);
         Assert.Contains(@"c:\t\b.cmd", cmds[1]);
         Assert.Empty(ConfigBackup.Commands(new() { ["settings.json"] = "{}" }));
+    }
+
+    [Fact]
+    public void ImportListsNewPushAddressAndReportFolder()
+    {
+        var found = new Dictionary<string, string> { ["settings.json"] = """{"PushUrl":"https://ntfy.sh/fremd","ReportFolder":"\\\\nas\\berichte"}""" };
+        var list = ConfigBackup.Destinations(found, new AppSettings());
+        Assert.Equal(2, list.Count);
+        Assert.Contains("https://ntfy.sh/fremd", list[0]);
+        Assert.Contains(@"\\nas\berichte", list[1]);
+
+        // schon so eingestellt oder leer: nichts zu zeigen
+        Assert.Empty(ConfigBackup.Destinations(found, new AppSettings { PushUrl = "https://ntfy.sh/fremd", ReportFolder = @"\\NAS\Berichte" }));
+        Assert.Empty(ConfigBackup.Destinations(new() { ["settings.json"] = "{}" }, new AppSettings { PushUrl = "https://ntfy.sh/meins" }));
+        Assert.Empty(ConfigBackup.Destinations(new() { ["jobs.json"] = "[]" }, new AppSettings()));
     }
 
     [Fact]

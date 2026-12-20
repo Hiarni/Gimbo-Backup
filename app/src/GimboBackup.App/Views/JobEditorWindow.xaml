@@ -517,6 +517,7 @@
                                 <ui:TextBox FontFamily="Cascadia Mono, Consolas" Text="{Binding AfterCommand, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                         </c:SettingGroup>
+                        <c:UiInfoBar Margin="0,8,0,0" Symbol="Warning24" Text="{Binding CommandWarning}" Tone="Warn" Visibility="{Binding CommandWarning, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

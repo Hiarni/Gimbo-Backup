@@ -93,8 +93,26 @@ public static class ConfigBackup
     }
 
     /// <summary>
-    /// Spielt eine wartende Sicherung ein (die bisherigen Dateien bleiben als .bak daneben) und löscht sie danach. Alles oder
-    /// nichts: scheitert eine Datei, kommen die schon ersetzten zurück. null = nichts wartete; sonst true/false für Erfolg.
+    /// Ziele aus einer gelesenen Sicherung, an die Gimbo von selbst etwas schickt oder schreibt (Adresse fürs Handy,
+    /// Speicherort der Berichte), je „Name: Wert“; nur gesetzte, die vom jetzigen Stand abweichen. Eine fremde Datei leitete
+    /// sonst unbemerkt Ergebnisse samt Pfaden an eine fremde Adresse oder Freigabe.
+    /// </summary>
+    public static List<string> Destinations(Dictionary<string, string> found, AppSettings current)
+    {
+        if (!found.TryGetValue("settings.json", out var text) || JsonSerializer.Deserialize<AppSettings>(text, AppSettings.Json) is not { } s) return [];
+        var list = new List<string>();
+        string push = s.PushUrl?.Trim() ?? "";
+        if (push.Length > 0 && push != (current.PushUrl?.Trim() ?? ""))
+            list.Add(L.T("Aufs Handy (Adresse)", "To your phone (address)") + ": " + push);
+        string report = s.ReportFolder?.Trim() ?? "";
+        if (report.Length > 0 && !string.Equals(report, current.ReportFolder?.Trim() ?? "", StringComparison.OrdinalIgnoreCase))
+            list.Add(L.T("Speicherort der Berichte", "Location of reports") + ": " + report);
+        return list;
+    }
+
+    /// <summary>
+    /// Spielt eine wartende Sicherung ein (die bisherigen Dateien bleiben als „.vor-import“ daneben) und löscht sie danach. Alles
+    /// oder nichts: scheitert eine Datei, kommen die schon ersetzten zurück. null = nichts wartete; sonst true/false für Erfolg.
     /// </summary>
     public static bool? ApplyPending()
     {
@@ -119,7 +137,9 @@ public static class ConfigBackup
             foreach (var path in todo)
             {
                 bool existed = File.Exists(path);
-                if (existed) File.Copy(path, path + ".bak", true);
+                // nicht „.bak“: das ersetzt jedes Speichern (SafeFile.Write) gleich wieder, der Stand vor dem Einspielen wäre
+                // nach Sekunden weg
+                if (existed) File.Copy(path, BeforeImport(path), true);
                 File.Move(path + ".tmp", path, true);
                 done.Add((path, existed));
             }
@@ -132,7 +152,7 @@ public static class ConfigBackup
             {
                 try
                 {
-                    if (existed) File.Copy(path + ".bak", path, true);
+                    if (existed) File.Copy(BeforeImport(path), path, true);
                     else File.Delete(path);
                 }
                 catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { }
@@ -146,6 +166,9 @@ public static class ConfigBackup
             try { File.Delete(pending); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>Stand vor dem letzten Einspielen; kein Speichern dreht diese Datei weiter.</summary>
+    public static string BeforeImport(string path) => path + ".vor-import";
 
     private static string Disabled(string jobsJson)
     {

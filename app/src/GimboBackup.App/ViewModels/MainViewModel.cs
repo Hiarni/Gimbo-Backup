@@ -444,7 +444,7 @@ public sealed partial class MainViewModel : ObservableObject
         bool beforeRan = false;
         try
         {
-            string? before = await RunHookAsync(job.BeforeCommand, runLog, ct);
+            string? before = await RunHookAsync(job.BeforeCommand, runLog, automatic, ct);
             if (before != null)
                 result = RunResult.Failed(before);
             else
@@ -467,7 +467,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (beforeRan && !string.IsNullOrWhiteSpace(job.AfterCommand))
         {
             string? after;
-            try { after = await RunHookAsync(job.AfterCommand, runLog, CancellationToken.None); }
+            try { after = await RunHookAsync(job.AfterCommand, runLog, automatic, CancellationToken.None); }
             catch (Exception ex) { after = ex.Message; }
             if (after != null && result.Outcome is RunOutcome.Success or RunOutcome.Skipped)
                 result = result with { Outcome = RunOutcome.Warning, Summary = result.Summary + " · " + after };
@@ -530,13 +530,27 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Befehl vor oder nach dem Lauf (z. B. Datenbank anhalten). Rückgabe: Fehlertext oder null.</summary>
-    private static async Task<string?> RunHookAsync(string command, IRunLog log, CancellationToken ct)
+    private static async Task<string?> RunHookAsync(string command, IRunLog log, bool automatic, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
         // Nur das Programm ins Protokoll: Argumente können Kennwörter enthalten (net use /user:…)
         string cmd = command.Trim();
         string exe = cmd.StartsWith('"') ? cmd.Split('"', 3)[1] : cmd.Split(' ', 2)[0];
         log.Info(L.T("Befehl: ", "Command: ") + exe + (cmd.Length > exe.Length + (cmd.StartsWith('"') ? 2 : 0) ? " …" : ""));
+        // läuft mit vollen Rechten: liegt das Programm oder Skript ungeschützt, könnte ein Konto ohne Adminrechte es vorher
+        // austauschen. Ohne Zutun (Zeitplan, Auslöser) dann nicht ausführen, von Hand gestartet nur warnen
+        if (await Task.Run(() => HookCommand.Unsafe(command, AppContext.BaseDirectory), CancellationToken.None) is { } unsafeFile)
+        {
+            if (automatic)
+            {
+                string refused = L.T($"Befehl nicht ausgeführt: {unsafeFile} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Automatische Läufe führen ihn darum nicht aus. Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen.",
+                                     $"Command not run: {unsafeFile} is located where accounts without administrator rights can change files (or could not be checked). Automatic runs therefore do not run it. To fix this, put the file in a protected folder such as “C:\\Program Files”.");
+                log.Error(refused);
+                return refused;
+            }
+            log.Warn(L.T($"{unsafeFile} liegt dort, wo auch Konten ohne Administratorrechte Dateien ändern können (oder ließ sich nicht prüfen). Von Hand gestartet läuft der Befehl trotzdem, automatische Läufe führen ihn nicht aus.",
+                         $"{unsafeFile} is located where accounts without administrator rights can change files (or could not be checked). Started by hand, the command runs anyway; automatic runs do not run it."));
+        }
         // Abbrechen beendet auch einen hängenden Befehl (samt Unterprozessen), statt bis zu 30 Minuten zu warten
         var (code, output) = await Task.Run(() => ConsoleTool.Run("cmd.exe", "/d /s /c \"" + command + "\"", 30 * 60 * 1000, ct, AppContext.BaseDirectory), CancellationToken.None);
         output = output.Trim();

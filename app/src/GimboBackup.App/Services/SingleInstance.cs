@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace GimboBackup.App.Services;
@@ -10,7 +12,13 @@ namespace GimboBackup.App.Services;
 /// </summary>
 public sealed class SingleInstance : IDisposable
 {
-    private const string MutexName = @"Local\GimboBackup.Instanz";
+    // Die Sperre: Name mit einem Schlüssel aus einer Datei, die nur Administratoren lesen (je Sitzung, siehe KeyFile). Einen
+    // festen Namen könnte ein Programm ohne Adminrechte desselben Kontos vorher anlegen und halten (auch unter Global\), dann
+    // beendete sich der Autostart als zweiter Start und geplante Läufe warteten vergeblich: keine Sicherung, ohne Meldung.
+    // Gimbo legt die Sperre mit Administratoren als Besitzer an, was ein Konto ohne Adminrechte nicht kann; hat eine schon
+    // bestehende einen anderen Besitzer, ist sie untergeschoben und es gibt einen neuen Schlüssel. Name und Datei stehen auch
+    // in GimboBackup.iss.
+    private const string MutexPrefix = @"Local\GimboBackup.Instanz.";
     private const string ShowName = @"Local\GimboBackup.Anzeigen";
     private const string AutoName = @"Local\GimboBackup.Automatik";
     private const string CommandName = @"Local\GimboBackup.Auftrag";
@@ -28,7 +36,7 @@ public sealed class SingleInstance : IDisposable
 
     public SingleInstance(TimeSpan wait = default)
     {
-        _mutex = new Mutex(false, MutexName);
+        _mutex = CreateMutex();
         try
         {
             _owner = _mutex.WaitOne(wait);
@@ -55,6 +63,105 @@ public sealed class SingleInstance : IDisposable
         catch
         {
             // ohne Benachrichtigung weiter
+        }
+    }
+
+    private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+    private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
+
+    /// <summary>Schlüssel für den Namen der Sperre, je Sitzung (im geschützten Ordner, den der Start vorher absichert).</summary>
+    private static string KeyFile => Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder,
+        "instanz-" + System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".id");
+
+    /// <summary>
+    /// Die Sperre öffnen oder anlegen: nur für Administratoren und SYSTEM, Besitzer Administratoren (beide Starts laufen
+    /// erhöht). Ist sie untergeschoben, mit neuem Schlüssel noch einmal.
+    /// </summary>
+    private static Mutex CreateMutex()
+    {
+        var security = new MutexSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.SetOwner(Admins);
+        foreach (var sid in new[] { Admins, SystemSid })
+            security.AddAccessRule(new MutexAccessRule(sid, MutexRights.FullControl, AccessControlType.Allow));
+        string? discard = null;
+        string name = MutexPrefix + "ohne-schluessel";
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            string? key = Key(discard);
+            name = MutexPrefix + (key ?? "ohne-schluessel");
+            try
+            {
+                var m = MutexAcl.Create(false, name, out bool createdNew, security);
+                if (createdNew || OwnedByAdmins(m)) return m;
+                m.Dispose();
+            }
+            catch (IOException ex) when (ex.HResult == unchecked((int)0x8007051B))
+            {
+                break; // Administratoren nicht als Besitzer setzbar (ohne Adminrechte gestartet): wie früher
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or IOException)
+            {
+                // angelegt von jemand anderem, der uns aussperrt (oder als anderer Objekttyp): ebenfalls untergeschoben
+            }
+            if (key == null) break;
+            discard = key;
+        }
+        // Schlüsseldatei nicht nutzbar oder dreimal untergeschoben: wie früher über den Namen allein
+        try
+        {
+            return new Mutex(false, name);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or IOException)
+        {
+            return new Mutex(false); // lieber ohne Sperre als ohne Sicherung
+        }
+    }
+
+    private static bool OwnedByAdmins(Mutex m)
+    {
+        try
+        {
+            var owner = m.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+            return owner == Admins || owner == SystemSid;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Schlüssel lesen; fehlt er oder ist es der verworfene, einen neuen zufälligen schreiben. Unter exklusivem Griff, damit
+    /// sich zwei gleichzeitige Starts auf denselben einigen. null: Datei nicht nutzbar.
+    /// </summary>
+    private static string? Key(string? discard)
+    {
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                using var fs = new FileStream(KeyFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                string key = new StreamReader(fs, leaveOpen: true).ReadToEnd().Trim();
+                if (key.Length == 32 && key.All(char.IsAsciiHexDigit) && key != discard) return key;
+                key = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
+                fs.SetLength(0);
+                fs.Write(System.Text.Encoding.ASCII.GetBytes(key));
+                fs.Flush(true);
+                return key;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return null; // noch nie gestartet: den Ordner legt erst der abgesicherte Start an
+            }
+            catch (IOException) when (i < 20)
+            {
+                Thread.Sleep(50); // gerade von einem gleichzeitigen Start geöffnet
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
     }
 

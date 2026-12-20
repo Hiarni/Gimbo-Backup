@@ -415,8 +415,8 @@ public partial class App
     {
         if (_configImported == true)
             ShowNotice(new Notice(NoticeKind.Done, L.T("Einstellungen wiederhergestellt", "Settings restored"),
-                L.T("Einstellungen und Aufgaben stammen jetzt aus der Sicherung. Die vorigen liegen als .bak daneben. Die Aufgaben sind ausgeschaltet – bitte prüfen und einschalten.",
-                    "Settings and tasks now come from the backup. The previous ones are kept next to them as .bak. The tasks are switched off – please check them and switch them on.")));
+                L.T("Einstellungen und Aufgaben stammen jetzt aus der Sicherung. Die vorigen liegen als „.vor-import“ daneben. Die Aufgaben sind ausgeschaltet – bitte prüfen und einschalten.",
+                    "Settings and tasks now come from the backup. The previous ones are kept next to them as \".vor-import\". The tasks are switched off – please check them and switch them on.")));
         else if (_configImported == false)
             ShowNotice(new Notice(NoticeKind.Warning, L.T("Einstellungen wiederherstellen", "Restore settings"),
                 L.T("Die Sicherung ließ sich nicht einspielen. Die bisherigen Einstellungen bleiben.",
@@ -1041,7 +1041,9 @@ public partial class App
                 return;
             }
             AppUpdate.Swap(files);
-            if (!await RestartAsync([_windowShown ? "" : "--tray"]))
+            // das Fenster nur wieder zeigen, wenn es gerade offen ist (nicht: irgendwann seit dem Start gezeigt): ein
+            // Auto-Update um drei Uhr holte es sonst nach vorn
+            if (!await RestartAsync([_win is { IsVisible: true, WindowState: not WindowState.Minimized } ? "" : "--tray"]))
             {
                 AppUpdate.Unswap(files);
                 OfferUpdateAgain(vm, release);
