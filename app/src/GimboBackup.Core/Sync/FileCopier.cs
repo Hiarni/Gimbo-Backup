@@ -68,6 +68,19 @@ internal static unsafe class FileCopier
         /// <summary>Win32-Fehler beim Auf-die-Platte-Schreiben der Kopie (0 = keiner).</summary>
         public int FlushError;
 
+        /// <summary>Gebündelt auf die Platte bringen (null = jede Datei für sich).</summary>
+        public VolumeFlusher? Flusher;
+
+        /// <summary>
+        /// Griff der Kopie (gleiche Rechte wie der von CopyFile2), über das Kopieren hinaus offen: für das gebündelte Leeren und
+        /// danach zum Setzen der Zeiten und Umbenennen ohne erneutes Öffnen. Mit <see cref="KeepOpen"/> gehört er nach Erfolg dem
+        /// Aufrufer, sonst schließt ihn <see cref="Copy"/> (0 = keiner).
+        /// </summary>
+        public nint Held;
+
+        /// <summary>Griff der Kopie nach Erfolg offen lassen (<see cref="Held"/>).</summary>
+        public bool KeepOpen;
+
         /// <summary>Wo die Quelle laut Plan liegt (\\?\-Pfad ohne Verknüpfungen); null = ungeprüft bzw. schon geprüft.</summary>
         public string? SourceAt;
 
@@ -81,6 +94,7 @@ internal static unsafe class FileCopier
         uint flags = SyncNative.COPY_FILE_FAIL_IF_EXISTS | SyncNative.COPY_FILE_ALLOW_DECRYPTED_DESTINATION;
         if (size >= NoBufferingThreshold) flags |= SyncNative.COPY_FILE_NO_BUFFERING;
         var handle = GCHandle.Alloc(ctx);
+        bool ok = false;
         try
         {
             var p = new SyncNative.CopyFile2ExtendedParameters
@@ -92,6 +106,8 @@ internal static unsafe class FileCopier
                 CallbackContext = GCHandle.ToIntPtr(handle),
             };
             int hr = SyncNative.CopyFile2(sourceLong, destLong, &p);
+            // erst danach umbenennen lassen: die Daten müssen vorher auf der Platte sein (offener Griff: sicher im Leeren enthalten)
+            if (hr >= 0 && ctx.Flusher != null && ctx.Held != 0 && !ctx.Redirected && ctx.FlushError == 0) ctx.FlushError = ctx.Flusher.Flush(ctx.Held);
             if (hr >= 0 && ctx.SourceAt is { } at)
             {
                 // kein Start-Aufruf (serverseitiges Kopieren, ODX, Block-Klonen): danach am Pfad prüfen, was gelesen wurde
@@ -113,12 +129,18 @@ internal static unsafe class FileCopier
                     ctx.OnBytes?.Invoke(rest);
                     ctx.Limiter?.Consume(rest, ctx.Ct);
                 }
+                ok = true;
                 return 0;
             }
             return SyncNative.Win32FromHResult(hr);
         }
         finally
         {
+            if ((!ok || !ctx.KeepOpen) && ctx.Held != 0)
+            {
+                SyncNative.CloseHandle(ctx.Held);
+                ctx.Held = 0;
+            }
             handle.Free();
         }
     }
@@ -145,12 +167,13 @@ internal static unsafe class FileCopier
             else if (msg->Type == SyncNative.COPYFILE2_CALLBACK_STREAM_FINISHED && msg->StreamNumber == 1 && msg->DestinationFile != 0)
             {
                 // Daten auf die Platte zwingen, bevor die Zwischendatei umbenannt wird: sonst kann nach Stromausfall das Ziel
-                // mit richtiger Größe und Zeit, aber Nullen dastehen – und wird nie mehr repariert
-                if (!SyncNative.FlushFileBuffers(msg->DestinationFile))
+                // mit richtiger Größe und Zeit, aber Nullen dastehen – und wird nie mehr repariert. Gebündelt: Griff offen
+                // halten, geleert wird nach dem Kopieren mit den anderen fertigen Kopien zusammen
+                if (!SyncNative.DuplicateHandle(-1, msg->DestinationFile, -1, out ctx.Held, 0, false, 2 /* DUPLICATE_SAME_ACCESS */)) ctx.Held = 0;
+                if (ctx.Flusher == null || ctx.Held == 0)
                 {
-                    int err = Marshal.GetLastPInvokeError();
-                    // ERROR_INVALID_FUNCTION/ERROR_NOT_SUPPORTED: Ziel (WebDAV, manche NAS/Cloud) kann nicht leeren – kein Fehler
-                    if (err is not (1 or 50))
+                    int err = VolumeFlusher.FlushOne(msg->DestinationFile);
+                    if (err != 0)
                     {
                         ctx.FlushError = err;
                         return SyncNative.COPYFILE2_PROGRESS_CANCEL;
@@ -212,7 +235,23 @@ internal static unsafe class FileCopier
     public static int PlaceTemp(string tmpLong, string toLong, bool replace)
     {
         using var h = OpenOwnTemp(tmpLong, 0x10000 /* DELETE */, SyncNative.FILE_SHARE_ALL, out int err);
-        if (h.IsInvalid) return err;
+        return h.IsInvalid ? err : Rename(h, toLong, replace);
+    }
+
+    /// <summary>
+    /// Wie <see cref="PlaceTemp(string, string, bool)"/>, über den noch offenen Griff der Kopie (<see cref="Context.Held"/>): kein
+    /// erneutes Öffnen (das wartet, bis der Virenscanner die gerade geschlossene Datei geprüft hat) und kein Moment, in dem die
+    /// Zwischendatei getauscht werden könnte. ERROR_ACCESS_DENIED: der Griff darf nicht umbenennen, dann über den Namen.
+    /// </summary>
+    public static int PlaceTemp(SafeFileHandle own, string toLong, bool replace)
+    {
+        if (!SyncNative.GetFileInformationByHandle(own, out var info)) return Marshal.GetLastPInvokeError();
+        // ein fester Link auf die Kopie bliebe nach dem Umbenennen bestehen und zeigte auf Daten, die Gimbo mit vollen Rechten las
+        return info.NumberOfLinks > 1 ? SyncNative.ERROR_REQUEST_ABORTED : Rename(own, toLong, replace);
+    }
+
+    private static int Rename(SafeFileHandle h, string toLong, bool replace)
+    {
         int nameBytes = toLong.Length * sizeof(char);
         var buf = new byte[sizeof(SyncNative.FileRenameInfo) + nameBytes];
         fixed (byte* b = buf)
@@ -236,7 +275,12 @@ internal static unsafe class FileCopier
     public static int SetTimesAndAttributes(string longPath, long createTicks, long writeTicks, FileAttributes attributes)
     {
         using var h = OpenOwnTemp(longPath, SyncNative.FILE_WRITE_ATTRIBUTES, SyncNative.FILE_SHARE_ALL, out int openErr);
-        if (h.IsInvalid) return openErr;
+        return h.IsInvalid ? openErr : SetTimesAndAttributes(h, createTicks, writeTicks, attributes);
+    }
+
+    /// <summary>Wie oben, über den noch offenen Griff der Kopie.</summary>
+    public static int SetTimesAndAttributes(SafeFileHandle h, long createTicks, long writeTicks, FileAttributes attributes)
+    {
         const FileAttributes keep = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Archive | FileAttributes.NotContentIndexed;
         uint attr = (uint)(attributes & keep);
         var info = new SyncNative.FileBasicInfo

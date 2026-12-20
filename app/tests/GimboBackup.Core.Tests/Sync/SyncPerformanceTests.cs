@@ -58,6 +58,7 @@ public class SyncPerformanceTests(ITestOutputHelper output) : SyncTestBase
 
         // Auf geteilten Bau-Rechnern (GitHub, oft zwei Bauten zugleich) großzügiger; lokal streng
         // jede Kopie wird vor dem Umbenennen auf die Platte geschrieben (Stromausfall): kleine Dateien brauchen etwa doppelt so lange
+        using (var vf = VolumeFlusher.TryOpen(Dst)) output.WriteLine(vf != null ? "Auf die Platte: gebündelt je Laufwerk" : "Auf die Platte: je Datei (ohne Adminrechte)");
         double limit = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? 300 : 60;
         Assert.True(total.TotalSeconds < limit, $"zu langsam: {total.TotalSeconds:0.0} s (Grenze {limit} s)");
     }

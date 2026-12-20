@@ -422,23 +422,18 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
-    public async Task RecycleBin_PlacingFails_OldVersionComesBack()
+    public async Task RecycleBin_PlacingFails_NothingIsOverwrittenOrLost()
     {
         Write(Src, "a.txt", "neu", T0.AddHours(2));
         Write(Dst, "a.txt", "alt", T0);
         var job = Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.RecycleBin);
-        var locking = new LockingRecycler(P(Base, "papierkorb"));
-        try
-        {
-            var r = await RunAsync(job, Engine(locking));
-            Assert.Equal(1, r.Failed);
-        }
-        finally
-        {
-            locking.Dispose();
-        }
-        Assert.Equal("alt", Read(Dst, "a.txt")); // das Ziel fehlt nie
-        var r2 = await RunAsync(job, Engine(new FakeRecycler(P(Base, "papierkorb"))));
+        string bin = P(Base, "papierkorb");
+        // nachdem die alte Fassung im Papierkorb liegt, speichert jemand dort eine neue Datei: Einsetzen scheitert
+        var r = await RunAsync(job, Engine(new RacingRecycler(bin)));
+        Assert.Equal(1, r.Failed);
+        Assert.Equal("fremd", Read(Dst, "a.txt")); // nie überschrieben
+        Assert.Contains(Directory.GetFiles(bin), f => File.ReadAllText(f) == "alt"); // alte Fassung nicht verloren
+        var r2 = await RunAsync(job, Engine(new FakeRecycler(bin)));
         Assert.Equal(RunOutcome.Success, r2.Outcome);
         Assert.Equal("neu", Read(Dst, "a.txt"));
         Assert.Equal(["a.txt"], Files(Dst));
@@ -562,10 +557,8 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     /// <summary>Legt in den Papierkorb und sperrt danach die fertige Zwischendatei, damit das Einsetzen scheitert.</summary>
-    private sealed class LockingRecycler(string bin) : IRecycler, IDisposable
+    private sealed class RacingRecycler(string bin) : IRecycler
     {
-        private readonly List<FileStream> _locks = new();
-
         public bool CanRecycle(string fullPath) => true;
 
         public bool[] Recycle(IReadOnlyList<string> fullPaths)
@@ -576,16 +569,10 @@ public class SyncSafetyTests : SyncTestBase
             {
                 string p = fullPaths[i];
                 File.Move(SyncPaths.Long(p), Path.Combine(bin, Guid.NewGuid().ToString("N") + "_" + Path.GetFileName(p)));
-                string tmp = Path.Combine(Path.GetDirectoryName(p)!, SyncPaths.TempNameFor(Path.GetFileName(p)));
-                _locks.Add(new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None));
+                File.WriteAllText(SyncPaths.Long(p), "fremd");
                 r[i] = true;
             }
             return r;
-        }
-
-        public void Dispose()
-        {
-            foreach (var l in _locks) l.Dispose();
         }
     }
 

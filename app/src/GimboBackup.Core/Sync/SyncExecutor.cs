@@ -99,6 +99,7 @@ public static class SyncExecutor
         private readonly bool[] _versionRootReady = new bool[2];
         private readonly string?[] _versionFinals = new string?[2];
         private ThreadLocal<(string Dir, SafeFileHandle Pin)?>? _heldDirs; // nur während des Kopierens, siehe HoldDir
+        private VolumeFlusher?[]? _flushers; // je Seite, nur während des Kopierens: Kopien gebündelt auf die Platte
         private readonly bool[] _fallbackLogged = new bool[2];
         private readonly object _lock = new();
         private readonly Dictionary<string, ISourceSnapshot?> _snapshots = new(StringComparer.OrdinalIgnoreCase);
@@ -1070,6 +1071,7 @@ public static class SyncExecutor
             int next = -1;
             var tasks = new List<Task>();
             _heldDirs = new(trackAllValues: true);
+            _flushers = [_plan.Mode == SyncMode.TwoWay ? VolumeFlusher.TryOpen(_plan.Source.Root) : null, VolumeFlusher.TryOpen(_plan.Target.Root)];
             for (int w = 0; w < Math.Min(threads, Math.Max(1, small.Count)); w++)
             {
                 tasks.Add(Task.Factory.StartNew(() =>
@@ -1112,6 +1114,8 @@ public static class SyncExecutor
                 foreach (var held in _heldDirs.Values) held?.Pin.Dispose();
                 _heldDirs.Dispose();
                 _heldDirs = null;
+                foreach (var f in _flushers) f?.Dispose();
+                _flushers = null;
             }
         }
 
@@ -1267,7 +1271,8 @@ public static class SyncExecutor
             string readPath = srcLong;
             // nur lesen, was wirklich am geplanten Ort liegt (geprüft am Griff des Kopierens)
             string? at = At(fromFull);
-            err = CopyToTemp(readPath, tmpLong, sd, out bool creationSet, at);
+            var flusher = _flushers?[toSide];
+            err = CopyToTemp(readPath, tmpLong, sd, out bool creationSet, at, flusher, out var own);
             if (err is SyncNative.ERROR_SHARING_VIOLATION or SyncNative.ERROR_LOCK_VIOLATION && _s.UseShadowCopy && _c.Snapshots != null)
             {
                 // über den wirklichen Ort abbilden: eine in die Kopie geratene Verknüpfung (auch eine relative darin) fällt dann am Griff auf
@@ -1278,7 +1283,7 @@ public static class SyncExecutor
                     readPath = SyncPaths.Long(mapped);
                     if (at != null) at = readPath;
                     sd = md;
-                    err = CopyToTemp(readPath, tmpLong, sd, out creationSet, at);
+                    err = CopyToTemp(readPath, tmpLong, sd, out creationSet, at, flusher, out own);
                 }
             }
             if (err != 0)
@@ -1289,8 +1294,22 @@ public static class SyncExecutor
                 throw Win32(err, L.T("Kopieren", "Copy"));
             }
 
+            // Zwischendatei verwerfen: erst den eigenen Griff schließen, sonst ließe sie sich nicht löschen
+            void Discard()
+            {
+                own?.Dispose();
+                own = null;
+                SyncVersions.DeleteFile(tmpLong);
+            }
+
             try
             {
+                // Rechte übernehmen und Prüfen öffnen die Zwischendatei über ihren Namen: den eigenen Griff vorher schließen
+                if (_s.CopyPermissions || _s.VerifyCopies)
+                {
+                    own?.Dispose();
+                    own = null;
+                }
                 if (_s.CopyPermissions)
                 {
                     int perr = FileCopier.CopyPermissions(readPath, tmpLong, at);
@@ -1300,7 +1319,9 @@ public static class SyncExecutor
                     throw new IOException(L.T("Prüfung nach dem Kopieren fehlgeschlagen (Inhalt verschieden)", "Verification after copy failed (content differs)"));
                 if (!creationSet)
                 {
-                    int serr = FileCopier.SetTimesAndAttributes(tmpLong, SyncNative.TicksFromFileTime(sd.Creation), SyncNative.TicksFromFileTime(sd.LastWrite), (FileAttributes)sd.Attributes);
+                    long c = SyncNative.TicksFromFileTime(sd.Creation), w = SyncNative.TicksFromFileTime(sd.LastWrite);
+                    int serr = own != null ? FileCopier.SetTimesAndAttributes(own, c, w, (FileAttributes)sd.Attributes)
+                                           : FileCopier.SetTimesAndAttributes(tmpLong, c, w, (FileAttributes)sd.Attributes);
                     if (serr != 0) throw Win32(serr, L.T("Zeiten setzen", "Set times"));
                 }
                 _ct.ThrowIfCancellationRequested();
@@ -1316,7 +1337,7 @@ public static class SyncExecutor
                     else if ((cur.Attributes & (uint)FileAttributes.Directory) != 0 || cur.Size != expected!.Value.Size
                              || SyncNative.TicksFromFileTime(cur.LastWrite) != expected.Value.WriteTicks)
                     {
-                        SyncVersions.DeleteFile(tmpLong);
+                        Discard();
                         return null;
                     }
                     else
@@ -1328,12 +1349,12 @@ public static class SyncExecutor
                 {
                     // ohne REPLACE_EXISTING: taucht das Ziel inzwischen auf, wird es nicht überschrieben.
                     // Kein WRITE_THROUGH: Umbenennen im selben Ordner, das kostete je Datei ~20 % ohne Gewinn.
-                    int merr = FileCopier.PlaceTemp(tmpLong, toLong, replace: false);
+                    int merr = Place(ref own, tmpLong, toLong, replace: false);
                     if (merr != 0)
                     {
                         if (merr is SyncNative.ERROR_ALREADY_EXISTS or SyncNative.ERROR_FILE_EXISTS)
                         {
-                            SyncVersions.DeleteFile(tmpLong);
+                            Discard();
                             return null;
                         }
                         throw Win32(merr, L.T("An den Platz bringen", "Move into place"));
@@ -1341,13 +1362,17 @@ public static class SyncExecutor
                 }
                 else
                 {
-                    Replace(tmpLong, toFull, toRel, toSide, td, keepVersion, info);
+                    Replace(tmpLong, ref own, toFull, toRel, toSide, td, keepVersion, info);
                 }
             }
             catch
             {
-                SyncVersions.DeleteFile(tmpLong);
+                Discard();
                 throw;
+            }
+            finally
+            {
+                own?.Dispose();
             }
 
             Interlocked.Add(ref _r.BytesN, sd.Size);
@@ -1357,17 +1382,32 @@ public static class SyncExecutor
             return (srcW, dstW, sd.Size);
         }
 
-        private int CopyToTemp(string srcLong, string tmpLong, in SyncNative.FileAttributeData sd, out bool creationSet, string? at)
+        /// <summary>Zwischendatei an den Platz: über den eigenen Griff, sonst (oder darf er nicht umbenennen) über den Namen.</summary>
+        private static int Place(ref SafeFileHandle? own, string tmpLong, string toLong, bool replace)
         {
+            if (own != null)
+            {
+                int e = FileCopier.PlaceTemp(own, toLong, replace);
+                if (e != SyncNative.ERROR_ACCESS_DENIED) return e;
+                own.Dispose();
+                own = null;
+            }
+            return FileCopier.PlaceTemp(tmpLong, toLong, replace);
+        }
+
+        private int CopyToTemp(string srcLong, string tmpLong, in SyncNative.FileAttributeData sd, out bool creationSet, string? at, VolumeFlusher? flusher,
+            out SafeFileHandle? own)
+        {
+            own = null;
             long size = sd.Size, create = SyncNative.TicksFromFileTime(sd.Creation);
-            var ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create, SourceAt = at };
+            var ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create, SourceAt = at, Flusher = flusher, KeepOpen = true };
             int err = FileCopier.Copy(srcLong, tmpLong, size, ctx);
             if (err is SyncNative.ERROR_FILE_EXISTS or SyncNative.ERROR_ALREADY_EXISTS)
             {
                 // Rest eines abgebrochenen Laufs unter demselben Zwischennamen
                 SyncVersions.DeleteFile(tmpLong);
                 Interlocked.Add(ref _bytesDone, -ctx.Reported);
-                ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create, SourceAt = at };
+                ctx = new FileCopier.Context { Ct = _ct, Pause = _c.Pause, Limiter = _limiter, OnBytes = AddBytes, CreateTicks = create, SourceAt = at, Flusher = flusher, KeepOpen = true };
                 err = FileCopier.Copy(srcLong, tmpLong, size, ctx);
             }
             if (err != 0)
@@ -1381,11 +1421,12 @@ public static class SyncExecutor
                 throw new RedirectedException();
             }
             creationSet = ctx.CreationSet;
+            if (err == 0 && ctx.Held != 0) own = new SafeFileHandle(ctx.Held, ownsHandle: true);
             return err;
         }
 
         /// <summary>Vorhandene Zieldatei durch die fertige Zwischendatei ersetzen; die alte Fassung nach Löschregel.</summary>
-        private void Replace(string tmpLong, string toFull, string toRel, int side, in SyncNative.FileAttributeData old, bool keepVersion = false, ReplaceInfo? info = null)
+        private void Replace(string tmpLong, ref SafeFileHandle? own, string toFull, string toRel, int side, in SyncNative.FileAttributeData old, bool keepVersion = false, ReplaceInfo? info = null)
         {
             string toLong = SyncPaths.Long(toFull);
             Pin(toFull).Dispose(); // nur prüfen: über eine Datei mit offenem Griff lässt Windows nichts ersetzen (den Ordner hält Transfer fest)
@@ -1407,7 +1448,7 @@ public static class SyncExecutor
                         try { r = _recycler.Recycle([toFull]); } catch { r = [false]; }
                         if (r[0] || !SyncNative.TryStat(toLong, out _, out _))
                         {
-                            int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: false);
+                            int e = Place(ref own, tmpLong, toLong, replace: false);
                             if (e != 0)
                             {
                                 SyncNative.MoveFileEx(asideLong, toLong, 0); // alte Fassung zurück (liegt zusätzlich im Papierkorb)
@@ -1424,7 +1465,7 @@ public static class SyncExecutor
                 }
                 if (handling == DeletionHandling.Permanent)
                 {
-                    int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: true);
+                    int e = Place(ref own, tmpLong, toLong, replace: true);
                     if (e != 0) throw Win32(e, L.T("Ersetzen", "Replace"));
                     if (info != null) info.Old = OldVersion.Permanent;
                     ro = false;
@@ -1439,7 +1480,7 @@ public static class SyncExecutor
                 string vLong = SyncPaths.Long(vp);
                 if (SyncNative.CreateHardLink(vLong, toLong, 0))
                 {
-                    int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: true);
+                    int e = Place(ref own, tmpLong, toLong, replace: true);
                     if (e != 0)
                     {
                         SyncNative.DeleteFile(vLong);
@@ -1451,7 +1492,7 @@ public static class SyncExecutor
                     // ohne feste Links (FAT, anderes Laufwerk): erst verschieben, dann einsetzen, bei Fehler zurück
                     if (!MoveAway(toLong, vLong, SyncNative.MOVEFILE_COPY_ALLOWED, out int me))
                         throw Win32(me, L.T("In den Versionsordner verschieben", "Move to version folder"));
-                    int e = FileCopier.PlaceTemp(tmpLong, toLong, replace: false);
+                    int e = Place(ref own, tmpLong, toLong, replace: false);
                     if (e != 0)
                     {
                         SyncNative.MoveFileEx(vLong, toLong, SyncNative.MOVEFILE_COPY_ALLOWED);

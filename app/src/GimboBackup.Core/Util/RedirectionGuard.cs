@@ -208,7 +208,12 @@ public static unsafe partial class RedirectionGuard
     }
 
     /// <summary>Liegt das Element hinter dem Griff genau bei <paramref name="expected"/> (\\?\-Pfad ohne Verknüpfungen)?</summary>
-    internal static bool IsAt(SafeFileHandle h, string expected) => Matches(FinalPath(h), FinalPath(h, 2 /* VOLUME_NAME_NT */), expected);
+    internal static bool IsAt(SafeFileHandle h, string expected)
+    {
+        string? dos = FinalPath(h);
+        // meist passt schon die DOS-Form: die NT-Form (eine zweite Abfrage je Datei) nur, wenn nicht
+        return Same(dos, expected) || Matches(dos, FinalPath(h, 2 /* VOLUME_NAME_NT */), expected);
+    }
 
     /// <summary>Prüfung von <see cref="IsAt"/> mit DOS- und NT-Form des Elements (null: nicht ermittelbar).</summary>
     internal static bool Matches(string? dos, string? nt, string expected)
