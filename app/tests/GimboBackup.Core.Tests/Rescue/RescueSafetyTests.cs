@@ -76,6 +76,26 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void BitLockerIsRecognisedOnNtfsAndOnFatSticks()
+    {
+        byte[] guid = [0x3B, 0xD6, 0x67, 0x49, 0x29, 0x2E, 0xD8, 0x4A, 0x83, 0x99, 0xF6, 0xA3, 0x39, 0xE3, 0xD0, 0x01];
+        byte[] Sector(string oem, int guidAt = -1)
+        {
+            var s = new byte[512];
+            System.Text.Encoding.ASCII.GetBytes(oem).CopyTo(s, 3);
+            if (guidAt >= 0) guid.CopyTo(s, guidAt);
+            return s;
+        }
+        Assert.True(RescueBootEntry.IsBitLockerBootSector(Sector("-FVE-FS-")));
+        Assert.True(RescueBootEntry.IsBitLockerBootSector(Sector("MSWIN4.1", 160)));
+        Assert.True(RescueBootEntry.IsBitLockerBootSector(Sector("MSWIN4.1", 424)));
+        Assert.False(RescueBootEntry.IsBitLockerBootSector(Sector("MSWIN4.1")));
+        Assert.False(RescueBootEntry.IsBitLockerBootSector(Sector("NTFS    ")));
+        Assert.False(RescueBootEntry.IsBitLockerBootSector(Sector("EXFAT   ", 100)));
+        Assert.False(RescueBootEntry.IsBitLockerBootSector([]));
+    }
+
+    [Fact]
     public void LockedBitLockerStickIsNeverErased()
     {
         // gesperrtes BitLocker To Go: kein lesbares Dateisystem, nicht durchsuchbar, darum nie „leer“

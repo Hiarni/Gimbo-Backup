@@ -92,6 +92,27 @@ public class VerifyPruneReuseTests
         Assert.True(v3.ChunksChecked <= 2, "gelesen: " + v3.ChunksChecked);
     }
 
+    [Fact]
+    public async Task VerifyOfOneSnapshotIgnoresDamageItDoesNotUse_AndDoesNotRememberThePack()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 256 * 1024);
+        var pack = await AbortedRunAsync(repo, Distinct(30, 33));
+        var first = pack.Take(pack.Count / 2).ToList();
+        var second = pack.Skip(pack.Count / 2).ToList();
+        var s2 = await Kit.BackupAsync(repo, first);
+        FlipByte(tmp.Path, repo, repo.Codec.Hash(second[1]));
+
+        // Prüfen eines einzelnen Stands (Seite „Wiederherstellen“): ein Schaden, den er nicht braucht, lässt sie nicht scheitern
+        var v = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: s2);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+        Assert.True(v.ChunksChecked <= first.Count + 2, "nur die eigenen Blöcke gelesen: " + v.ChunksChecked);
+
+        // das Pack gilt danach nicht als geprüft: „nur Neues“ liest es ganz und findet den Schaden
+        var n = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: s2, onlyNewSinceLastFullVerify: true);
+        Assert.False(n.Ok);
+    }
+
     // ---------------- gleiche Teile von Blocklisten nur einmal lesen ----------------
 
     /// <summary>Stand mit <paramref name="count"/> Blöcken, die reihum auf die gegebenen Inhalte zeigen (große Blockliste).</summary>

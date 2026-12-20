@@ -95,7 +95,7 @@ public static partial class RescueBootEntry
         return null;
     }
 
-    /// <summary>BitLocker erkennt man am Startsektor der Partition („-FVE-FS-“); gelesen unterhalb der Verschlüsselung, direkt von der Platte.</summary>
+    /// <summary>BitLocker erkennt man am Startsektor der Partition; gelesen unterhalb der Verschlüsselung, direkt von der Platte.</summary>
     public static bool IsBitLocker(int disk, long offset)
     {
         try
@@ -105,12 +105,27 @@ public static partial class RescueBootEntry
             if (h.IsInvalid) return false;
             var buf = new byte[4096];
             int n = RandomAccess.Read(h, buf, offset);
-            return n >= 11 && System.Text.Encoding.ASCII.GetString(buf, 3, 8) == "-FVE-FS-";
+            return IsBitLockerBootSector(buf.AsSpan(0, n));
         }
         catch
         {
             return false;
         }
+    }
+
+    // Kennung von BitLocker in FAT32/exFAT-Laufwerken (BitLocker To Go), wie sie im Startsektor steht (GUID 4967D63B-2E29-4AD8-8399-F6A339E3D001)
+    private static ReadOnlySpan<byte> BitLockerFatGuid => [0x3B, 0xD6, 0x67, 0x49, 0x29, 0x2E, 0xD8, 0x4A, 0x83, 0x99, 0xF6, 0xA3, 0x39, 0xE3, 0xD0, 0x01];
+
+    /// <summary>
+    /// Startsektor eines BitLocker-Laufwerks? NTFS trägt „-FVE-FS-“ als Kennung; FAT32 und exFAT (Sticks) behalten „MSWIN4.1“ und
+    /// tragen dafür die BitLocker-GUID an Stelle 160 (ab Windows 7) oder 424 (Windows Vista).
+    /// </summary>
+    internal static bool IsBitLockerBootSector(ReadOnlySpan<byte> sector)
+    {
+        if (sector.Length >= 11 && sector.Slice(3, 8).SequenceEqual("-FVE-FS-"u8)) return true;
+        foreach (int at in (ReadOnlySpan<int>)[160, 424])
+            if (sector.Length >= at + 16 && sector.Slice(at, 16).SequenceEqual(BitLockerFatGuid)) return true;
+        return false;
     }
 
     /// <summary>Legt den Eintrag an (ein vorhandener wird ersetzt). Kopiert das Abbild auf <paramref name="host"/>.</summary>

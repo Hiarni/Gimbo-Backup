@@ -425,7 +425,12 @@ public sealed partial class Repository
                     if (bad.Contains(id)) incomplete.Add(loc.Pack);
                 }
                 else if (!shortPacks.Contains(loc.Pack))
-                    list.Add((id, loc));
+                {
+                    // Prüfung eines einzelnen Stands: fremde Einträge nicht lesen (ihr Schaden beträfe diesen Stand nicht und
+                    // ließe die Prüfung fälschlich scheitern); das Pack bleibt dafür ungeprüft
+                    if (onlyNew || wholeRepo) list.Add((id, loc));
+                    else incomplete.Add(loc.Pack);
+                }
             });
         }
 
