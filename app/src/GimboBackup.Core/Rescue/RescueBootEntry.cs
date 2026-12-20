@@ -140,8 +140,10 @@ public static partial class RescueBootEntry
             di.Attributes |= FileAttributes.Hidden | FileAttributes.System;
             log.Info(L.T($"Rettungs-Abbild nach {folder} kopieren", $"Copying rescue image to {folder}"));
             // Kopieren 0–90 %, Startmenü eintragen 90–100 % dieses Abschnitts
-            await RescueImageBuilder.CopyWithProgressAsync(wim, Path.Combine(folder, "boot.wim"), (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Copy, d, t, 0, 0.9)), ct, FileMode.CreateNew).ConfigureAwait(false);
-            File.Copy(sdi, Path.Combine(folder, "boot.sdi"), overwrite: false);
+            await RescueImageBuilder.CopyWithProgressAsync(wim, Path.Combine(folder, "boot.wim"), (d, t) => progress?.Report(RescueProgress.Part(RunPhase.Copy, d, t, 0, 0.9)), ct, FileMode.CreateNew, durable: true).ConfigureAwait(false);
+            string sdiCopy = Path.Combine(folder, "boot.sdi");
+            File.Copy(sdi, sdiCopy, overwrite: false);
+            using (var f = new FileStream(sdiCopy, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) f.Flush(true); // auch sie liest der Start
 
             progress?.Report(RescueProgress.Part(RunPhase.Commit, 1, 1, 0, 0.9));
             await Bcd(log, ct, "/create", opts, "/d", RescueNames.EntryName, "/device");

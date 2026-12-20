@@ -42,14 +42,24 @@ public static class RescueStick
     /// <summary>
     /// Liegt auf der Platte etwas, das nie gelöscht werden darf: das Ziel einer Aufgabe (<paramref name="jobVolumes"/>, Volume-Kennungen
     /// „\\?\Volume{…}\“) oder ein Sicherungsspeicher von Gimbo Backup? null = nein, sonst der Grund.
-    /// <paramref name="hasStore"/> nur für Tests (sonst <see cref="StoreFinder.HasStore"/>).
+    /// Ein gesperrtes BitLocker-Laufwerk lässt sich nicht durchsuchen und gilt darum nie als leer.
+    /// <paramref name="hasStore"/> und <paramref name="isBitLocker"/> nur für Tests (sonst <see cref="StoreFinder.HasStore"/> und <see cref="RescueBootEntry.IsBitLocker"/>).
     /// </summary>
-    public static string? BackupRefusal(DiskInfo disk, IReadOnlyCollection<string> jobVolumes, Func<string, bool>? hasStore = null)
+    public static string? BackupRefusal(DiskInfo disk, IReadOnlyCollection<string> jobVolumes, Func<string, bool>? hasStore = null, Func<int, long, bool>? isBitLocker = null)
     {
         hasStore ??= root => StoreFinder.HasStore(root);
+        isBitLocker ??= RescueBootEntry.IsBitLocker;
         var keep = new HashSet<string>(jobVolumes.Select(NormalizeVolumeId), StringComparer.OrdinalIgnoreCase);
-        foreach (var v in disk.Partitions.Select(p => p.Volume).OfType<VolumeInfo>())
+        foreach (var p in disk.Partitions)
         {
+            // Ohne lesbares Dateisystem (gesperrtes BitLocker, auch ohne eingebundenes Volume): am Startsektor erkennen
+            if ((p.Volume == null || p.Volume.FileSystem.Length == 0) && isBitLocker(disk.Number, p.Offset))
+            {
+                string locked = p.Volume is { } lv ? lv.Letter ?? (lv.Label.Length > 0 ? lv.Label : lv.Display) : p.Display;
+                return L.T($"Auf {locked} ist ein gesperrtes BitLocker-Laufwerk. Erst entsperren, dann prüft Gimbo, ob Sicherungen darauf liegen.",
+                           $"{locked} is a locked BitLocker drive. Unlock it first, then Gimbo checks whether backups are stored on it.");
+            }
+            if (p.Volume is not { } v) continue;
             string name = v.Letter ?? (v.Label.Length > 0 ? v.Label : v.Display);
             if (v.GuidPath.Length > 0 && keep.Contains(NormalizeVolumeId(v.GuidPath)))
                 return L.T($"Auf {name} sichert eine Aufgabe von Gimbo Backup. Diese Platte wird nie als Rettungsstick gelöscht.",
@@ -72,13 +82,13 @@ public static class RescueStick
     /// Wie <see cref="Candidates(DiskCatalogSnapshot)"/>, aber ohne Platten mit Sicherungen (<see cref="BackupRefusal"/>). Diese
     /// kommen mit Grund in <paramref name="refused"/>, damit die Seite sagen kann, warum sie fehlen.
     /// </summary>
-    public static List<DiskInfo> Candidates(DiskCatalogSnapshot catalog, IReadOnlyCollection<string> jobVolumes, out List<(DiskInfo Disk, string Reason)> refused, Func<string, bool>? hasStore = null)
+    public static List<DiskInfo> Candidates(DiskCatalogSnapshot catalog, IReadOnlyCollection<string> jobVolumes, out List<(DiskInfo Disk, string Reason)> refused, Func<string, bool>? hasStore = null, Func<int, long, bool>? isBitLocker = null)
     {
         var ok = new List<DiskInfo>();
         refused = [];
         foreach (var d in Candidates(catalog))
         {
-            if (BackupRefusal(d, jobVolumes, hasStore) is { } why) refused.Add((d, why));
+            if (BackupRefusal(d, jobVolumes, hasStore, isBitLocker) is { } why) refused.Add((d, why));
             else ok.Add(d);
         }
         return ok;

@@ -68,11 +68,44 @@ public class RescueSafetyTests
             checkedRoots.Add(root);
             return root == backups.GuidPath;
         }
-        string? why = RescueStick.BackupRefusal(UsbDisk(4, 64L << 30, plain, unformatted, backups), [], HasStore);
+        string? why = RescueStick.BackupRefusal(UsbDisk(4, 64L << 30, plain, unformatted, backups), [], HasStore, (_, _) => false);
         Assert.NotNull(why);
         Assert.Contains("G:", why);
         Assert.DoesNotContain(unformatted.GuidPath, checkedRoots); // ohne Dateisystem nichts zu durchsuchen
-        Assert.Null(RescueStick.BackupRefusal(UsbDisk(5, 64L << 30, plain), [], HasStore));
+        Assert.Null(RescueStick.BackupRefusal(UsbDisk(5, 64L << 30, plain), [], HasStore, (_, _) => false));
+    }
+
+    [Fact]
+    public void LockedBitLockerStickIsNeverErased()
+    {
+        // gesperrtes BitLocker To Go: kein lesbares Dateisystem, nicht durchsuchbar, darum nie „leer“
+        var plain = new VolumeInfo { GuidPath = @"\\?\Volume{7777}\", MountPoints = { @"J:\" }, FileSystem = "FAT32" };
+        var locked = new VolumeInfo { GuidPath = @"\\?\Volume{8888}\", MountPoints = { @"K:\" } };
+        var disk = UsbDisk(8, 16L << 30, plain, locked);
+        long lockedOffset = disk.Partitions[1].Offset;
+        var asked = new List<(int Disk, long Offset)>();
+        bool IsBitLocker(int d, long offset)
+        {
+            asked.Add((d, offset));
+            return d == 8 && offset == lockedOffset;
+        }
+        string? why = RescueStick.BackupRefusal(disk, [], _ => false, IsBitLocker);
+        Assert.NotNull(why);
+        Assert.Contains("K:", why);
+        Assert.Contains("BitLocker", why);
+        Assert.DoesNotContain((8, disk.Partitions[0].Offset), asked); // lesbare Volumes werden durchsucht, nicht am Startsektor geprüft
+
+        // auch eine Partition ohne eingebundenes Volume
+        var bare = UsbDisk(9, 16L << 30, plain);
+        bare.Partitions.Add(new PartitionInfo { Number = 2, Offset = 5L << 30, Role = PartitionRole.Basic });
+        Assert.NotNull(RescueStick.BackupRefusal(bare, [], _ => false, (d, o) => d == 9 && o == 5L << 30));
+
+        // unformatiert ohne BitLocker bleibt ein freier Stick
+        Assert.Null(RescueStick.BackupRefusal(disk, [], _ => false, (_, _) => false));
+        var catalog = new DiskCatalogSnapshot();
+        catalog.Disks.Add(disk);
+        Assert.Empty(RescueStick.Candidates(catalog, [], out var refused, _ => false, IsBitLocker));
+        Assert.Equal(8, Assert.Single(refused).Disk.Number);
     }
 
     [Fact]
@@ -100,6 +133,23 @@ public class RescueSafetyTests
             Repository.Create(Path.Combine(root, "Ziel", "Gimbo Backup", "Windows-System")).Dispose();
             Assert.True(StoreFinder.HasStore(root));
             Assert.False(StoreFinder.HasStore(Path.Combine(root, "fehlt")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HasStoreAlsoLooksIntoFoldersTheSearchSkips()
+    {
+        // „E:\Sicherung\Windows\Gimbo Backup\…“: die schnelle Suche lässt „Windows“ aus, der Löschschutz nicht
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-hasstore-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Repository.Create(Path.Combine(root, "Sicherung", "Windows", "Gimbo Backup", "System")).Dispose();
+            Assert.True(StoreFinder.HasStore(root));
+            Assert.Empty(StoreFinder.FindIn(root)); // die normale Suche bleibt bei ihren Ausnahmen
         }
         finally
         {
@@ -239,8 +289,30 @@ public class RescueSafetyTests
         // echte Orte: Windows selbst ja, eine Datei unter Temp (im Benutzerprofil) nein
         Assert.False(SecureFolder.UserWritable(Path.Combine(Environment.SystemDirectory, "cmd.exe")));
         string tmp = Path.GetTempFileName();
-        try { Assert.True(SecureFolder.UserWritable(tmp)); }
+        // ohne geteiltes Token (eingebautes Administrator-Konto, UAC aus) kann auch dort nur dieses Konto erhöht schreiben
+        try { Assert.Equal(SecureFolder.UnsplitAdmin() == null, SecureFolder.UserWritable(tmp)); }
         finally { File.Delete(tmp); }
+    }
+
+    [Fact]
+    public void OwnAccountIsTrustedOnlyWithoutSplitToken()
+    {
+        // als eingebautes Administrator-Konto oder ohne UAC installiert: Programmordner gehört dem Konto, das Konto hat Vollzugriff
+        var me = new SecurityIdentifier("S-1-5-21-1-2-3-500");
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var sec = SecureFolder.Build();
+        sec.SetOwner(me);
+        sec.AddAccessRule(new FileSystemAccessRule(me, FileSystemRights.FullControl, AccessControlType.Allow));
+        sec.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+        Assert.True(SecureFolder.Writable(sec, SecureFolder.Change)); // mit geteiltem Token könnte ein nicht erhöhter Prozess des Kontos schreiben
+        Assert.False(SecureFolder.Writable(sec, SecureFolder.Change, me));
+        Assert.True(SecureFolder.Writable(sec, SecureFolder.Change, new SecurityIdentifier("S-1-5-21-1-2-3-1001"))); // anderes Konto bleibt fremd
+        // ein anderes Konto mit Schreibrecht bleibt ein Grund, auch wenn der Besitzer vertraut ist
+        sec.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify, AccessControlType.Allow));
+        Assert.True(SecureFolder.Writable(sec, SecureFolder.Change, me));
+        // ein normales Konto bekommt nie ein ungeteiltes erhöhtes Token: ist es eines, gehört es zum laufenden Prozess
+        using var id = WindowsIdentity.GetCurrent();
+        if (SecureFolder.UnsplitAdmin() is { } self) Assert.Equal(id.User, self);
     }
 
     [Fact]

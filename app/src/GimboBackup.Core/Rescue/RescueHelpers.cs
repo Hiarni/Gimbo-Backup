@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using GimboBackup.Core.Runs;
@@ -20,7 +21,7 @@ public static class RescueProgress
 /// Ordner, in die nur Administratoren und SYSTEM schreiben dürfen (Starteintrag auf C:, Arbeitsordner unter ProgramData). Sonst
 /// könnte ein normales Konto das Rettungs-Abbild austauschen, das später mit vollen Rechten startet.
 /// </summary>
-public static class SecureFolder
+public static partial class SecureFolder
 {
     private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
     private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
@@ -257,13 +258,40 @@ public static class SecureFolder
     public static bool UserWritable(string exe)
     {
         var file = new FileInfo(Path.GetFullPath(exe));
-        if (Writable(file.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), Change)) return true;
+        // Als eingebautes Administrator-Konto oder ohne UAC installiert, gehören die Dateien dem Konto selbst (nicht den Administratoren)
+        var self = UnsplitAdmin();
+        if (Writable(file.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), Change, self)) return true;
         for (var d = file.Directory; d != null; d = d.Parent)
             if (Writable(d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access),
-                    d.FullName == file.DirectoryName ? Change : d.Parent == null ? RootRename : Rename))
+                    d.FullName == file.DirectoryName ? Change : d.Parent == null ? RootRename : Rename, self))
                 return true;
         return false;
     }
+
+    /// <summary>
+    /// Das eigene Konto, wenn es keinen Prozess ohne Administratorrechte haben kann: dieser Prozess läuft erhöht und ohne gefilterten
+    /// Zwilling (TokenElevationTypeDefault, also eingebautes Administrator-Konto oder UAC aus). Sonst (geteiltes Token, normales Konto) null.
+    /// </summary>
+    internal static SecurityIdentifier? UnsplitAdmin()
+    {
+        try
+        {
+            using var id = WindowsIdentity.GetCurrent();
+            const int TokenElevationType = 18, TokenElevation = 20, TokenElevationTypeDefault = 1;
+            var token = id.AccessToken;
+            if (!GetTokenInformation(token, TokenElevationType, out int type, sizeof(int), out _) || type != TokenElevationTypeDefault) return null;
+            if (!GetTokenInformation(token, TokenElevation, out int elevated, sizeof(int), out _) || elevated == 0) return null;
+            return id.User;
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetTokenInformation(Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token, int infoClass, out int info, int length, out int returned);
 
     // GENERIC_ALL / GENERIC_WRITE stehen nur als Zahl in der Zugriffsliste (meist in vererbbaren Einträgen)
     private const FileSystemRights GenericAll = (FileSystemRights)0x10000000, GenericWrite = (FileSystemRights)0x40000000;
@@ -280,14 +308,15 @@ public static class SecureFolder
     /// <summary>Für die Laufwerkswurzel: sie selbst lässt sich nicht umbenennen oder löschen („Ändern“ auf C:\ zählt nicht).</summary>
     internal const FileSystemRights RootRename = Rename & ~FileSystemRights.Delete;
 
-    internal static bool Writable(FileSystemSecurity sec, FileSystemRights rights)
+    /// <param name="trusted">Zusätzlich vertrauenswürdiges Konto als Besitzer und in der Zugriffsliste (<see cref="UnsplitAdmin"/>), sonst null.</param>
+    internal static bool Writable(FileSystemSecurity sec, FileSystemRights rights, SecurityIdentifier? trusted = null)
     {
-        var owner = sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-        if (owner != Admins && owner != SystemSid && owner != TrustedInstaller) return true;
+        bool Trusted(SecurityIdentifier? sid) => sid != null && (sid == Admins || sid == SystemSid || sid == TrustedInstaller || sid == trusted);
+        if (!Trusted(sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier)) return true;
         return sec.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r =>
             r.AccessControlType == AccessControlType.Allow && (r.PropagationFlags & PropagationFlags.InheritOnly) == 0
             && (r.FileSystemRights & rights) != 0
-            && r.IdentityReference is SecurityIdentifier sid && sid != Admins && sid != SystemSid && sid != TrustedInstaller);
+            && r.IdentityReference is SecurityIdentifier sid && !Trusted(sid));
     }
 
     private static SecurityIdentifier? OwnerOf(FileSystemInfo e)

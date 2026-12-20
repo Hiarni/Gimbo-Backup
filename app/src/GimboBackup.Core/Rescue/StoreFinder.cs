@@ -93,16 +93,17 @@ public static partial class StoreFinder
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bool found = false;
-        // ohne Budget: hier schützt die Suche Sicherungen vor dem Löschen
+        // ohne Budget und ohne ausgelassene Ordner („E:\Sicherung\Windows\…“): hier schützt die Suche Sicherungen vor dem Löschen
         Scan(folder, _ =>
         {
             found = true;
             stop.Cancel();
-        }, stop.Token, int.MaxValue);
+        }, stop.Token, int.MaxValue, skipSystemDirs: false);
         return found;
     }
 
-    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs)
+    /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
+    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true)
     {
         // Breite zuerst: reicht das Budget nicht, fehlen nur die tiefsten Ebenen, nicht ganze Teile des Laufwerks
         var queue = new Queue<(string Dir, int Depth)>();
@@ -124,7 +125,7 @@ public static partial class StoreFinder
             {
                 if (queue.Count >= budget) break;
                 string name = Path.GetFileName(s);
-                if (SkipDirs.Contains(name)) continue;
+                if (skipSystemDirs && SkipDirs.Contains(name)) continue;
                 try
                 {
                     if ((File.GetAttributes(s) & FileAttributes.ReparsePoint) != 0) continue;
