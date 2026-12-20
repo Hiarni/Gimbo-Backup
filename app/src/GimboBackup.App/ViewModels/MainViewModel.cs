@@ -532,10 +532,6 @@ public sealed partial class MainViewModel : ObservableObject
         return result;
     }
 
-    /// <summary>
-    /// Vor einem automatischen Lauf: startet der Befehl davor oder danach eine ungeschützte (oder nicht prüfbare) Datei, den
-    /// Lauf gar nicht beginnen. Rückgabe: Fehlertext oder null.
-    /// </summary>
     /// <summary>Abhilfe für eine Datei, die HookCommand.Unsafe meldet (AutoRun von cmd, Profil von powershell oder eine Datei).</summary>
     internal static string FixHint(string file, bool german)
     {
@@ -545,10 +541,18 @@ public sealed partial class MainViewModel : ObservableObject
         if (file.EndsWith("profile.ps1", StringComparison.OrdinalIgnoreCase))
             return german ? "Abhilfe: powershell mit -NoProfile aufrufen."
                           : "To fix this, call powershell with -NoProfile.";
+        // kein vollständiger Pfad: nicht gefunden oder nicht prüfbar (if, for, cd, verschlüsselt …)
+        if (!Path.IsPathFullyQualified(file))
+            return german ? "Abhilfe: Befehl vereinfachen oder als Skript in einen geschützten Ordner wie „C:\\Program Files“ legen und dieses aufrufen."
+                          : "To fix this, simplify the command, or put it as a script in a protected folder such as “C:\\Program Files” and call that.";
         return german ? "Abhilfe: Datei in einen geschützten Ordner wie „C:\\Program Files“ legen."
                       : "To fix this, put the file in a protected folder such as “C:\\Program Files”.";
     }
 
+    /// <summary>
+    /// Vor einem automatischen Lauf: startet der Befehl davor oder danach eine ungeschützte (oder nicht prüfbare) Datei, den
+    /// Lauf gar nicht beginnen. Rückgabe: Fehlertext oder null.
+    /// </summary>
     private static async Task<string?> RefusedHooksAsync(BackupJob job, IRunLog log)
     {
         // den Befehl danach nur vorab prüfen, wenn es einen davor gibt: ohne ihn läuft die Sicherung, nur der Befehl danach entfällt

@@ -230,6 +230,34 @@ public class HookCommandTests : IDisposable
     }
 
     [Fact]
+    public void FifthRoundCases()
+    {
+        string tools = Path.GetDirectoryName(Touch(@"bin\powershell.exe"))!;
+        Touch(@"bin\cmd.exe");
+        string pwsh = Path.Combine(tools, "powershell.exe");
+        string exe = Touch(@"benutzer\x.exe");
+        string target = Touch(@"archiv\ziel.exe");
+        string a = Touch(@"Program Files\S\a.ps1"), b = Touch(@"benutzer\b.ps1");
+        string echoCmd = Touch(@"benutzer\echo.cmd");
+        // ein einzelnes Anführungszeichen nach /c: kein Absturz
+        Programs("cmd /c \"", tools);
+        Programs($"cmd /c \"{exe}", tools);
+        // das Ziel eines Kopierens ist kein Aufruf, auch wenn es schon da ist
+        Assert.Equal([(pwsh, true)], Programs($"powershell -c \"Copy-Item '{exe}' '{target}'\"", tools));
+        // ein Aufruf mit & im Befehlstext, auch wenn das Argument auf .exe endet
+        Assert.Contains((exe, true), Programs($"powershell -c \"& {exe}\"", tools));
+        // ohne -File: nach dem Skript können weitere Befehle folgen
+        Assert.Contains((b, true), Programs($"powershell -NoProfile \"{a}\" ; {b}", tools));
+        // jede Abkürzung von -EncodedCommand
+        foreach (var sw in new[] { "-e", "-en", "-enco", "-EncodedCommand", "/enc", "-ec" })
+            Assert.Contains(("powershell", false), Programs($"powershell {sw} ZQBjAGgAbwA=", tools));
+        Assert.DoesNotContain(("powershell", false), Programs("powershell -ExecutionPolicy Bypass -c \"Stop-Service X\"", tools));
+        // set/p PATH= ändert die Suche; eine vorhandene echo.cmd geht vor dem eingebauten echo
+        Assert.Contains(("set/p", false), Programs("set/p PATH=<p.txt", tools));
+        Assert.Contains((echoCmd, true), Programs($"start /d {Path.GetDirectoryName(echoCmd)} echo.cmd", tools));
+    }
+
+    [Fact]
     public void StartWithQuotedAttachedFolder()
     {
         string app = Touch(@"benutzer\notepad.exe");
