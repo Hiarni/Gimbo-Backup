@@ -4,14 +4,9 @@ using System.Text;
 
 namespace GimboBackup.Core.Disks.Vss;
 
-/// <summary>Eine von Gimbo angelegte Schattenkopie, wie sie in der Merkdatei steht.</summary>
 public sealed record ShadowJournalEntry(string Id, string Volume, DateTime CreatedUtc, int ProcessId, long ProcessStartUtcTicks);
 
-/// <summary>
-/// Merkdatei im Arbeitsordner: jede angelegte Schattenkopie wird sofort eingetragen und nach dem Löschen ausgetragen. Stürzt
-/// das Programm ab, findet der nächste Start die übrig gebliebenen und entfernt sie – aber nur die eines Prozesses, der nicht
-/// mehr läuft (zwei gleichzeitige Sicherungen löschen sich nicht gegenseitig die Schattenkopien).
-/// </summary>
+/// <summary>Merkdatei der angelegten Schattenkopien: nach einem Absturz entfernt der nächste Start übrig gebliebene, aber nur die nicht mehr laufender Prozesse (gleichzeitige Sicherungen löschen sich nichts gegenseitig).</summary>
 public static class ShadowJournal
 {
     public const string FileName = "gimbo-shadowcopies.txt";

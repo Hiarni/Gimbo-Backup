@@ -3,7 +3,6 @@ namespace GimboBackup.Core.Runs;
 /// <summary>Was mit einer Datei passiert ist (für den Bericht nach dem Lauf).</summary>
 public enum JournalKind : byte
 {
-    /// <summary>Neu kopiert.</summary>
     Copied,
     /// <summary>Vorhandene Datei durch die neuere Fassung ersetzt.</summary>
     Updated,
@@ -34,18 +33,12 @@ public enum OldVersion : byte
     Permanent,
 }
 
-/// <summary>
-/// Ein Eintrag im Journal. Path ist relativ zum Ordnerpaar (<see cref="Pair"/>); Other ist beim Verschieben der alte Pfad,
-/// bei Konflikten der Name der zweiten Fassung und bei Versionen der Pfad im Versionsordner.
-/// ToLeft: Ziel ist die linke Seite (nur beim Zwei-Wege-Abgleich).
-/// </summary>
+/// <summary>Path relativ zum Ordnerpaar (<see cref="Pair"/>); Other: beim Verschieben der alte Pfad, bei Konflikten die zweite Fassung, bei Versionen der Pfad im Versionsordner; ToLeft nur beim Zwei-Wege-Abgleich.</summary>
 public sealed record JournalEntry(JournalKind Kind, string Path, string? Other = null, long Bytes = 0, OldVersion Old = OldVersion.None,
     string? Note = null, int Pair = 0, bool ToLeft = false);
 
-/// <summary>Ein Ordnerpaar eines Abgleichs, wie es im Bericht steht.</summary>
 public sealed record JournalPair(int Index, string Left, string Right, bool TwoWay);
 
-/// <summary>Angaben eines Abbild-Laufs für den Bericht.</summary>
 public sealed class ImageJournal
 {
     public sealed record Part(string Disk, string Name, string? Letter, string? FileSystem, long Size, string? Role);
@@ -78,10 +71,7 @@ public sealed class ImageJournal
     public long BytesFreed { get; set; }
 }
 
-/// <summary>
-/// Schreibt mit, was ein Lauf geändert hat, für den Bericht danach. Thread-sicher (Kopier-Arbeiter schreiben gleichzeitig).
-/// Höchstens <see cref="MaxEntries"/> Einträge; darüber wird nur noch gezählt (<see cref="Count"/> stimmt immer).
-/// </summary>
+/// <summary>Was ein Lauf geändert hat, für den Bericht; thread-sicher, höchstens <see cref="MaxEntries"/> Einträge, darüber nur gezählt (<see cref="Count"/> stimmt immer).</summary>
 public sealed class RunJournal
 {
     public const int DefaultMax = 50_000;

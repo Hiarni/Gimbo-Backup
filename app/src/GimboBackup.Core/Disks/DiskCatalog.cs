@@ -5,11 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Disks;
 
-/// <summary>
-/// Liest alle Platten, Partitionen und Volumes über IOCTLs (ohne WMI, läuft auch in der Rettungsumgebung unter NativeAOT).
-/// Ohne Administratorrechte verweigert Windows manche Abfragen: dann liefert der Katalog, was geht (Volumes, Größen), und
-/// vermerkt es in <see cref="DiskCatalogSnapshot.Notes"/> bzw. <see cref="DiskInfo.LayoutKnown"/>.
-/// </summary>
+/// <summary>Liest Platten, Partitionen und Volumes über IOCTLs (ohne WMI, läuft auch in der Rettungsumgebung unter NativeAOT); ohne Adminrechte nur, was geht, vermerkt in <see cref="DiskCatalogSnapshot.Notes"/> bzw. <see cref="DiskInfo.LayoutKnown"/>.</summary>
 public static unsafe class DiskCatalog
 {
     /// <summary>So viele PhysicalDriveN werden höchstens probiert (Nummern können Lücken haben).</summary>
@@ -36,9 +32,7 @@ public static unsafe class DiskCatalog
         return snap;
     }
 
-    // ---------------- Volumes ----------------
-
-    /// <summary>Nur die Volumes (schnell; z. B. um vor dem Schreiben alle Volumes einer Platte zu finden).</summary>
+    /// <summary>Nur die Volumes (schnell, z. B. vor dem Schreiben).</summary>
     public static List<VolumeInfo> ReadVolumesOnly() => ReadVolumes();
 
     private static List<VolumeInfo> ReadVolumes()
@@ -105,8 +99,6 @@ public static unsafe class DiskCatalog
         }
         return v;
     }
-
-    // ---------------- Platten ----------------
 
     private static DiskInfo? ReadDisk(int n, ref bool layoutDenied)
     {
@@ -203,8 +195,6 @@ public static unsafe class DiskCatalog
         return Native.QueryVariable(h, Native.IOCTL_STORAGE_QUERY_PROPERTY, q, out _, 1024);
     }
 
-    // ---------------- Zuordnung ----------------
-
     /// <summary>Volumes den Partitionen zuordnen (gleiche Platte, gleicher Offset); ohne Layout Partitionen aus den Volumes ableiten.</summary>
     internal static void Attach(DiskCatalogSnapshot snap)
     {
@@ -241,7 +231,7 @@ public static unsafe class DiskCatalog
         MarkSystem(snap, winVol, ActivePageFileRoots(), bootVol);
     }
 
-    /// <summary>Kennzeichnen aus den ermittelten Angaben (ohne Zugriff auf Geräte, für Tests).</summary>
+    /// <summary>Ohne Gerätezugriff, für Tests.</summary>
     internal static void MarkSystem(DiskCatalogSnapshot snap, string? windowsVolume, IEnumerable<string> pageFileRoots, string? bootVolume)
     {
         foreach (var v in snap.Volumes)
@@ -266,11 +256,7 @@ public static unsafe class DiskCatalog
         }
     }
 
-    /// <summary>
-    /// Volume der Startpartition (EFI bzw. aktive Partition), von der Windows gestartet ist: Windows vermerkt sie bei jedem Start
-    /// unter HKLM\SYSTEM\Setup „SystemPartition“ als Gerätenamen („\Device\HarddiskVolume1“); der wird mit dem Gerätenamen
-    /// jedes Volumes verglichen. Null, wenn nicht ermittelbar.
-    /// </summary>
+    /// <summary>Volume der Startpartition des laufenden Windows: Gerätename aus HKLM\SYSTEM\Setup „SystemPartition“ („\Device\HarddiskVolume1“) verglichen mit dem jedes Volumes; null, wenn nicht ermittelbar.</summary>
     internal static string? BootVolume(IEnumerable<VolumeInfo> volumes)
     {
         string? device = null;
@@ -342,11 +328,7 @@ public static unsafe class DiskCatalog
         return v != null ? WithHostDisks(v.Extents, snap, Native.VirtualDiskHostVolumes) : [];
     }
 
-    /// <summary>
-    /// Liegt das Volume auf einer eingebundenen VHD/VHDX, gehören die Volumes mit deren Datei (samt Eltern) dazu, sonst wäre die
-    /// Platte mit der Datei beim Wiederherstellen nicht geschützt. Ist die Datei einer dateibasierten Platte nicht zu finden,
-    /// gelten vorsichtshalber alle echten Platten als belegt (Zurückschreiben wird abgelehnt statt blind erlaubt).
-    /// </summary>
+    /// <summary>Liegt das Volume auf einer eingebundenen VHD(X), gehören die Volumes mit deren Datei (samt Eltern) dazu, sonst wäre deren Platte beim Wiederherstellen ungeschützt; Datei nicht zu finden: alle echten Platten gelten als belegt.</summary>
     internal static List<VolumeExtent> WithHostDisks(IEnumerable<VolumeExtent> extents, DiskCatalogSnapshot snap, Func<int, List<string>?> hostVolumes)
     {
         var all = extents.ToList();
@@ -363,12 +345,7 @@ public static unsafe class DiskCatalog
         return all;
     }
 
-    /// <summary>
-    /// Bildet einen Pfad auf einem subst-Laufwerk auf den echten Pfad ab („S:\Sicherung“ mit S: → „\??\D:\Daten“ ergibt
-    /// „D:\Daten\Sicherung“, auf eine Freigabe „\??\UNC\nas\x“ ergibt „\\nas\x\…“). Ohne diese Abbildung findet Windows zum
-    /// subst-Laufwerk kein Volume, und die Platte mit dem Sicherungsspeicher wäre beim Wiederherstellen nicht geschützt.
-    /// Echte Laufwerke („\Device\HarddiskVolume3“) und andere Pfade bleiben, wie sie sind. Verschachtelte subst werden aufgelöst.
-    /// </summary>
+    /// <summary>subst-Pfad zum echten Pfad („S:\x“ mit S: → „\??\D:\Daten“ ergibt „D:\Daten\x“, „\??\UNC\nas\x“ ergibt „\\nas\x“, verschachtelt aufgelöst); sonst findet Windows kein Volume und die Platte des Sicherungsspeichers wäre beim Wiederherstellen ungeschützt.</summary>
     public static string ResolveSubst(string fullPath, Func<string, string?> dosDeviceTarget)
     {
         string p = fullPath;

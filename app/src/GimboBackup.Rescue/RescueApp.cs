@@ -7,10 +7,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Rescue;
 
-/// <summary>
-/// Oberfläche der Rettung: Hauptmenü und der Weg „Sicherung → Stand → Ziel → Zurückschreiben“. Jeder Schritt lässt sich mit Esc
-/// zurücknehmen; geschrieben wird erst nach der Sicherheitsprüfung und der Eingabe der Plattennummer.
-/// </summary>
+/// <summary>Weg „Sicherung → Stand → Ziel → Zurückschreiben“, jeder Schritt mit Esc zurücknehmbar; geschrieben wird erst nach Sicherheitsprüfung und Eingabe der Plattennummer.</summary>
 internal sealed class RescueApp(RescueConfig? config)
 {
     private readonly List<FoundStore> _extra = new();
@@ -65,8 +62,6 @@ internal sealed class RescueApp(RescueConfig? config)
             }
         }
     }
-
-    // ---------------- Zurückschreiben ----------------
 
     private sealed class Choice
     {
@@ -514,8 +509,6 @@ internal sealed class RescueApp(RescueConfig? config)
         return ok;
     }
 
-    // ---------------- Netzwerk, BitLocker ----------------
-
     private void Network()
     {
         Tui.Header(L.T("Netzwerkordner verbinden", "Connect network folder"));
@@ -578,8 +571,6 @@ internal sealed class RescueApp(RescueConfig? config)
         else Tui.Error(L.T("Entsperren fehlgeschlagen: ", "Unlocking failed: ") + err);
         Tui.Pause();
     }
-
-    // ---------------- Texte ----------------
 
     private static string Step(int n, string text) => L.T($"Schritt {n} von 6  ·  {text}", $"Step {n} of 6  ·  {text}");
 

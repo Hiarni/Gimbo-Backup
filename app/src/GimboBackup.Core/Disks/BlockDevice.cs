@@ -5,14 +5,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Disks;
 
-/// <summary>
-/// Ein Gerät, das sich blockweise lesen und schreiben lässt: Platte, Volume, Schattenkopie oder (in Tests) eine Datei.
-/// Offsets und Längen müssen Vielfache von <see cref="SectorSize"/> sein; Lesen und Schreiben sind synchron, weil je Gerät
-/// genau ein Lese- bzw. Schreib-Thread arbeitet (große, sequenzielle Anforderungen sind schneller als viele parallele).
-/// </summary>
+/// <summary>Blockweise lesbares Gerät: Offsets und Längen in Vielfachen von <see cref="SectorSize"/>; synchron, weil je Gerät nur ein Lese- bzw. Schreib-Thread arbeitet (große sequenzielle Anforderungen sind schneller als viele parallele).</summary>
 public interface IBlockDevice : IDisposable
 {
-    /// <summary>Für Meldungen („\\.\PhysicalDrive1“).</summary>
     string Name { get; }
 
     long Length { get; }
@@ -29,7 +24,6 @@ public interface IBlockDevice : IDisposable
     void Flush();
 }
 
-/// <summary>Lese- oder Schreibfehler eines Geräts mit Position und Windows-Fehlercode.</summary>
 public sealed class BlockDeviceException : IOException
 {
     public BlockDeviceException(string device, long offset, int length, int error, bool write)
@@ -72,10 +66,7 @@ public sealed class BlockDeviceException : IOException
     }
 }
 
-/// <summary>
-/// Speicher, der auf 4096 Bytes ausgerichtet ist (Pflicht für ungepuffertes Lesen/Schreiben, deckt 512e und 4Kn ab).
-/// Als <see cref="MemoryManager{T}"/>, damit er als Memory&lt;byte&gt; an IChunkSink/IChunkSource gehen kann.
-/// </summary>
+/// <summary>Auf 4096 Bytes ausgerichteter Speicher (Pflicht für ungepuffertes I/O, deckt 512e und 4Kn ab); MemoryManager, damit er als Memory&lt;byte&gt; an IChunkSink/IChunkSource gehen kann.</summary>
 public sealed unsafe class AlignedBuffer : MemoryManager<byte>
 {
     public const int Alignment = 4096;
@@ -111,10 +102,7 @@ public sealed unsafe class AlignedBuffer : MemoryManager<byte>
     public void Free() => ((IDisposable)this).Dispose();
 }
 
-/// <summary>
-/// Feste Anzahl ausgerichteter Puffer gleicher Größe: begrenzt den Speicher einer Sicherung/Wiederherstellung (wer keinen Puffer
-/// bekommt, wartet). Thread-sicher.
-/// </summary>
+/// <summary>Feste Anzahl gleich großer Puffer: begrenzt den Speicher eines Laufs (wer keinen bekommt, wartet). Thread-sicher.</summary>
 public sealed class AlignedBufferPool : IDisposable
 {
     private readonly Stack<AlignedBuffer> _free = new();
@@ -181,10 +169,7 @@ public sealed class AlignedBufferPool : IDisposable
     }
 }
 
-/// <summary>
-/// Gerät in einer Datei (Tests, Rohabbilder). Prüft die Ausrichtung so streng wie eine echte Platte, damit Fehler in der
-/// Blockrechnung in Tests auffallen. Nicht geschriebene Bereiche einer kürzeren Datei lesen sich als Nullen.
-/// </summary>
+/// <summary>Gerät in einer Datei (Tests, Rohabbilder): prüft die Ausrichtung so streng wie eine echte Platte; Ungeschriebenes liest sich als Nullen.</summary>
 public sealed class FileBlockDevice : IBlockDevice
 {
     private readonly SafeFileHandle _handle;

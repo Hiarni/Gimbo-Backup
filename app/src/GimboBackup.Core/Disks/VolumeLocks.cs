@@ -5,23 +5,14 @@ using Microsoft.Win32.SafeHandles;
 
 namespace GimboBackup.Core.Disks;
 
-/// <summary>
-/// Sperrt und hängt Volumes aus, bevor roh auf ihre Platte geschrieben wird: Windows lässt Schreibzugriffe auf Sektoren
-/// eines eingehängten Volumes sonst nicht zu, und kein Programm darf währenddessen hineinschreiben. Die Sperre gilt, solange
-/// das Handle offen ist; Dispose gibt sie frei (danach hängt Windows die Volumes neu ein).
-/// </summary>
+/// <summary>Sperrt und hängt Volumes aus, bevor roh auf ihre Platte geschrieben wird (sonst verweigert Windows das Schreiben und andere Programme könnten hineinschreiben); gilt, solange das Handle offen ist.</summary>
 public sealed unsafe class VolumeLockSet : IDisposable
 {
     private readonly List<(string Volume, SafeFileHandle Handle)> _locks = new();
 
     public IReadOnlyList<string> Locked => _locks.Select(l => l.Volume).ToList();
 
-    /// <summary>
-    /// Sperrt das Volume. Lässt es sich nicht sperren (Dateien offen), wird es mit force zwangsweise ausgehängt (offene
-    /// Dateien anderer Programme werden ungültig) und erneut gesperrt.
-    /// Nach einer neuen Partitionstabelle legt Windows Volumes unter demselben GUID-Pfad teils mehrmals neu an; eine Sperre
-    /// auf das alte Gerät schützt das neue nicht. Darum zählt eine Sperre nur, solange ihr Handle noch zum Volume gehört.
-    /// </summary>
+    /// <summary>Sperrt das Volume, mit force notfalls nach Zwangsaushängen (offene Dateien anderer Programme werden ungültig). Nach neuer Partitionstabelle legt Windows Volumes unter demselben GUID-Pfad teils mehrmals neu an, darum zählt eine Sperre nur, solange ihr Handle noch zum Volume gehört.</summary>
     public void Lock(string guidPath, string display, bool force, IRunLog? log)
     {
         int existing = _locks.FindIndex(l => string.Equals(l.Volume, guidPath, StringComparison.OrdinalIgnoreCase));

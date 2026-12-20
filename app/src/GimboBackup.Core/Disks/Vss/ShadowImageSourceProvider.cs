@@ -6,11 +6,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Disks.Vss;
 
-/// <summary>
-/// Quellen im laufenden Windows: NTFS/ReFS-Datenvolumes aus Schattenkopien (Bitmap der Schattenkopie!), alles andere direkt
-/// von der Platte. Auslagerungs-, Ruhezustands- und swapfile werden in der Schattenkopie gesucht; fehlen sie dort (VSS lässt
-/// sie in „ClientAccessible“-Kopien je nach Version weg), stimmt die Bitmap schon.
-/// </summary>
+/// <summary>Quellen im laufenden Windows: NTFS/ReFS-Datenvolumes aus Schattenkopien (deren Bitmap!), alles andere direkt; Auslagerungs-, Ruhezustands- und swapfile werden in der Kopie gesucht, fehlen sie dort, stimmt die Bitmap schon.</summary>
 public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourceProvider
 {
     private static readonly string[] PageFiles = ["pagefile.sys", "hiberfil.sys", "swapfile.sys"];
@@ -61,11 +57,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
         }
     }
 
-    /// <summary>
-    /// Was die Schattenkopie hinter dem Dateisystem nicht hergibt (Sicherungs-Bootsektor), kommt vom eingehängten Volume: Es
-    /// liefert wie die Schattenkopie entschlüsselte Daten (bei BitLocker stünde auf der Platte Geheimtext). Nur wenn das Volume
-    /// nicht lesbar oder kürzer als die Partition ist, von der Platte.
-    /// </summary>
+    /// <summary>Was hinter dem Dateisystem liegt (Sicherungs-Bootsektor), kommt vom eingehängten Volume, weil es wie die Schattenkopie entschlüsselt liefert (bei BitLocker stünde auf der Platte Geheimtext); nur wenn nicht lesbar oder zu kurz, von der Platte.</summary>
     private void OpenTail(PlannedPartition p, PartitionSource src)
     {
         string? why;
@@ -113,11 +105,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
         }
     }
 
-    /// <summary>
-    /// Speicherbereich der Schattenkopien („System Volume Information\…{3808876b-c176-4e48-b7ae-04046e6cc752}“): Windows legt ihn
-    /// vor der Kopie an, in der Kopie gilt er darum als belegt, enthält aber nur alten freien Platz (auch gelöschte Dateien).
-    /// Er gehört nie in eine Sicherung und wird wie freier Platz behandelt (genullt bzw. nicht gespeichert).
-    /// </summary>
+    /// <summary>Speicherbereich der Schattenkopien („System Volume Information\…{3808876b-c176-4e48-b7ae-04046e6cc752}“) gilt in der Kopie als belegt, enthält aber nur alten freien Platz (auch Gelöschtes): wie freier Platz behandeln.</summary>
     private static void ExcludeShadowStorage(PlannedPartition p, ShadowCopy shadow, WindowsVolumeAllocation alloc, PartitionSource src)
     {
         IEnumerable<string> files;
@@ -162,10 +150,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
 /// <summary>Sicherung im laufenden Windows in einem Aufruf: Katalog, Plan, Schattenkopien, Sicherung, Aufräumen.</summary>
 public static class LiveImageBackup
 {
-    /// <summary>
-    /// Sichert die Quellen der Aufgabe. workDir: Arbeitsordner für die Merkdatei der Schattenkopien. Fehlende Quellen ergeben
-    /// „Warnung“; ist gar nichts zu sichern, wird eine Ausnahme geworfen.
-    /// </summary>
+    /// <summary>workDir: Arbeitsordner für die Merkdatei der Schattenkopien; fehlende Quellen ergeben „Warnung“, gar nichts zu sichern wirft.</summary>
     public static async Task<ImageBackupResult> RunAsync(ImageSettings settings, IChunkSink sink, string workDir, ImageBackupOptions? options = null,
         IProgress<RunProgress>? progress = null, PauseGate? pause = null, IRunLog? log = null, CancellationToken ct = default,
         DiskCatalogSnapshot? catalog = null)

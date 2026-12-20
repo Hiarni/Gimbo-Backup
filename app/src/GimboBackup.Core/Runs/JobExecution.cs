@@ -3,7 +3,6 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Runs;
 
-/// <summary>Ergebnis eines Laufs, wie es in Verlauf, Hinweis und Aufgabenkarte erscheint.</summary>
 public sealed record RunResult(RunOutcome Outcome, string Summary)
 {
     /// <summary>Gelesene bzw. verglichene Bytes.</summary>
@@ -25,7 +24,6 @@ public sealed record RunResult(RunOutcome Outcome, string Summary)
     public static RunResult Skipped(string reason) => new(RunOutcome.Skipped, reason);
 }
 
-/// <summary>Alles, was ein Lauf von außen bekommt: Fortschritt, Pause, Protokoll, Abbruch.</summary>
 public sealed class RunContext
 {
     public required IProgress<RunProgress> Progress { get; init; }
@@ -55,7 +53,7 @@ public sealed class RunContext
     public ProblemKinds IgnoredProblems { get; init; }
 }
 
-/// <summary>Führt eine Aufgabe aus. Die App hat eine echte und eine Demo-Ausführung (für Vorschauen und Screenshots).</summary>
+/// <summary>Echte oder Demo-Ausführung (für Vorschauen und Screenshots).</summary>
 public interface IJobExecutor
 {
     Task<RunResult> RunAsync(BackupJob job, RunContext context);

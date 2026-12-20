@@ -3,13 +3,7 @@ using Word = (string Text, bool Quoted, string Raw);
 
 namespace GimboBackup.Core.Runs;
 
-/// <summary>
-/// Befehle davor und danach laufen über cmd.exe mit Administratorrechten, auch bei geplanten Läufen. Liegt das Programm oder
-/// Skript, das sie starten, dort, wo ein Konto ohne Adminrechte es ändern kann (C:\Users\…\pre.cmd), bekäme dieses Konto beim
-/// nächsten Lauf volle Rechte. Hier: welche Dateien ein Befehl startet (grob wie cmd: das erste Wort jedes Teilbefehls, über
-/// den Arbeitsordner, PATH und PATHEXT; bei Interpretern wie powershell oder python dazu das Skript) und ob eine davon
-/// ungeschützt liegt.
-/// </summary>
+/// <summary>Befehle davor/danach laufen über cmd.exe mit Adminrechten, auch geplant: liegt ein gestartetes Programm oder Skript, wo ein Konto ohne Adminrechte es ändern kann (C:\Users\…\pre.cmd), bekäme es volle Rechte. Ermittelt grob wie cmd (erstes Wort je Teilbefehl, Arbeitsordner, PATH, PATHEXT, bei Interpretern das Skript), welche Dateien starten und ob eine ungeschützt liegt.</summary>
 public static partial class HookCommand
 {
     private const string DefaultPathExt = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC";
@@ -18,8 +12,7 @@ public static partial class HookCommand
     private static readonly HashSet<string> Interpreters = new(StringComparer.OrdinalIgnoreCase)
         { "powershell", "pwsh", "wscript", "cscript", "python", "pythonw", "py", "node", "java", "javaw", "mshta", "perl", "ruby", "php", "rundll32", "msiexec", "regsvr32" };
 
-    // Befehle, die cmd selbst erledigt (keine Datei). „call“ und „start“ starten eine und werden eigens behandelt; „if“ und
-    // „for“ fehlen absichtlich: was sie ausführen, lässt sich hier nicht sicher lesen, sie gelten damit als nicht prüfbar
+    // Von cmd selbst erledigt; „call“ und „start“ werden eigens behandelt, „if“ und „for“ fehlen absichtlich (was sie ausführen, ist hier nicht sicher lesbar, also nicht prüfbar)
     private static readonly HashSet<string> BuiltIns = new(StringComparer.OrdinalIgnoreCase)
     {
         "assoc", "break", "cls", "color", "copy", "date", "del", "dir", "echo", "endlocal", "erase", "exit", "ftype",
@@ -27,16 +20,11 @@ public static partial class HookCommand
         "setlocal", "shift", "time", "title", "type", "ver", "verify", "vol",
     };
 
-    // Ändern, wo cmd die folgenden Programme sucht (anderer Arbeitsordner, anderes PATH): die Prüfung kennt nur den
-    // ursprünglichen Stand, nach „cd /d D:\Daten“ fände cmd ein D:\Daten\robocopy.com zuerst. Darum nicht prüfbar, wie if/for;
-    // „set“ nur, wenn es PATH oder PATHEXT setzt
+    // Ändern, wo cmd Programme sucht (nach „cd /d D:\Daten“ fände cmd D:\Daten\robocopy.com zuerst), die Prüfung kennt nur den Ausgangsstand: nicht prüfbar wie if/for; „set“ nur bei PATH oder PATHEXT
     private static readonly HashSet<string> ChangeLookup = new(StringComparer.OrdinalIgnoreCase)
         { "cd", "chdir", "pushd", "popd", "path" };
 
-    /// <summary>
-    /// Die erste Datei, die der Befehl startet und die ein Konto ohne Adminrechte ändern kann oder sich nicht prüfen lässt
-    /// (auch: Programm nicht gefunden, dann der Name aus dem Befehl). null = alles geschützt oder kein Befehl.
-    /// </summary>
+    /// <summary>Erste gestartete Datei, die ein Konto ohne Adminrechte ändern kann oder die nicht prüfbar ist (nicht gefunden: der Name aus dem Befehl); null = alles geschützt oder kein Befehl.</summary>
     public static string? Unsafe(string command, string workDir, Func<string, bool>? writable = null)
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
@@ -57,10 +45,7 @@ public static partial class HookCommand
         return null;
     }
 
-    /// <summary>
-    /// Was der Befehl startet: (Pfad, true) oder, wenn das Programm nicht zu finden ist, (Name aus dem Befehl, false).
-    /// pathVar/pathExt: für Tests, sonst die Umgebung dieses Programms (die erbt cmd.exe).
-    /// </summary>
+    /// <summary>Gestartete Dateien: (Pfad, true) oder, wenn nicht gefunden, (Name aus dem Befehl, false); pathVar/pathExt für Tests, sonst die Umgebung dieses Programms (die erbt cmd.exe).</summary>
     internal static List<(string File, bool Found)> Programs(string command, string workDir, string? pathVar = null, string? pathExt = null)
     {
         pathVar ??= Environment.GetEnvironmentVariable("PATH") ?? "";
@@ -94,8 +79,7 @@ public static partial class HookCommand
         }
         if (!quoted && first.Equals("start", StringComparison.OrdinalIgnoreCase))
         {
-            // vor dem Programm: Schalter (/d nimmt den Ordner mit, in dem das Programm gesucht wird) und höchstens ein Fenstertitel
-            // in Anführungszeichen, auch nach Schaltern (wie cmd: das erste Wort in Anführungszeichen ist der Titel)
+            // vor dem Programm: Schalter (/d gibt den Suchordner vor) und höchstens ein Titel in Anführungszeichen, auch nach Schaltern (wie cmd: das erste Wort in Anführungszeichen)
             int i = 1;
             bool title = false;
             string dir = workDir;
@@ -122,8 +106,7 @@ public static partial class HookCommand
             if (i < seg.Count) Collect(seg[i..], dir, pathVar, pathExt, list, depth + 1);
             return;
         }
-        // cmd trennt den Namen eines eingebauten Befehls an diesen Zeichen ab (echo. cd.. set/p); eine vorhandene Datei dieses
-        // Namens (echo.cmd) geht aber vor
+        // cmd trennt eingebaute Befehle an diesen Zeichen ab (echo. cd.. set/p), eine vorhandene Datei dieses Namens (echo.cmd) geht aber vor
         string cut = first.Split(BuiltInEnd)[0];
         bool builtIn = !quoted && (cut == first || Resolve(first, workDir, pathVar, pathExt) == null);
         if (builtIn && (ChangeLookup.Contains(cut) || cut.Equals("set", StringComparison.OrdinalIgnoreCase) && SetsLookup(seg)))
@@ -140,8 +123,7 @@ public static partial class HookCommand
         catch (ArgumentException) { return; }
         if (name.Equals("cmd", StringComparison.OrdinalIgnoreCase))
         {
-            // cmd /c …: was danach steht, ist selbst ein Befehl, gelesen wie cmd es tut (aus dem Text mit Anführungszeichen; ^ hat die
-            // äußere Zerlegung schon entfernt). /r wirkt wie /c, auch angehängt (/cbefehl)
+            // cmd /c …: der Rest ist selbst ein Befehl, gelesen wie cmd (aus dem Text mit Anführungszeichen, ^ schon entfernt); /r wirkt wie /c, auch angehängt (/cbefehl)
             int k = seg.FindIndex(1, t => !t.Quoted && t.Text.Length >= 2 && t.Text[0] == '/' && char.ToLowerInvariant(t.Text[1]) is 'c' or 'k' or 'r');
             if (k < 0)
             {
@@ -176,18 +158,12 @@ public static partial class HookCommand
         }
     }
 
-    /// <summary>
-    /// powershell/pwsh, bewusst vorsichtig statt genau nachgebaut: in allen Argumenten zählt jede vorhandene Programm-, Skript-
-    /// oder Bibliotheksdatei (auch nach Start-Process, als Argument oder unter -WorkingDirectory); lieber einmal zu streng als
-    /// ein ungeprüfter Start mit vollen Rechten. Schalter (-EncodedCommand, -NoProfile, -File) gelten bis zu -Command/-File;
-    /// was danach steht, gehört dem Befehl oder Skript (ein -e dort ist kein -EncodedCommand).
-    /// </summary>
+    /// <summary>powershell/pwsh bewusst vorsichtig statt genau nachgebaut (lieber zu streng als ungeprüft mit vollen Rechten): jede vorhandene Programm-, Skript- oder Bibliotheksdatei in den Argumenten zählt, auch nach Start-Process oder unter -WorkingDirectory. Schalter gelten bis -Command/-File, danach gehört alles dem Befehl oder Skript (ein -e dort ist kein -EncodedCommand).</summary>
     private static void Powershell(List<Word> seg, string first, bool pwsh, string workDir, string pathVar, string pathExt, List<(string, bool)> list)
     {
         // powershell nimmt / und Gedankenstriche wie -, und Anführungszeichen um einen Schalter entfernt schon die Zerlegung
         var x = seg.Select(t => t.Text.Length > 0 && t.Text[0] is '/' or '–' or '—' or '―' ? "-" + t.Text[1..] : t.Text).ToList();
-        // Schalterbereich: bis zum ersten Wort, das weder Schalter noch Wert direkt nach einem Schalter ist (eher zu weit als zu
-        // kurz); danach beginnt der Befehlstext, dessen -File, -f oder /e gehören nicht powershell
+        // Schalterbereich bis zum ersten Wort, das weder Schalter noch dessen Wert ist (eher zu weit als zu kurz); im Befehlstext danach gehören -File, -f oder /e nicht powershell
         int end = 1;
         while (end < seg.Count && (x[end].StartsWith('-') || x[end - 1].StartsWith('-'))) end++;
         int cmdAt = Enumerable.Range(1, end - 1).FirstOrDefault(i => IsPrefix(x[i], "-command") || IsPrefix(x[i], "-file"));
@@ -219,8 +195,7 @@ public static partial class HookCommand
             .Concat([".ps1", ".psm1", ".psd1", ".dll"]).ToArray();
         foreach (var (arg, argQuoted, _) in seg.Skip(1))
         {
-            // ein Argument in Anführungszeichen kann selbst ein Pfad mit Leerzeichen sein; sonst die Wörter darin (Wörter mit
-            // Leerzeichen in Anführungszeichen bleiben ganz). Platzhalter und Adressen zählen nicht
+            // ein Argument in Anführungszeichen kann ein Pfad mit Leerzeichen sein, sonst zählen seine Wörter (zitierte bleiben ganz); Platzhalter und Adressen zählen nicht
             IEnumerable<string> words = (argQuoted ? [arg] : Array.Empty<string>())
                 .Concat(PsWord().Matches(arg).Select(m => m.Value.Trim('\'', '"')));
             foreach (var w in words)
@@ -267,11 +242,7 @@ public static partial class HookCommand
         x.Length >= 2 && x[0] == '-' && ("-encodedcommand".StartsWith(x, StringComparison.OrdinalIgnoreCase)
                                          || x.Equals("-ec", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>
-    /// Was cmd /c ausführt (Regel von cmd): genau zwei Anführungszeichen ohne Sonderzeichen dazwischen, mit Leerzeichen, und
-    /// dazwischen steht eine Programmdatei – dann bleibt alles, wie es ist; sonst fallen bei einem Anführungszeichen am Anfang das
-    /// erste und das letzte weg.
-    /// </summary>
+    /// <summary>Was cmd /c ausführt (Regel von cmd): genau zwei Anführungszeichen, dazwischen keine Sonderzeichen, aber Leerzeichen und eine Programmdatei – dann bleibt alles; sonst fallen bei führendem Anführungszeichen das erste und das letzte weg.</summary>
     internal static string InnerCommand(string text, string workDir, string pathVar, string pathExt)
     {
         text = text.TrimStart();
@@ -336,12 +307,7 @@ public static partial class HookCommand
         }
     }
 
-    /// <summary>
-    /// Befehl in Teilbefehle (getrennt durch &amp;, |, Klammern) und diese in Wörter zerlegen; Anführungszeichen fassen zusammen
-    /// und fallen weg. Quoted: das Wort stand (teils) in Anführungszeichen. Wie cmd: ^ nimmt das nächste Zeichen wörtlich
-    /// (a ^&amp; b trennt nicht), Umleitungen samt Ziel fallen weg (&gt;nul, 2&gt;&amp;1, &gt; log.txt): das Ziel ist weder Programm noch
-    /// Skript, und das &amp; in 2&gt;&amp;1 trennt keinen Befehl ab.
-    /// </summary>
+    /// <summary>Zerlegt in Teilbefehle (&amp;, |, Klammern) und Wörter; Anführungszeichen fassen zusammen und fallen weg (Quoted: stand teils darin). Wie cmd: ^ nimmt das nächste Zeichen wörtlich (a ^&amp; b trennt nicht), Umleitungen samt Ziel fallen weg (&gt;nul, 2&gt;&amp;1, &gt; log.txt), denn das Ziel ist kein Programm und das &amp; in 2&gt;&amp;1 trennt nichts.</summary>
     internal static List<List<Word>> Segments(string command)
     {
         var segments = new List<List<Word>>();
@@ -385,8 +351,7 @@ public static partial class HookCommand
                 EndToken();
             else if (c is '>' or '<')
                 i = SkipRedirection(i) - 1;
-            // ( beginnt einen Block nur am Anfang eines Befehls oder nach if …, for … do, else; ) schließt nur einen offenen.
-            // Sonst sind es gewöhnliche Zeichen (echo fertig (ok))
+            // ( beginnt einen Block nur am Befehlsanfang oder nach if …, for … do, else, ) schließt nur einen offenen; sonst gewöhnliche Zeichen (echo fertig (ok))
             else if (c is '&' or '|' or '\r' or '\n' || c == '(' && !any && OpensBlock() || c == ')' && depth > 0)
             {
                 if (c == '(') depth++;
@@ -403,8 +368,7 @@ public static partial class HookCommand
         EndSegment();
         return segments;
 
-        // Umleitung ab Position at (dem > oder <) überspringen, Rückgabe: Position dahinter. Eine Ziffer direkt davor ist die
-        // Nummer des Datenstroms (2>…) und gehört dazu; anderes direkt davor ist ein eigenes Wort (echo a>nul)
+        // Umleitung ab at (> oder <) überspringen, liefert die Position dahinter; eine Ziffer direkt davor ist die Datenstrom-Nummer (2>…), anderes davor ein eigenes Wort (echo a>nul)
         int SkipRedirection(int at)
         {
             if (!quoted && sb.Length == 1 && char.IsAsciiDigit(sb[0]))

@@ -4,12 +4,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Rescue;
 
-/// <summary>
-/// Schlichte Vollbild-Oberfläche in der Konsole: Kopfzeile, Auswahllisten mit Pfeiltasten, Eingaben, Fortschrittsbalken.
-/// Nur die 16 Konsolenfarben und Zeichen, die jede Konsolenschrift kennt, damit es in der Rettungsumgebung genauso aussieht.
-/// Menüs gehen über Pfeiltasten, Enter, Esc und Ziffern, die liegen auf jeder Tastaturbelegung gleich. Texteingaben (Kennwort,
-/// Ordner, Benutzer) hängen dagegen an der Belegung: darum stellt die Rettung beim Start die des PCs ein (<see cref="PeEnvironment.Prepare"/>).
-/// </summary>
+/// <summary>Konsolen-Vollbild nur mit den 16 Farben und Zeichen jeder Konsolenschrift, damit es in der Rettungsumgebung gleich aussieht; Menüs über Tasten, die auf jeder Belegung gleich liegen, Texteingaben hängen an der Belegung, darum stellt <see cref="PeEnvironment.Prepare"/> die des PCs ein.</summary>
 internal static partial class Tui
 {
     public const ConsoleColor Accent = ConsoleColor.Blue;
@@ -100,14 +95,9 @@ internal static partial class Tui
 
     public static void Error(string text) => Line(text, ConsoleColor.Red);
 
-    /// <summary>Eintrag einer Auswahlliste.</summary>
     public sealed record Item(string Text, string? Detail = null, bool Enabled = true, ConsoleColor? Color = null);
 
-    /// <summary>
-    /// Auswahlliste: Pfeiltasten/Bild auf/ab, Enter wählt, Esc zurück (-1), Ziffern 1–9 springen direkt (digits false: weder
-    /// Nummern noch Ziffertasten, für Ziele, die eigene Nummern tragen).
-    /// <paramref name="draw"/> zeichnet den Teil über der Liste (wird bei jedem Neuzeichnen aufgerufen).
-    /// </summary>
+    /// <summary>Auswahlliste: Pfeile/Bild, Enter wählt, Esc = -1, Ziffern 1–9 springen (digits false: ohne Nummern, für Ziele mit eigenen Nummern); <paramref name="draw"/> zeichnet bei jedem Neuzeichnen den Teil darüber.</summary>
     public static int Menu(Action draw, IReadOnlyList<Item> items, int selected = 0, string? hint = null, bool digits = true)
     {
         if (items.Count == 0) return -1;
@@ -128,8 +118,7 @@ internal static partial class Tui
                 var it = items[i];
                 bool sel = i == selected;
                 string num = digits && i < 9 ? (i + 1) + " " : "  ";
-                // Alle Zeilen gleich breit auffüllen: ohne Bildschirm-Löschen (Abschlussmenü) überschreibt so jede Zeile den
-                // blauen Balken der vorher gewählten vollständig
+                // Zeilen gleich breit auffüllen: ohne Bildschirm-Löschen (Abschlussmenü) überschreibt so jede den blauen Balken der vorher gewählten
                 string text = Fit($" {num} {it.Text} ", Width - 6);
                 text = text.PadRight(Math.Min(Width - 6, Math.Max(text.Length, 40)));
                 if (sel)
@@ -239,10 +228,7 @@ internal static partial class Tui
         while (ReadKey().Key is not (ConsoleKey.Enter or ConsoleKey.Escape)) { }
     }
 
-    /// <summary>
-    /// Tasten verwerfen, die gedrückt wurden, bevor die Frage zu sehen war (etwa während eines stundenlangen Zurückschreibens):
-    /// sonst wählte ein liegengebliebenes Enter sofort den vorgewählten Eintrag („Neu starten“), ohne dass jemand die Warnungen sieht.
-    /// </summary>
+    /// <summary>Vorher gedrückte Tasten verwerfen (etwa während eines stundenlangen Zurückschreibens), sonst wählte ein liegengebliebenes Enter sofort „Neu starten“, ohne dass jemand die Warnungen sieht.</summary>
     private static void DropPendingKeys()
     {
         try { while (Console.KeyAvailable) Console.ReadKey(intercept: true); }

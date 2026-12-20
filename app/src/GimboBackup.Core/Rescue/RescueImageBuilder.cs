@@ -7,11 +7,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Rescue;
 
-/// <summary>
-/// Baut das Rettungs-Abbild: Kopie der Windows-Wiederherstellungsumgebung, darin das Rettungswerkzeug, das statt des
-/// Wiederherstellungsmenüs startet. Arbeitet mit DISM in einem eigenen Ordner; das Original von Windows bleibt unberührt.
-/// Ein fertiges Abbild wird wiederverwendet, solange Quelle, Werkzeug und Einstellungen gleich sind.
-/// </summary>
+/// <summary>Baut das Rettungs-Abbild aus einer Kopie der Windows-Wiederherstellungsumgebung (DISM, eigener Ordner, Original unberührt), in der das Rettungswerkzeug statt des Menüs startet; wiederverwendet, solange Quelle, Werkzeug und Einstellungen gleich sind.</summary>
 public sealed class RescueImageBuilder(string workDir)
 {
     public string WorkDir { get; } = workDir;
@@ -26,10 +22,7 @@ public sealed class RescueImageBuilder(string workDir)
 
     private static readonly TimeSpan DismTimeout = TimeSpan.FromMinutes(30);
 
-    /// <summary>
-    /// DISM-Aufruf mit eigenem Arbeitsordner: sonst kopiert DISM seine Hilfsprogramme nach %TEMP%, und liegt das hinter einer
-    /// Junction eines normalen Kontos (RAM-Disk), scheitert es am geerbten Junction-Schutz (Fehler 448).
-    /// </summary>
+    /// <summary>Eigener DISM-Arbeitsordner: sonst kopiert DISM nach %TEMP%, und hinter der Junction eines normalen Kontos (RAM-Disk) scheitert es am geerbten Junction-Schutz (Fehler 448).</summary>
     private string[] Dism(params string[] args)
     {
         string scratch = Directory.CreateDirectory(Path.Combine(WorkDir, "scratch")).FullName;
@@ -40,10 +33,7 @@ public sealed class RescueImageBuilder(string workDir)
     public static string DefaultWorkDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GimboBackup", "Rettung");
 
-    /// <summary>
-    /// Arbeitsordner nur für Administratoren, samt seiner Elternordner unter ProgramData (die könnte sonst ein normales Konto
-    /// vorher anlegen und darin den Arbeitsordner austauschen).
-    /// </summary>
+    /// <summary>Arbeitsordner samt Elternordnern unter ProgramData nur für Administratoren, sonst könnte ein normales Konto sie vorher anlegen und den Arbeitsordner austauschen.</summary>
     public static void SecureWorkDir(string workDir) =>
         SecureFolder.AdminOnlyBelow(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), workDir);
 
@@ -130,8 +120,7 @@ public sealed class RescueImageBuilder(string workDir)
             if (!committed)
             {
                 var discard = await SystemTools.RunAsync("dism.exe", Dism("/Unmount-Image", "/MountDir:" + MountDir, "/Discard"), DismTimeout, CancellationToken.None).ConfigureAwait(false);
-                // Gescheiterter Bau: die Kopie (0,5–1 GB) und den Einhängeordner nicht liegen lassen. Nur wenn sicher nichts mehr
-                // eingehängt ist (Verwerfen geklappt oder Ordner leer), sonst räumt der nächste Lauf über DiscardStaleMountAsync auf.
+                // Gescheiterter Bau: Kopie (0,5–1 GB) und Einhängeordner nur entfernen, wenn sicher nichts mehr eingehängt ist, sonst räumt DiscardStaleMountAsync beim nächsten Lauf auf.
                 if (!discard.Ok && MountDirEmpty())
                     await SystemTools.RunAsync("dism.exe", Dism("/Cleanup-Mountpoints"), DismTimeout, CancellationToken.None).ConfigureAwait(false);
                 if (discard.Ok || MountDirEmpty())
@@ -155,10 +144,7 @@ public sealed class RescueImageBuilder(string workDir)
         catch { return null; }
     }
 
-    /// <summary>
-    /// Ein abgebrochener Lauf kann das Abbild eingehängt zurücklassen: verwerfen, sonst scheitert das nächste Einhängen. Auch ein
-    /// leerer Ordner kann noch bei DISM als eingehängt vermerkt sein (etwa nach einem Neustart), darum immer erst aushängen, dann aufräumen.
-    /// </summary>
+    /// <summary>Ein abgebrochener Lauf kann das Abbild eingehängt lassen, und auch ein leerer Ordner kann bei DISM noch als eingehängt gelten (etwa nach Neustart): immer erst verwerfen, dann aufräumen.</summary>
     private async Task DiscardStaleMountAsync(IRunLog? log, CancellationToken ct)
     {
         if (!Directory.Exists(MountDir)) return;
@@ -178,10 +164,7 @@ public sealed class RescueImageBuilder(string workDir)
         return null;
     }
 
-    /// <summary>
-    /// Schreibt eine Datei auch dort, wo das Abbild nur TrustedInstaller Schreibrechte gibt: mit dem Wiederherstellungs-Recht
-    /// (FILE_FLAG_BACKUP_SEMANTICS) gilt die Zugriffsliste nicht.
-    /// </summary>
+    /// <summary>Schreibt auch, wo im Abbild nur TrustedInstaller schreiben darf: mit dem Wiederherstellungs-Recht (FILE_FLAG_BACKUP_SEMANTICS) gilt die Zugriffsliste nicht.</summary>
     internal static unsafe void WritePrivileged(string path, byte[] data)
     {
         try
@@ -207,7 +190,7 @@ public sealed class RescueImageBuilder(string workDir)
     }
 
     /// <param name="mode">FileMode.CreateNew, wo eine schon vorhandene Datei nie weiterverwendet werden darf (Starteintrag).</param>
-    /// <param name="durable">Am Ende bis auf die Platte schreiben (Starteintrag: das Startmenü zeigt gleich danach darauf, ein Stromausfall darf kein halbes Abbild hinterlassen).</param>
+    /// <param name="durable">Bis auf die Platte schreiben (Starteintrag: ein Stromausfall darf kein halbes Abbild hinterlassen).</param>
     internal static async Task CopyWithProgressAsync(string from, string to, Action<long, long>? progress, CancellationToken ct, FileMode mode = FileMode.Create, bool durable = false)
     {
         const int Buffer = 4 << 20;
