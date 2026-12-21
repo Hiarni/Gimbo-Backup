@@ -12,6 +12,30 @@
 
 </div>
 
+## 2.8.1
+
+- Die tragbare ZIP enthält nur noch die Programmdatei, die nötigen DLLs legt sie selbst daneben
+- Mehr Schutz für Sicherungen: kein Rettungsstick auf dynamischen Platten, Aufräumen wartet bei Netzwerkfehlern
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-9.svg" alt="9 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Dynamische Platten und Mitglieder eines Speicherpools werden nie als Rettungsstick gelöscht |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Beim Aufräumen der Rettungsordner geht Gimbo nur in Ordner, die allein Administratoren ändern können; fremde Ordner werden beiseitegeschoben statt gelöscht |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Lassen sich die Lesemarken nicht auflisten (etwa nach einem Netzwerkfehler), wartet das Aufräumen, statt Daten eines laufenden Wiederherstellens zu löschen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Prüfen auf Zielen mit großen Sektoren ist nicht mehr um ein Vielfaches langsamer |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ist das Ziel ein lokaler Link auf eine Netzfreigabe, wird jede Datei dort wieder sicher auf die Platte geschrieben |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Die beim Ersetzen kurz beiseitegelegte alte Fassung stört keine Nachbardatei „X.alt“ mehr |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Die Plattenliste vor dem Wiederherstellen lädt, ohne das Fenster anzuhalten |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Das Setup erkennt eine laufende App auch ohne ihre Schlüsseldatei und beendet sie |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Nach einem Update legt die Programmdatei veraltete Hilfsdateien (DLLs) neu an, statt mit ihnen zu starten |
+
+</details>
+
 ## 2.8.0
 
 - Ordner-Abgleich: Viele kleine Dateien werden schneller kopiert

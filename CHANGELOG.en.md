@@ -12,6 +12,30 @@
 
 </div>
 
+## 2.8.1
+
+- The portable ZIP now contains only the program file, which places the DLLs it needs next to itself
+- More protection for backups: no rescue stick on dynamic disks, cleanup waits after network errors
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-9.svg" alt="9 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Dynamic disks and storage pool members are never erased as a rescue stick |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | When cleaning up rescue folders Gimbo only enters folders that only administrators can change; foreign folders are moved aside instead of deleted |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If the reader marks cannot be listed (for example after a network error), cleanup waits instead of deleting data a running restore needs |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Verifying on targets with large sectors is no longer many times slower |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If the target is a local link to a network share, every file there is flushed to disk again |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | The old version briefly set aside while replacing no longer clashes with a neighbouring file “X.alt” |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | The disk list before restoring loads without freezing the window |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Setup also detects and closes a running app without its key file |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | After an update the program replaces outdated helper files (DLLs) instead of starting with them |
+
+</details>
+
 ## 2.8.0
 
 - Folder sync: many small files are copied faster
