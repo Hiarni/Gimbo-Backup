@@ -420,6 +420,35 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task SameFolderViaJunctionOrSubst_IsStillRejected()
+    {
+        // lokal entscheidet der echte Pfad, nicht die Ordnerkennung (die bei geklonten Platten gleich ist): Aliase müssen trotzdem auffallen
+        Write(Src, "a.txt", "a");
+        string link = P(Base, "alias");
+        if (Tests.Rescue.RescueSafetyTests.MakeJunction(link, Src))
+        {
+            var job = Job(SyncMode.Mirror);
+            job.Sync!.Pairs[0].Target = link;
+            Assert.Equal(RunOutcome.Failed, (await RunAsync(job)).Outcome);
+            Directory.Delete(link);
+        }
+        if (Subst(Src) is { } drive)
+        {
+            try
+            {
+                var job = Job(SyncMode.Mirror);
+                job.Sync!.Pairs[0].Target = drive;
+                Assert.Equal(RunOutcome.Failed, (await RunAsync(job)).Outcome);
+            }
+            finally
+            {
+                SubstExe($"{drive[..2]} /D");
+            }
+        }
+        Assert.True(Exists(Src, "a.txt"));
+    }
+
+    [Fact]
     public async Task MultiplePairs_AndPreviewPlanIsExecuted()
     {
         Write(Src, "a.txt", "a");

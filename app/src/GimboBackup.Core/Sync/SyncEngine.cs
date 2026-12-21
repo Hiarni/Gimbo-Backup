@@ -124,7 +124,9 @@ public sealed class SyncEngine
         // oder Freigabe des eigenen PCs – sonst löschte z. B. Spiegeln die Quelle, die im Ziel steckt.
         bool srcInDst = SyncPaths.TryGetRelativeResolved(dst, src, out string srcRelInDst);
         bool dstInSrc = SyncPaths.TryGetRelativeResolved(src, dst, out string dstRelInSrc);
-        var idA = SyncPaths.FolderIdentity(src);
+        // Kennungen nur im Netzwerk (wie TryGetRelativeResolved): lokal zeigen die echten Pfade Aliase, und ein Klon trägt dieselben Kennungen
+        bool net = SyncPaths.IsNetwork(SyncPaths.FinalPath(src) ?? src) || SyncPaths.IsNetwork(SyncPaths.FinalPath(dst) ?? dst);
+        var idA = net ? SyncPaths.FolderIdentity(src) : null;
         if ((srcInDst && dstInSrc) || (idA != null && idA == SyncPaths.FolderIdentity(dst)))
             return Invalid(pairIndex, s.Mode, src, dst, L.T("Quelle und Ziel sind derselbe Ordner.", "Source and target are the same folder."));
         if (twoWay && (srcInDst || dstInSrc))
