@@ -91,9 +91,8 @@
 
   <!--
     Eine EXE ohne IncludeNativeLibrariesForSelfExtract: die DLLs von WPF und WebView2 liegen neben der EXE im Programmordner statt
-    entpackt unter %TEMP%\.net (dort könnte ein Programm ohne Adminrechte sie austauschen). Das Update von 1.1.16 tauscht aber nur
-    die EXE: darum trägt sie die DLLs mit und legt fehlende beim Start daneben (NativeFiles.cs).
-    shortcut: macht die EXE um ein paar MB größer; entfernen (samt NativeFiles.cs), wenn kein Update von 1.1.16 mehr kommt
+    entpackt unter %TEMP%\.net (dort könnte ein Programm ohne Adminrechte sie austauschen). Die tragbare ZIP und Updates bringen
+    nur die EXE: darum trägt sie die DLLs mit und legt fehlende oder abweichende beim Start daneben (NativeFiles.cs).
   -->
   <PropertyGroup>
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>

@@ -95,8 +95,16 @@ jobs:
           "EXE meldet Version $got"
           Copy-Item 'LICENSE' 'publish\LICENSE.txt'
           Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
-          # das Update tauscht jede Datei des Pakets
-          Compress-Archive -Path 'publish\*' -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal
+          # tragbar nur die EXE: die DLLs legt sie selbst daneben (NativeFiles.cs), das Setup bringt sie mit
+          $portable = Join-Path $env:RUNNER_TEMP 'tragbar'
+          New-Item -ItemType Directory $portable | Out-Null
+          Copy-Item 'publish\Gimbo Backup.exe', 'publish\LICENSE.txt', 'publish\THIRD-PARTY-NOTICES.txt' $portable
+          Compress-Archive -Path "$portable\*" -DestinationPath 'Gimbo-Backup.zip' -CompressionLevel Optimal
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead("$PWD\Gimbo-Backup.zip")
+          $names = @($zip.Entries | ForEach-Object FullName | Sort-Object)
+          $zip.Dispose()
+          if (($names -join ',') -ne 'Gimbo Backup.exe,LICENSE.txt,THIRD-PARTY-NOTICES.txt') { throw "In der ZIP liegt mehr als die EXE: $($names -join ', ')" }
           Get-Item 'publish\Gimbo Backup.exe', 'Gimbo-Backup.zip' | Format-Table Name, Length
           "version=$want" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
@@ -133,15 +141,15 @@ jobs:
             Get-ChildItem $shots | Format-Table Name, Length
           }
 
-      # ältere Updates tauschen nur die EXE; sie muss die DLLs selbst anlegen (NativeFiles.cs)
-      - name: Update von 1.1.16 nachstellen (nur die EXE, die DLLs legt sie selbst an)
+      # tragbare ZIP und Updates bringen nur die EXE; sie muss fehlende und veraltete DLLs selbst anlegen (NativeFiles.cs)
+      - name: Tragbare ZIP starten (DLLs legt die EXE selbst an, eine veraltete wird ersetzt)
         timeout-minutes: 8
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'nur-exe'
           $shots = Join-Path $env:RUNNER_TEMP 'nur-exe-bilder'
-          New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item 'publish\Gimbo Backup.exe' $dir
+          Expand-Archive 'Gimbo-Backup.zip' $dir
+          Set-Content (Join-Path $dir 'wpfgfx_cor3.dll') "alte Fassung"
           $p = Start-Process -FilePath "$dir\Gimbo Backup.exe" -ArgumentList '--screenshots', "`"$shots`"", '--lang', 'en' -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill($true); throw 'Programm haengt (nur EXE)' }
           if (Test-Path "$shots\FEHLER.txt") { Get-Content "$shots\FEHLER.txt"; throw 'Fehler in der Oberflaeche (nur EXE)' }
@@ -149,6 +157,7 @@ jobs:
           $dlls = 'wpfgfx_cor3.dll', 'PresentationNative_cor3.dll', 'D3DCompiler_47_cor3.dll', 'vcruntime140_cor3.dll', 'PenImc_cor3.dll', 'WebView2Loader.dll'
           $missing = @($dlls | Where-Object { -not (Test-Path (Join-Path $dir $_)) })
           if ($missing) { throw "Nicht neben die EXE gelegt: $($missing -join ', ')" }
+          if ((Get-FileHash "$dir\wpfgfx_cor3.dll").Hash -ne (Get-FileHash 'publish\wpfgfx_cor3.dll').Hash) { throw 'Veraltete wpfgfx_cor3.dll nicht ersetzt' }
           $want = @(Get-ChildItem 'screenshots\en' -File).Count
           $got = @(Get-ChildItem $shots -File).Count
           if ($got -ne $want) { throw "$got statt $want Bilder (nur EXE)" }
