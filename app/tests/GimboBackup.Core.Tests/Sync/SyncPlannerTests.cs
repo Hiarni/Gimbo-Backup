@@ -552,6 +552,18 @@ public class SyncPlannerTests
     }
 
     [Fact]
+    public void ContentCompare_OnlineOnlyTargetFallsBackToTime()
+    {
+        // Inhalt nicht gelesen (würde den Download auslösen): dann zählt die Zeit, nie „gleich“ ohne Prüfung
+        var src = Tree("S:", F("data.vhd", 10, T.AddDays(1)), F("same.vhd", 10));
+        var dst = Tree("D:", ScanItem.File("data.vhd", 10, T, FileAttributes.Offline), ScanItem.File("same.vhd", 10, T, FileAttributes.Offline));
+        Assert.Empty(SyncPlanner.FindContentCandidates(src, dst));
+        var acts = Plan(src, dst, S(c: s => s.Compare = CompareMethod.Content), new SyncPlanInput { ContentDiffers = new HashSet<long>() });
+        Assert.Contains(acts, a => a.Kind == SyncActionKind.Update && a.Path == "data.vhd");
+        Assert.DoesNotContain(acts, a => a.Path == "same.vhd");
+    }
+
+    [Fact]
     public void OnlineOnlySourceFiles_AreSkippedAndKeepTheirTargetCopy()
     {
         const FileAttributes recall = (FileAttributes)0x400000;

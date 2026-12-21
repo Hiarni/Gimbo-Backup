@@ -718,7 +718,8 @@ public static class SyncPlanner
             ref readonly var a = ref _src[li];
             ref readonly var b = ref _dst[ri];
             if (a.Size != b.Size) return false;
-            if (_content) return a.Size == 0 || !_input.ContentDiffers!.Contains(ContentKey(li, ri));
+            // nur online liegende Dateien liest der Inhaltsvergleich nicht (Download): für sie zählt die Zeit
+            if (_content && !OnlineOnly(a) && !OnlineOnly(b)) return a.Size == 0 || !_input.ContentDiffers!.Contains(ContentKey(li, ri));
             return SyncPlanner.TimesEqual(a.WriteTicks, b.WriteTicks, _hourLR);
         }
 
