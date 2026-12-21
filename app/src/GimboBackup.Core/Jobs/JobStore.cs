@@ -186,6 +186,42 @@ public static class JobStore
         }
     }
 
+    /// <summary>Nur lesend: die eigene Liste und die aller anderen Konten (je SID-Ordner). damaged, wenn eine davon nicht ganz lesbar ist.</summary>
+    public static List<BackupJob> LoadAllAccounts(out bool damaged)
+    {
+        var all = Load();
+        damaged = LoadDamaged;
+        if (OverridePath != null) return all;
+        all.AddRange(LoadOtherAccounts(Folder, UserFolder, ref damaged));
+        return all;
+    }
+
+    internal static List<BackupJob> LoadOtherAccounts(string folder, string own, ref bool damaged)
+    {
+        var all = new List<BackupJob>();
+        IEnumerable<string> dirs;
+        try { dirs = Directory.GetDirectories(folder, "S-1-*"); }
+        catch (DirectoryNotFoundException) { return all; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { damaged = true; return all; }
+        foreach (var dir in dirs)
+        {
+            if (string.Equals(dir.TrimEnd('\\'), own.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                var list = SafeFile.Load(Path.Combine(dir, "jobs.json"), Parse, out bool d);
+                damaged |= d;
+                if (list == null) continue;
+                foreach (var j in list.Where(j => j != null))
+                {
+                    Normalize(j);
+                    all.Add(j);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { damaged = true; }
+        }
+        return all;
+    }
+
     public static void Save(IEnumerable<BackupJob> jobs)
     {
         if (AppSettings.SavingPaused) return;

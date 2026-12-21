@@ -138,15 +138,19 @@ public sealed class RealRescue : IRescueBuilder
     {
         return await Task.Run(() =>
         {
+            // ohne vollständige Aufgabenlisten ist nicht bekannt, welche Platten Sicherungen tragen: dann keinen Stick anbieten
+            if (JobVolumes() is not { } volumes)
+                return new RescueStickList([], [L.T("Eine Aufgabenliste ist nicht lesbar, Gimbo weiß nicht sicher, welche Platten Sicherungen tragen",
+                    "A task list cannot be read, Gimbo cannot tell for sure which disks hold backups")]);
             var catalog = DiskCatalog.Read();
-            var sticks = RescueStick.Candidates(catalog, JobVolumes(), out var refused);
+            var sticks = RescueStick.Candidates(catalog, volumes, out var refused);
             return new RescueStickList(sticks.Select(RescueStickChoice.From).ToList(),
                 refused.Select(r => $"{RescueStickChoice.From(r.Disk).ConfirmText}: {r.Reason}").ToList());
         });
     }
 
-    /// <summary>Volume-Kennungen aller Aufgabenziele (gemerkt oder über den Buchstaben): Platten damit werden nie als Rettungsstick gelöscht.</summary>
-    private static List<string> JobVolumes()
+    /// <summary>Volume-Kennungen aller Ziele und Abgleich-Quellen aller Konten (gemerkt oder über den Buchstaben): Platten damit werden nie als Rettungsstick gelöscht. null, wenn eine Aufgabenliste nicht lesbar ist.</summary>
+    private static List<string>? JobVolumes()
     {
         var ids = new List<string>();
         void Add(string target, string? volumeId)
@@ -164,13 +168,25 @@ public sealed class RealRescue : IRescueBuilder
                 // Ziel gerade nicht erreichbar: dann zählt nur die gemerkte Kennung (und die Suche nach Sicherungsspeichern)
             }
         }
-        IEnumerable<BackupJob> jobs;
-        try { jobs = JobStore.Load(); }
-        catch { jobs = []; }
+        List<BackupJob> jobs;
+        try
+        {
+            jobs = JobStore.LoadAllAccounts(out bool damaged);
+            if (damaged) return null;
+        }
+        catch
+        {
+            return null;
+        }
         foreach (var job in jobs)
         {
             if (job.Kind == JobKind.Image) Add(job.Image.Target, job.Image.TargetVolumeId);
-            else foreach (var p in job.Sync.Pairs) Add(p.Target, p.TargetVolumeId);
+            else foreach (var p in job.Sync.Pairs)
+            {
+                Add(p.Target, p.TargetVolumeId);
+                // bei Zwei-Wege eine gleichwertige Kopie, sonst die Daten selbst
+                Add(p.Source, p.SourceVolumeId);
+            }
         }
         return ids;
     }
