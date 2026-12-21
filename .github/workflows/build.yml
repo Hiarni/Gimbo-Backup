@@ -263,12 +263,14 @@ jobs:
           # Entwurf: veröffentlicht wird erst nach dem Signieren der Prüfsummen, ohne Signatur nimmt die App kein Update an.
           # Gibt es das Release schon, Dateien ersetzen und zurück auf Entwurf.
           $PSNativeCommandUseErrorActionPreference = $false
+          # nie Dateien eines anderen Commits an einen Tag hängen, ob es das Release schon gibt oder nicht
+          git fetch --quiet --depth=1 origin "+refs/tags/$($env:VERSION):refs/tags/$($env:VERSION)" 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            $tagSha = git rev-parse "$($env:VERSION)^{commit}"
+            if ($tagSha -ne $env:GITHUB_SHA) { throw "Tag $env:VERSION zeigt auf $tagSha, dieser Lauf baut $env:GITHUB_SHA: nichts hochgeladen" }
+          }
           gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            # nur Dateien desselben Commits ersetzen
-            git fetch --quiet --depth=1 origin "+refs/tags/$($env:VERSION):refs/tags/$($env:VERSION)"
-            $tagSha = git rev-parse "$($env:VERSION)^{commit}"
-            if ($tagSha -ne $env:GITHUB_SHA) { throw "Tag $env:VERSION zeigt auf $tagSha, dieser Lauf baut $env:GITHUB_SHA: Dateien nicht ersetzt" }
             "Release $env:VERSION gibt es schon: ersetze $setup und $zip"
             gh release upload "$env:VERSION" $setup $zip --clobber
             if ($LASTEXITCODE -eq 0) { gh release edit "$env:VERSION" --notes-file notes.md --draft=true }
