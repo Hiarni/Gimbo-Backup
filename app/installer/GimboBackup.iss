@@ -124,13 +124,13 @@ function GetCurrentProcessId: Cardinal;
 function ProcessIdToSessionId(ProcessId: Cardinal; var SessionId: Cardinal): Integer;
   external 'ProcessIdToSessionId@kernel32.dll stdcall';
 
-// wie SingleInstance.cs: Schlüssel aus ProgramData\GimboBackup\instanz-<Sitzung>.id, dazu der alte Name ohne Schlüssel
+// wie SingleInstance.cs: Schlüssel aus ProgramData\GimboBackup\instanz-<Sitzung>.id, dazu der alte Name ohne Schlüssel und der Ersatzname
 function InstanceMutexes: String;
 var
   Session: Cardinal;
   Key: AnsiString;
 begin
-  Result := 'Local\GimboBackup.Instanz';
+  Result := 'Local\GimboBackup.Instanz,Local\GimboBackup.Instanz.ohne-schluessel';
   if (ProcessIdToSessionId(GetCurrentProcessId, Session) <> 0)
     and LoadStringFromFile(ExpandConstant('{commonappdata}\GimboBackup\instanz-') + IntToStr(Session) + '.id', Key)
     and (Length(Trim(String(Key))) = 32) then
