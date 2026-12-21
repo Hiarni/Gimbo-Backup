@@ -27,6 +27,14 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void UnsupportedDiskIsNeverAStick()
+    {
+        // dynamische Platte oder Pool-Mitglied im USB-Gehäuse: Volumes darauf sieht die Prüfung auf Sicherungen nicht
+        var dynamic = new DiskInfo { Number = 1, Size = 250L << 30, Bus = "USB", Unsupported = "Dynamischer Datenträger: wird nicht unterstützt" };
+        Assert.Equal(dynamic.Unsupported, RescueStick.Refusal(dynamic, 700L << 20));
+    }
+
+    [Fact]
     public void BootDiskIsNeverAStick()
     {
         // EFI-Partition des laufenden Windows auf einem USB-Datenträger

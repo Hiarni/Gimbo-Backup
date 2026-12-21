@@ -24,6 +24,8 @@ public static class RescueStick
         if (disk.IsSystem) return L.T("Auf dieser Platte läuft Windows.", "Windows runs on this disk.");
         if (disk.HasPageFile) return L.T("Auf dieser Platte liegt die Auslagerungsdatei.", "The page file is on this disk.");
         if (disk.HasBootPartition) return L.T("Hier liegt die Startpartition von Windows.", "The Windows boot partition is on this disk.");
+        // dynamisch oder im Speicherpool: die Volumes hängen nicht sicher an den Partitionen, die Prüfung auf Sicherungen sähe sie nicht
+        if (disk.Unsupported is { } unsupported) return unsupported;
         if (!disk.IsRemovable && disk.Bus != "USB" && !(allowVirtual && disk.IsVirtual)) return L.T("Das ist kein USB-Stick.", "This is not a USB stick.");
         if (disk.IsWriteProtected) return L.T("Der Stick ist schreibgeschützt.", "The stick is write-protected.");
         if (disk.Size < wimSize + (200L << 20)) return L.T($"Der Stick ist zu klein, gebraucht werden mindestens {Fmt.Bytes(wimSize + (200L << 20))}.", $"The stick is too small, at least {Fmt.Bytes(wimSize + (200L << 20))} is needed.");
