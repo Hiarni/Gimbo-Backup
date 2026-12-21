@@ -323,10 +323,11 @@ public sealed partial class Repository
         // Betroffene Stände ermitteln (zweiter Durchgang nur bei Fehlern).
         if (bad.Count > 0)
         {
+            var seen = new Dictionary<ChunkId, bool>();
             foreach (var (id, m, _) in manifests)
             {
                 if (m == null || affected.Contains(id)) continue;
-                if (await UsesAnyAsync(m, reader, bad, ct).ConfigureAwait(false)) affected.Add(id);
+                if (await UsesAnyAsync(m, reader, bad, seen, ct).ConfigureAwait(false)) affected.Add(id);
             }
         }
         result.AffectedSnapshots.AddRange(affected);
@@ -352,21 +353,29 @@ public sealed partial class Repository
         return !bad.Contains(id);
     }
 
-    private static async Task<bool> UsesAnyAsync(SnapshotManifest m, ChunkReader reader, HashSet<ChunkId> bad, CancellationToken ct)
+    /// <summary>Teile der Blocklisten sind inhaltsadressiert und von vielen Ständen geteilt: jeden nur einmal lesen (<paramref name="seen"/>: enthält einen beschädigten Block?).</summary>
+    private async Task<bool> UsesAnyAsync(SnapshotManifest m, ChunkReader reader, HashSet<ChunkId> bad, Dictionary<ChunkId, bool> seen, CancellationToken ct)
     {
         foreach (var part in Partitions(m))
         {
             if (part.BlockList.Any(r => bad.Contains(r.Id))) return true;
-            IReadOnlyList<BlockRef> blocks;
-            try
+            foreach (var r in part.BlockList)
             {
-                blocks = await reader.ReadBlockListAsync(part.BlockList, ct).ConfigureAwait(false);
+                if (!seen.TryGetValue(r.Id, out bool hit))
+                {
+                    Interlocked.Increment(ref _blockListPartsRead);
+                    try
+                    {
+                        hit = (await reader.ReadBlockListAsync([r], ct).ConfigureAwait(false)).Any(b => bad.Contains(b.Id));
+                    }
+                    catch (RepoCorruptException)
+                    {
+                        hit = true;
+                    }
+                    seen[r.Id] = hit;
+                }
+                if (hit) return true;
             }
-            catch (RepoCorruptException)
-            {
-                return true;
-            }
-            if (blocks.Any(b => bad.Contains(b.Id))) return true;
         }
         return false;
     }

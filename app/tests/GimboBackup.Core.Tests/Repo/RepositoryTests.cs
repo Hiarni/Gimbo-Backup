@@ -536,6 +536,31 @@ public class RepositoryTests
     }
 
     [Fact]
+    public async Task AffectedSnapshotsReadEachSharedBlockListPartOnlyOnce()
+    {
+        using var tmp = new TempDir();
+        var keep = Kit.MixedBlocks(10, 44);
+        var other = Kit.MixedBlocks(10, 45);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        for (int i = 0; i < 5; i++) await Kit.BackupAsync(repo, keep, parallel: 1); // fünf Stände, ein gemeinsamer Teil
+        await Kit.BackupAsync(repo, other, parallel: 1);
+        var keepIds = keep.Select(b => repo.Codec.Hash(b)).ToHashSet();
+        var victim = other.Select(b => repo.Codec.Hash(b)).First(id => !keepIds.Contains(id));
+        Assert.True(repo.Index.TryGet(victim, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var bytes = File.ReadAllBytes(path);
+        bytes[loc.Offset + RepoFormat.EntryHeaderSize + 10] ^= 0x5A;
+        File.WriteAllBytes(path, bytes);
+
+        long before = repo.BlockListPartsRead;
+        var v = await repo.VerifyAsync(VerifyLevel.Full);
+        Assert.False(v.Ok);
+        Assert.Single(v.AffectedSnapshots);
+        // zwei verschiedene Teile: je einmal im ersten Durchgang und einmal bei der Suche nach betroffenen Ständen
+        Assert.Equal(4, repo.BlockListPartsRead - before);
+    }
+
+    [Fact]
     public async Task VerifyNewBlocksRemembersVerifiedPacksBetweenBackups()
     {
         using var tmp = new TempDir();
