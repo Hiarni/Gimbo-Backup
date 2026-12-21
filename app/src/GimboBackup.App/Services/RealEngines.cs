@@ -699,7 +699,11 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
     // SpaceNeeded ist nur geschätzt und die Ansicht liegt meist auf C:: ein volles Systemlaufwerk legt Windows lahm
     private const long BrowseReserve = 5L << 30;
 
-    public async Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct)
+    // Öffnen, Stand laden, Plattenliste und Offline-Nehmen laufen bis zum ersten echten Warten synchron: nie im UI-Thread
+    public Task<IReadOnlyList<string>> MountAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct)
+        => Task.Run(() => MountCoreAsync(job, snapshotId, disk, partitionOffset, progress, ct), ct);
+
+    private async Task<IReadOnlyList<string>> MountCoreAsync(BackupJob job, string snapshotId, int disk, long? partitionOffset, IProgress<RunProgress> progress, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) throw new InvalidOperationException(L.T("Zum Einbinden braucht Gimbo Backup Administratorrechte.", "Mounting needs administrator rights."));
         using var repo = await OpenAsync(job, true) ?? throw new InvalidOperationException(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
@@ -790,7 +794,10 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         }
     }
 
-    public async Task<RunResult> RestoreAsync(BackupJob job, string snapshotId, RestoreRequest request, IProgress<RunProgress> progress, PauseGate pause, CancellationToken ct)
+    public Task<RunResult> RestoreAsync(BackupJob job, string snapshotId, RestoreRequest request, IProgress<RunProgress> progress, PauseGate pause, CancellationToken ct)
+        => Task.Run(() => RestoreCoreAsync(job, snapshotId, request, progress, pause, ct), ct);
+
+    private async Task<RunResult> RestoreCoreAsync(BackupJob job, string snapshotId, RestoreRequest request, IProgress<RunProgress> progress, PauseGate pause, CancellationToken ct)
     {
         if (!Environment.IsPrivilegedProcess) return RunResult.Failed(L.T("Zum Wiederherstellen braucht Gimbo Backup Administratorrechte.", "Restoring needs administrator rights."));
         using var repo = await OpenAsync(job, true);
