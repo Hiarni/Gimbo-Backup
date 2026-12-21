@@ -106,7 +106,7 @@ public sealed partial class MainViewModel
     private readonly PauseGate _restorePause = new();
 
     /// <summary>Öffnet den Dialog zum Wiederherstellen. Rückgabe: Auftrag oder null (abgebrochen).</summary>
-    public Func<JobViewModel, SnapshotRow, SnapshotManifest, PartitionRow?, RestoreRequest?>? RestoreDialog { get; set; }
+    public Func<JobViewModel, SnapshotRow, SnapshotManifest, PartitionRow?, Task<RestoreRequest?>>? RestoreDialog { get; set; }
 
     public string ManifestText => Manifest == null ? "" : L.T(
         $"{Manifest.Machine} · {Manifest.OsVersion} · gesichert in {Fmt.Duration(TimeSpan.FromSeconds(Manifest.Seconds))}",
@@ -348,7 +348,7 @@ public sealed partial class MainViewModel
         if (RefuseWhileRestoreBusy()) return;
         // Ganze Platte: die oben gewählte Quellplatte (bei mehreren gesicherten Platten), sonst die Platte der Partition
         if ((part?.Disk ?? SourceDisk?.Disk) is not { } disk) return;
-        if (RestoreDialog?.Invoke(job, snap, ForDisk(m, disk), part) is not { } request) return;
+        if (RestoreDialog == null || await RestoreDialog(job, snap, ForDisk(m, disk), part) is not { } request) return;
         var notes = await Catalog.CheckRestoreAsync(job.Job, snap.Id, request);
         var stop = notes.FirstOrDefault(n => n.StartsWith('!'));
         if (stop != null)

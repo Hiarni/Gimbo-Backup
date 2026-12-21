@@ -436,13 +436,24 @@ public partial class App
         return result;
     }
 
-    private RestoreRequest? ChooseRestoreTarget(JobViewModel job, SnapshotRow snap, Core.Repo.SnapshotManifest manifest, PartitionRow? part)
+    private bool _choosingRestore;
+
+    private async Task<RestoreRequest?> ChooseRestoreTarget(JobViewModel job, SnapshotRow snap, Core.Repo.SnapshotManifest manifest, PartitionRow? part)
     {
-        if (_vm == null) return null;
-        // Plattenliste kurz synchron holen (WMI/IOCTL, unter einer Sekunde); die Oberfläche wartet ohnehin auf den Dialog
-        var disks = Task.Run(() => _vm.Machine.DisksAsync()).GetAwaiter().GetResult();
-        var w = new Views.RestoreWindow(new Views.RestoreTargetModel(job, snap, manifest, part, disks)) { Owner = _win };
-        return w.ShowDialog() == true ? w.Result : null;
+        // während die Plattenliste lädt, bleibt die Oberfläche bedienbar: ein zweiter Klick öffnet keinen zweiten Dialog
+        if (_vm == null || _choosingRestore) return null;
+        _choosingRestore = true;
+        try
+        {
+            // WMI/IOCTL: bei einer schlafenden USB-Platte auch einige Sekunden
+            var disks = await Task.Run(() => _vm.Machine.DisksAsync());
+            var w = new Views.RestoreWindow(new Views.RestoreTargetModel(job, snap, manifest, part, disks)) { Owner = _win };
+            return w.ShowDialog() == true ? w.Result : null;
+        }
+        finally
+        {
+            _choosingRestore = false;
+        }
     }
 
     public void ShowMainWindow()
