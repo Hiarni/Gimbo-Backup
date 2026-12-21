@@ -265,7 +265,71 @@ public class RescueSafetyTests
         finally
         {
             try { Directory.Delete(dir, true); } catch { }
+            DeleteMovedAside(dir);
         }
+    }
+
+    [Fact]
+    public void ForeignSubfolderIsMovedOutInsteadOfDeleted()
+    {
+        using var id = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator)) return; // Besitzer setzen geht nur erhöht
+        string dir = Path.Combine(Path.GetTempPath(), "gimbo-sub-" + Guid.NewGuid().ToString("N"));
+        string sub = Path.Combine(dir, "Temp");
+        try
+        {
+            // Ordner von Gimbo (Besitzer Administratoren), darin vorab ein Ordner des Kontos: innen könnte es jederzeit eine Verknüpfung einbauen
+            var d = Directory.CreateDirectory(dir);
+            var ds = d.GetAccessControl();
+            ds.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+            d.SetAccessControl(ds);
+            var sd = Directory.CreateDirectory(sub);
+            File.WriteAllText(Path.Combine(sub, "x.txt"), "x");
+            var ss = sd.GetAccessControl();
+            ss.SetOwner(id.User!);
+            sd.SetAccessControl(ss);
+
+            SecureFolder.AdminOnly(dir);
+            Assert.False(Directory.Exists(sub));
+            var moved = Directory.GetDirectories(Path.GetTempPath(), ".Temp.fremd-*").Where(m => File.Exists(Path.Combine(m, "x.txt"))).ToList();
+            Assert.NotEmpty(moved);
+            foreach (var m in moved) try { Directory.Delete(m, true); } catch { }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TreeThatOthersCanChangeIsNotDeleted()
+    {
+        // Ein Konto ohne Adminrechte könnte darin mitten im Löschen einen Unterordner gegen eine Verknüpfung tauschen
+        string dir = Path.Combine(Path.GetTempPath(), "gimbo-open-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "a", "b"));
+            File.WriteAllText(Path.Combine(dir, "a", "0.txt"), "x");
+            var top = new DirectoryInfo(dir);
+            var sec = top.GetAccessControl();
+            sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.Modify,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            top.SetAccessControl(sec);
+
+            RescueImageBuilder.TryDeleteDir(dir);
+            Assert.True(File.Exists(Path.Combine(dir, "a", "0.txt")));
+            Assert.True(Directory.Exists(Path.Combine(dir, "a", "b")));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void DeleteMovedAside(string dir)
+    {
+        foreach (var m in Directory.GetDirectories(Path.GetDirectoryName(dir)!, "." + Path.GetFileName(dir) + ".fremd-*"))
+            try { Directory.Delete(m, true); } catch { }
     }
 
     [Fact]

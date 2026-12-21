@@ -229,6 +229,7 @@ public sealed class RescueImageBuilder(string workDir)
         try { if (File.Exists(path)) { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); } } catch { }
     }
 
+    /// <summary>Löscht einen Ordnerbaum, aber nur Ordner, in denen kein Konto ohne Adminrechte etwas ändern kann: sonst könnte es mitten im Löschen einen Unterordner gegen eine Verknüpfung tauschen und das Löschen mit Adminrechten woandershin lenken. Verknüpfungen werden nur selbst entfernt.</summary>
     public static void TryDeleteDir(string path)
     {
         try
@@ -241,27 +242,37 @@ public sealed class RescueImageBuilder(string workDir)
                 top.Delete(false);
                 return;
             }
-            ClearAttributes(top);
-            top.Delete(true);
+            DeleteLocked(top, SecureFolder.UnsplitAdmin());
         }
         catch { }
     }
 
-    /// <summary>Schreibschutz und Systemattribut entfernen, damit sich alles löschen lässt; Verknüpfungen darin werden nicht verfolgt.</summary>
-    private static void ClearAttributes(DirectoryInfo dir)
+    private static void DeleteLocked(DirectoryInfo dir, System.Security.Principal.SecurityIdentifier? self)
     {
+        if (SecureFolder.Writable(dir.GetAccessControl(System.Security.AccessControl.AccessControlSections.Owner | System.Security.AccessControl.AccessControlSections.Access),
+                                  SecureFolder.Change, self))
+            return;
         foreach (var e in dir.EnumerateFileSystemInfos())
         {
             try
             {
-                if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                if (e is DirectoryInfo d) ClearAttributes(d);
-                else e.Attributes = FileAttributes.Normal;
+                if ((e.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    if (e is DirectoryInfo link) link.Delete(false);
+                    else e.Delete();
+                }
+                else if (e is DirectoryInfo d) DeleteLocked(d, self);
+                else
+                {
+                    e.Attributes = FileAttributes.Normal;
+                    e.Delete();
+                }
             }
             catch
             {
-                // Löschen versucht es trotzdem
+                // was bleibt, lässt das Löschen des Ordners scheitern
             }
         }
+        dir.Delete(false);
     }
 }

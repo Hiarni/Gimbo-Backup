@@ -59,10 +59,10 @@ public static partial class SecureFolder
         {
             // Rechte nicht lesbar: nicht abgesichert
         }
-        // Hat ein fremdes Konto den Ordner angelegt, kann darin schon etwas untergeschoben sein: verwerfen und neu anlegen
+        // Hat ein fremdes Konto den Ordner angelegt, kann darin schon etwas untergeschoben sein: beiseitestellen (nicht hineinsteigen) und neu anlegen
         if (di.Exists && !IsTrustedOwner(OwnerOf(di), me))
         {
-            RescueImageBuilder.TryDeleteDir(full);
+            MoveAside(di, Path.GetDirectoryName(full));
             di.Refresh();
             if (di.Exists) throw NotSecure(full);
         }
@@ -125,9 +125,23 @@ public static partial class SecureFolder
         foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos())
         {
             if ((e.Attributes & FileAttributes.ReparsePoint) == 0 && IsTrustedOwner(OwnerOf(e), me)) continue;
-            Remove(e);
+            // ein fremder Ordner kann innen jederzeit umgebaut werden: nicht löschen, sondern als Ganzes hinausschieben
+            if (e is DirectoryInfo d && (d.Attributes & FileAttributes.ReparsePoint) == 0) MoveAside(d, Path.GetDirectoryName(dir));
+            else Remove(e);
             e.Refresh();
             if (e.Exists) throw NotSecure(e.FullName);
+        }
+    }
+
+    /// <summary>Schiebt einen fremden Ordner unter neuem Namen nach <paramref name="into"/>; Umbenennen folgt nie einer Verknüpfung und betritt den Ordner nicht.</summary>
+    private static void MoveAside(DirectoryInfo d, string? into)
+    {
+        if (into == null) return;
+        // Directory.Move statt MoveTo: d zeigt danach weiter auf den alten Pfad, an dem der Aufrufer prüft
+        try { Directory.Move(d.FullName, Path.Combine(into, "." + d.Name + ".fremd-" + Guid.NewGuid().ToString("N")[..8])); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Der Aufrufer prüft, ob der Ordner noch da ist
         }
     }
 
