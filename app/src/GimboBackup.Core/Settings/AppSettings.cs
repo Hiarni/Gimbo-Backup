@@ -177,7 +177,9 @@ public sealed class AppSettings
             foreach (var name in new[] { "history.json", "history.json.bak", "settings.json.bak", "settings.json" })
             {
                 string from = Path.Combine(oldFolder, name), to = Path.Combine(newFolder, name);
-                if (File.Exists(from) && !File.Exists(to) && (File.GetAttributes(from) & FileAttributes.ReparsePoint) == 0) File.Copy(from, to);
+                if (!File.Exists(from) || File.Exists(to) || (File.GetAttributes(from) & FileAttributes.ReparsePoint) != 0) continue;
+                if (!name.StartsWith("settings", StringComparison.Ordinal)) File.Copy(from, to);
+                else if (Sanitized(File.ReadAllText(from)) is { } text) File.WriteAllText(to, text);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -185,6 +187,26 @@ public sealed class AppSettings
             // dann mit Standardwerten weiter; die alten Dateien bleiben liegen
             System.Diagnostics.Debug.WriteLine(ex);
         }
+    }
+
+    /// <summary>Der alte Ordner ist für jedes Programm des Kontos beschreibbar: nichts übernehmen, das Ergebnisse umleitet, Fehler verschweigt
+    /// oder Updates abschaltet. null, wenn die Datei nicht lesbar ist (dann gelten die Standardwerte).</summary>
+    internal static string? Sanitized(string json)
+    {
+        AppSettings? s;
+        try { s = JsonSerializer.Deserialize<AppSettings>(json, Json); }
+        catch (JsonException) { return null; }
+        if (s == null) return null;
+        var d = new AppSettings();
+        s.PushUrl = d.PushUrl;
+        s.ReportFolder = d.ReportFolder;
+        s.UpdateCheck = d.UpdateCheck;
+        s.IgnoreInUse = d.IgnoreInUse;
+        s.IgnoreAccessDenied = d.IgnoreAccessDenied;
+        s.IgnoreChangedDuringRun = d.IgnoreChangedDuringRun;
+        s.IgnoreUnreadable = d.IgnoreUnreadable;
+        s.IgnoreShadowCopy = d.IgnoreShadowCopy;
+        return JsonSerializer.Serialize(s, Json);
     }
 
     /// <summary>Für Tests und Screenshots: anderer Speicherort.</summary>

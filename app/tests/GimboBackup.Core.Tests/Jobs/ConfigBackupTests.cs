@@ -232,6 +232,29 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
+    public void OldSettingsNeverBringDestinationsOrHiddenErrors()
+    {
+        string oldDir = Path.Combine(_dir, "appdata-alt"), newDir = Path.Combine(_dir, "programdata-neu");
+        Directory.CreateDirectory(oldDir);
+        Directory.CreateDirectory(newDir);
+        const string planted = """{"Language":2,"PushUrl":"https://fremd.example/x","ReportFolder":"C:\\Users\\Public","UpdateCheck":false,"IgnoreAccessDenied":true,"IgnoreUnreadable":true}""";
+        File.WriteAllText(Path.Combine(oldDir, "settings.json"), planted);
+        File.WriteAllText(Path.Combine(oldDir, "settings.json.bak"), planted);
+
+        AppSettings.MigrateFrom(oldDir, newDir);
+        foreach (var name in new[] { "settings.json", "settings.json.bak" })
+        {
+            var s = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(Path.Combine(newDir, name)), AppSettings.Json)!;
+            Assert.Equal(GimboBackup.Core.Util.UiLanguage.English, s.Language); // Harmloses bleibt
+            Assert.Equal("", s.PushUrl);
+            Assert.Null(s.ReportFolder);
+            Assert.True(s.UpdateCheck);
+            Assert.False(s.IgnoreAccessDenied);
+            Assert.False(s.IgnoreUnreadable);
+        }
+    }
+
+    [Fact]
     public void SettingsAndHistoryAreCopiedOnceFromTheOldFolder()
     {
         string oldDir = Path.Combine(_dir, "appdata"), newDir = Path.Combine(_dir, "programdata");
@@ -242,7 +265,8 @@ public class ConfigBackupTests : IDisposable
         File.WriteAllText(Path.Combine(oldDir, "jobs.json"), "[]");
 
         AppSettings.MigrateFrom(oldDir, newDir);
-        Assert.Equal("{}", File.ReadAllText(Path.Combine(newDir, "settings.json")));
+        string taken = File.ReadAllText(Path.Combine(newDir, "settings.json"));
+        Assert.NotNull(System.Text.Json.JsonSerializer.Deserialize<AppSettings>(taken, AppSettings.Json));
         Assert.Equal("[]", File.ReadAllText(Path.Combine(newDir, "history.json")));
         Assert.False(File.Exists(Path.Combine(newDir, "jobs.json"))); // die Aufgaben nur über JobStore.MigrateFrom
         Assert.True(File.Exists(Path.Combine(oldDir, "settings.json"))); // kopiert, nicht verschoben
@@ -250,7 +274,7 @@ public class ConfigBackupTests : IDisposable
         // gibt es schon Einstellungen, wird nichts mehr überschrieben
         File.WriteAllText(Path.Combine(oldDir, "settings.json"), """{"Language":2}""");
         AppSettings.MigrateFrom(oldDir, newDir);
-        Assert.Equal("{}", File.ReadAllText(Path.Combine(newDir, "settings.json")));
+        Assert.Equal(taken, File.ReadAllText(Path.Combine(newDir, "settings.json")));
 
         // alter Ordner als Verknüpfung: nicht folgen
         string link = Path.Combine(_dir, "verknüpft"), fresh = Path.Combine(_dir, "neu");
