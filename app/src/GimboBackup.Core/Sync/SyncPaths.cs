@@ -64,9 +64,6 @@ public static class SyncPaths
         return DriveType(p) == SyncNative.DRIVE_REMOTE;
     }
 
-    /// <summary>Wechseldatenträger (USB-Stick, Speicherkarte)? USB-Festplatten melden sich als fest.</summary>
-    public static bool IsRemovable(string fullPath) => DriveType(Plain(fullPath)) == SyncNative.DRIVE_REMOVABLE;
-
     internal static uint DriveType(string fullPath)
     {
         string? root = Path.GetPathRoot(Plain(fullPath));

@@ -42,7 +42,6 @@ internal static unsafe partial class SyncNative
     public const int FileAttributeTagInfoClass = 9;
     public const int FileRenameInfoExClass = 22;
 
-    public const uint DRIVE_REMOVABLE = 2;
     public const uint DRIVE_FIXED = 3;
     public const uint DRIVE_REMOTE = 4;
 

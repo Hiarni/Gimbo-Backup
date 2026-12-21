@@ -22,8 +22,6 @@ public sealed class RateLimiter
         _tokens = bytesPerSecond / 4.0; // kleiner Start-Vorrat, aber kein voller Sekunden-Schub
     }
 
-    public long BytesPerSecond => _bytesPerSecond;
-
     /// <summary>Bytes verbrauchen; blockiert, bis sie im Rahmen der Grenze liegen.</summary>
     public void Consume(long bytes, CancellationToken ct)
     {

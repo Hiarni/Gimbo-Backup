@@ -128,12 +128,6 @@ public sealed class RunJournal
         lock (_lock) return _bytes[(int)kind];
     }
 
-    /// <summary>Einträge dieser Art im Journal (ohne die nur gezählten).</summary>
-    public int Listed(JournalKind kind)
-    {
-        lock (_lock) return _entries.Count(e => e.Kind == kind);
-    }
-
     /// <summary>Wurde etwas geändert, übersprungen oder schlug etwas fehl?</summary>
     public bool HasChanges
     {

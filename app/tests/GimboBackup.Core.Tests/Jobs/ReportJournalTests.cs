@@ -24,7 +24,7 @@ public class ReportJournalTests : IDisposable
         Assert.Equal(5, j.Count(JournalKind.Copied));
         Assert.Equal(50, j.Bytes(JournalKind.Copied));
         Assert.Equal(1, j.Count(JournalKind.Deleted));
-        Assert.Equal(0, j.Listed(JournalKind.Deleted));
+        Assert.Equal(0, j.Entries.Count(e => e.Kind == JournalKind.Deleted));
         Assert.True(j.Truncated);
         Assert.True(j.HasChanges);
     }

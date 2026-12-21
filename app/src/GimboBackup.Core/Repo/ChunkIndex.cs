@@ -43,11 +43,6 @@ internal sealed class ChunkIndex
         get { lock (_lock) return _unique; }
     }
 
-    public int PackCount
-    {
-        get { lock (_lock) return _packs.Count; }
-    }
-
     public int AddPack(string name, long length)
     {
         lock (_lock)

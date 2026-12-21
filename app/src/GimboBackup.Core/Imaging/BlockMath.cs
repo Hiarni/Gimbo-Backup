@@ -145,8 +145,6 @@ public sealed class BitmapCursor
         _win = new byte[Math.Max(8, windowBytes - windowBytes % 8)];
     }
 
-    public long ClusterCount => _alloc.ClusterCount;
-
     /// <summary>Anzahl Bitmap-Abrufe (Tests).</summary>
     public int Loads { get; private set; }
 
