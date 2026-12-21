@@ -130,6 +130,8 @@ public static class RunOverlap
 
     private static string Norm(string p)
     {
+        // wie bei ProtectedTarget: „\\localhost\D$\x“ und „\\?\D:\x“ sind „D:\x“
+        p = LocalForm(p.Trim());
         try { p = Path.GetFullPath(p); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
         return p.Replace('/', '\\').TrimEnd('\\');
     }

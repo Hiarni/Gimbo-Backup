@@ -13,6 +13,9 @@ public class RunOverlapTests
         Assert.True(RunOverlap.Touches([@"D:\Backup\Fotos"], [@"D:\"]));
         // nur gleicher Anfang des Namens oder anderes Laufwerk: getrennt
         Assert.False(RunOverlap.Touches([@"D:\Backup"], [@"D:\Backup2", @"E:\Backup"]));
+        // Laufwerksfreigabe des eigenen PCs ist derselbe Ordner
+        Assert.True(RunOverlap.Touches([@"\\localhost\D$\Backup"], [@"D:\Backup"]));
+        Assert.True(RunOverlap.Touches([@"D:\Backup\Fotos"], [@"\\?\D:\Backup"]));
         // leere Einträge (kein eigener Versionsordner) zählen nicht
         Assert.False(RunOverlap.Touches(["", @"D:\A"], ["", @"D:\B"]));
     }
