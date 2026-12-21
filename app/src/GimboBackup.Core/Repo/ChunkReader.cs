@@ -14,6 +14,8 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     private readonly HandleCache _handles;
     private readonly ReaderMarker? _marker;
     private readonly bool _uncached;
+    private readonly HandleCache _buffered;
+    private volatile bool _uncachedFails;
     private int _disposed;
 
     /// <param name="fixedIndex">Fester Index (Prüfen, Aufräumen); null = jeweils der aktuelle der Sicherung.</param>
@@ -26,6 +28,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         _marker = marker;
         _uncached = uncached;
         _handles = new HandleCache(64, uncached ? (FileOptions)NoBuffering : FileOptions.Asynchronous | FileOptions.RandomAccess);
+        _buffered = uncached ? new HandleCache(64, FileOptions.Asynchronous | FileOptions.RandomAccess) : _handles;
     }
 
     private const int NoBuffering = 0x20000000;
@@ -113,19 +116,23 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     internal async ValueTask<int> ReadRawAsync(string packName, long offset, Memory<byte> buffer, CancellationToken ct)
     {
         string path = RepoFormat.PackPath(_repo.Folder, packName);
-        var lease = _handles.Get(path);
+        bool uncached = _uncached && !_uncachedFails;
+        var cache = uncached ? _handles : _buffered;
+        var lease = cache.Get(path);
         try
         {
-            if (!_uncached) return await ReadFullyAsync(lease.Handle, offset, buffer, ct).ConfigureAwait(false);
+            if (!uncached) return await ReadFullyAsync(lease.Handle, offset, buffer, ct).ConfigureAwait(false);
             try
             {
                 return ReadUncached(lease.Handle, offset, buffer.Span);
             }
             catch (IOException ex) when (ex.HResult == unchecked((int)0x80070057))
             {
-                // ERROR_INVALID_PARAMETER: das Ziel verlangt eine andere Ausrichtung (Sektoren über 4 KiB), dann eben gepuffert
-                using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                return await ReadFullyAsync(h, offset, buffer, ct).ConfigureAwait(false);
+                // ERROR_INVALID_PARAMETER: das Ziel verlangt eine andere Ausrichtung (Sektoren über 4 KiB); ab jetzt gepuffert, sonst scheiterte jeder Block erneut
+                _uncachedFails = true;
+                var b = _buffered.Get(path);
+                try { return await ReadFullyAsync(b.Handle, offset, buffer, ct).ConfigureAwait(false); }
+                finally { _buffered.Release(b); }
             }
         }
         catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
@@ -134,7 +141,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         }
         finally
         {
-            _handles.Release(lease);
+            cache.Release(lease);
         }
     }
 
@@ -212,6 +219,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _handles.Dispose();
+        if (_buffered != _handles) _buffered.Dispose();
         _marker?.Dispose();
         _repo.ReaderDisposed(this);
     }
