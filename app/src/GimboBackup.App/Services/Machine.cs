@@ -60,7 +60,7 @@ public sealed class RealMachine : IMachine
 
     public async Task<IReadOnlyList<DiskChoice>> DisksAsync()
     {
-        var volumes = Volumes();
+        var volumes = await Task.Run(Volumes);
         if (DiskSource is { } src)
         {
             try { return await Task.Run(() => src(volumes)); }
@@ -77,7 +77,8 @@ public sealed class RealMachine : IMachine
         {
             try
             {
-                if (!d.IsReady || d.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
+                // erst der Typ: IsReady wartet bei DVD-Laufwerken und Netzlaufwerken (schlafendes NAS) sekundenlang
+                if (d.DriveType is not (DriveType.Fixed or DriveType.Removable) || !d.IsReady) continue;
                 string letter = d.Name.TrimEnd('\\'), id = VolumeId(d.Name) ?? d.Name;
                 bool system = d.Name.Equals(sys, StringComparison.OrdinalIgnoreCase);
                 // USB-Platten und -SSDs melden sich als „fest“, wechseln aber wie Sticks den Buchstaben: wie in der Plattenliste zählt Bus USB mit
