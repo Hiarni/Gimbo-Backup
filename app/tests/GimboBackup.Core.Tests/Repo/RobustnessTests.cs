@@ -114,6 +114,30 @@ public class RobustnessTests
         }
     }
 
+    [Fact]
+    public void UnlistableReadersFolderCountsAsSomeoneReading()
+    {
+        // Netzwerkfehler oder fehlende Rechte beim Auflisten: sonst räumte das Aufräumen Packs weg, die ein anderer PC gerade liest
+        using var tmp = new TempDir();
+        var dir = Directory.CreateDirectory(ReadersDir(tmp.Path));
+        using var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var deny = new System.Security.AccessControl.FileSystemAccessRule(id.User!, System.Security.AccessControl.FileSystemRights.ListDirectory,
+                                                                          System.Security.AccessControl.AccessControlType.Deny);
+        var sec = dir.GetAccessControl();
+        sec.AddAccessRule(deny);
+        dir.SetAccessControl(sec);
+        try
+        {
+            Assert.Equal(1, ReaderMarker.CountLive(tmp.Path));
+        }
+        finally
+        {
+            sec = dir.GetAccessControl();
+            sec.RemoveAccessRule(deny);
+            dir.SetAccessControl(sec);
+        }
+    }
+
     /// <summary>Lage aller Einträge eines Packs (Offset aufsteigend) laut Index.</summary>
     private static List<(ChunkId Id, ChunkLocation Loc)> EntriesOf(Repository repo, string pack)
     {

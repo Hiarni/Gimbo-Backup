@@ -61,7 +61,8 @@ internal sealed class ReaderMarker : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return 0;
+            // im Zweifel liest jemand (wie bei einer nicht löschbaren Marke): Aufräumen wird nur verschoben
+            return 1;
         }
         foreach (var f in files)
         {
