@@ -296,7 +296,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
 
         var plan = await engine.PlanAsync(job, c.Log, c.Progress, c.Pause, c.Token);
         bool confirmed = false;
-        if (plan.NeedsConfirmation && !plan.HasError && Interactive(c) && ui.ConfirmDeletions is { } ask)
+        if (plan.NeedsConfirmation && Interactive(c) && ui.ConfirmDeletions is { } ask)
         {
             confirmed = await ask(job, plan.ConfirmText(s.MaxDeletePercent));
             if (!confirmed)

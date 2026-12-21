@@ -630,6 +630,25 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task PairWithError_DoesNotBlockTheQuestionForTheOthers()
+    {
+        // Paar 1: Quelle fehlt (USB nicht angesteckt); Paar 2 braucht eine Bestätigung und muss sie bekommen können
+        string empty = P(Base, "leer"), full = P(Base, "voll");
+        Directory.CreateDirectory(empty);
+        Write(full, "x.txt", "x");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs[0].Source = P(Base, "fehlt");
+        job.Sync.Pairs.Add(new FolderPair { Source = empty, Target = full });
+        var engine = Engine();
+        var plan = await engine.PlanAsync(job, Log);
+        Assert.True(plan.HasError);
+        Assert.True(plan.NeedsConfirmation);
+        Assert.Contains(empty, plan.ConfirmText(50));
+        await engine.RunAsync(job, plan, new SyncRunOptions { Log = Log, ConfirmedDeletions = true });
+        Assert.False(Exists(full, "x.txt"));
+    }
+
+    [Fact]
     public async Task Versions_LongName_IsShortenedTo255()
     {
         string name = new string('x', 246) + ".txt";
