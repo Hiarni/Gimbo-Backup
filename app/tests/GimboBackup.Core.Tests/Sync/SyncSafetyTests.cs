@@ -35,6 +35,14 @@ internal sealed class AccessDenier : IDisposable
 public class SyncSafetyTests : SyncTestBase
 {
     [Fact]
+    public void AsideNameIsNeverTheTempNameOfANeighbour()
+    {
+        // „config.ini“ wird ersetzt, „config.ini.alt“ im selben Lauf kopiert: beide brauchten sonst denselben Zwischennamen
+        Assert.NotEqual(SyncPaths.TempNameFor("config.ini.alt"), SyncPaths.AsideNameFor("config.ini"));
+        Assert.True(SyncFilter.IsOwnTemp(SyncPaths.AsideNameFor("config.ini"))); // ein Rest wird wie jede Zwischendatei erkannt
+    }
+
+    [Fact]
     public async Task MissingSource_FailsAndTouchesNothing()
     {
         Write(Dst, "wichtig.txt", "x");

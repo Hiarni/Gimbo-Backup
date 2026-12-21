@@ -204,6 +204,9 @@ public static class SyncPaths
         }
     }
 
+    /// <summary>Name, unter dem die alte Fassung beim Ersetzen kurz beiseiteliegt; anders als jede Zwischendatei (bei „X.alt“ wäre es die von „X.alt“ gewesen).</summary>
+    internal static string AsideNameFor(string name) => TempNameFor(name + ".gimbo-alt");
+
     /// <summary>Name der Zwischendatei für eine Zieldatei (bei zu langen Namen ein kurzer Zufallsname).</summary>
     internal static string TempNameFor(string name)
     {

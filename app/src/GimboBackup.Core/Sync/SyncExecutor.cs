@@ -1408,7 +1408,7 @@ public static class SyncExecutor
                     // Erst einen festen Link der alten Fassung unter einem Zwischennamen: scheitert das Einsetzen, nachdem die alte
                     // Fassung im Papierkorb liegt, kommt sie darüber zurück – das Ziel fehlt nie. Ohne feste Links (FAT) wie beim
                     // Versionsordner (dort wird bei Fehler zurückverschoben).
-                    string asideLong = SyncPaths.Long(SyncPaths.Combine(ParentOf(toFull), SyncPaths.TempNameFor(SyncPaths.NameOf(toFull) + ".alt")));
+                    string asideLong = SyncPaths.Long(SyncPaths.Combine(ParentOf(toFull), SyncPaths.AsideNameFor(SyncPaths.NameOf(toFull))));
                     SyncNative.DeleteFile(asideLong); // Rest eines abgebrochenen Laufs
                     if (SyncNative.CreateHardLink(asideLong, toLong, 0))
                     {
