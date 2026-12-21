@@ -509,6 +509,32 @@ public class RepositoryTests
         await Kit.AssertRestoresAsync(repo, first, blocks);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingOrTruncatedPackIsForgottenSoNextBackupStoresItAgain(bool truncate)
+    {
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(20, 43);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var first = await Kit.BackupAsync(repo, blocks, parallel: 1);
+        Assert.True(repo.Index.GetPacks().Count > 1, "der Test braucht mehrere Packs");
+        var id0 = repo.Codec.Hash(blocks[0]);
+        Assert.True(repo.Index.TryGet(id0, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        if (truncate)
+            using (var f = new FileStream(path, FileMode.Open)) f.SetLength(loc.Offset);
+        else File.Delete(path);
+
+        Assert.False((await repo.VerifyAsync(VerifyLevel.Quick)).Ok);
+        Assert.False(repo.Index.Contains(id0), "fehlender Block muss aus dem Index, sonst wird dagegen entdoppelt");
+
+        var second = await Kit.BackupAsync(repo, blocks, parallel: 1);
+        await Kit.AssertRestoresAsync(repo, second, blocks);
+        var v = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: second);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+    }
+
     [Fact]
     public async Task VerifyNewBlocksRemembersVerifiedPacksBetweenBackups()
     {

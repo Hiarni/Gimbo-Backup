@@ -275,6 +275,7 @@ public sealed partial class Repository
         // Packs mit benötigten Blöcken: vorhanden und lang genug?
         var byPack = new Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>>();
         var shortPacks = new HashSet<int>();
+        var missing = new List<(string Pack, uint Offset)>();
         foreach (var c in live)
         {
             if (bad.Contains(c) || !idx.TryGet(c, out var loc)) continue;
@@ -288,17 +289,30 @@ public sealed partial class Repository
             if (!fi.Exists)
             {
                 result.Problems.Add(new VerifyProblem(L.T("Pack-Datei fehlt", "Pack file is missing") + " (" + list.Count + L.T(" Blöcke)", " blocks)"), Pack: pack.Name));
-                foreach (var c in list) bad.Add(c.Id);
+                foreach (var c in list) { bad.Add(c.Id); missing.Add((pack.Name, c.Loc.Offset)); }
                 byPack.Remove(pno);
                 continue;
             }
             if (fi.Length < pack.Length)
             {
                 result.Problems.Add(new VerifyProblem(L.T("Pack-Datei ist kürzer als erwartet", "Pack file is shorter than expected"), Pack: pack.Name));
-                foreach (var c in list.Where(c => c.Loc.EntryEnd > fi.Length)) bad.Add(c.Id);
+                // abgeschnitten: die Einträge dahinter gibt es nicht mehr, wie beschädigte aus dem Index nehmen
+                foreach (var c in list.Where(c => c.Loc.EntryEnd > fi.Length)) { bad.Add(c.Id); result.Corrupt.Add((pack.Name, c.Loc.Offset)); }
                 list.RemoveAll(c => c.Loc.EntryEnd > fi.Length);
                 shortPacks.Add(pno);
             }
+        }
+
+        // Fehlende Packs nur dann vergessen, wenn der Ordner nachweislich lesbar ist (andere Packs da, dieses nicht):
+        // sonst entdoppelte jede Sicherung weiter gegen Blöcke, die es nicht mehr gibt. Ein kurzer Netzfehler vergisst nichts.
+        if (missing.Count > 0)
+        {
+            try
+            {
+                var present = new HashSet<string>(AllPackFiles().Select(Path.GetFileNameWithoutExtension)!, StringComparer.OrdinalIgnoreCase);
+                if (present.Count > 0) result.Corrupt.AddRange(missing.Where(m => !present.Contains(m.Pack)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
         if (level == VerifyLevel.Full)
