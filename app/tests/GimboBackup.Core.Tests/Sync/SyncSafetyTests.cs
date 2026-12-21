@@ -34,6 +34,35 @@ internal sealed class AccessDenier : IDisposable
 
 public class SyncSafetyTests : SyncTestBase
 {
+    [Theory]
+    [InlineData(SyncMode.TwoWay)]
+    [InlineData(SyncMode.Mirror)]
+    public async Task OnlyOwnTempFilesOlderThanADayAreRemoved(SyncMode mode)
+    {
+        // Reste abgebrochener Kopien werden endgültig gelöscht: nur „.Name.gimbo-tmp“, nur wenn Erstellen und Schreiben über einen Tag her sind
+        var old = DateTime.UtcNow.AddDays(-2);
+        void Aged(string dir, string name, bool create, bool write)
+        {
+            Write(dir, name, "rest");
+            if (create) File.SetCreationTimeUtc(P(dir, name), old);
+            if (write) File.SetLastWriteTimeUtc(P(dir, name), old);
+        }
+        Write(Src, "a.txt", "a");
+        Aged(Src, ".alt.txt.gimbo-tmp", true, true);
+        Aged(Dst, ".alt.txt.gimbo-tmp", true, true);
+        Aged(Dst, ".frisch.txt.gimbo-tmp", false, false);
+        Aged(Dst, ".halb.txt.gimbo-tmp", false, true); // eben erst angelegt, Zeit übernommen: läuft vielleicht noch
+        Aged(Dst, "ohnepunkt.gimbo-tmp", true, true);  // keine eigene Zwischendatei
+
+        Assert.True((await RunAsync(Job(mode))).Outcome.IsOk());
+        Assert.False(Exists(Dst, ".alt.txt.gimbo-tmp"));
+        Assert.True(Exists(Dst, ".frisch.txt.gimbo-tmp"));
+        Assert.True(Exists(Dst, ".halb.txt.gimbo-tmp"));
+        // die Quelle räumt nur Zwei-Wege auf (dort ist sie auch Ziel)
+        Assert.Equal(mode == SyncMode.Mirror, Exists(Src, ".alt.txt.gimbo-tmp"));
+        if (mode == SyncMode.TwoWay) Assert.True(Exists(Dst, "ohnepunkt.gimbo-tmp"));
+    }
+
     [Fact]
     public void FreeSpaceIsAskedForTheNearestExistingFolderWithBackslash()
     {
