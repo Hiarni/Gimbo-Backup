@@ -249,8 +249,6 @@ public sealed class SyncJobPlan
 
     public SyncPlanTotals Totals { get; } = new();
 
-    public DateTime CreatedUtc { get; } = DateTime.UtcNow;
-
     public bool HasError => Pairs.Any(p => p.HasError);
 
     /// <summary>Nur fehlerfreie Paare: eines mit Fehler läuft ohnehin nicht und darf die Rückfrage für die anderen nicht verhindern.</summary>

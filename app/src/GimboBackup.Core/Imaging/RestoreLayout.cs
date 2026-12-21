@@ -92,7 +92,6 @@ public static class RestoreLayout
         {
             layout.Partitions.Add(new LayoutPartition
             {
-                SourceNumber = p.Number,
                 Offset = p.Offset,
                 Length = p.Length,
                 Type = p.Type,

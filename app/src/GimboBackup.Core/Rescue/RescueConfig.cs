@@ -49,12 +49,8 @@ public sealed class RescueStoreHint
     /// <summary>Seriennummer des Volumes, auf dem der Speicher liegt (0 = Netzwerk oder unbekannt).</summary>
     public uint VolumeSerial { get; set; }
 
-    public string VolumeLabel { get; set; } = "";
-
     /// <summary>Pfad innerhalb des Volumes ohne Laufwerk („Gimbo Backup\Windows-System“).</summary>
     public string RelativePath { get; set; } = "";
-
-    public bool Encrypted { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

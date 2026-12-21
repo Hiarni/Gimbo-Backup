@@ -157,7 +157,7 @@ internal sealed class RescueApp(RescueConfig? config)
     {
         try
         {
-            var found = Repository.Exists(path) ? [StoreFinder.Describe(Path.GetFullPath(path), Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), false)] : StoreFinder.FindIn(path);
+            var found = Repository.Exists(path) ? [StoreFinder.Describe(Path.GetFullPath(path), Path.GetFileName(Path.TrimEndingDirectorySeparator(path)))] : StoreFinder.FindIn(path);
             if (found.Count == 0)
             {
                 Tui.Warn(L.T("Dort liegt keine Sicherung von Gimbo Backup.", "There is no Gimbo Backup backup there."));

@@ -17,7 +17,7 @@ public class RescueTests
             Machine = "PC",
             TimeZone = "W. Europe Standard Time",
             KeyboardLayout = "00000807",
-            Stores = { new RescueStoreHint { JobName = "Windows-System", Path = @"E:\Gimbo Backup\Windows-System", VolumeSerial = 0xABCD1234, RelativePath = @"Gimbo Backup\Windows-System", Encrypted = true } },
+            Stores = { new RescueStoreHint { JobName = "Windows-System", Path = @"E:\Gimbo Backup\Windows-System", VolumeSerial = 0xABCD1234, RelativePath = @"Gimbo Backup\Windows-System" } },
         };
         var back = RescueConfig.FromJson(c.ToJson())!;
         Assert.Equal("en", back.Language);
@@ -25,7 +25,6 @@ public class RescueTests
         Assert.Equal("00000807", back.KeyboardLayout);
         Assert.Single(back.Stores);
         Assert.Equal(0xABCD1234u, back.Stores[0].VolumeSerial);
-        Assert.True(back.Stores[0].Encrypted);
         Assert.Null(RescueConfig.FromJson("kaputt"u8.ToArray()));
     }
 

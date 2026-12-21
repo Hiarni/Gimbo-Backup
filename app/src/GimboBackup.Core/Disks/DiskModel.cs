@@ -280,7 +280,6 @@ public sealed class DiskCatalogSnapshot
     /// <summary>Hinweise zu Einschränkungen („ohne Administratorrechte nur Volumes“).</summary>
     public List<string> Notes { get; set; } = new();
 
-    public DateTime Taken { get; set; } = DateTime.Now;
 
     public DiskInfo? Disk(int number) => Disks.FirstOrDefault(d => d.Number == number);
 

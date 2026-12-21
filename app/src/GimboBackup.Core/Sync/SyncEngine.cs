@@ -388,36 +388,4 @@ public sealed class SyncEngine
         options.Log.Info(total.Summary());
         return total;
     }
-
-    /// <summary>Versionen aller Paare nach den Aufbewahrungsregeln aufräumen (auch ohne Abgleich aufrufbar).</summary>
-    public VersionCleanupResult CleanupVersions(BackupJob job, IRunLog? log = null, CancellationToken ct = default)
-    {
-        var s = job.Sync ?? throw new ArgumentException(nameof(job));
-        int files = 0, folders = 0, errors = 0;
-        long bytes = 0;
-        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < s.Pairs.Count; i++)
-        {
-            var p = s.Pairs[i];
-            // nie auf einem fremden Laufwerk aufräumen, das gerade den gemerkten Buchstaben hat
-            var roots = new List<(string Root, string Side)>();
-            string dst = Resolve(p.Target, p.TargetVolumeId);
-            if (!WrongVolume(dst, p.TargetVolumeId)) roots.Add((SyncVersions.RootFor(dst, s.VersionFolder, i, s.Pairs.Count, s.Mode == SyncMode.TwoWay, false), dst));
-            if (s.Mode == SyncMode.TwoWay)
-            {
-                string src = Resolve(p.Source, p.SourceVolumeId);
-                if (!WrongVolume(src, p.SourceVolumeId)) roots.Add((SyncVersions.RootFor(src, s.VersionFolder, i, s.Pairs.Count, true, true), src));
-            }
-            foreach (var (root, side) in roots)
-            {
-                if (!done.Add(root)) continue;
-                var r = SyncVersions.Cleanup(root, s.VersionKeepDays, s.VersionKeepCount, DateTime.Now, log, ct, job.Id, side);
-                files += r.FilesRemoved;
-                bytes += r.BytesRemoved;
-                folders += r.FoldersRemoved;
-                errors += r.Errors;
-            }
-        }
-        return new VersionCleanupResult(files, bytes, folders, errors);
-    }
 }

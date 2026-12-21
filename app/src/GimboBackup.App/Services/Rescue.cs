@@ -308,9 +308,7 @@ public sealed class RealRescue : IRescueBuilder
                     JobName = job.Name,
                     Path = folder,
                     VolumeSerial = unc ? 0 : StoreFinder.VolumeSerial(root),
-                    VolumeLabel = unc ? "" : SafeLabel(root),
                     RelativePath = relative,
-                    Encrypted = job.Image.Encrypt,
                 });
             }
             catch
@@ -319,13 +317,6 @@ public sealed class RealRescue : IRescueBuilder
             }
         }
         return cfg;
-    }
-
-    private static string SafeLabel(string root)
-    {
-        // DriveInfo kennt nur Laufwerksbuchstaben: bei einem Mount-Ordner käme die Bezeichnung des Laufwerks darüber
-        try { return Path.GetPathRoot(root) == root ? new DriveInfo(root).VolumeLabel : ""; }
-        catch { return ""; }
     }
 
     /// <summary>Bildet den Fortschritt eines Teilschritts auf einen Abschnitt des Gesamtbalkens ab; der Balken läuft nie zurück.</summary>

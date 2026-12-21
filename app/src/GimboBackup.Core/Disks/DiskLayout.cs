@@ -27,9 +27,6 @@ public sealed class LayoutPartition
     /// <summary>Partitionsnummer laut Windows (0 bei Behältern/leeren MBR-Einträgen).</summary>
     public int Number { get; set; }
 
-    /// <summary>Beim Wiederherstellen: Nummer der Partition im Sicherungsstand.</summary>
-    public int SourceNumber { get; set; }
-
     public long Offset { get; set; }
 
     public long Length { get; set; }
@@ -43,8 +40,6 @@ public sealed class LayoutPartition
     public byte MbrType { get; set; }
 
     public bool MbrActive { get; set; }
-
-    public uint HiddenSectors { get; set; }
 
     /// <summary>MBR: Eintrag in einer erweiterten Partition (EBR-Kette).</summary>
     public bool IsLogical { get; set; }
@@ -109,7 +104,6 @@ public static class DiskStructs
             {
                 p.MbrType = u[0];
                 p.MbrActive = u[1] != 0;
-                p.HiddenSectors = BinaryPrimitives.ReadUInt32LittleEndian(u[4..]);
                 // leere Einträge und Behälter (erweiterte Partition) zählen nicht als Partition, Behälter merken wir aber
                 if (p.MbrType == 0 || p.Length <= 0) continue;
                 p.IsLogical = i >= 4;

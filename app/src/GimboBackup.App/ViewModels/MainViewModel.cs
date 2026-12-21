@@ -312,7 +312,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Startet eine Aufgabe (oder reiht sie ein). Gibt das Ergebnis zurück, null wenn nicht gestartet.</summary>
-    public async Task<RunResult?> RunJobAsync(JobViewModel j, string trigger, IReadOnlyCollection<string>? changed = null, Action<string>? ownWrite = null)
+    public async Task<RunResult?> RunJobAsync(JobViewModel j, string trigger, Action<string>? ownWrite = null)
     {
         if (ShuttingDown || j.IsBusy) return null;
         bool automatic = trigger is not ("manual" or "tray" or "cli");
@@ -363,7 +363,7 @@ public sealed partial class MainViewModel : ObservableObject
                 RunsChanged();
                 return null;
             }
-            return await ExecuteAsync(j, trigger, automatic, changed, ownWrite, ct);
+            return await ExecuteAsync(j, trigger, automatic, ownWrite, ct);
         }
         finally
         {
@@ -376,7 +376,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private async Task<RunResult> ExecuteAsync(JobViewModel j, string trigger, bool automatic, IReadOnlyCollection<string>? changed, Action<string>? ownWrite, CancellationToken ct)
+    private async Task<RunResult> ExecuteAsync(JobViewModel j, string trigger, bool automatic, Action<string>? ownWrite, CancellationToken ct)
     {
         var job = j.Job;
         var start = DateTime.Now;
@@ -413,7 +413,6 @@ public sealed partial class MainViewModel : ObservableObject
             Token = ct,
             Trigger = trigger,
             Background = automatic ? Settings.BackgroundPriority : Settings.BackgroundPriorityManual,
-            ChangedPaths = changed,
             OwnWrite = ownWrite,
             Journal = journal,
             IgnoredProblems = Settings.IgnoredProblems,

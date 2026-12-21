@@ -368,7 +368,6 @@ public static class SyncScanner
                     }
                 }
                 _tree.FileCount += files;
-                _tree.DirectoryCount += dirs;
                 _tree.TotalBytes += bytes;
             }
 

@@ -40,9 +40,6 @@ public sealed class RunContext
     /// <summary>Schonend im Hintergrund (niedrige E/A-Priorität).</summary>
     public bool Background { get; init; }
 
-    /// <summary>Echtzeit-Abgleich: nur diese geänderten Pfade (null = alles vergleichen).</summary>
-    public IReadOnlyCollection<string>? ChangedPaths { get; init; }
-
     /// <summary>Ordner-Abgleich meldet jede eigene Änderung (vollständiger Pfad), damit die Echtzeit-Beobachtung sie übergeht.</summary>
     public Action<string>? OwnWrite { get; init; }
 

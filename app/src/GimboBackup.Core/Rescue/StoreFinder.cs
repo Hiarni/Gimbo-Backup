@@ -5,7 +5,7 @@ using GimboBackup.Core.Repo;
 namespace GimboBackup.Core.Rescue;
 
 /// <summary>Gefundener Sicherungsspeicher; <paramref name="Machine"/> und <paramref name="Latest"/> nur bei unverschlüsselten bekannt, sie unterscheiden gleichnamige Aufgaben mehrerer PCs.</summary>
-public sealed record FoundStore(string Folder, string Name, bool Encrypted, bool Known, string? Machine = null, DateTime? Latest = null);
+public sealed record FoundStore(string Folder, string Name, bool Encrypted, string? Machine = null, DateTime? Latest = null);
 
 /// <summary>Findet Sicherungsspeicher in der Rettungsumgebung: zuerst bekannte über die Seriennummer ihres Volumes (Buchstaben sind dort andere), dann alle Laufwerke bis in geringe Tiefe.</summary>
 public static partial class StoreFinder
@@ -26,11 +26,11 @@ public static partial class StoreFinder
     {
         var found = new List<FoundStore>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void Add(string folder, string? name, bool known)
+        void Add(string folder, string? name)
         {
             folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
             if (!seen.Add(folder) || !Repository.Exists(folder)) return;
-            found.Add(Describe(folder, name ?? Path.GetFileName(folder), known));
+            found.Add(Describe(folder, name ?? Path.GetFileName(folder)));
         }
 
         var roots = new List<(string Root, uint Serial)>();
@@ -57,11 +57,11 @@ public static partial class StoreFinder
                 if (h.VolumeSerial != 0)
                 {
                     foreach (var (root, serial) in roots.Where(r => r.Serial == h.VolumeSerial))
-                        Add(Path.Combine(root, h.RelativePath), h.JobName, true);
+                        Add(Path.Combine(root, h.RelativePath), h.JobName);
                 }
                 else if (h.Path.StartsWith(@"\\", StringComparison.Ordinal))
                 {
-                    try { if (Directory.Exists(h.Path)) Add(h.Path, h.JobName, true); } catch { }
+                    try { if (Directory.Exists(h.Path)) Add(h.Path, h.JobName); } catch { }
                 }
             }
         }
@@ -69,7 +69,7 @@ public static partial class StoreFinder
         foreach (var (root, _) in roots)
         {
             ct.ThrowIfCancellationRequested();
-            Scan(root, f => Add(f, null, false), ct);
+            Scan(root, f => Add(f, null), ct);
         }
         return found;
     }
@@ -78,7 +78,7 @@ public static partial class StoreFinder
     public static List<FoundStore> FindIn(string folder, CancellationToken ct = default)
     {
         var list = new List<FoundStore>();
-        Scan(folder, f => list.Add(Describe(f, Path.GetFileName(f), false)), ct);
+        Scan(folder, f => list.Add(Describe(f, Path.GetFileName(f))), ct);
         return list;
     }
 
@@ -131,11 +131,11 @@ public static partial class StoreFinder
     }
 
     /// <summary>Beschreibt einen Speicher: verschlüsselt? Bei offenen Speichern auch PC und Zeit des neuesten Stands.</summary>
-    public static FoundStore Describe(string folder, string name, bool known)
+    public static FoundStore Describe(string folder, string name)
     {
-        if (IsEncrypted(folder)) return new FoundStore(folder, name, true, known); // verrät seinen PC erst nach dem Kennwort
+        if (IsEncrypted(folder)) return new FoundStore(folder, name, true); // verrät seinen PC erst nach dem Kennwort
         var (machine, latest) = PeekLatest(folder);
-        return new FoundStore(folder, name, false, known, machine, latest);
+        return new FoundStore(folder, name, false, machine, latest);
     }
 
     /// <summary>PC-Name und Zeit (UTC) des neuesten Stands eines unverschlüsselten Speichers, ohne ihn zu öffnen; ist er beschädigt, gilt der nächstältere.</summary>

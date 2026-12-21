@@ -501,10 +501,10 @@ public sealed class AutoTriggers : IDisposable
             _retryAt = default;
             if (!full && paths.Count == 0 && !_pending) return;
             _pending = false;
-            _ = RunAsync(job, full ? null : paths);
+            _ = RunAsync(job);
         }
 
-        private async Task RunAsync(JobViewModel job, IReadOnlyCollection<string>? paths)
+        private async Task RunAsync(JobViewModel job)
         {
             lock (_lock)
             {
@@ -514,7 +514,7 @@ public sealed class AutoTriggers : IDisposable
             RunResult? result;
             try
             {
-                result = await _owner._vm.RunJobAsync(job, "realtime", paths, NoteOwnWrite);
+                result = await _owner._vm.RunJobAsync(job, "realtime", NoteOwnWrite);
             }
             finally
             {

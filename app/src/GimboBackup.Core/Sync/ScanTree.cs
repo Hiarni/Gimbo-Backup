@@ -87,8 +87,6 @@ public sealed class ScanTree
 
     public long FileCount { get; internal set; }
 
-    public long DirectoryCount { get; internal set; }
-
     public long TotalBytes { get; internal set; }
 
     public int UnreadableCount { get; internal set; }
@@ -286,7 +284,6 @@ public sealed class ScanTree
             {
                 if (kids[i].IsDirectory)
                 {
-                    tree.DirectoryCount++;
                     queue.Enqueue((start + i, rel.Length == 0 ? kids[i].Name : rel + "\\" + kids[i].Name));
                 }
                 else
