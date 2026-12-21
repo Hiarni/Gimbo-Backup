@@ -239,7 +239,9 @@ public sealed class RealRescue : IRescueBuilder
                 return RunResult.Failed(L.T("Der Stick wurde nicht gefunden oder gewechselt. Ist er noch eingesteckt? Bitte ihn in der Liste neu wählen.",
                                             "The stick was not found or has changed. Is it still plugged in? Please choose it again in the list."));
             if (RescueStick.Refusal(disk, WinRe.Locate(catalog).Size) is { } why) return RunResult.Failed(why);
-            var jobVolumes = await Task.Run(JobVolumes, ct);
+            if (await Task.Run(JobVolumes, ct) is not { } jobVolumes)
+                return RunResult.Failed(L.T("Eine Aufgabenliste ist nicht lesbar, Gimbo weiß nicht sicher, welche Platten Sicherungen tragen.",
+                                            "A task list cannot be read, Gimbo cannot tell for sure which disks hold backups."));
             if (await Task.Run(() => RescueStick.BackupRefusal(disk, jobVolumes), ct) is { } backup) return RunResult.Failed(backup);
             var stamp = await BuildAsync(Range(progress, 0, 0.5), log, ct);
             string letter = await RescueStick.CreateAsync(stick.Disk, _builder.WimPath, stamp, jobVolumes, Range(progress, 0.5, 1), log, ct);
