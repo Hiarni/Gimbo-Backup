@@ -312,11 +312,19 @@ public sealed partial class Repository : IDisposable
     internal List<string> ListIndexFiles()
     {
         string dir = Path.Combine(Folder, RepoFormat.IndexDir);
-        if (!Directory.Exists(dir)) return new List<string>();
-        var list = Directory.EnumerateFiles(dir, "*" + RepoFormat.IndexExt)
-            .Where(f => f.EndsWith(RepoFormat.IndexExt, StringComparison.OrdinalIgnoreCase)
-                        && RepoFormat.IsName(Path.GetFileNameWithoutExtension(f)))
-            .ToList();
+        List<string> list;
+        // ohne Exists-Abkürzer (wie AllPackFiles): ein kurz unerreichbarer Ordner darf nicht als „kein Index“ gelten
+        try
+        {
+            list = Directory.EnumerateFiles(dir, "*" + RepoFormat.IndexExt)
+                .Where(f => f.EndsWith(RepoFormat.IndexExt, StringComparison.OrdinalIgnoreCase)
+                            && RepoFormat.IsName(Path.GetFileNameWithoutExtension(f)))
+                .ToList();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new List<string>();
+        }
         list.Sort(StringComparer.OrdinalIgnoreCase);
         return list;
     }

@@ -115,6 +115,29 @@ public class RobustnessTests
     }
 
     [Fact]
+    public async Task UnreadableIndexFolderIsAnErrorNotAnEmptyIndex()
+    {
+        // ein Netzfehler beim Auflisten darf nicht „kein Index“ heißen: sonst baute das Aufräumen alles neu auf und eine Sicherung legte alles noch einmal ab
+        using var tmp = new TempDir();
+        using (var repo = Kit.Create(tmp.Path))
+            await Kit.BackupAsync(repo, Kit.MixedBlocks(5, 61));
+        string index = Path.Combine(tmp.Path, RepoFormat.IndexDir), aside = index + "-weg";
+        Directory.Move(index, aside);
+        File.WriteAllText(index, "kein Ordner"); // Auflisten scheitert, ohne dass der Ordner fehlt
+        try
+        {
+            using var repo = Kit.Open(tmp.Path);
+            Assert.ThrowsAny<IOException>(() => repo.ListIndexFiles());
+        }
+        catch (IOException) { } // oder schon das Öffnen scheitert: beides besser als ein leerer Index
+        finally
+        {
+            File.Delete(index);
+            Directory.Move(aside, index);
+        }
+    }
+
+    [Fact]
     public void UnlistableReadersFolderCountsAsSomeoneReading()
     {
         // Netzwerkfehler oder fehlende Rechte beim Auflisten: sonst räumte das Aufräumen Packs weg, die ein anderer PC gerade liest
