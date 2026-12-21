@@ -5,6 +5,30 @@ namespace GimboBackup.Core.Tests.Sync;
 public class VolumeFlusherTests
 {
     [Fact]
+    public void LocalLinkToAShare_IsNotFlushedAsTheLocalDrive()
+    {
+        // mit Adminrechten öffnete TryOpen sonst C:, und auf der Freigabe würde keine Datei mehr geleert
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-share-" + Guid.NewGuid().ToString("N"));
+        string link = Path.Combine(root, "NAS"), share = @"\\localhost\" + Path.GetTempPath()[0] + "$" + Path.GetTempPath()[2..];
+        Directory.CreateDirectory(root);
+        try
+        {
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /D \"{link}\" \"{share}\"")
+                   { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!)
+                p.WaitForExit();
+            if (!Directory.Exists(link)) return; // ohne Recht auf symbolische Links oder ohne Freigabe nicht prüfbar
+            Assert.True(SyncPaths.IsNetwork(SyncPaths.FinalPath(link)!));
+            using var f = VolumeFlusher.TryOpen(link);
+            Assert.Null(f);
+        }
+        finally
+        {
+            try { Directory.Delete(link); } catch { }
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void EveryCaller_ReturnsOnlyAfterAFlushThatStartedAfterItsWrite_AndCallsAreBundled()
     {
         long writes = 0, durable = 0;

@@ -30,7 +30,8 @@ internal sealed class VolumeFlusher : IDisposable
         try
         {
             string plain = SyncPaths.Plain(root);
-            if (SyncPaths.IsNetwork(plain)) return null;
+            // nach dem wirklichen Ort: ein lokaler Ordner kann eine Verknüpfung auf eine Freigabe sein, dann geriete das Leeren auf das lokale Laufwerk
+            if (SyncPaths.IsNetwork(plain) || SyncPaths.IsNetwork(SyncPaths.FinalPath(plain) ?? plain)) return null;
             string? guid = Disks.Native.VolumeGuidForPath(plain);
             if (guid == null) return null;
             var h = SyncNative.CreateFile(guid.TrimEnd('\\'), 0xC0000000 /* GENERIC_READ | GENERIC_WRITE */, 0x3 /* FILE_SHARE_READ | FILE_SHARE_WRITE */,
