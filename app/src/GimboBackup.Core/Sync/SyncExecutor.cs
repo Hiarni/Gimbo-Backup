@@ -572,12 +572,10 @@ public static class SyncExecutor
 
             void Check(string root, long need)
             {
-                if (need <= 0) return;
-                string? vol = Path.GetPathRoot(SyncPaths.Plain(root));
-                if (string.IsNullOrEmpty(vol)) return;
-                if (SyncNative.GetDiskFreeSpaceEx(vol, out ulong free, out _, out _) && (ulong)need > free)
-                    _log.Warn(L.T($"Auf {vol} sind nur {Fmt.Bytes((long)free)} frei, zu kopieren sind {Fmt.Bytes(need)}.",
-                                  $"Only {Fmt.Bytes((long)free)} free on {vol}, {Fmt.Bytes(need)} to copy."));
+                if (need <= 0 || SyncPaths.FreeSpaceQuery(root) is not { } dir) return;
+                if (SyncNative.GetDiskFreeSpaceEx(dir, out ulong free, out _, out _) && (ulong)need > free)
+                    _log.Warn(L.T($"Auf {dir} sind nur {Fmt.Bytes((long)free)} frei, zu kopieren sind {Fmt.Bytes(need)}.",
+                                  $"Only {Fmt.Bytes((long)free)} free on {dir}, {Fmt.Bytes(need)} to copy."));
             }
         }
 

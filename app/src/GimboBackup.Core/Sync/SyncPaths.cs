@@ -56,6 +56,15 @@ public static class SyncPaths
         return true;
     }
 
+    /// <summary>Ordner für GetDiskFreeSpaceEx: der nächste vorhandene (ein Bereitstellungsordner ist ein eigenes Volume, nicht die Laufwerkswurzel), mit „\“ am Ende (bei Freigaben Pflicht).</summary>
+    internal static string? FreeSpaceQuery(string root)
+    {
+        string? dir = Plain(root);
+        while (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) dir = Path.GetDirectoryName(dir);
+        if (string.IsNullOrEmpty(dir)) return null;
+        return dir.EndsWith('\\') ? dir : dir + "\\";
+    }
+
     /// <summary>Netzwerkpfad (UNC oder verbundenes Netzlaufwerk)?</summary>
     public static bool IsNetwork(string fullPath)
     {

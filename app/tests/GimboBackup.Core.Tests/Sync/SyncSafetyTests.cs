@@ -35,6 +35,17 @@ internal sealed class AccessDenier : IDisposable
 public class SyncSafetyTests : SyncTestBase
 {
     [Fact]
+    public void FreeSpaceIsAskedForTheNearestExistingFolderWithBackslash()
+    {
+        // nicht die Laufwerkswurzel: ein Bereitstellungsordner ist ein eigenes Volume; Freigaben brauchen den Backslash am Ende
+        string existing = Path.Combine(Base, "ziel");
+        Directory.CreateDirectory(existing);
+        Assert.Equal(existing + @"\", SyncPaths.FreeSpaceQuery(existing));
+        Assert.Equal(existing + @"\", SyncPaths.FreeSpaceQuery(Path.Combine(existing, "neu", "tiefer")));
+        Assert.Equal(@"C:\", SyncPaths.FreeSpaceQuery(@"C:\"));
+    }
+
+    [Fact]
     public void AsideNameIsNeverTheTempNameOfANeighbour()
     {
         // „config.ini“ wird ersetzt, „config.ini.alt“ im selben Lauf kopiert: beide brauchten sonst denselben Zwischennamen
