@@ -74,7 +74,7 @@ public static partial class SyncVersions
         var m = VersionName().Match(fileName);
         if (!m.Success) return false;
         if (!DateTime.TryParseExact(m.Groups["stamp"].Value, StampFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out stampLocal)) return false;
-        if (m.Groups["n"].Success) counter = int.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
+        if (m.Groups["n"].Success && !int.TryParse(m.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out counter)) return false;
         originalName = m.Groups["base"].Value + m.Groups["ext"].Value;
         return originalName.Length > 0;
     }

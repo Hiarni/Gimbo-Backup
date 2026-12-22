@@ -414,6 +414,7 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Equal(t, st);
         Assert.Equal(2, n);
         Assert.False(SyncVersions.TryParse("urlaub.jpg", out _, out _, out _));
+        Assert.False(SyncVersions.TryParse("x 2024-01-01 120000 (99999999999).txt", out _, out _, out _)); // fremde Datei, kein Zähler von uns
     }
 
     [Fact]
