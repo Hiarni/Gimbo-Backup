@@ -99,8 +99,9 @@ public sealed class ChunkReader : IChunkSource, IDisposable
             int n = await ReadRawAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
             if (n < total)
                 throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated"));
-            if (_reread != null && !TryDecode(loc, id, buf.AsSpan(0, total), dest.Span))
+            if (_reread != null)
             {
+                if (TryDecode(loc, id, buf.AsSpan(0, total), dest.Span)) return;
                 // einmal falsch gelesen kann eine wackelige Verbindung sein: wie beim Prüfen entscheidet ein zweites, ungepuffertes Lesen
                 n = await RereadAsync(_reread, packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
                 if (n < total)
