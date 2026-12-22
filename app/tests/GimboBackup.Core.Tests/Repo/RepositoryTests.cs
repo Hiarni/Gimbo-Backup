@@ -536,6 +536,30 @@ public class RepositoryTests
     }
 
     [Fact]
+    public async Task TruncatedPackForgetsBlocksOfDeletedSnapshotsToo()
+    {
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(20, 47);
+        var kept = blocks.Take(10).ToList();
+        using var repo = Kit.Create(tmp.Path);
+        var old = await Kit.BackupAsync(repo, blocks, parallel: 1);
+        await Kit.BackupAsync(repo, kept, parallel: 1);
+        await repo.DeleteSnapshotsAsync([old]);
+        // hinter den noch benötigten Blöcken abschneiden: dort liegen nur Blöcke des gelöschten Stands
+        var keptIds = kept.Select(b => repo.Codec.Hash(b)).ToHashSet();
+        Assert.True(repo.Index.TryGet(keptIds.First(), out var first));
+        long end = keptIds.Select(id => { repo.Index.TryGet(id, out var l); return l; }).Where(l => l.Pack == first.Pack).Max(l => l.EntryEnd);
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(first.Pack).Name);
+        var dead = blocks.Select(b => repo.Codec.Hash(b)).First(id => repo.Index.TryGet(id, out var l) && l.Pack == first.Pack && l.Offset >= end);
+        using (var f = new FileStream(path, FileMode.Open)) f.SetLength(end);
+
+        Assert.False((await repo.VerifyAsync(VerifyLevel.Quick)).Ok);
+        Assert.False(repo.Index.Contains(dead), "Block hinter dem Ende muss aus dem Index, sonst entdoppelt die nächste Sicherung dagegen");
+        var again = await Kit.BackupAsync(repo, blocks, parallel: 1);
+        await Kit.AssertRestoresAsync(repo, again, blocks);
+    }
+
+    [Fact]
     public async Task TheOnlyPackMissingIsForgottenToo()
     {
         using var tmp = new TempDir();

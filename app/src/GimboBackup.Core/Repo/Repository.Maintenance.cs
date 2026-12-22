@@ -281,6 +281,7 @@ public sealed partial class Repository
             if (!byPack.TryGetValue(loc.Pack, out var l)) byPack[loc.Pack] = l = new List<(ChunkId, ChunkLocation)>();
             l.Add((c, loc));
         }
+        var shortLen = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var (pno, list) in byPack.ToList())
         {
             var pack = idx.GetPack(pno);
@@ -295,29 +296,32 @@ public sealed partial class Repository
             if (fi.Length < pack.Length)
             {
                 result.Problems.Add(new VerifyProblem(L.T("Pack-Datei ist kürzer als erwartet", "Pack file is shorter than expected"), Pack: pack.Name));
-                // abgeschnitten: die Einträge dahinter gibt es nicht mehr, wie beschädigte aus dem Index nehmen
-                foreach (var c in list.Where(c => c.Loc.EntryEnd > fi.Length)) { bad.Add(c.Id); result.Corrupt.Add((pack.Name, c.Loc.Offset)); }
+                // abgeschnitten: die Einträge dahinter gibt es nicht mehr, wie beschädigte aus dem Index nehmen (unten, auch nicht benötigte)
+                foreach (var c in list.Where(c => c.Loc.EntryEnd > fi.Length)) bad.Add(c.Id);
+                shortLen[pack.Name] = fi.Length;
                 list.RemoveAll(c => c.Loc.EntryEnd > fi.Length);
                 shortPacks.Add(pno);
             }
         }
 
-        // Fehlende Packs vergessen, wenn sich der Ordner auflisten lässt und der Speicher selbst noch da ist: sonst entdoppelte
-        // jede Sicherung weiter gegen Blöcke, die es nicht mehr gibt. Alle Einträge, nicht nur die benötigten: lag die Blockliste
-        // im Pack, sind die Datenblöcke hier gar nicht bekannt. Ein kurzer Netzfehler vergisst nichts.
-        if (bad.Count > 0)
+        // Fehlende und abgeschnittene Packs vergessen: sonst entdoppelte jede Sicherung weiter gegen Blöcke, die es nicht mehr gibt.
+        // Alle Einträge, nicht nur die benötigten: Blöcke gelöschter Stände dienen weiter zum Entdoppeln, und lag die Blockliste
+        // im fehlenden Pack, sind die Datenblöcke hier gar nicht bekannt. Fehlend gilt nur, wenn sich der Ordner auflisten lässt
+        // und der Speicher selbst noch da ist: ein kurzer Netzfehler vergisst nichts.
+        if (bad.Count > 0 || shortLen.Count > 0)
         {
-            try
-            {
-                var present = new HashSet<string>(AllPackFiles().Select(Path.GetFileNameWithoutExtension)!, StringComparer.OrdinalIgnoreCase);
-                var packs = idx.GetPacks();
-                if (packs.Any(p => !present.Contains(p.Name)) && Exists(Folder))
-                    idx.ForEach((_, loc, _) =>
-                    {
-                        if (!present.Contains(packs[loc.Pack].Name)) result.Corrupt.Add((packs[loc.Pack].Name, loc.Offset));
-                    });
-            }
+            HashSet<string>? present = null;
+            try { present = new HashSet<string>(AllPackFiles().Select(Path.GetFileNameWithoutExtension)!, StringComparer.OrdinalIgnoreCase); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            var packs = idx.GetPacks();
+            bool lost = present != null && packs.Any(p => !present.Contains(p.Name)) && Exists(Folder);
+            if (lost || shortLen.Count > 0)
+                idx.ForEach((_, loc, _) =>
+                {
+                    string name = packs[loc.Pack].Name;
+                    if ((lost && !present!.Contains(name)) || (shortLen.TryGetValue(name, out long len) && loc.EntryEnd > len))
+                        result.Corrupt.Add((name, loc.Offset));
+                });
         }
 
         if (level == VerifyLevel.Full)
