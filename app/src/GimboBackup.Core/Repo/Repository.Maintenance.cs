@@ -155,12 +155,21 @@ public sealed partial class Repository
         {
             var result = await VerifyOnceAsync(level, progress, ct, onlySnapshotId, onlyNewSinceLastFullVerify).ConfigureAwait(false);
             // Fehler, aber inzwischen ein anderer Index (ein früher begonnenes Aufräumen hat umgepackt): einmal mit dem neuen prüfen statt Fehlalarm.
-            if (result.Ok || attempt > 0 || !RefreshIndexIfChanged())
+            // Eine dauerhaft unlesbare Indexdatei ergibt keinen anderen Index, sonst liefe jede volle Prüfung zweimal
+            if (result.Ok || attempt > 0 || !IndexChangedAfterRefresh())
             {
                 ForgetCorrupt(result);
                 return result;
             }
         }
+    }
+
+    /// <summary>Index neu laden; true nur, wenn er jetzt anders ist: andere Indexdateien oder weniger unlesbare.</summary>
+    private bool IndexChangedAfterRefresh()
+    {
+        string signature = _indexSignature;
+        int problems = _indexProblems.Count;
+        return RefreshIndexIfChanged() && (_indexSignature != signature || _indexProblems.Count < problems);
     }
 
     /// <summary>Nachweislich beschädigte Einträge unter der Sperre aus dem Index nehmen, sonst entdoppelte jede Sicherung dagegen; die nächste speichert sie neu. Lesefehler zählen nicht; geht es gerade nicht, bei der nächsten Prüfung.</summary>

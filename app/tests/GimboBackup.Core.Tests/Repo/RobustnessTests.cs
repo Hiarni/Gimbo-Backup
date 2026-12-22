@@ -299,6 +299,32 @@ public class RobustnessTests
     }
 
     [Fact]
+    public async Task VerifyRunsOnceWhenAnIndexFileStaysUnreadable()
+    {
+        // eine Indexdatei ist dauerhaft kaputt: die volle Prüfung meldet das, liest aber nicht alles ein zweites Mal
+        using var tmp = new TempDir();
+        using (var w = Kit.Create(tmp.Path))
+        {
+            await Kit.BackupAsync(w, Distinct(6, 21));
+            await Kit.BackupAsync(w, Distinct(6, 22));
+        }
+        var files = Kit.IndexFiles(tmp.Path);
+        Assert.True(files.Length >= 2);
+        File.WriteAllBytes(files[^1], new byte[300]);
+        long Reads(TimeSpan retry)
+        {
+            using var repo = Kit.Open(tmp.Path);
+            repo.IndexRetryAfter = retry;
+            Assert.NotEmpty(repo.IndexProblems);
+            long before = repo.BlockListPartsRead;
+            var v = repo.VerifyAsync(VerifyLevel.Full).GetAwaiter().GetResult();
+            Assert.False(v.Ok);
+            return repo.BlockListPartsRead - before;
+        }
+        Assert.Equal(Reads(TimeSpan.FromHours(1)), Reads(TimeSpan.Zero));
+    }
+
+    [Fact]
     public async Task RebuildKeepsOldEntriesWhenPackSizeCannotBeRead()
     {
         // Aussetzer beim Neuaufbau: weder Größe noch Inhalt eines Packs lesbar, der alte Index beschreibt es aber
