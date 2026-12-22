@@ -871,7 +871,11 @@ public partial class App
         switch (action)
         {
             case AfterRunAction.CloseApp:
-                ExitApp();
+                // hinten anstellen: dieses Ereignis kommt vor dem Ende von RunJobAsync, sofort beendet gingen Antwort und Exitcode von --run verloren
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_vm is { AnyRunning: false }) ExitApp();
+                }, DispatcherPriority.Background);
                 return;
             case AfterRunAction.Sleep:
                 if (!Power.Sleep()) WarnPower(L.T("Energiesparen nicht möglich", "Sleep not possible"), hibernate: false);
@@ -886,7 +890,7 @@ public partial class App
                         : L.T("Ein anderer Benutzer ist angemeldet, der PC wurde nicht heruntergefahren.", "Another user is signed in, the PC was not shut down."));
                 break;
         }
-        ExitIfIdle();
+        Dispatcher.BeginInvoke(ExitIfIdle, DispatcherPriority.Background); // wie oben: erst der Exitcode
     }
 
     /// <summary>Ein Fenster ist zu sehen (etwa ein Bericht aus einer Benachrichtigung): dann nicht still beenden.</summary>
