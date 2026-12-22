@@ -82,22 +82,22 @@ public static partial class StoreFinder
         return list;
     }
 
-    /// <summary>Liegt in diesem Ordner (etwa der Wurzel eines Volumes) bis in die übliche Suchtiefe ein Sicherungsspeicher? Hört beim ersten auf.</summary>
+    /// <summary>Liegt in diesem Ordner (etwa der Wurzel eines Volumes) irgendwo ein Sicherungsspeicher? Hört beim ersten auf.</summary>
     public static bool HasStore(string folder, CancellationToken ct = default)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bool found = false;
-        // ohne Budget und ohne ausgelassene Ordner („E:\Sicherung\Windows\…“): hier schützt die Suche Sicherungen vor dem Löschen
+        // ohne Budget, Tiefengrenze und ausgelassene Ordner („E:\Sicherung\Windows\…“): hier schützt die Suche Sicherungen vor dem Löschen
         Scan(folder, _ =>
         {
             found = true;
             stop.Cancel();
-        }, stop.Token, int.MaxValue, skipSystemDirs: false);
+        }, stop.Token, int.MaxValue, skipSystemDirs: false, maxDepth: int.MaxValue);
         return found;
     }
 
     /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
-    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true)
+    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth)
     {
         // Breite zuerst: reicht das Budget nicht, fehlen nur die tiefsten Ebenen, nicht ganze Teile des Laufwerks
         var queue = new Queue<(string Dir, int Depth)>();
@@ -111,7 +111,7 @@ public static partial class StoreFinder
                 hit(dir);
                 continue; // in einem Speicher liegen keine weiteren
             }
-            if (depth >= MaxDepth) continue;
+            if (depth >= maxDepth) continue;
             IEnumerable<string> subs;
             try { subs = Directory.EnumerateDirectories(dir).ToList(); }
             catch { continue; }

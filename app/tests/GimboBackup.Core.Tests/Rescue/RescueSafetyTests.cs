@@ -150,6 +150,23 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void HasStoreFindsStoresDeeperThanTheSearch()
+    {
+        // die Suche der Rettung hört nach 6 Ebenen auf, der Schutz vor dem Löschen des Sticks nicht
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-hasstore-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Repository.Create(Path.Combine(root, "a", "b", "c", "d", "e", "f", "g", "Repo")).Dispose();
+            Assert.Empty(StoreFinder.FindIn(root));
+            Assert.True(StoreFinder.HasStore(root));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void HasStoreFindsStoresUpToTheSearchDepth()
     {
         string root = Path.Combine(Path.GetTempPath(), "gimbo-hasstore-" + Guid.NewGuid().ToString("N"));
