@@ -45,6 +45,17 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
+    public void ExportWorksAfterAnInterruptedOne()
+    {
+        File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");
+        string zip = Path.Combine(_dir, "sicherung.zip");
+        File.WriteAllText(zip + ".tmp", "halb");
+        ConfigBackup.Export(zip);
+        Assert.Equal("""{"Language":1}""", ConfigBackup.Read(zip)["settings.json"]);
+        Assert.False(File.Exists(zip + ".tmp"));
+    }
+
+    [Fact]
     public void StateBeforeImportSurvivesLaterSaves()
     {
         // die „.bak“ dreht jedes Speichern weiter: der Stand vor dem Einspielen muss trotzdem bleiben

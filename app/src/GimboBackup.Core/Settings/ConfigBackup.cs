@@ -26,6 +26,8 @@ public static class ConfigBackup
     public static void Export(string zipFile)
     {
         string tmp = zipFile + ".tmp";
+        // Rest eines abgebrochenen Exports: Create scheiterte sonst bei diesem Namen immer
+        File.Delete(tmp);
         using (var zip = ZipFile.Open(tmp, ZipArchiveMode.Create))
         {
             foreach (var (entry, path) in Files)
