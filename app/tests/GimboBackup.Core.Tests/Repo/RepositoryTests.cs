@@ -536,6 +536,24 @@ public class RepositoryTests
     }
 
     [Fact]
+    public async Task TheOnlyPackMissingIsForgottenToo()
+    {
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(5, 46);
+        using var repo = Kit.Create(tmp.Path);
+        await Kit.BackupAsync(repo, blocks, parallel: 1);
+        Assert.Single(repo.Index.GetPacks());
+        var id0 = repo.Codec.Hash(blocks[0]);
+        Assert.True(repo.Index.TryGet(id0, out var loc));
+        File.Delete(RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name));
+
+        Assert.False((await repo.VerifyAsync(VerifyLevel.Quick)).Ok);
+        Assert.False(repo.Index.Contains(id0));
+        var second = await Kit.BackupAsync(repo, blocks, parallel: 1);
+        await Kit.AssertRestoresAsync(repo, second, blocks);
+    }
+
+    [Fact]
     public async Task AffectedSnapshotsReadEachSharedBlockListPartOnlyOnce()
     {
         using var tmp = new TempDir();

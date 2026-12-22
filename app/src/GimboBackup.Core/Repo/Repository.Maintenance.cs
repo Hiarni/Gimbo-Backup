@@ -275,7 +275,6 @@ public sealed partial class Repository
         // Packs mit benötigten Blöcken: vorhanden und lang genug?
         var byPack = new Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>>();
         var shortPacks = new HashSet<int>();
-        var missing = new List<(string Pack, uint Offset)>();
         foreach (var c in live)
         {
             if (bad.Contains(c) || !idx.TryGet(c, out var loc)) continue;
@@ -289,7 +288,7 @@ public sealed partial class Repository
             if (!fi.Exists)
             {
                 result.Problems.Add(new VerifyProblem(L.T("Pack-Datei fehlt", "Pack file is missing") + " (" + list.Count + L.T(" Blöcke)", " blocks)"), Pack: pack.Name));
-                foreach (var c in list) { bad.Add(c.Id); missing.Add((pack.Name, c.Loc.Offset)); }
+                foreach (var c in list) bad.Add(c.Id);
                 byPack.Remove(pno);
                 continue;
             }
@@ -303,14 +302,20 @@ public sealed partial class Repository
             }
         }
 
-        // Fehlende Packs nur dann vergessen, wenn der Ordner nachweislich lesbar ist (andere Packs da, dieses nicht):
-        // sonst entdoppelte jede Sicherung weiter gegen Blöcke, die es nicht mehr gibt. Ein kurzer Netzfehler vergisst nichts.
-        if (missing.Count > 0)
+        // Fehlende Packs vergessen, wenn sich der Ordner auflisten lässt und der Speicher selbst noch da ist: sonst entdoppelte
+        // jede Sicherung weiter gegen Blöcke, die es nicht mehr gibt. Alle Einträge, nicht nur die benötigten: lag die Blockliste
+        // im Pack, sind die Datenblöcke hier gar nicht bekannt. Ein kurzer Netzfehler vergisst nichts.
+        if (bad.Count > 0)
         {
             try
             {
                 var present = new HashSet<string>(AllPackFiles().Select(Path.GetFileNameWithoutExtension)!, StringComparer.OrdinalIgnoreCase);
-                if (present.Count > 0) result.Corrupt.AddRange(missing.Where(m => !present.Contains(m.Pack)));
+                var packs = idx.GetPacks();
+                if (packs.Any(p => !present.Contains(p.Name)) && Exists(Folder))
+                    idx.ForEach((_, loc, _) =>
+                    {
+                        if (!present.Contains(packs[loc.Pack].Name)) result.Corrupt.Add((packs[loc.Pack].Name, loc.Offset));
+                    });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
