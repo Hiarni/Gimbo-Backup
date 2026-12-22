@@ -35,6 +35,33 @@ internal sealed class AccessDenier : IDisposable
 public class SyncSafetyTests : SyncTestBase
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TargetDriveGoneDuringTheRunFailsEvenWhenVanishedFilesAreIgnored(bool deletesOnly)
+    {
+        // „nicht gefunden“ für jede Datei, weil das Laufwerk weg ist: das ist kein Erfolg und kein „schon gelöscht“
+        if (deletesOnly) Write(Dst, "weg.txt", "nur im Ziel");
+        else Write(Src, "neu.txt", "neu");
+        var job = Job(SyncMode.Mirror);
+        var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler() });
+        var plan = await engine.PlanAsync(job, Log);
+        Directory.Move(Dst, Dst + "-abgezogen");
+        try
+        {
+            var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
+            {
+                Log = Log, Recycler = new NoRecycler(), IgnoredProblems = ProblemKinds.Vanished,
+            });
+            Assert.Equal(RunOutcome.Failed, r.Outcome);
+            Assert.Equal(0, r.DeletedN);
+        }
+        finally
+        {
+            Directory.Move(Dst + "-abgezogen", Dst);
+        }
+    }
+
+    [Theory]
     [InlineData(SyncMode.TwoWay)]
     [InlineData(SyncMode.Mirror)]
     public async Task OnlyOwnTempFilesOlderThanADayAreRemoved(SyncMode mode)

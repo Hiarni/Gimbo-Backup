@@ -320,6 +320,8 @@ public static class SyncExecutor
             if (ex is FatalException) throw ex;
             string msg = ex.Message;
             var kind = Problems.Classify(ex);
+            // „nicht gefunden“, weil das ganze Laufwerk weg ist, ist keine einzelne verschwundene Datei
+            if (kind == ProblemKinds.Vanished && LostSide() is { } lost) throw RootLost(lost);
             if (kind != ProblemKinds.None && Ignored(kind))
             {
                 Excepted(i, path, kind, msg);
@@ -397,6 +399,24 @@ public static class SyncExecutor
         }
 
         private sealed class FatalException(string message) : Exception(message);
+
+        /// <summary>Seite, deren Wurzel nicht mehr erreichbar ist (Laufwerk abgezogen, Freigabe getrennt), sonst null.</summary>
+        private int? LostSide()
+        {
+            for (int side = 0; side < 2; side++)
+                if (!SyncNative.TryStat(SyncPaths.Long(Tree(side).Root), out _, out _)) return side;
+            return null;
+        }
+
+        private FatalException RootLost(int side)
+        {
+            string root = Tree(side).Root;
+            _fatal ??= L.T($"{root} ist nicht mehr erreichbar. Der Abgleich wurde angehalten, bitte das Laufwerk wieder verbinden und erneut starten.",
+                           $"{root} is no longer reachable. The sync was stopped, please reconnect the drive and start again.");
+            _log.Error(_fatal);
+            _cts.Cancel();
+            return new FatalException(_fatal);
+        }
 
         /// <summary>Wo die ersetzte Fassung geblieben ist (für das Journal).</summary>
         private sealed class ReplaceInfo
@@ -671,6 +691,7 @@ public static class SyncExecutor
                 var st = CheckTarget(full, tree[a.To], out _);
                 if (st == TargetState.Missing)
                 {
+                    if (LostSide() is { } lost) throw RootLost(lost); // nicht gelöscht, nur nicht erreichbar: der Stand darf die Datei nicht vergessen
                     Ok(i); // schon weg: Ziel erreicht
                     Processed(i);
                     continue;
@@ -718,6 +739,7 @@ public static class SyncExecutor
                         pins.Add(pin);
                         continue;
                     }
+                    if (LostSide() is { } lost) throw RootLost(lost);
                     Ok(i); // schon weg: Ziel erreicht
                 }
                 catch (RedirectedException ex)
