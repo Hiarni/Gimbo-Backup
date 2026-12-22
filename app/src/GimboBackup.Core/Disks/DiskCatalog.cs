@@ -315,6 +315,8 @@ public static unsafe class DiskCatalog
     public static List<VolumeExtent> ExtentsForPath(string path, DiskCatalogSnapshot snap)
     {
         if (string.IsNullOrWhiteSpace(path)) return [];
+        // „\\localhost\E$\…“ liegt auf E: dieses PCs, nicht im Netzwerk: sonst schützte das Wiederherstellen die Platte des Speichers nicht
+        path = Jobs.RunOverlap.LocalForm(path.Trim());
         if (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)) return []; // Netzwerk
         string? full;
         try { full = ResolveSubst(Path.GetFullPath(path), Native.DosDeviceTarget); }

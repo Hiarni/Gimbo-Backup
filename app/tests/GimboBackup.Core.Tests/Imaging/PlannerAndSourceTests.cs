@@ -283,6 +283,18 @@ public class ShadowJournalTests
 public class CatalogLiveTests(ITestOutputHelper output)
 {
     [Fact]
+    public void AdminShareOfThisPcLiesOnTheLocalDisk()
+    {
+        // ein Speicher unter „\\localhost\C$\…“ muss beim Wiederherstellen als Platte von C: gelten
+        var cat = DiskCatalog.Read();
+        char drive = Environment.GetFolderPath(Environment.SpecialFolder.Windows)[0];
+        var local = DiskCatalog.ExtentsForPath($@"{drive}:\GimboTest", cat);
+        if (local.Count == 0) return; // Lage des Systemlaufwerks hier unbekannt
+        Assert.Equal(local, DiskCatalog.ExtentsForPath($@"\\localhost\{drive}$\GimboTest", cat));
+        Assert.Equal(local, DiskCatalog.ExtentsForPath($@"\\{Environment.MachineName}\{drive}$\GimboTest", cat));
+    }
+
+    [Fact]
     public void ReadsWithoutAdminAndFindsWindows()
     {
         var sw = Stopwatch.StartNew();
