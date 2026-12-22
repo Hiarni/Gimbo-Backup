@@ -369,15 +369,17 @@ public sealed partial class Repository
                 if (!seen.TryGetValue(r.Id, out bool hit))
                 {
                     Interlocked.Increment(ref _blockListPartsRead);
+                    bool keep = true;
                     try
                     {
                         hit = (await reader.ReadBlockListAsync([r], ct).ConfigureAwait(false)).Any(b => bad.Contains(b.Id));
                     }
-                    catch (RepoCorruptException)
+                    catch (RepoCorruptException ex)
                     {
                         hit = true;
+                        keep = ex.InnerException is not IOException; // ein Lesefehler gilt nur für diesen Stand, der nächste liest neu
                     }
-                    seen[r.Id] = hit;
+                    if (keep) seen[r.Id] = hit;
                 }
                 if (hit) return true;
             }
