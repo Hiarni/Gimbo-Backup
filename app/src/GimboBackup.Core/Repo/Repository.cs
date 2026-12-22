@@ -12,6 +12,7 @@ public sealed partial class Repository : IDisposable
     private ChunkIndex? _index;
     private List<string> _indexProblems = new();
     private string _indexSignature = "";
+    private DateTime _indexLoadedUtc;
     private HashSet<string> _indexFiles = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly object _snapGate = new();
@@ -280,6 +281,7 @@ public sealed partial class Repository : IDisposable
         _indexProblems = problems;
         _indexFiles = files;
         _indexSignature = sig;
+        _indexLoadedUtc = DateTime.UtcNow;
     }
 
     /// <summary>Liest alle Indexdateien. Eine defekte Datei wird ausgelassen und gemeldet (ganz oder gar nicht übernommen).</summary>
@@ -355,7 +357,9 @@ public sealed partial class Repository : IDisposable
         }
         lock (_indexGate)
         {
-            if (_index != null && !force && Signature(ListIndexFiles()) == _indexSignature) return false;
+            // Ließ sich eine Indexdatei beim Laden nicht lesen (Aussetzer), ändert sich ihr Name nicht: dann trotzdem neu laden, höchstens alle 2 s
+            bool retry = _indexProblems.Count > 0 && DateTime.UtcNow - _indexLoadedUtc >= TimeSpan.FromSeconds(2);
+            if (_index != null && !force && !retry && Signature(ListIndexFiles()) == _indexSignature) return false;
             LoadIndexLocked();
             return true;
         }

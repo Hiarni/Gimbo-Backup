@@ -262,6 +262,24 @@ public class RobustnessTests
     }
 
     [Fact]
+    public async Task IndexFileUnreadableAtLoadIsReadAgainLater()
+    {
+        // Rettung hält Speicher und Leser die ganze Sitzung offen: ein Aussetzer beim Laden darf nicht bis zum Schluss „Blöcke fehlen“ heißen
+        using var tmp = new TempDir();
+        var blocks = Distinct(5, 7);
+        using (var w = Kit.Create(tmp.Path)) await Kit.BackupAsync(w, blocks);
+        string idxFile = Kit.IndexFiles(tmp.Path)[0];
+        using var repo = Kit.Open(tmp.Path);
+        var id = repo.Codec.Hash(blocks[0]);
+        using (new FileStream(idxFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.NotEmpty(repo.IndexProblems);
+        using var reader = repo.OpenReader();
+        await Task.Delay(TimeSpan.FromSeconds(2.2));
+        Assert.True(reader.Has(id));
+        Assert.Empty(repo.IndexProblems);
+    }
+
+    [Fact]
     public async Task RebuildKeepsOldEntriesWhenPackSizeCannotBeRead()
     {
         // Aussetzer beim Neuaufbau: weder Größe noch Inhalt eines Packs lesbar, der alte Index beschreibt es aber
