@@ -308,6 +308,16 @@ public static unsafe class DiskCatalog
         return roots;
     }
 
+    /// <summary>Liegt der Pfad auf einer Platte mit Lesekopf? false im Netzwerk oder wenn Windows es nicht sagt.</summary>
+    public static bool IsRotational(string path)
+    {
+        if (Jobs.RunOverlap.VolumeOf(path) is not { } volume) return false;
+        using var h = Native.OpenQuery(volume.TrimEnd('\\'));
+        if (h.IsInvalid) return false;
+        // StorageDeviceSeekPenaltyProperty: Version, Size, IncursSeekPenalty
+        return QueryProperty(h, 7) is { Length: >= 9 } d && d[8] != 0;
+    }
+
     /// <summary>Platten, auf denen ein Pfad liegt (z. B. das Repository); leer bei Netzwerkpfaden oder wenn unbekannt.</summary>
     public static HashSet<int> DisksForPath(string path, DiskCatalogSnapshot snap) => ExtentsForPath(path, snap).Select(e => e.Disk).ToHashSet();
 

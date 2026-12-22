@@ -292,6 +292,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             Snapshots = s.UseShadowCopy ? new VssSnapshots() : null,
             MachineName = Environment.MachineName,
             IgnoredProblems = c.IgnoredProblems,
+            IsRotational = DiskCatalog.IsRotational,
         });
 
         var plan = await engine.PlanAsync(job, c.Log, c.Progress, c.Pause, c.Token);
