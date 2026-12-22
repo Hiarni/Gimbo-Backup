@@ -100,7 +100,6 @@ public sealed class ImageRestoreEngine
 
     private readonly record struct WriteItem(long Offset, int Length, ChunkRef? Chunk);
 
-    private readonly record struct Written(long Offset, int Length, UInt128 Hash);
 
     public async Task<RestoreResult> RestoreDiskAsync(SnapshotManifest snapshot, DiskImage disk, IRestoreDiskTarget target,
         IProgress<RunProgress>? progress = null, PauseGate? pause = null, IRunLog? log = null, CancellationToken ct = default)
@@ -159,6 +158,7 @@ public sealed class ImageRestoreEngine
         foreach (var (p, blocks) in lists)
             AddItems(p, blocks, p.Offset, items, deferred);
         items.AddRange(deferred);
+        lists.Clear(); // die Blocklisten stecken jetzt in items: bei großen Platten sonst ein zweites Mal im Speicher
 
         var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
         target.Complete(log);
@@ -181,12 +181,11 @@ public sealed class ImageRestoreEngine
             throw new ArgumentException($"{target.Name}: Zielbereich {target.Offset}+{target.Length} ungültig");
 
         progress?.Report(new RunProgress(RunPhase.Prepare, 0, 0));
-        var blocks = await LoadBlocks(part, ct).ConfigureAwait(false);
-        target.Prepare(log);
         var items = new List<WriteItem>();
         var deferred = new List<WriteItem>();
-        AddItems(part, blocks, target.Offset, items, deferred);
+        AddItems(part, await LoadBlocks(part, ct).ConfigureAwait(false), target.Offset, items, deferred);
         items.AddRange(deferred);
+        target.Prepare(log);
         try
         {
             var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
@@ -284,7 +283,8 @@ public sealed class ImageRestoreEngine
         var channel = Channel.CreateBounded<(WriteItem Item, AlignedBuffer Buffer, Task Fetch)>(new BoundedChannelOptions(workers * 2) { SingleReader = true, SingleWriter = true });
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         var ct = cts.Token;
-        var hashes = _o.Verify ? new List<Written>(items.Count) : null;
+        // je Eintrag in items nur der Hash: geschrieben wird in der Reihenfolge von items
+        var hashes = _o.Verify ? new UInt128[items.Count] : null;
         var sw = Stopwatch.StartNew();
         long lastReport = -1000;
 
@@ -336,7 +336,7 @@ public sealed class ImageRestoreEngine
                         await pause.WaitAsync(ct).ConfigureAwait(false);
                         var data = e.Buffer.Span[..e.Item.Length];
                         dev.Write(e.Item.Offset, data);
-                        hashes?.Add(new Written(e.Item.Offset, e.Item.Length, XxHash128.HashToUInt128(data)));
+                        if (hashes != null) hashes[n] = XxHash128.HashToUInt128(data);
                     }
                     finally { pool.Return(e.Buffer); }
                     written += e.Item.Length;
@@ -378,14 +378,15 @@ public sealed class ImageRestoreEngine
         var buffer = await pool.RentAsync(outer).ConfigureAwait(false);
         try
         {
-            hashes.Sort((a, b) => a.Offset.CompareTo(b.Offset));
-            foreach (var h in hashes)
+            // items ist aufsteigend, nur die ersten Blöcke der Partitionen kommen zuletzt: kaum Sprünge auf Festplatten
+            for (int k = 0; k < n; k++)
             {
+                var h = items[k];
                 outer.ThrowIfCancellationRequested();
                 await pause.WaitAsync(outer).ConfigureAwait(false);
                 var span = buffer.Span[..h.Length];
                 dev.Read(h.Offset, span);
-                if (XxHash128.HashToUInt128(span) != h.Hash)
+                if (XxHash128.HashToUInt128(span) != hashes[k])
                 {
                     errors++;
                     if (errors <= 20)
