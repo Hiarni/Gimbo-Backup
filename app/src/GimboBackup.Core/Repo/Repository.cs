@@ -357,8 +357,9 @@ public sealed partial class Repository : IDisposable
         }
         lock (_indexGate)
         {
-            // Ließ sich eine Indexdatei beim Laden nicht lesen (Aussetzer), ändert sich ihr Name nicht: dann trotzdem neu laden, höchstens alle 2 s
-            bool retry = _indexProblems.Count > 0 && DateTime.UtcNow - _indexLoadedUtc >= TimeSpan.FromSeconds(2);
+            // Ließ sich eine Indexdatei beim Laden nicht lesen (Aussetzer), ändert sich ihr Name nicht: dann trotzdem neu laden;
+            // selten, denn ist sie dauerhaft kaputt, lüde sonst jeder fehlende Block den ganzen Index neu
+            bool retry = _indexProblems.Count > 0 && DateTime.UtcNow - _indexLoadedUtc >= IndexRetryAfter;
             if (_index != null && !retry && Signature(ListIndexFiles()) == _indexSignature) return false;
             LoadIndexLocked();
             return true;
@@ -440,6 +441,9 @@ public sealed partial class Repository : IDisposable
         Durable.WriteAtomic(RepoFormat.SnapshotPath(Folder, m.Id), SerializeManifest(m), overwrite);
         AfterManifestWritten?.Invoke(m.Id);
     }
+
+    /// <summary>Frühestens so lange nach einem Index mit unlesbaren Dateien wird er erneut geladen.</summary>
+    internal TimeSpan IndexRetryAfter { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Tests: Fehler nach dem Schreiben eines Stands nachstellen (Antwort des NAS ging verloren).</summary>
     internal Action<string>? AfterManifestWritten { get; set; }

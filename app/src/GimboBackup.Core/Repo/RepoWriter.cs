@@ -390,7 +390,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
             {
                 // Id schon vergeben (gleiche Sekunde): neue Endung
             }
-            catch (IOException) when (File.Exists(RepoFormat.SnapshotPath(_repo.Folder, manifest.Id)))
+            catch (IOException ex) when (ex.HResult != Durable.ExistsHResult && File.Exists(RepoFormat.SnapshotPath(_repo.Folder, manifest.Id)))
             {
                 // Umbenannt, nur die Antwort ging verloren (NAS): der Stand steht; wir halten die Sperre, kein anderer schreibt diese Id
                 break;

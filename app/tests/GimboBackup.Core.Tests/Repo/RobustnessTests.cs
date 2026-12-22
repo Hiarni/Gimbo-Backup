@@ -287,11 +287,13 @@ public class RobustnessTests
         using (var w = Kit.Create(tmp.Path)) await Kit.BackupAsync(w, blocks);
         string idxFile = Kit.IndexFiles(tmp.Path)[0];
         using var repo = Kit.Open(tmp.Path);
+        repo.IndexRetryAfter = TimeSpan.FromSeconds(1);
         var id = repo.Codec.Hash(blocks[0]);
         using (new FileStream(idxFile, FileMode.Open, FileAccess.Read, FileShare.None))
             Assert.NotEmpty(repo.IndexProblems);
         using var reader = repo.OpenReader();
-        await Task.Delay(TimeSpan.FromSeconds(2.2));
+        Assert.False(reader.Has(id)); // gleich danach noch nicht neu geladen
+        await Task.Delay(TimeSpan.FromSeconds(1.2));
         Assert.True(reader.Has(id));
         Assert.Empty(repo.IndexProblems);
     }
