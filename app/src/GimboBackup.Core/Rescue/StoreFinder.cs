@@ -82,7 +82,7 @@ public static partial class StoreFinder
         return list;
     }
 
-    /// <summary>Liegt in diesem Ordner (etwa der Wurzel eines Volumes) irgendwo ein Sicherungsspeicher? Hört beim ersten auf.</summary>
+    /// <summary>Liegt in diesem Ordner (etwa der Wurzel eines Volumes) irgendwo ein Sicherungsspeicher oder ein Versionsordner des Abgleichs? Hört beim ersten auf.</summary>
     public static bool HasStore(string folder, CancellationToken ct = default) => HasStore(folder, out _, ct);
 
     /// <summary>Wie <see cref="HasStore(string, CancellationToken)"/>; ein nicht lesbarer Ordner heißt „nicht prüfbar“ und zählt wie ein Fund (<paramref name="unreadable"/>). Abgebrochen: wirft, statt „keiner“ zu sagen.</summary>
@@ -96,7 +96,7 @@ public static partial class StoreFinder
         {
             found = true;
             stop.Cancel();
-        }, stop.Token, int.MaxValue, skipSystemDirs: false, maxDepth: int.MaxValue, denied: d =>
+        }, stop.Token, int.MaxValue, skipSystemDirs: false, maxDepth: int.MaxValue, versions: true, denied: d =>
         {
             denied ??= d;
             stop.Cancel();
@@ -113,7 +113,8 @@ public static partial class StoreFinder
     internal static Func<string, FileAttributes> Attributes = File.GetAttributes;
 
     /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
-    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth, Action<string>? denied = null)
+    /// <param name="versions">Auch ein Versionsordner ist ein Treffer: daran erkennt man einen Ordner-Spiegel, dessen Aufgabe es nicht mehr gibt.</param>
+    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth, bool versions = false, Action<string>? denied = null)
     {
         // Breite zuerst: reicht das Budget nicht, fehlen nur die tiefsten Ebenen, nicht ganze Teile des Laufwerks
         var queue = new Queue<(string Dir, int Depth)>();
@@ -122,7 +123,8 @@ public static partial class StoreFinder
         {
             if (ct.IsCancellationRequested) return;
             var (dir, depth) = queue.Dequeue();
-            if (File.Exists(Path.Combine(dir, RepoFormat.ConfigFile)) || File.Exists(Path.Combine(dir, RepoFormat.ConfigBackupFile)))
+            if (File.Exists(Path.Combine(dir, RepoFormat.ConfigFile)) || File.Exists(Path.Combine(dir, RepoFormat.ConfigBackupFile))
+                || versions && (Path.GetFileName(dir).Equals(Sync.SyncPaths.VersionFolderName, StringComparison.OrdinalIgnoreCase) || File.Exists(Path.Combine(dir, Sync.SyncVersions.MarkerName))))
             {
                 hit(dir);
                 continue; // in einem Speicher liegen keine weiteren

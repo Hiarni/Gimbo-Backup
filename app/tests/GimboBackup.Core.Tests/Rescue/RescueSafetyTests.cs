@@ -194,6 +194,27 @@ public class RescueSafetyTests
         }
     }
 
+    [Theory]
+    [InlineData(@"Spiegel\.gimbo-versionen", null)]
+    [InlineData(@"Alte Fassungen", ".gimbo-versionen.txt")]
+    public void HasStoreFindsVersionFoldersOfAFolderMirror(string folder, string? marker)
+    {
+        // Spiegel ohne Aufgabe (Windows neu installiert): nur der Versionsordner verrät ihn; die Speichersuche der Rettung meldet ihn nicht
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-hs-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string dir = Path.Combine(root, folder);
+            Directory.CreateDirectory(dir);
+            if (marker != null) File.WriteAllText(Path.Combine(dir, marker), "x");
+            Assert.True(StoreFinder.HasStore(root));
+            Assert.Empty(StoreFinder.FindIn(root));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public void HasStoreAlsoLooksIntoFoldersTheSearchSkips()
     {

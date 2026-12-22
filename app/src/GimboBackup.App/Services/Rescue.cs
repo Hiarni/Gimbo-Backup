@@ -190,11 +190,15 @@ public sealed class RealRescue : IRescueBuilder
                 // ein gesichertes Laufwerk (etwa ein USB-Stick) ist kein Rettungsstick
                 ids.AddRange(job.Image.Sources.Where(s => s.Kind == ImageSourceKind.Volume && s.Id.Length > 0).Select(s => s.Id));
             }
-            else foreach (var p in job.Sync.Pairs)
+            else
             {
-                Add(p.Target, p.TargetVolumeId);
-                // bei Zwei-Wege eine gleichwertige Kopie, sonst die Daten selbst
-                Add(p.Source, p.SourceVolumeId);
+                foreach (var p in job.Sync.Pairs)
+                {
+                    Add(p.Target, p.TargetVolumeId);
+                    // bei Zwei-Wege eine gleichwertige Kopie, sonst die Daten selbst
+                    Add(p.Source, p.SourceVolumeId);
+                }
+                if (Path.IsPathFullyQualified(job.Sync.VersionFolder)) Add(job.Sync.VersionFolder, null);
             }
         }
         return ids;
