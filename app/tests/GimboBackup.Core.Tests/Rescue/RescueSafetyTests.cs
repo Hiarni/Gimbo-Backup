@@ -35,6 +35,13 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void OfflineDiskIsNeverAStick()
+    {
+        // offline geschalteter Klon eines Sicherungssticks: keine Volumes, die Prüfung auf Sicherungen sähe nichts
+        Assert.NotNull(RescueStick.Refusal(new DiskInfo { Number = 1, Size = 250L << 30, Bus = "USB", IsOffline = true }, 700L << 20));
+    }
+
+    [Fact]
     public void BootDiskIsNeverAStick()
     {
         // EFI-Partition des laufenden Windows auf einem USB-Datenträger
