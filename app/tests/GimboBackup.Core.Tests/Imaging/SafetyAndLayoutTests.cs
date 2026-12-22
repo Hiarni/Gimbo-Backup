@@ -740,4 +740,21 @@ public class DiskStructsTests
         Assert.Equal("Windows 11 Pro 25H2 (26200.1234)", SystemInfo.Describe("Windows 10 Pro", "25H2", "26200", 1234));
         Assert.Equal("Windows 10 Pro 22H2 (19045)", SystemInfo.Describe("Windows 10 Pro", "22H2", "19045", -1));
     }
+
+    [Fact]
+    public void BootRepairRunsRestoredBcdbootOnlyInRescue()
+    {
+        // bcdboot aus dem Abbild liefe im laufenden Windows mit Adminrechten: dort nur das eigene des PCs
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-bcd-" + Guid.NewGuid().ToString("N"));
+        string own = Path.Combine(root, @"Windows\System32\bcdboot.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+        File.WriteAllText(own, "");
+        try
+        {
+            Assert.DoesNotContain(own, BootRepair.Tools(root, rescue: false));
+            Assert.Equal(own, BootRepair.Tools(root, rescue: true).First());
+            Assert.Equal(2, BootRepair.Tools(root, rescue: true).Count());
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

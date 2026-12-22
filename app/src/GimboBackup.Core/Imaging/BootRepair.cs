@@ -31,13 +31,13 @@ public static class BootRepair
                 log.Warn(L.T("Startreparatur: Partitionen ließen sich nicht einhängen.", "Boot repair: partitions could not be mounted."));
                 return BootRepairOutcome.Failed;
             }
-            // bcdboot des wiederhergestellten Windows passt zu dessen Startdateien; sonst das des laufenden Systems
-            string own = Path.Combine(winRoot, @"Windows\System32\bcdboot.exe");
-            string host = SystemTools.Path("bcdboot.exe");
             string[] args = [Path.Combine(winRoot, "Windows"), "/s", sysRoot.TrimEnd('\\'), "/f", gpt ? "UEFI" : "BIOS"];
-            var r = SystemTools.RunAsync(File.Exists(own) ? own : host, args, TimeSpan.FromMinutes(2)).GetAwaiter().GetResult();
-            // anderes Prozessor-Format (etwa ARM64-Windows in der x64-Rettung): dann das bcdboot des laufenden Systems
-            if (!r.Ok && File.Exists(own)) r = SystemTools.RunAsync(host, args, TimeSpan.FromMinutes(2)).GetAwaiter().GetResult();
+            ToolResult r = null!;
+            foreach (string exe in Tools(winRoot, StoreFinder.IsRescueEnvironment()))
+            {
+                r = SystemTools.RunAsync(exe, args, TimeSpan.FromMinutes(2)).GetAwaiter().GetResult();
+                if (r.Ok) break;
+            }
             if (r.Ok) log.Info(L.T("Windows-Start (BCD) für die neuen IDs eingerichtet.", "Windows boot (BCD) set up for the new IDs."));
             else log.Warn(L.T($"Startreparatur mit bcdboot fehlgeschlagen: {r.Output.Trim()}", $"Boot repair with bcdboot failed: {r.Output.Trim()}"));
             return r.Ok ? BootRepairOutcome.Repaired : BootRepairOutcome.Failed;
@@ -51,6 +51,15 @@ public static class BootRepair
         {
             foreach (var m in mounted) Native.DeleteVolumeMountPoint(m);
         }
+    }
+
+    /// <summary>Welche bcdboot.exe in welcher Reihenfolge. Das des wiederhergestellten Windows passt zu dessen Startdateien, kommt aber aus dem Abbild:
+    /// im laufenden Windows liefe es mit Adminrechten auf diesem PC, darum dort nur das eigene. Zweites: anderes Prozessor-Format (ARM64-Windows in der x64-Rettung).</summary>
+    internal static IEnumerable<string> Tools(string winRoot, bool rescue)
+    {
+        string own = Path.Combine(winRoot, @"Windows\System32\bcdboot.exe");
+        if (rescue && File.Exists(own)) yield return own;
+        yield return SystemTools.Path("bcdboot.exe");
     }
 
     /// <summary>Gescheiterte Startreparatur: Daten vollständig, aber die Platte startet nicht; darf nicht als „Fertig, alles gleich“ erscheinen.</summary>
