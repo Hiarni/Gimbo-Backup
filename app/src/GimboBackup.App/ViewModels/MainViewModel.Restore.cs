@@ -628,9 +628,12 @@ public sealed partial class MainViewModel
             RescueStatus = L.T("Bitte zuerst den Stick wählen, der gelöscht und als Rettungsstick eingerichtet werden soll.", "Please first choose the stick to be erased and set up as a rescue stick.");
             return;
         }
-        // Liste frisch lesen: die Rückfrage nennt den Stick, wie er jetzt heißt, und ein gewechselter Stick fällt auf
-        await RefreshRescueSticksAsync();
-        if (RescueSticks.FirstOrDefault(s => s.SameStick(chosen)) is not { } stick)
+        // Liste frisch lesen: die Rückfrage nennt den Stick, wie er jetzt heißt, und ein gewechselter Stick fällt auf;
+        // eigene Suche, die gemeinsame bricht ein Laufwerksereignis ab
+        RescueStickList fresh;
+        try { fresh = await RescueBuilder.SticksAsync(); }
+        catch { fresh = new RescueStickList([], []); }
+        if (fresh.Sticks.FirstOrDefault(s => s.SameStick(chosen)) is not { } stick)
         {
             RescueStatus = L.T("Der gewählte Stick ist nicht mehr da. Bitte einen Stick aus der Liste wählen.", "The chosen stick is no longer there. Please choose a stick from the list.");
             return;
