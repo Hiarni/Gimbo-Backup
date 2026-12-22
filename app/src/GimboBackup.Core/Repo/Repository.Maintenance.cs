@@ -1375,12 +1375,14 @@ public sealed partial class Repository
             // gar nicht lesbar: Kandidaten ungeprüft übernehmen
         }
         int added = 0;
+        using var again = new ChunkReader(this, uncached: true);
         using (fs)
         {
             foreach (var e in candidates)
             {
                 if (known.Contains(e.Id) || offsets.Contains(e.Offset)) continue;
-                if (fs != null && CheckEntry(fs, e) == false)
+                // einmal falsch gelesen verwirft ihn erst nach einem zweiten (ungepufferten) Lesen: Verworfenes kommt nie zurück
+                if (fs != null && CheckEntry(fs, e) == false && !RecheckEntry(again, old.Name, e))
                 {
                     problems.Add(ChunkReader.Where(old.Name, e.Offset) + L.T("Eintrag aus altem Index ist beschädigt und wird nicht übernommen",
                         "entry from old index is damaged and is not taken over"));
@@ -1398,6 +1400,35 @@ public sealed partial class Repository
             scanned[old.Name] = new IndexPack(old.Name, cur?.Length ?? fileLength, entries);
         }
         return added;
+    }
+
+    /// <summary>Zweites, ungepuffertes Lesen eines beim ersten Mal falschen Eintrags; true = jetzt in Ordnung oder unlesbar (wird wie Unlesbares ungeprüft übernommen).</summary>
+    private bool RecheckEntry(ChunkReader reader, string pack, IndexEntry e)
+    {
+        BeforeReread?.Invoke();
+        int len = RepoFormat.EntryHeaderSize + e.StoredLength;
+        var buf = ArrayPool<byte>.Shared.Rent(len);
+        var dest = ArrayPool<byte>.Shared.Rent(Math.Max(1, e.RawLength));
+        try
+        {
+            int n = reader.ReadRawAsync(pack, e.Offset, buf.AsMemory(0, len), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            if (n < len) return false;
+            Codec.DecodeEntry(buf.AsSpan(0, len), e.StoredLength, e.RawLength, e.Id, dest);
+            return true;
+        }
+        catch (ChunkDataException)
+        {
+            return false;
+        }
+        catch (RepoCorruptException ex) when (ex.InnerException is IOException)
+        {
+            return true;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(dest);
+        }
     }
 
     /// <summary>Liest einen Eintrag und prüft ihn gegen seinen Schlüssel: true in Ordnung, false beschädigt, null unlesbar.</summary>

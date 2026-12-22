@@ -585,6 +585,29 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task RebuildKeepsOldIndexEntryReadWrongOnlyOnce()
+    {
+        // Packkopf dauerhaft kaputt: die Einträge kommen aus dem alten Index; einer davon kommt einmal falsch, beim zweiten Lesen richtig
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(10, 65);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        await Kit.BackupAsync(repo, a, parallel: 1);
+        var id = repo.Codec.Hash(a[2]);
+        Assert.True(repo.Index.TryGet(id, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var good = File.ReadAllBytes(path);
+        good[0] ^= 0xFF;
+        var bad = (byte[])good.Clone();
+        bad[loc.Offset + RepoFormat.EntryHeaderSize + 30] ^= 0x5A;
+        int rereads = 0;
+        repo.BeforeReread = () => { if (rereads++ == 0) File.WriteAllBytes(path, good); };
+        File.WriteAllBytes(path, bad);
+        var rb = await repo.RebuildIndexAsync();
+        Assert.True(repo.Index.Contains(id), string.Join("\n", rb.Problems));
+        Assert.DoesNotContain(rb.Problems, p => p.Contains("nicht übernommen") || p.Contains("not taken over"));
+    }
+
+    [Fact]
     public async Task BlockReadWrongOnlyOnceStaysInIndexAndPack()
     {
         // wackelige USB-Verbindung: der erste Lesevorgang liefert falsche Bytes, der zweite die richtigen
