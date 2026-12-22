@@ -65,6 +65,16 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public void StateFileName_IgnoresSpellingOfTheFolders()
+    {
+        var id = Guid.NewGuid();
+        var a = new FolderPair { Source = @"C:\Daten", Target = @"E:\Kopie", TargetVolumeId = @"\\?\Volume{1}\" };
+        var b = new FolderPair { Source = @"c:\daten\", Target = @"E:\KOPIE\", TargetVolumeId = @"\\?\Volume{1}" };
+        Assert.Equal(SyncState.PathFor(StateDir, id, a), SyncState.PathFor(StateDir, id, b));
+        Assert.NotEqual(SyncState.PathFor(StateDir, id, a), SyncState.PathFor(StateDir, id, new FolderPair { Source = @"C:\Daten2", Target = @"E:\Kopie" }));
+    }
+
+    [Fact]
     public async Task DeleteOrphans_KeepsOnlyStatesOfCurrentPairs()
     {
         Write(Src, "a.txt", "a");

@@ -37,7 +37,9 @@ public sealed class SyncState
     /// <summary>Datei für Aufgabe und Ordnerpaar: &lt;jobId&gt;-&lt;Hash der Paar-Einstellung&gt;.state. Nach den Ordnern, nicht der Nummer: sonst lüde nach dem Entfernen eines Paars das nächste einen fremden Stand und holte Gelöschtes zurück.</summary>
     public static string PathFor(string folder, Guid jobId, FolderPair pair)
     {
-        string raw = string.Join("|", pair.Source, pair.SourceVolumeId, pair.Target, pair.TargetVolumeId).ToUpperInvariant();
+        // Schreibweise zählt nicht (Groß/klein, „\“ am Ende): sonst ginge der Stand nach dem Speichern im Editor verloren
+        static string Norm(string? p) => (p ?? "").Trim().TrimEnd('\\').ToUpperInvariant();
+        string raw = string.Join("|", Norm(pair.Source), Norm(pair.SourceVolumeId), Norm(pair.Target), Norm(pair.TargetVolumeId));
         string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16].ToLowerInvariant();
         return Path.Combine(folder, $"{jobId:N}-{hash}.state");
     }
