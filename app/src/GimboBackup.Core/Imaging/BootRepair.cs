@@ -12,18 +12,18 @@ public static class BootRepair
     /// <summary>Repariert, wenn die Platte ein Windows enthält. Gescheitert heißt: Windows liegt darauf, startet aber so nicht (Grund im Protokoll).</summary>
     public static BootRepairOutcome TryRepair(int diskNumber, DiskImage image, IRunLog? log)
     {
-        var win = image.Partitions.FirstOrDefault(p => p.IsWindows);
-        if (win == null) return BootRepairOutcome.NotNeeded;
         bool gpt = RestoreLayout.ParseStyle(image.Style) == DiskStyle.Gpt;
-        var sys = gpt ? image.Partitions.FirstOrDefault(p => p.Role == "Efi") : image.Partitions.FirstOrDefault(p => p.MbrActive) ?? win;
-        if (sys == null)
-        {
-            log.Warn(L.T("Startreparatur: keine EFI-Partition gefunden.", "Boot repair: no EFI partition found."));
-            return BootRepairOutcome.Failed;
-        }
         var mounted = new List<string>();
         try
         {
+            var win = FindWindows(image, p => MountPartition(diskNumber, p.Offset, mounted));
+            if (win == null) return BootRepairOutcome.NotNeeded;
+            var sys = gpt ? image.Partitions.FirstOrDefault(p => p.Role == "Efi") : image.Partitions.FirstOrDefault(p => p.MbrActive) ?? win;
+            if (sys == null)
+            {
+                log.Warn(L.T("Startreparatur: keine EFI-Partition gefunden.", "Boot repair: no EFI partition found."));
+                return BootRepairOutcome.Failed;
+            }
             string? winRoot = MountPartition(diskNumber, win.Offset, mounted);
             string? sysRoot = sys.Offset == win.Offset ? winRoot : MountPartition(diskNumber, sys.Offset, mounted);
             if (winRoot == null || sysRoot == null)
@@ -51,6 +51,15 @@ public static class BootRepair
         {
             foreach (var m in mounted) Native.DeleteVolumeMountPoint(m);
         }
+    }
+
+    /// <summary>IsWindows trägt nur das beim Sichern laufende Windows: ein anderes (zweite Platte, umgesteckt) an seinen Dateien erkennen, sofern die Platte überhaupt starten könnte.</summary>
+    internal static PartitionImage? FindWindows(DiskImage image, Func<PartitionImage, string?> mount)
+    {
+        if (image.Partitions.FirstOrDefault(p => p.IsWindows) is { } known) return known;
+        if (!image.Partitions.Any(p => p.Role == "Efi" || p.MbrActive)) return null;
+        return image.Partitions.FirstOrDefault(p => p.Role == "Basic" && string.Equals(p.FileSystem, "NTFS", StringComparison.OrdinalIgnoreCase)
+            && mount(p) is { } root && new[] { "winload.efi", "winload.exe" }.Any(f => File.Exists(Path.Combine(root, @"Windows\System32", f))));
     }
 
     /// <summary>Welche bcdboot.exe in welcher Reihenfolge. Das des wiederhergestellten Windows passt zu dessen Startdateien, kommt aber aus dem Abbild:

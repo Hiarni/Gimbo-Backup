@@ -742,6 +742,31 @@ public class DiskStructsTests
     }
 
     [Fact]
+    public void BootRepairFindsWindowsThatWasNotRunningDuringTheBackup()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-win-" + Guid.NewGuid().ToString("N"));
+        string win = Path.Combine(root, "win"), data = Path.Combine(root, "daten");
+        Directory.CreateDirectory(Path.Combine(win, @"Windows\System32"));
+        Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(win, @"Windows\System32\winload.efi"), "");
+        try
+        {
+            var efi = new PartitionImage { Number = 1, Role = "Efi", FileSystem = "FAT32" };
+            var d = new PartitionImage { Number = 2, FileSystem = "NTFS" };
+            var w = new PartitionImage { Number = 3, FileSystem = "NTFS" };
+            string? Mount(PartitionImage p) => p == w ? win : p == d ? data : throw new InvalidOperationException("EFI nicht einhängen");
+            Assert.Same(w, BootRepair.FindWindows(new DiskImage { Partitions = [efi, d, w] }, Mount));
+            // reine Datenplatte: nichts einhängen, nichts zu tun
+            Assert.Null(BootRepair.FindWindows(new DiskImage { Partitions = [d] }, _ => throw new InvalidOperationException()));
+            Assert.Null(BootRepair.FindWindows(new DiskImage { Partitions = [efi, d] }, Mount));
+            // gekennzeichnet: ohne Suche
+            w.IsWindows = true;
+            Assert.Same(w, BootRepair.FindWindows(new DiskImage { Partitions = [efi, d, w] }, _ => throw new InvalidOperationException()));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void BootRepairRunsRestoredBcdbootOnlyInRescue()
     {
         // bcdboot aus dem Abbild liefe im laufenden Windows mit Adminrechten: dort nur das eigene des PCs
