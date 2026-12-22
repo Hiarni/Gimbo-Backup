@@ -62,7 +62,7 @@ public sealed class UiIconBadge : Border
     }
 }
 
-/// <summary>Kleines farbiges Abzeichen mit Punkt oder Symbol und kurzem Text, z. B. „sicher“, „vorhanden“, „NVIDIA“.</summary>
+/// <summary>Kleines farbiges Abzeichen mit Punkt oder Symbol und kurzem Text, z. B. „sicher“, „vorhanden“.</summary>
 public sealed class UiChip : Border
 {
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(nameof(Text), typeof(string), typeof(UiChip),

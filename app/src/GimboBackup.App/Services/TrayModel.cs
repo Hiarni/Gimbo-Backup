@@ -12,7 +12,7 @@ public enum TrayPhase
 }
 
 /// <summary>Eine laufende Datei für Karte und Menü.</summary>
-public sealed record TraySlot(string File, double Percent, bool Indeterminate, double Speed, string Fps, double EtaSeconds)
+public sealed record TraySlot(string File, double Percent, bool Indeterminate, string SpeedText, double EtaSeconds)
 {
     /// <summary>Was gerade geschieht („Kopiert“), in welcher Farbe, mit welcher Datei, und die Zähler je Art.</summary>
     public string Activity { get; init; } = "";
@@ -22,14 +22,13 @@ public sealed record TraySlot(string File, double Percent, bool Indeterminate, d
 
     public string PercentText => Indeterminate ? "" : Math.Floor(Math.Clamp(Percent, 0, 100)).ToString("0", L.Culture) + "\u00A0%";
 
-    /// <summary>„3,9× · 141 fps · noch 00:07:37“</summary>
+    /// <summary>„141 MB/s · noch 00:07:37“</summary>
     public string Detail
     {
         get
         {
             var parts = new List<string>();
-            if (Speed > 0) parts.Add(Speed.ToString("N1", L.Culture) + "×");
-            if (Fps.Length > 0) parts.Add(Fps);
+            if (SpeedText.Length > 0) parts.Add(SpeedText);
             if (EtaSeconds >= 1 && !double.IsNaN(EtaSeconds)) parts.Add(L.T("noch ", "") + Fmt.Time(EtaSeconds) + L.T("", " left"));
             return string.Join(" · ", parts);
         }
@@ -69,7 +68,7 @@ public sealed record TrayState
 
     public bool Active => Phase is not TrayPhase.Ready;
 
-    /// <summary>Kopf-Abzeichen: „Kodieren · NVIDIA“, „Pausiert“, „Bereit“.</summary>
+    /// <summary>Kopf-Abzeichen: „Sichert“, „Pausiert“, „Bereit“.</summary>
     public string PhaseText => Phase switch
     {
         TrayPhase.Paused => BatteryPaused ? L.T("Pausiert · Akkubetrieb", "Paused · on battery")

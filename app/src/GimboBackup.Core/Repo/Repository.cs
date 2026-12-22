@@ -204,25 +204,6 @@ public sealed partial class Repository : IDisposable
         throw ioError!;
     }
 
-    /// <summary>Erst Kopie, dann Hauptdatei (<see cref="Open"/> liest sie zuerst); scheitert die Hauptdatei, bleibt auch keine Kopie.</summary>
-    private static void WriteConfig(string folder, RepoConfig cfg)
-    {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(cfg, GimboJson.Default.RepoConfig);
-        string main = Path.Combine(folder, RepoFormat.ConfigFile);
-        string backup = Path.Combine(folder, RepoFormat.ConfigBackupFile);
-        // Zweite Kopie: ohne Konfiguration (Seed, Schlüssel) wäre die ganze Sicherung verloren.
-        Durable.WriteAtomic(backup, bytes, overwrite: true);
-        try
-        {
-            Durable.WriteAtomic(main, bytes, overwrite: true);
-        }
-        catch
-        {
-            Durable.TryDelete(backup);
-            throw;
-        }
-    }
-
     internal ChunkIndex Index
     {
         get

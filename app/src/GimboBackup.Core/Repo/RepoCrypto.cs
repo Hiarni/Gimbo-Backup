@@ -101,7 +101,7 @@ internal static class RepoCrypto
         return Wrap(keys, password, repoId, iterations);
     }
 
-    public static RepoEncryption Wrap(RepoKeys keys, string password, string repoId, int iterations)
+    private static RepoEncryption Wrap(RepoKeys keys, string password, string repoId, int iterations)
     {
         var material = new byte[KeySize + 8];
         keys.DataKey!.CopyTo(material, 0);

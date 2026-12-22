@@ -468,7 +468,7 @@ public sealed partial class MainViewModel
         if (folder == null)
         {
             if (missing != null)
-                Dialog.Info(L.T($"{missing} ist nicht erreichbar. Schließe die Platte an oder schalte das NAS ein.", $"{missing} is not reachable. Connect the drive or switch on the NAS."));
+                Dialog.Info(L.T($"{missing} ist nicht erreichbar. Schließe die Platte an oder schalte das NAS ein.", $"{missing} is not reachable. Connect the drive or turn on the NAS."));
             else if (first != null)
                 Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{first}", $"There are no older versions yet.\n\n{first}"));
             return;

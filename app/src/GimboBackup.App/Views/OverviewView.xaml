@@ -54,7 +54,7 @@
                 <c:KpiCard Caption="{l:T 'Aktive Aufgaben', 'Active tasks'}" Detail="{Binding JobsDetail}" Symbol="TaskListLtr24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding JobsText}" />
             </c:AdaptiveGrid>
 
-            <Border Style="{StaticResource Panel}" Visibility="{Binding HasActive, Converter={StaticResource Vis}}">
+            <Border Style="{StaticResource Panel}" Visibility="{Binding AnyRunning, Converter={StaticResource Vis}}">
                 <StackPanel>
                     <c:PanelHeader Symbol="ArrowSync24" Title="{l:T 'Läuft gerade', 'Running now'}" Tone="{Binding Path=(c:Tones.Accent)}">
                         <StackPanel Orientation="Horizontal">

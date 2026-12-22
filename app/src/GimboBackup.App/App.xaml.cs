@@ -273,7 +273,7 @@ public partial class App
         _pauseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _pauseTimer.Tick += (_, _) =>
         {
-            if (_vm.HasActive) _vm.CheckAutoPause(OnBattery());
+            if (_vm.AnyRunning) _vm.CheckAutoPause(OnBattery());
             ExitIfIdle();
         };
         _pauseTimer.Start();

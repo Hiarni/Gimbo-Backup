@@ -285,8 +285,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     public IEnumerable<JobViewModel> ActiveJobs => Jobs.Where(j => j.IsBusy);
 
-    public bool HasActive => Jobs.Any(j => j.IsBusy);
-
     /// <summary>Ohne „parallel“ nie gleichzeitig; sonst nie zwei Abbilder, nicht dasselbe Ziellaufwerk und nicht, wenn einer Ordner schreibt, die der andere nutzt.</summary>
     private bool Conflicts(JobViewModel a, JobViewModel b)
     {
@@ -772,7 +770,7 @@ public sealed partial class MainViewModel : ObservableObject
             Services.Power.KeepAwake(awake);
         }
         OnPropertyChanged(nameof(ActiveJobs));
-        OnPropertyChanged(nameof(HasActive));
+        OnPropertyChanged(nameof(AnyRunning));
         OnPropertyChanged(nameof(AllPaused));
         OnPropertyChanged(nameof(PauseAllSymbol));
         OnPropertyChanged(nameof(PauseAllText));
