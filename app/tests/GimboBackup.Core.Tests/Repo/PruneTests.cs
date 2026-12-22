@@ -159,6 +159,41 @@ public class PruneTests
     }
 
     [Fact]
+    public async Task RepackOnNearlyFullTargetTakesWhatFitsAndGoesOnNextTime()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 128 * 1024);
+        var shared = Enumerable.Range(0, 4).Select(i => Kit.RandomBytes(10_000, i)).ToList();
+        var big = Enumerable.Range(0, 40).Select(i => Kit.RandomBytes(10_000, 100 + i)).ToList();
+        // in jedem der vier Packs genau ein lebender Block
+        foreach (var (at, i) in new[] { (5, 0), (18, 1), (31, 2), (42, 3) }) big.Insert(at, shared[i]);
+        var a = await Kit.BackupAsync(repo, big, parallel: 1);
+        var b = await Kit.BackupAsync(repo, shared);
+        await repo.DeleteSnapshotsAsync([a]);
+
+        // gar kein Platz: nichts verändern, aber sagen
+        repo.FreeSpaceForTests = () => 0;
+        var none = await repo.PruneAsync();
+        Assert.Equal(0, none.PacksRepacked);
+        Assert.Contains(none.Problems, p => p.Contains("Zu wenig Platz") || p.Contains("Not enough space"));
+        Assert.False(repo.PrunePending);
+
+        // Platz für zwei der vier Blöcke
+        repo.FreeSpaceForTests = () => repo.RepackReserve() + 25_000;
+        var part = await repo.PruneAsync();
+        Assert.Equal(2, part.PacksRepacked);
+        Assert.True(part.BytesFreed > 100_000, "frei: " + part.BytesFreed);
+        Assert.True(repo.PrunePending, "der Rest folgt beim nächsten Lauf");
+        await Kit.AssertRestoresAsync(repo, b, shared);
+
+        var rest = await repo.PruneAsync();
+        Assert.Equal(2, rest.PacksRepacked);
+        Assert.False(repo.PrunePending);
+        await Kit.AssertRestoresAsync(repo, b, shared);
+        Assert.True((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+    }
+
+    [Fact]
     public async Task RepackMovesLiveChunksAndDeletesOldPacks()
     {
         using var tmp = new TempDir();

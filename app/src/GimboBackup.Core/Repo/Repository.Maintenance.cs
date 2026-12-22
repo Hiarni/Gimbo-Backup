@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Text.Json;
+using GimboBackup.Core.Disks;
 using GimboBackup.Core.Runs;
 using GimboBackup.Core.Util;
 
@@ -940,6 +941,18 @@ public sealed partial class Repository
             }
 
             // 4. Umpacken
+            bool restLater = false;
+            if (repack.Count > 0 && !result.SkippedForReaders)
+            {
+                var fit = FitToFreeSpace(repack, packs, liveBytes);
+                if (fit.Count < repack.Count)
+                {
+                    result.Problems.Add(L.T($"Zu wenig Platz am Ziel, um alles umzupacken: {repack.Count - fit.Count} von {repack.Count} Packs bleiben vorerst.",
+                        $"Not enough space on the target to repack everything: {repack.Count - fit.Count} of {repack.Count} packs are kept for now."));
+                    restLater = fit.Count > 0; // der frei gewordene Platz reicht beim nächsten Lauf für weitere
+                    repack = fit;
+                }
+            }
             if (repack.Count > 0 && !result.SkippedForReaders)
             {
                 var (newPacks, done) = await RepackAsync(idx, packs, perPack, repack, live, result, progress, ct).ConfigureAwait(false);
@@ -999,7 +1012,8 @@ public sealed partial class Repository
 
             result.IndexFilesWritten = filesWritten;
             // Verschobenes Aufräumen ist nachgeholt
-            if (!result.SkippedForReaders) Durable.TryDelete(Path.Combine(Folder, RepoFormat.PrunePendingFile));
+            if (restLater) MarkPrunePending();
+            else if (!result.SkippedForReaders) Durable.TryDelete(Path.Combine(Folder, RepoFormat.PrunePendingFile));
         }
         finally
         {
@@ -1134,6 +1148,26 @@ public sealed partial class Repository
         {
             return 0;
         }
+    }
+
+    /// <summary>Beim Umpacken nicht für Blöcke verfügbar: der vorab belegte Platz des letzten neuen Packs und die neuen Indexdateien neben den alten.</summary>
+    internal long RepackReserve() => PackSize + RepoFormat.MaxChunkSize / 16 + 2 * ListIndexInfos().Sum(f => f.Length);
+
+    /// <summary>Alte und neue Packs liegen beim Umpacken nebeneinander: was davon auf das Ziel passt, das Lohnendste zuerst. Sonst scheiterte auf einem fast vollen Ziel jeder Versuch ganz.</summary>
+    private List<int> FitToFreeSpace(List<int> repack, List<PackInfo> packs, long[] liveBytes)
+    {
+        long free = FreeSpaceForTests?.Invoke() ?? (Native.GetDiskFreeSpaceEx(Folder.TrimEnd('\\') + "\\", out ulong f, out _, out _) ? (long)Math.Min(f, long.MaxValue) : -1);
+        if (free < 0) return repack; // unbekannt
+        long room = free - RepackReserve();
+        if (repack.Sum(p => liveBytes[p]) <= room) return repack;
+        var fit = new List<int>();
+        foreach (int p in repack.OrderBy(p => (double)liveBytes[p] / packs[p].Length))
+        {
+            if (liveBytes[p] > room) continue;
+            room -= liveBytes[p];
+            fit.Add(p);
+        }
+        return fit;
     }
 
     /// <summary>Kopiert lebende Blöcke geprüft in neue Packs; liefert die dauerhaft geschriebenen neuen und die ganz umgepackten alten. Packs mit Lesefehlern bleiben.</summary>
