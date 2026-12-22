@@ -7,7 +7,7 @@ using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Kennzahlkarte: Farbe nur am Symbol, große Zahl in Schriftfarbe, optional Anteilsbalken; Aussehen in Controls/Visuals.xaml.</summary>
+/// <summary>Kennzahlkarte: Farbe nur am Symbol, große Zahl in Schriftfarbe; Aussehen in Controls/Visuals.xaml.</summary>
 public sealed class KpiCard : Control
 {
     public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(KpiCard), new PropertyMetadata(SymbolRegular.Empty));
@@ -15,16 +15,12 @@ public sealed class KpiCard : Control
     public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(nameof(Value), typeof(string), typeof(KpiCard), new PropertyMetadata(""));
     public static readonly DependencyProperty CaptionProperty = DependencyProperty.Register(nameof(Caption), typeof(string), typeof(KpiCard), new PropertyMetadata(""));
     public static readonly DependencyProperty DetailProperty = DependencyProperty.Register(nameof(Detail), typeof(string), typeof(KpiCard), new PropertyMetadata(""));
-    public static readonly DependencyProperty ShareProperty = DependencyProperty.Register(nameof(Share), typeof(double), typeof(KpiCard), new PropertyMetadata(double.NaN));
 
     public SymbolRegular Symbol { get => (SymbolRegular)GetValue(SymbolProperty); set => SetValue(SymbolProperty, value); }
     public Brush? Tone { get => (Brush?)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
     public string Value { get => (string)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
     public string Caption { get => (string)GetValue(CaptionProperty); set => SetValue(CaptionProperty, value); }
     public string Detail { get => (string)GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
-
-    /// <summary>Anteil 0–100 für den Balken unten, NaN blendet ihn aus.</summary>
-    public double Share { get => (double)GetValue(ShareProperty); set => SetValue(ShareProperty, value); }
 }
 
 
@@ -148,16 +144,3 @@ public sealed class ReadableConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Zahl &gt; 0 → sichtbar; Parameter "number": jede Zahl außer NaN; "invert" kehrt um.</summary>
-public sealed class PositiveVisibilityConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-    {
-        var v = value switch { int i => i, double d => d, long l => l, _ => double.NaN };
-        var show = parameter as string == "number" ? !double.IsNaN(v) : v > 0 && !double.IsNaN(v);
-        if (parameter as string == "invert") show = !show;
-        return show ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
-}

@@ -8,8 +8,6 @@
 
     <c:TintConverter x:Key="Tint" />
     <c:ReadableConverter x:Key="Readable" />
-    <c:PositiveVisibilityConverter x:Key="PosVis" />
-    <l:PercentWidthConverter x:Key="VPercentWidth" />
 
     <Style TargetType="c:KpiCard">
         <Setter Property="Focusable" Value="False" />
@@ -28,7 +26,6 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -70,22 +67,6 @@
                                 Text="{TemplateBinding Detail}"
                                 TextWrapping="Wrap"
                                 Visibility="{Binding Detail, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
-                            <Grid
-                                x:Name="ShareBar"
-                                Grid.Row="4"
-                                Height="4"
-                                Margin="0,10,0,0"
-                                Visibility="{Binding Share, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource PosVis}, ConverterParameter=number}">
-                                <Border Background="{Binding Tone, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Tint}, ConverterParameter=0.2}" CornerRadius="2" />
-                                <Border HorizontalAlignment="Left" Background="{TemplateBinding Tone}" CornerRadius="2">
-                                    <Border.Width>
-                                        <MultiBinding Converter="{StaticResource VPercentWidth}">
-                                            <Binding Path="Share" RelativeSource="{RelativeSource TemplatedParent}" />
-                                            <Binding ElementName="ShareBar" Path="ActualWidth" />
-                                        </MultiBinding>
-                                    </Border.Width>
-                                </Border>
-                            </Grid>
                         </Grid>
                     </Border>
                 </ControlTemplate>

@@ -92,7 +92,7 @@ public static class ThemeBrushes
     public static readonly SolidColorBrush Ok = New(), Warn = New(), Err = New(), Info = New(), Purple = New(), Neutral = New(), Orange = New(), AccentText = New();
 
     // Schriftfarben von WPF-UI als feste Pinsel (für Code, der Pinsel speichert, z. B. Listenzeilen)
-    public static readonly SolidColorBrush TextPrimary = New(), TextSecondary = New(), TextTertiary = New();
+    public static readonly SolidColorBrush TextPrimary = New();
 
     public static readonly SolidColorBrush[] Series = SeriesHex.Select(_ => New()).ToArray();
 
@@ -156,8 +156,6 @@ public static class ThemeBrushes
         AccentText.Color = TextOn(Res("AccentTextFillColorPrimaryBrush", Pick(AccentTextHex)));
 
         TextPrimary.Color = Res("TextFillColorPrimaryBrush", light ? Color.FromArgb(0xE4, 0, 0, 0) : Colors.White);
-        TextSecondary.Color = Res("TextFillColorSecondaryBrush", light ? Color.FromArgb(0x9E, 0, 0, 0) : Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF));
-        TextTertiary.Color = Res("TextFillColorTertiaryBrush", TertiaryText(light));
 
         for (var i = 0; i < Series.Length; i++)
             Series[i].Color = GraphicOn(i == 0 ? Res("AccentFillColorDefaultBrush", Pick(SeriesHex[0])) : Pick(SeriesHex[i]));
