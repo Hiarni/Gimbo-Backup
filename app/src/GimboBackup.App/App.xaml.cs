@@ -446,8 +446,10 @@ public partial class App
         try
         {
             // WMI/IOCTL: bei einer schlafenden USB-Platte auch einige Sekunden
+            string storeTarget = job.Job.Image.Target;
+            var folder = Task.Run(() => Views.RestoreTargetModel.VhdxFolder(storeTarget));
             var disks = await Task.Run(() => _vm.Machine.DisksAsync());
-            var w = new Views.RestoreWindow(new Views.RestoreTargetModel(job, snap, manifest, part, disks)) { Owner = _win };
+            var w = new Views.RestoreWindow(new Views.RestoreTargetModel(job, snap, manifest, part, disks, await folder)) { Owner = _win };
             return w.ShowDialog() == true ? w.Result : null;
         }
         finally

@@ -75,7 +75,7 @@ public sealed partial class RestoreTargetModel : ObservableObject
     private readonly DiskImage _disk;
     private readonly PartitionImage? _part;
 
-    public RestoreTargetModel(JobViewModel job, SnapshotRow snap, SnapshotManifest manifest, PartitionRow? part, IReadOnlyList<DiskChoice> disks)
+    public RestoreTargetModel(JobViewModel job, SnapshotRow snap, SnapshotManifest manifest, PartitionRow? part, IReadOnlyList<DiskChoice> disks, string vhdxFolder)
     {
         _part = part?.Partition;
         _disk = part?.Disk ?? manifest.Disks.FirstOrDefault(d => d.IsSystem) ?? manifest.Disks.First();
@@ -133,8 +133,7 @@ public sealed partial class RestoreTargetModel : ObservableObject
                     Identity = d.Identity,
                 });
             }
-            string folder = storeRoot != null && Directory.Exists(storeRoot) ? storeRoot : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            _vhdxPath = Path.Combine(folder, $"{Safe(job.Name)} {snap.Info.Created:yyyy-MM-dd HH-mm}.vhdx");
+            _vhdxPath = Path.Combine(vhdxFolder, $"{Safe(job.Name)} {snap.Info.Created:yyyy-MM-dd HH-mm}.vhdx");
         }
 
         if (manifest.Disks.Any(d => d.IsSystem) && (part == null || part.Partition.IsWindows))
@@ -203,9 +202,14 @@ public sealed partial class RestoreTargetModel : ObservableObject
 
     private static bool IsValidFile(string p)
     {
-        try { return Path.IsPathFullyQualified(p.Trim()) && Path.GetFileName(p.Trim()).Length > 0 && Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(p.Trim()))); }
+        // Netzwerkordner nicht bei jeder Eingabe abfragen (schlafendes NAS hielte das Fenster an); fehlt er, scheitert das Anlegen mit Meldung
+        try { return Path.IsPathFullyQualified(p.Trim()) && Path.GetFileName(p.Trim()).Length > 0 && (p.Trim().StartsWith(@"\\", StringComparison.Ordinal) || Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(p.Trim())))); }
         catch { return false; }
     }
+
+    /// <summary>Vorschlag für die VHDX: Wurzel des Speichers, sonst Dokumente. Fragt das Laufwerk ab, also nicht im UI-Thread.</summary>
+    public static string VhdxFolder(string storeTarget) =>
+        Root(storeTarget) is { } r && Directory.Exists(r) ? r : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
     private static string? Root(string p)
     {
