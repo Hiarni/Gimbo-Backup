@@ -733,6 +733,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
     public BackupJob Build()
     {
         var j = _job;
+        // frisch lesen: ein erst nach dem Öffnen angesteckter Stick bliebe sonst ohne Kennung, und ein anderer mit seinem Buchstaben würde beschrieben
+        var now = _machine.Volumes();
         j.Name = Name.Trim();
         j.Enabled = Enabled;
         j.BeforeCommand = BeforeCommand.Trim();
@@ -748,7 +750,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                 : ImageSources.Where(s => s.IsChecked).Select(s => new ImageSource { Kind = ImageSourceKind.Volume, Id = s.Volume.Id, Label = s.Volume.Display }).ToList();
             string oldTarget = i.Target;
             i.Target = Full(ImageTarget);
-            i.TargetVolumeId = RunOverlap.KeepVolumeId(oldTarget, i.TargetVolumeId, i.Target, VolumeIdFor(i.Target), _imageTargetPicked);
+            i.TargetVolumeId = RunOverlap.KeepVolumeId(oldTarget, i.TargetVolumeId, i.Target, VolumeIdFor(i.Target, now), _imageTargetPicked);
             i.Compression = Math.Clamp(CompressionIndex, 0, 2);
             i.Encrypt = Encrypt;
             if (!Encrypt) i.ProtectedPassword = null;
@@ -773,8 +775,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
                 return new FolderPair
                 {
                     Source = source, Target = target,
-                    TargetVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Target, p.Loaded?.TargetVolumeId, target, VolumeIdFor(target), p.TargetPicked),
-                    SourceVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Source, p.Loaded?.SourceVolumeId, source, VolumeIdFor(source), p.SourcePicked),
+                    TargetVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Target, p.Loaded?.TargetVolumeId, target, VolumeIdFor(target, now), p.TargetPicked),
+                    SourceVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Source, p.Loaded?.SourceVolumeId, source, VolumeIdFor(source, now), p.SourcePicked),
                 };
             }).ToList();
             s.Mode = (SyncMode)Math.Clamp(ModeIndex, 0, 2);
@@ -800,11 +802,12 @@ public sealed partial class JobEditorViewModel : ObservableObject
     }
 
     /// <summary>Volume-Kennung nur für Wechseldatenträger (deren Buchstabe sich ändern kann); feste Platten behalten den Pfad.</summary>
-    private string? VolumeIdFor(string path)
+    private string? VolumeIdFor(string path, IReadOnlyList<VolumeChoice> now)
     {
         string? root = Root(path);
         if (root == null || root.StartsWith(@"\\", StringComparison.Ordinal)) return null;
-        var v = Volumes.FirstOrDefault(x => x.Root.Equals(root, StringComparison.OrdinalIgnoreCase));
+        // inzwischen abgezogen: Kennung vom Öffnen
+        var v = now.Concat(Volumes).FirstOrDefault(x => x.Root.Equals(root, StringComparison.OrdinalIgnoreCase));
         return v is { IsRemovable: true } && v.Id.StartsWith(@"\\?\Volume", StringComparison.OrdinalIgnoreCase) ? v.Id : null;
     }
 
