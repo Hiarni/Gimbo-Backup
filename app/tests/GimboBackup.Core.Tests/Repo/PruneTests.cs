@@ -366,6 +366,34 @@ public class PruneTests
     }
 
     [Fact]
+    public async Task DamagedPackStartDoesNotBlockThePruneForever()
+    {
+        using var tmp = new TempDir();
+        var a = Enumerable.Range(0, 6).Select(i => Kit.RandomBytes(64 * 1024, 90 + i)).ToList();
+        using var repo = Kit.Create(tmp.Path, packSize: 256 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        var idB = await Kit.BackupAsync(repo, Kit.MixedBlocks(20, 43), parallel: 1);
+
+        // erster Sektor eines Packs kaputt: Kopf und erster Block
+        Assert.True(repo.Index.TryGet(repo.Codec.Hash(a[0]), out var loc));
+        Assert.Equal((uint)RepoFormat.PackHeaderSize, loc.Offset);
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var bytes = File.ReadAllBytes(path);
+        for (int i = 0; i < 512; i++) bytes[i] ^= 0x5A;
+        File.WriteAllBytes(path, bytes);
+        Assert.False((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+
+        await repo.DeleteSnapshotsAsync([idB]);
+        var res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.Contains(res.Problems, p => p.Contains("verloren") || p.Contains("lost"));
+        foreach (var b in a.Skip(1)) Assert.True(repo.Index.Contains(repo.Codec.Hash(b)));
+        // beim nächsten Mal ohne erneuten Neuaufbau
+        res = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.Null(res.IndexRebuild);
+        Assert.Contains(repo.ListSnapshots(), s => s.Id == idA);
+    }
+
+    [Fact]
     public async Task DuplicateSurvivesWhenTheMainPackFileIsMissing()
     {
         using var tmp = new TempDir();

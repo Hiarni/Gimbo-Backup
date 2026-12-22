@@ -290,7 +290,9 @@ public sealed partial class Repository : IDisposable
         var idx = new ChunkIndex();
         var problems = new List<string>();
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var list = ListIndexFiles();
+        var infos = ListIndexInfos();
+        string signature = Signature(infos);
+        var list = infos.ConvertAll(f => f.FullName);
         foreach (var f in list)
         {
             List<IndexPack> packs;
@@ -311,38 +313,41 @@ public sealed partial class Repository : IDisposable
                     idx.Add(e.Id, new ChunkLocation(no, e.Offset, e.StoredLength, e.RawLength));
             }
         }
-        return (idx, problems, files, Signature(list));
+        return (idx, problems, files, signature);
     }
 
-    internal List<string> ListIndexFiles()
+    internal List<string> ListIndexFiles() => ListIndexInfos().ConvertAll(f => f.FullName);
+
+    private List<FileInfo> ListIndexInfos()
     {
         string dir = Path.Combine(Folder, RepoFormat.IndexDir);
-        List<string> list;
+        List<FileInfo> list;
         // ohne Exists-Abkürzer (wie AllPackFiles): ein kurz unerreichbarer Ordner darf nicht als „kein Index“ gelten
         try
         {
-            list = Directory.EnumerateFiles(dir, "*" + RepoFormat.IndexExt)
-                .Where(f => f.EndsWith(RepoFormat.IndexExt, StringComparison.OrdinalIgnoreCase)
-                            && RepoFormat.IsName(Path.GetFileNameWithoutExtension(f)))
+            list = new DirectoryInfo(dir).EnumerateFiles("*" + RepoFormat.IndexExt)
+                .Where(f => f.Name.EndsWith(RepoFormat.IndexExt, StringComparison.OrdinalIgnoreCase)
+                            && RepoFormat.IsName(Path.GetFileNameWithoutExtension(f.Name)))
                 .ToList();
         }
         catch (DirectoryNotFoundException) when (Exists(Folder))
         {
             // nur ein Speicher, der selbst noch da ist, hat wirklich keinen Index; ein abgezogenes Laufwerk meldet auch „nicht gefunden“
-            return new List<string>();
+            return [];
         }
-        list.Sort(StringComparer.OrdinalIgnoreCase);
+        list.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
         return list;
     }
 
-    private static string Signature(List<string> files)
+    /// <summary>Namen und Längen aus der Ordnerliste: je Datei einzeln gefragt, kostete eine große Erstsicherung auf ein NAS Millionen Abfragen.</summary>
+    private static string Signature(List<FileInfo> files)
     {
         var sb = new StringBuilder();
         foreach (var f in files)
         {
             long len = 0;
-            try { len = new FileInfo(f).Length; } catch (IOException) { }
-            sb.Append(Path.GetFileName(f)).Append(':').Append(len).Append(';');
+            try { len = f.Length; } catch (IOException) { }
+            sb.Append(f.Name).Append(':').Append(len).Append(';');
         }
         return sb.ToString();
     }
@@ -360,7 +365,7 @@ public sealed partial class Repository : IDisposable
             // Ließ sich eine Indexdatei beim Laden nicht lesen (Aussetzer), ändert sich ihr Name nicht: dann trotzdem neu laden;
             // selten, denn ist sie dauerhaft kaputt, lüde sonst jeder fehlende Block den ganzen Index neu
             bool retry = _indexProblems.Count > 0 && DateTime.UtcNow - _indexLoadedUtc >= IndexRetryAfter;
-            if (_index != null && !retry && Signature(ListIndexFiles()) == _indexSignature) return false;
+            if (_index != null && !retry && Signature(ListIndexInfos()) == _indexSignature) return false;
             LoadIndexLocked();
             return true;
         }
@@ -392,7 +397,7 @@ public sealed partial class Repository : IDisposable
         lock (_indexGate)
         {
             _indexFiles.Add(fileName);
-            _indexSignature = Signature(ListIndexFiles());
+            _indexSignature = Signature(ListIndexInfos());
         }
     }
 
@@ -660,6 +665,9 @@ public sealed partial class Repository : IDisposable
 
     /// <summary>Nur für Tests: läuft vor dem zweiten Lesen eines beim ersten Mal falsch gelesenen Blocks.</summary>
     internal Action? BeforeReread { get; set; }
+
+    /// <summary>Nur für Tests: vor der Prüfung, ob die Pack-Dateien da sind (Aussetzer des Ziels nachstellen).</summary>
+    internal Action? BeforePackCheck { get; set; }
 
     /// <summary>Test: nach dem Schreiben einer neuen Indexdatei beim Aufräumen (Pfad).</summary>
     internal Action<string>? AfterIndexWritten { get; set; }

@@ -295,11 +295,28 @@ public sealed partial class Repository
             l.Add((c, loc));
         }
         var shortLen = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string>? listed = null;
+        HashSet<string> PackNames()
+        {
+            try { return new HashSet<string>(AllPackFiles().Select(Path.GetFileNameWithoutExtension)!, StringComparer.OrdinalIgnoreCase); }
+            catch (DirectoryNotFoundException) when (Exists(Folder)) { return new HashSet<string>(StringComparer.OrdinalIgnoreCase); }
+        }
+        BeforePackCheck?.Invoke();
         foreach (var (pno, list) in byPack.ToList())
         {
             var pack = idx.GetPack(pno);
             var fi = new FileInfo(RepoFormat.PackPath(Folder, pack.Name));
-            if (!fi.Exists)
+            bool gone = !fi.Exists;
+            if (gone && (listed ??= PackNames()).Contains(pack.Name))
+            {
+                // „nicht da“ meldet auch ein kurzer Aussetzer des Ziels: weg ist nur, was auch in der Ordnerliste fehlt
+                listed = PackNames();
+                gone = !listed.Contains(pack.Name);
+                fi.Refresh();
+            }
+            if (gone ? !Exists(Folder) : !fi.Exists)
+                throw new IOException(L.T("Der Sicherungsspeicher ist nicht zuverlässig erreichbar: ", "The backup store is not reliably reachable: ") + Folder);
+            if (gone)
             {
                 result.Problems.Add(new VerifyProblem(L.T("Pack-Datei fehlt", "Pack file is missing") + " (" + list.Count + L.T(" Blöcke)", " blocks)"), Pack: pack.Name));
                 foreach (var c in list) bad.Add(c.Id);
@@ -1482,10 +1499,9 @@ public sealed partial class Repository
             fs.ReadExactly(head);
             if (RepoFormat.CheckPackHeader(head, name, Encrypted) is { } why)
             {
+                // die Einträge dahinter prüfen sich selbst: trotzdem lesen, sonst gälte das Pack als ungelesen und das Aufräumen bräche für immer ab
                 problems.Add(name + ": " + why);
                 incomplete = true;
-                unreadFrom = RepoFormat.PackHeaderSize; // die Einträge selbst wurden nicht gelesen
-                return null;
             }
             pos = RepoFormat.PackHeaderSize;
             var eh = new byte[RepoFormat.EntryHeaderSize];

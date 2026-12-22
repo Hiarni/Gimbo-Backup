@@ -584,6 +584,29 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task VerifyDoesNotReportMissingPacksWhenTheTargetIsGone()
+    {
+        // NAS fällt mitten in der Prüfung weg: abbrechen, nicht jedes heile Pack als fehlend melden
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(6, 71);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        await Kit.BackupAsync(repo, blocks, parallel: 1);
+        var files = Directory.GetFiles(Path.Combine(tmp.Path, RepoFormat.PacksDir), "*", SearchOption.AllDirectories)
+            .Concat(new[] { RepoFormat.ConfigFile, RepoFormat.ConfigBackupFile }.Select(f => Path.Combine(tmp.Path, f)).Where(File.Exists)).ToList();
+        bool away = false;
+        repo.BeforePackCheck = () =>
+        {
+            foreach (var f in files) File.Move(f, f + ".weg");
+            away = true;
+        };
+        var ex = await Assert.ThrowsAnyAsync<IOException>(() => repo.VerifyAsync(VerifyLevel.Quick));
+        Assert.True(away, ex.Message);
+        repo.BeforePackCheck = null;
+        foreach (var f in files) File.Move(f + ".weg", f);
+        Assert.True((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+    }
+
+    [Fact]
     public async Task ReadErrorIsReportedEvenIfTheFileIsGoneAfterwards()
     {
         // Platte beim Lesen abgezogen: gemeldet wird der Lesefehler, nicht „Pack fehlt“
