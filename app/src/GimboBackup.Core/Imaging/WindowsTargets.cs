@@ -34,8 +34,6 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
 
     public bool AllowPartial { get; }
 
-    public int DiskNumber => _identity.Number;
-
     /// <summary>Öffnet die Platte zum Schreiben und prüft ihre Identität. Die Sicherheitsprüfung muss vorher bestanden sein.</summary>
     public static PhysicalDiskTarget Open(DiskIdentity expected, bool allowPartial = false, bool forceDismount = true)
     {

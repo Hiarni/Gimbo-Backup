@@ -35,9 +35,6 @@ public sealed class RestoreResult
 {
     public RunOutcome Outcome { get; init; }
 
-    /// <summary>Geschriebenes Layout (ganze Platte), sonst null.</summary>
-    public DiskLayout? Layout { get; init; }
-
     public long BytesWritten { get; init; }
 
     public long VerifiedBytes { get; init; }
@@ -162,7 +159,7 @@ public sealed class ImageRestoreEngine
 
         var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
         target.Complete(log);
-        return Result(written, verified, verifyErrors, sw.Elapsed, actual);
+        return Result(written, verified, verifyErrors, sw.Elapsed);
     }
 
     public async Task<RestoreResult> RestorePartitionAsync(DiskImage disk, PartitionImage part, IRestorePartitionTarget target,
@@ -190,7 +187,7 @@ public sealed class ImageRestoreEngine
             target.Prepare(log); // nullt schon den Anfang der Partition: ein Fehler ab hier heißt „teilweise beschrieben“
             var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
             target.Complete(log);
-            return Result(written, verified, verifyErrors, sw.Elapsed, null);
+            return Result(written, verified, verifyErrors, sw.Elapsed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not RestoreRefusedException)
         {
@@ -203,7 +200,7 @@ public sealed class ImageRestoreEngine
         $"{ex.Message} {name} ist nur teilweise beschrieben und so unbrauchbar: bitte noch einmal wiederherstellen.",
         $"{ex.Message} {name} is only partly written and unusable like this: please restore it again."), ex);
 
-    private RestoreResult Result(long written, long verified, int verifyErrors, TimeSpan elapsed, DiskLayout? layout)
+    private RestoreResult Result(long written, long verified, int verifyErrors, TimeSpan elapsed)
     {
         double speed = elapsed.TotalSeconds > 0 ? written / elapsed.TotalSeconds : 0;
         string summary = L.T($"{Fmt.Bytes(written)} geschrieben · {Fmt.Speed(speed)}", $"{Fmt.Bytes(written)} written · {Fmt.Speed(speed)}");
@@ -214,7 +211,6 @@ public sealed class ImageRestoreEngine
         return new RestoreResult
         {
             Outcome = verifyErrors > 0 ? RunOutcome.Failed : RunOutcome.Success,
-            Layout = layout,
             BytesWritten = written,
             VerifiedBytes = verified,
             VerifyErrors = verifyErrors,

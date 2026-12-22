@@ -18,8 +18,6 @@ public sealed class MountedVhdx : IDisposable
 
     public string FilePath => _disk.FilePath;
 
-    public int DiskNumber => _disk.DiskNumber;
-
     /// <summary>Volumes der eingebundenen Platte (mit den von Windows vergebenen Laufwerksbuchstaben).</summary>
     public List<VolumeInfo> Volumes { get; }
 

@@ -69,7 +69,6 @@ public static class BootRepair
         return new RestoreResult
         {
             Outcome = RunOutcome.Warning,
-            Layout = result.Layout,
             BytesWritten = result.BytesWritten,
             VerifiedBytes = result.VerifiedBytes,
             VerifyErrors = result.VerifyErrors,
