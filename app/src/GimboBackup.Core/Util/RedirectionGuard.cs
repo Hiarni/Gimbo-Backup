@@ -129,7 +129,7 @@ public static unsafe partial class RedirectionGuard
             if (Marshal.GetLastPInvokeError() == ERROR_UNTRUSTED_MOUNT_POINT) return ERROR_UNTRUSTED_MOUNT_POINT;
         }
         // Besitzer nur für Verknüpfungen lesen: Rechte lesen darf man auf manchem NAS-Ordner nicht, der sonst gut geht
-        return Rescue.SecureFolder.IsTrustedOwner(LinkOwner(path), null) ? 0 : ERROR_UNTRUSTED_MOUNT_POINT;
+        return Rescue.SecureFolder.IsTrustedOwner(LinkOwner(path), false) ? 0 : ERROR_UNTRUSTED_MOUNT_POINT;
     }
 
     /// <summary>Bereitstellungspunkt eines Laufwerks („\??\Volume{…}“) statt einer Junction auf einen Ordner? Nicht lesbar: ja.</summary>

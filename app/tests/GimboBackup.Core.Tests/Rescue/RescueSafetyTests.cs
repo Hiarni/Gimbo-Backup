@@ -248,14 +248,20 @@ public class RescueSafetyTests
     public void OnlyOwnersANormalAccountCannotSetAreTrusted()
     {
         var me = new SecurityIdentifier("S-1-5-21-1-2-3-1001");
-        Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), me));
-        Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), me));
-        Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"), me)); // TrustedInstaller
-        Assert.True(SecureFolder.IsTrustedOwner(me, me)); // nur in einem schon abgesicherten Ordner übergeben
-        Assert.False(SecureFolder.IsTrustedOwner(me, null)); // sonst kann es ein nicht erhöhter Prozess angelegt haben
-        Assert.False(SecureFolder.IsTrustedOwner(new SecurityIdentifier("S-1-5-21-1-2-3-1002"), me));
-        Assert.False(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), me));
-        Assert.False(SecureFolder.IsTrustedOwner(null, me));
+        var otherAdmin = new SecurityIdentifier("S-1-5-21-1-2-3-1002");
+        foreach (bool secured in new[] { false, true })
+        {
+            Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), secured));
+            Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), secured));
+            Assert.True(SecureFolder.IsTrustedOwner(new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"), secured)); // TrustedInstaller
+            Assert.False(SecureFolder.IsTrustedOwner(null, secured));
+        }
+        // in einem offenen Ordner kann ein nicht erhöhter Prozess Dateien mit dem eigenen Konto angelegt haben
+        Assert.False(SecureFolder.IsTrustedOwner(me, false));
+        Assert.False(SecureFolder.IsTrustedOwner(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), false));
+        // im abgesicherten schreibt nur ein Administrator: auch ein anderes Admin-Konto (Benutzerkontensteuerung aus) zählt
+        Assert.True(SecureFolder.IsTrustedOwner(me, true));
+        Assert.True(SecureFolder.IsTrustedOwner(otherAdmin, true));
     }
 
     [Fact]

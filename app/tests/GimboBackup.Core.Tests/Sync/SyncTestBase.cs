@@ -81,7 +81,7 @@ public abstract class SyncTestBase : IDisposable
     }
 
     /// <summary>Gehört die Verknüpfung selbst Administratoren oder SYSTEM? Ohne Adminrechte angelegt nicht, erhöht (CI) schon.</summary>
-    protected static bool AdminMade(string link) => Core.Rescue.SecureFolder.IsTrustedOwner(Core.Util.RedirectionGuard.LinkOwner(link), null);
+    protected static bool AdminMade(string link) => Core.Rescue.SecureFolder.IsTrustedOwner(Core.Util.RedirectionGuard.LinkOwner(link), false);
 
     protected static string Read(string root, string rel) => File.ReadAllText(SyncPaths.Long(Path.Combine(root, rel)), Encoding.UTF8);
 
