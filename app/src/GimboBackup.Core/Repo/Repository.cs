@@ -177,7 +177,7 @@ public sealed partial class Repository : IDisposable
                 }
                 catch (WrongPasswordException ex)
                 {
-                    // Die Sicherungskopie der Konfiguration könnte das ältere Kennwort tragen oder unbeschädigt sein.
+                    // Die Sicherungskopie der Konfiguration könnte unbeschädigt sein.
                     wrong = ex;
                     continue;
                 }

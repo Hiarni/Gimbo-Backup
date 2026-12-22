@@ -13,8 +13,7 @@ using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.ViewModels;
 
-/// <summary>Ende eines Laufs (für Danach-Aktion, Beenden nach Zeitplan-Start und die Befehlszeile).</summary>
-/// <summary>Ein Lauf ist fertig; Started ist leer, wenn er die Warteschlange verließ, ohne zu laufen.</summary>
+/// <summary>Ende eines Laufs (für Danach-Aktion, Beenden nach Zeitplan-Start und die Befehlszeile); Started ist leer, wenn er die Warteschlange verließ, ohne zu laufen.</summary>
 public sealed record RunFinished(JobViewModel Job, RunResult Result, string Trigger, DateTime Started, bool QueueEmpty);
 
 /// <summary>Aufgaben, Läufe (Warteschlange, Pause, Abbruch), Übersicht und Navigation; der Rest steht in den Teildateien.</summary>
