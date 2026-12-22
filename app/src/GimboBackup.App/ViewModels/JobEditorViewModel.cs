@@ -385,13 +385,13 @@ public sealed partial class JobEditorViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private static async Task BrowseSourceAsync(PairRow? p)
+    private async Task BrowseSourceAsync(PairRow? p)
     {
         if (p != null && await PickFolderAsync(p.Source) is { } f) (p.Source, p.SourcePicked) = (f, true);
     }
 
     [RelayCommand]
-    private static async Task BrowseTargetAsync(PairRow? p)
+    private async Task BrowseTargetAsync(PairRow? p)
     {
         if (p != null && await PickFolderAsync(p.Target) is { } f) (p.Target, p.TargetPicked) = (f, true);
     }
@@ -414,12 +414,17 @@ public sealed partial class JobEditorViewModel : ObservableObject
     // von Hand getippt: wie bei PairRow wieder der Pfad
     partial void OnImageTargetChanged(string value) => _imageTargetPicked = false;
 
-    private static async Task<string?> PickFolderAsync(string current)
+    /// <summary>Fenster ist zu: ein noch auf das NAS wartendes „Durchsuchen“ öffnet dann keinen Dialog mehr.</summary>
+    public bool Closed { get; set; }
+
+    private async Task<string?> PickFolderAsync(string current)
     {
+        bool reachable = await Services.Explorer.ReachableAsync(current);
+        if (Closed) return null;
         var dlg = new Microsoft.Win32.OpenFolderDialog
         {
             Title = L.T("Ordner wählen", "Choose folder"),
-            InitialDirectory = await Services.Explorer.ReachableAsync(current) ? current : "",
+            InitialDirectory = reachable ? current : "",
         };
         return dlg.ShowDialog() == true ? dlg.FolderName : null;
     }

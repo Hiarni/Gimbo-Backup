@@ -13,6 +13,7 @@ public partial class JobEditorWindow
         _vm = vm;
         DataContext = vm;
         InitializeComponent();
+        Closed += (_, _) => vm.Closed = true;
     }
 
     public Core.Jobs.BackupJob? Result { get; private set; }
