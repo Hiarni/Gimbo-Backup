@@ -323,10 +323,22 @@ public sealed partial class MainViewModel : ObservableObject
         if (ShuttingDown || j.IsBusy) return null;
         bool automatic = trigger is not ("manual" or "tray" or "cli");
         if (automatic && !j.Enabled) return null;
-        // während einer Wiederherstellung startet nichts automatisch (Zielplatte offline und halb beschrieben); der Termin bleibt fällig
-        if (automatic && RestoreWriting) return null;
-        // Stand wird gelöscht und der Speicher aufgeräumt: die Sperre hält das, ein Lauf scheiterte daran; der Termin bleibt fällig
-        if (automatic && _snapshotDeletes.Contains(j)) return null;
+        // Wiederherstellung schreibt (Zielplatte offline und halb beschrieben) oder ein Stand wird gelöscht (Sperre auf dem Speicher): ein Lauf scheiterte daran.
+        // Automatisch: nicht starten, der Termin bleibt fällig; von Hand: sagen, warum nicht
+        RunResult? Refuse(out bool refused)
+        {
+            string? why = RestoreWriting
+                ? L.T("Gerade wird eine Sicherung wiederhergestellt. Bitte warten, bis das fertig ist.", "A backup is being restored. Please wait until it is done.")
+                : _snapshotDeletes.Contains(j)
+                ? L.T("Gerade wird ein Sicherungsstand dieser Aufgabe gelöscht. Bitte warten, bis das fertig ist.", "A backup of this task is being deleted. Please wait until it is done.")
+                : null;
+            refused = why != null;
+            if (why == null || automatic) return null;
+            if (trigger == "cli") return RunResult.Failed(why);
+            Dialog.Info(why);
+            return null;
+        }
+        if (Refuse(out bool refused) is var early && refused) return early;
         j.Trigger = trigger;
         j.Cts = new CancellationTokenSource();
         var ct = j.Cts.Token;
@@ -349,11 +361,11 @@ public sealed partial class MainViewModel : ObservableObject
                 await Task.WhenAny(wait, Task.Delay(Timeout.Infinite, ct));
                 if (ct.IsCancellationRequested) break;
             }
-            // Während des Wartens kann eine Wiederherstellung begonnen haben: dann wie oben nicht starten, der Termin bleibt fällig
-            if (automatic && (RestoreWriting || _snapshotDeletes.Contains(j)) && !ct.IsCancellationRequested)
+            // Während des Wartens kann eine Wiederherstellung oder das Löschen eines Stands begonnen haben: dann wie oben nicht starten
+            if (!ct.IsCancellationRequested && Refuse(out bool refusedLater) is var late && refusedLater)
             {
                 j.State = JobState.Idle;
-                return null;
+                return late;
             }
             if (ct.IsCancellationRequested)
             {
