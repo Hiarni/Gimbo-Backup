@@ -89,6 +89,25 @@ public class RunOverlapTests
     }
 
     [Fact]
+    public void NamedShareOfThisPcIsItsLocalFolder()
+    {
+        var old = RunOverlap.SharePath;
+        RunOverlap.SharePath = s => s.Equals("Sicherung", StringComparison.OrdinalIgnoreCase) ? @"D:\Sicherung" : null;
+        try
+        {
+            Assert.Equal(@"D:\Sicherung\x", RunOverlap.LocalForm(@"\\" + Environment.MachineName + @"\sicherung\x"));
+            Assert.Equal(@"D:\Sicherung", RunOverlap.LocalForm(@"\\127.0.0.1\Sicherung"));
+            Assert.Equal(@"D:\Sicherung\x", RunOverlap.LocalForm(@"\\" + Environment.MachineName + @".fritz.box\Sicherung\x"));
+            Assert.Equal(@"\\nas\Sicherung\x", RunOverlap.LocalForm(@"\\nas\Sicherung\x"));
+            Assert.Equal(@"\\localhost\Fremd", RunOverlap.LocalForm(@"\\localhost\Fremd"));
+        }
+        finally
+        {
+            RunOverlap.SharePath = old;
+        }
+    }
+
+    [Fact]
     public void OtherSpellingsOfALocalPathAreTheSameDrive()
     {
         Assert.Equal(@"C:\Daten", RunOverlap.LocalForm(@"\\?\C:\Daten"));

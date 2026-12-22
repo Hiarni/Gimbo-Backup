@@ -55,17 +55,54 @@ public static class RunOverlap
     public static string? ProtectedTarget(SyncSettings s) => s.Mode == SyncMode.Update ? null
         : s.Pairs.SelectMany(p => s.Mode == SyncMode.TwoWay ? new[] { p.Target, p.Source } : [p.Target]).Select(ProtectedTarget).FirstOrDefault(r => r != null);
 
-    /// <summary>„\\?\C:\x“ als „C:\x“, „\\?\UNC\srv\s“ als „\\srv\s“ und Laufwerksfreigaben dieses PCs („\\localhost\C$\x“) als „C:\x“; sonst unverändert.</summary>
+    /// <summary>„\\?\C:\x“ als „C:\x“, „\\?\UNC\srv\s“ als „\\srv\s“, Freigaben dieses PCs („\\localhost\C$\x“, „\\PC1\Sicherung\x“, eigene IP) als lokaler Pfad; sonst unverändert.</summary>
     public static string LocalForm(string path)
     {
         string p = path.Replace('/', '\\');
         if (p.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) p = @"\\" + p[8..];
         else if (p.Length >= 6 && (p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal)) && p[5] == ':') p = p[4..];
-        var m = Regex.Match(p, @"^\\\\([^\\]+)\\([A-Za-z])\$(?=\\|$)");
-        string host = m.Groups[1].Value.ToLowerInvariant();
-        if (m.Success && (host is "localhost" or "127.0.0.1" or "." || host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
-            p = m.Groups[2].Value.ToUpperInvariant() + @":\" + p[m.Length..].TrimStart('\\');
-        return p;
+        var m = Regex.Match(p, @"^\\\\([^\\]+)\\([^\\]+)(?=\\|$)");
+        if (!m.Success || !IsThisPc(m.Groups[1].Value)) return p;
+        string share = m.Groups[2].Value, rest = p[m.Length..].TrimStart('\\');
+        if (share.Length == 2 && char.IsAsciiLetter(share[0]) && share[1] == '$') return char.ToUpperInvariant(share[0]) + @":\" + rest;
+        // sonst wäre der Speicher auf der eigenen Platte „Netzwerk“ und beim Wiederherstellen nicht geschützt
+        return SharePath(share) is { Length: > 0 } local ? Path.Combine(local, rest) : p;
+    }
+
+    /// <summary>Lokaler Ordner einer Freigabe dieses PCs, null: keine solche. Für Tests ersetzbar.</summary>
+    internal static Func<string, string?> SharePath { get; set; } = ShareFromRegistry;
+
+    private static string? ShareFromRegistry(string share)
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\LanmanServer\Shares");
+            if (k?.GetValue(share) is string[] lines)
+                foreach (var l in lines)
+                    if (l.StartsWith("Path=", StringComparison.OrdinalIgnoreCase)) return l[5..];
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException)
+        {
+        }
+        return null;
+    }
+
+    private static bool IsThisPc(string host)
+    {
+        host = host.ToLowerInvariant();
+        if (host is "localhost" or "127.0.0.1" or "." ) return true;
+        string me = Environment.MachineName.ToLowerInvariant();
+        if (host == me || host.StartsWith(me + ".", StringComparison.Ordinal)) return true;
+        if (!System.Net.IPAddress.TryParse(host, out var ip)) return false;
+        try
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses).Any(a => a.Address.Equals(ip));
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Volume, auf dem der Pfad wirklich liegt (auch über subst, „\\?\C:\“, „\\localhost\C$\“); null im Netzwerk. Der Pfad muss nicht existieren.</summary>
