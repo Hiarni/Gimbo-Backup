@@ -16,7 +16,7 @@
 
 - More reliable on shaky connections: a block read wrong once is read a second time during verify, restore and clean-up before it counts as damaged
 - Verify names the affected restore points, and the next backup stores missing or truncated pack files again by itself
-- Rescue stick and restore protect much more: disks with backups, offline disks, the disk Gimbo Backup runs from and shares of this PC are never overwritten
+- More protection: disks with backups, offline disks and the disk Gimbo Backup runs from are never erased for the rescue stick; restore recognises the backup it reads from behind a share of this PC too
 - Folder sync: hard disks with a read head are written more gently, chains of folder pairs pass new files on in the same run, real-time sync reports failures
 
 <details>

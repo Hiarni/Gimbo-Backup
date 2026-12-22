@@ -25,7 +25,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 ## Schnellstart
 
-1. **Setup** `Gimbo-Backup-Setup-….exe` aus [Releases](../../releases) ausführen (Updates kommen danach von selbst), oder die ZIP ganz in einen Ordner entpacken und `Gimbo Backup.exe` starten. Gimbo braucht Administratorrechte.
+1. **Setup** `Gimbo-Backup-Setup-….exe` aus [Releases](../../releases) ausführen (neue Versionen meldet Gimbo danach von selbst, auf Wunsch installiert es sie auch), oder die ZIP ganz in einen Ordner entpacken und `Gimbo Backup.exe` starten. Gimbo braucht Administratorrechte.
 2. **Neue Aufgabe**: *Windows-System* oder *Laufwerk oder Platte* für ein Abbild, *Ordner spiegeln* oder *Ordner mit Versionen* für Dateien.
 3. Ziel wählen (zweite oder externe Platte, Netzwerkordner) und wann: von Hand, nach Zeitplan, in Echtzeit oder beim Anstecken der USB-Platte.
 4. Unter **Rettung** einmal einen USB-Stick (ab 1 GB) einrichten oder den Starteintrag einschalten. Im Notfall davon starten (Bootmenü, meist F12), Stand wählen, zurückschreiben.
@@ -40,7 +40,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Sicherungsspeicher** | Jeder Stand vollständig, gespeichert wird nur Neues; komprimiert, auf Wunsch verschlüsselt (AES); Aufbewahrung nach Regeln, Prüfung nach jeder Sicherung |
 | **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen; Altes in den Versionsordner; erkennt Verschobenes, liest geöffnete Dateien über eine Schattenkopie; Ketten mehrerer Ordnerpaare in einem Lauf, schont Festplatten mit Lesekopf |
 | **Zurückholen** | Stand als Laufwerk einbinden, Dateien einzeln kopieren, Partition oder Platte zurückschreiben, als VHDX ausgeben |
-| **Rettung** | Stick oder Starteintrag mit der Wiederherstellungsumgebung von Windows; findet Sicherungen auf allen Platten und im Netzwerk, schreibt auch auf eine neue Platte; überschreibt nie eine Platte mit Sicherungen |
+| **Rettung** | Stick oder Starteintrag mit der Wiederherstellungsumgebung von Windows; findet Sicherungen auf allen Platten und im Netzwerk, schreibt auch auf eine neue Platte; der Stick entsteht nie auf einer Platte mit Sicherungen |
 | **Automatik** | Zeitplan, Anmelden, Leerlauf, Echtzeit oder beim Anschließen des Ziels; holt Verpasstes nach, weckt auf Wunsch den PC; pausiert bei Akku, Vollbild oder Arbeit am PC |
 | **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, Lauf-Feld während des Laufs, Verlauf, Windows-Benachrichtigungen, auf Wunsch aufs Handy |
 | **Mehr** | Infobereich, Updates mit Changelog in der App, Einstellungen in einer Datei sichern, Befehle davor und danach, Befehlszeile (`--run "Name"`, `--run-all`, `--list`) |
@@ -58,7 +58,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 - **Erst geschrieben, dann gültig:** Neue Daten kommen auf die Platte, bevor ein Stand sie verwendet; eine abgebrochene Sicherung hinterlässt keinen halben Stand und macht beim nächsten Mal weiter.
 - **Geprüft:** Nach jeder Sicherung werden die neuen Daten gelesen und geprüft, in einstellbarem Abstand der ganze Speicher. Ein einmal falsch gelesener Block wird ein zweites Mal gelesen, bevor er als beschädigt gilt; die Meldung nennt die betroffenen Stände, fehlende Daten speichert die nächste Sicherung neu. Ein beschädigter Stand macht die anderen nicht unbrauchbar.
 - **Nichts geht verloren:** Der Abgleich ersetzt eine Datei erst, wenn die neue Fassung vollständig ist; Altes kommt in Papierkorb oder Versionsordner. Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach.
-- **Geschützt:** Einstellungen und Aufgaben liegen in einem Ordner nur für Administratoren; Befehle aus Ordnern, die jedes Konto ändern darf, laufen nie automatisch mit vollen Rechten. Wiederherstellen und Rettungsstick überschreiben nie die Platte mit der Sicherung, das laufende Windows oder die Platte, von der Gimbo läuft.
+- **Geschützt:** Einstellungen und Aufgaben liegen in einem Ordner nur für Administratoren; Befehle aus Ordnern, die jedes Konto ändern darf, laufen nie automatisch mit vollen Rechten. Wiederherstellen überschreibt nie die Sicherung, aus der es liest, und nie das laufende Windows; andere Platten nach Rückfrage, auch wenn dort weitere Sicherungen liegen. Für den Rettungsstick wird keine Platte mit Sicherungen gelöscht.
 - **Nur echte Updates:** Jedes Release ist signiert; Gimbo installiert nur, wenn Signatur und Prüfsumme passen.
 
 Trotzdem: Sicherungen ab und zu zurückholen und prüfen, wichtige Daten an mehr als einem Ort aufbewahren.

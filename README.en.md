@@ -25,7 +25,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 ## Quick start
 
-1. Run the **setup** `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) (updates then arrive on their own), or unzip the whole ZIP into a folder and run `Gimbo Backup.exe`. Gimbo needs administrator rights.
+1. Run the **setup** `Gimbo-Backup-Setup-….exe` from [Releases](../../releases) (Gimbo then tells you about new versions and installs them too if you like), or unzip the whole ZIP into a folder and run `Gimbo Backup.exe`. Gimbo needs administrator rights.
 2. **New task**: *Windows system* or *Drive or disk* for an image, *Mirror folders* or *Folders with versions* for files.
 3. Pick a target (second or external drive, network folder) and when: manually, on a schedule, in real time or when the USB drive is plugged in.
 4. Under **Rescue**, set up a USB stick once (1 GB or more) or turn on the boot entry. In an emergency, start from it (boot menu, usually F12), pick a snapshot, restore.
@@ -40,7 +40,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Backup store** | Every snapshot complete, only new data is stored; compressed, optionally encrypted (AES); retention by rules, verified after every backup |
 | **Folder sync** | Mirror, update or two-way; old versions go to the versions folder; detects moved files, reads open files via a shadow copy; chains of several folder pairs in one run, goes easy on hard disks with a read head |
 | **Restore** | Mount a snapshot as a drive, copy single files, write back a partition or disk, export as VHDX |
-| **Rescue** | Stick or boot entry with the Windows recovery environment; finds backups on all disks and on the network, also restores to a new disk; never overwrites a disk holding backups |
+| **Rescue** | Stick or boot entry with the Windows recovery environment; finds backups on all disks and on the network, also restores to a new disk; the stick is never made on a disk holding backups |
 | **Automation** | Schedule, sign-in, idle, real time or when the target is connected; catches up on missed runs, wakes the PC if wanted; pauses on battery, full screen or while you work |
 | **Reports and alerts** | A page with every change after each run, run panel while it runs, history, Windows notifications, optionally to your phone |
 | **More** | Tray, updates with changelog in the app, settings backup in one file, commands before and after, command line (`--run "Name"`, `--run-all`, `--list`) |
@@ -58,7 +58,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 - **Written first, valid then:** New data reaches the disk before a snapshot uses it; an aborted backup leaves no half snapshot and resumes next time.
 - **Verified:** After every backup the new data is read back and checked, the whole store at an interval you choose. A block read wrong once is read a second time before it counts as damaged; the message names the affected snapshots, and the next backup stores missing data again. A damaged snapshot does not make the others unusable.
 - **Nothing gets lost:** Sync replaces a file only once the new version is complete; old versions go to the recycle bin or versions folder. If a run would delete unusually much, Gimbo asks first.
-- **Protected:** Settings and tasks live in a folder only administrators can change; commands from folders any account may change never run automatically with full rights. Restore and the rescue stick never overwrite the disk holding the backup, the running Windows or the disk Gimbo runs from.
+- **Protected:** Settings and tasks live in a folder only administrators can change; commands from folders any account may change never run automatically with full rights. Restore never overwrites the backup it reads from or the running Windows; other disks after asking, even if they hold further backups. No disk holding backups is erased for the rescue stick.
 - **Only genuine updates:** Every release is signed; Gimbo installs only when signature and checksum match.
 
 Still: restore and check your backups now and then, and keep important data in more than one place.

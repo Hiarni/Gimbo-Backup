@@ -16,7 +16,7 @@
 
 - Mehr Verlass bei wackeligen Verbindungen: ein einmal falsch gelesener Block wird beim Prüfen, Wiederherstellen und Aufräumen ein zweites Mal gelesen, bevor er als beschädigt gilt
 - Prüfen nennt die betroffenen Sicherungsstände, fehlende oder abgeschnittene Pack-Dateien speichert die nächste Sicherung von selbst neu
-- Rettungsstick und Wiederherstellen schützen deutlich mehr: Platten mit Sicherungen, offline geschaltete Platten, die Platte von Gimbo Backup und Freigaben dieses PCs werden nie überschrieben
+- Mehr Schutz: Für den Rettungsstick werden Platten mit Sicherungen, offline geschaltete Platten und die Platte von Gimbo Backup nie gelöscht; Wiederherstellen erkennt die gelesene Sicherung auch hinter einer Freigabe dieses PCs
 - Ordner-Abgleich: Festplatten mit Lesekopf werden schonender beschrieben, Ketten von Ordnerpaaren reichen neue Dateien im selben Lauf weiter, Echtzeit meldet Fehlschläge
 
 <details>
