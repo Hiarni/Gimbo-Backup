@@ -1367,12 +1367,13 @@ public sealed partial class Repository
         var packs = scanned.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
         result.PacksIndexed = packs.Count;
         // verworfene beschädigte Einträge zählen als gelesen (die sind wirklich weg), Lesefehler nicht
-        result.Complete = incompletePacks.Values.All(u => u == long.MaxValue) && oldUnreadable.Count == 0;
+        bool allRead = incompletePacks.Values.All(u => u == long.MaxValue);
+        result.Complete = allRead;
         result.ChunksIndexed = packs.Sum(p => (long)p.Entries.Count);
 
         // Unlesbare alte Indexdateien nur löschen, wenn jedes Pack ganz gelesen wurde: sonst steht darin vielleicht das Einzige über ein Pack.
         var delete = new List<string>(oldReadable);
-        if (incompletePacks.Count == 0) delete.AddRange(oldUnreadable);
+        if (allRead) delete.AddRange(oldUnreadable);
         else if (oldUnreadable.Count > 0)
             result.Problems.Add(L.T("Unlesbare alte Indexdateien bleiben erhalten, weil nicht alle Packs vollständig lesbar waren: ",
                 "Unreadable old index files are kept because not all packs were fully readable: ") + string.Join(", ", oldUnreadable));

@@ -148,7 +148,7 @@ public sealed class RebuildIndexResult
 
     public List<string> Problems { get; } = new();
 
-    /// <summary>Jedes Pack ohne Lesefehler bis zum Ende gelesen und keine alte Indexdatei unlesbar: was jetzt nicht im Index steht, ist verloren.</summary>
+    /// <summary>Jedes Pack ohne Lesefehler bis zum Ende gelesen: was jetzt nicht im Index steht, ist verloren.</summary>
     public bool Complete { get; set; }
 }
 

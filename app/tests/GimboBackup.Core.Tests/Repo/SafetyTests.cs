@@ -252,6 +252,39 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task DamagedIndexAndDamagedPackEntryDoNotBlockPruneForever()
+    {
+        using var tmp = new TempDir();
+        string old, id;
+        using (var repo = Kit.Create(tmp.Path, packSize: 64 * 1024))
+        {
+            old = await Kit.BackupAsync(repo, Distinct(10, 30));
+            var before = Names(Kit.PackFiles(tmp.Path)).ToHashSet();
+            id = await Kit.BackupAsync(repo, Distinct(10, 31));
+            await repo.DeleteSnapshotsAsync([old]);
+            // ein noch gebrauchter Eintrag ist beschädigt
+            var pack = repo.Index.GetPacks().First(p => !before.Any(n => n!.Contains(p.Name))).Name;
+            string path = RepoFormat.PackPath(tmp.Path, pack);
+            var bytes = File.ReadAllBytes(path);
+            bytes[EntriesOf(repo, pack)[0].Loc.Offset + RepoFormat.EntryHeaderSize + 20] ^= 0x5A;
+            File.WriteAllBytes(path, bytes);
+        }
+        var idx = Kit.IndexFiles(tmp.Path)[0];
+        var index = File.ReadAllBytes(idx);
+        index[index.Length / 2] ^= 0xFF;
+        File.WriteAllBytes(idx, index);
+
+        using var again = Kit.Open(tmp.Path);
+        var pr = await again.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.NotNull(pr.IndexRebuild);
+        Assert.True(pr.PacksDeleted > 0, "der gelöschte Stand gibt Platz frei");
+        Assert.False(File.Exists(idx), "alles gelesen: die unlesbare Indexdatei wird nicht mehr gebraucht");
+        Assert.Empty(again.IndexProblems);
+        // und danach wieder ganz normal, ohne erneuten Neuaufbau
+        Assert.Null((await again.PruneAsync(new PruneOptions { RebuildDamagedIndex = true })).IndexRebuild);
+    }
+
+    [Fact]
     public async Task CancelledIndexRebuildIsNotCountedAsTried()
     {
         using var tmp = new TempDir();
