@@ -650,8 +650,9 @@ public sealed partial class MainViewModel : ObservableObject
             _ => NoticeKind.Info,
         };
         bool problem = kind is NoticeKind.Warning or NoticeKind.Error;
-        // Echtzeit-Abgleich läuft oft: nur Probleme melden
-        bool quiet = j.Trigger == "realtime" || (Settings.NotifyOnlyProblems && !problem);
+        // Echtzeit-Abgleich läuft oft: nur Probleme melden, die aber immer (sonst bliebe ein Spiegel tagelang unbemerkt stehen)
+        bool realtime = j.Trigger == "realtime";
+        bool quiet = !problem && (realtime || Settings.NotifyOnlyProblems);
         string title = r.Outcome switch
         {
             RunOutcome.Success => L.T($"{j.Name}: fertig", $"{j.Name}: done"),
@@ -661,9 +662,11 @@ public sealed partial class MainViewModel : ObservableObject
         };
         string summary = $"{r.Summary} · {Fmt.Duration(DateTime.Now - start)}";
         string text = summary + (problems.Count > 0 ? "\n" + problems[0] : "");
-        if (!quiet) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target, Report = reportFile ?? "" });
+        // ein Wiederholungsversuch alle fünf Minuten ersetzt die Meldung, statt sie zu stapeln
+        if (!quiet) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target, Report = reportFile ?? "",
+                                                          ReplaceKey = realtime ? "rt" + j.Job.Id.ToString("N") : "" });
         // ans Handy nur die Kurzfassung: die erste Meldung enthält meist einen vollständigen Pfad
-        if (!Demo && Settings.PushUrl.Length > 0 && (problem || !Settings.NotifyOnlyProblems) && j.Trigger != "realtime")
+        if (!Demo && Settings.PushUrl.Length > 0 && (problem || (!Settings.NotifyOnlyProblems && !realtime)))
             _ = Push.SendAsync(Settings.PushUrl, title, summary, problem);
     }
 
