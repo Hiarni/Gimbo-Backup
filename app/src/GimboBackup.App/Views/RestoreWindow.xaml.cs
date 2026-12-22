@@ -26,14 +26,17 @@ public partial class RestoreWindow
 
     public RestoreRequest? Result { get; private set; }
 
-    private void OnBrowseVhdx(object sender, RoutedEventArgs e)
+    private async void OnBrowseVhdx(object sender, RoutedEventArgs e)
     {
+        string dir = Path.GetDirectoryName(_vm.VhdxPath) ?? "";
+        bool reachable = await Explorer.ReachableAsync(dir);
+        if (!IsVisible) return; // inzwischen geschlossen
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             Title = L.T("VHDX speichern unter", "Save VHDX as"),
             Filter = L.T("Virtuelle Festplatte (*.vhdx)|*.vhdx", "Virtual hard disk (*.vhdx)|*.vhdx"),
             FileName = Path.GetFileName(_vm.VhdxPath),
-            InitialDirectory = Path.GetDirectoryName(_vm.VhdxPath) is { Length: > 0 } dir && Directory.Exists(dir) ? dir : "",
+            InitialDirectory = reachable ? dir : "",
         };
         if (dlg.ShowDialog(this) == true) _vm.VhdxPath = dlg.FileName;
     }

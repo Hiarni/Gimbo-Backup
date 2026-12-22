@@ -385,21 +385,21 @@ public sealed partial class JobEditorViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private static void BrowseSource(PairRow? p)
+    private static async Task BrowseSourceAsync(PairRow? p)
     {
-        if (p != null && PickFolder(p.Source) is { } f) (p.Source, p.SourcePicked) = (f, true);
+        if (p != null && await PickFolderAsync(p.Source) is { } f) (p.Source, p.SourcePicked) = (f, true);
     }
 
     [RelayCommand]
-    private static void BrowseTarget(PairRow? p)
+    private static async Task BrowseTargetAsync(PairRow? p)
     {
-        if (p != null && PickFolder(p.Target) is { } f) (p.Target, p.TargetPicked) = (f, true);
+        if (p != null && await PickFolderAsync(p.Target) is { } f) (p.Target, p.TargetPicked) = (f, true);
     }
 
     [RelayCommand]
-    private void BrowseImageTarget()
+    private async Task BrowseImageTargetAsync()
     {
-        if (PickFolder(ImageTarget) is { } f) (ImageTarget, _imageTargetPicked) = (f, true);
+        if (await PickFolderAsync(ImageTarget) is { } f) (ImageTarget, _imageTargetPicked) = (f, true);
     }
 
     [RelayCommand]
@@ -414,12 +414,12 @@ public sealed partial class JobEditorViewModel : ObservableObject
     // von Hand getippt: wie bei PairRow wieder der Pfad
     partial void OnImageTargetChanged(string value) => _imageTargetPicked = false;
 
-    private static string? PickFolder(string current)
+    private static async Task<string?> PickFolderAsync(string current)
     {
         var dlg = new Microsoft.Win32.OpenFolderDialog
         {
             Title = L.T("Ordner wählen", "Choose folder"),
-            InitialDirectory = Directory.Exists(current) ? current : "",
+            InitialDirectory = await Services.Explorer.ReachableAsync(current) ? current : "",
         };
         return dlg.ShowDialog() == true ? dlg.FolderName : null;
     }

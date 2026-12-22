@@ -325,12 +325,13 @@ public sealed partial class MainViewModel
     }
 
     [RelayCommand]
-    private void ChooseReportFolder()
+    private async Task ChooseReportFolderAsync()
     {
+        string current = ReportWriter.ConfiguredFolder(Settings);
         var dlg = new Microsoft.Win32.OpenFolderDialog
         {
             Title = L.T("Ordner für Berichte wählen", "Choose a folder for reports"),
-            InitialDirectory = Directory.Exists(ReportWriter.ConfiguredFolder(Settings)) ? ReportWriter.ConfiguredFolder(Settings) : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            InitialDirectory = await Services.Explorer.ReachableAsync(current) ? current : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         };
         if (dlg.ShowDialog() != true) return;
         Settings.ReportFolder = dlg.FolderName;

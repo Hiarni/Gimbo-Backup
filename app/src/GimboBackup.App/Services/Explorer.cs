@@ -12,4 +12,12 @@ internal static class Explorer
 
     /// <summary>Ordner öffnen und die Datei darin markieren.</summary>
     public static void Select(string path) => Process.Start(new ProcessStartInfo(Exe, $"/select,\"{path}\"") { UseShellExecute = false })?.Dispose();
+
+    /// <summary>Gibt es den Ordner? Nicht im UI-Thread und höchstens 2 s: bei ausgeschaltetem NAS öffnet ein Auswahldialog sonst erst nach langem Warten.</summary>
+    public static async Task<bool> ReachableAsync(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return false;
+        var check = Task.Run(() => Directory.Exists(folder));
+        return await Task.WhenAny(check, Task.Delay(2000)) == check && check.Result;
+    }
 }
