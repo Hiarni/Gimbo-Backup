@@ -15,6 +15,8 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        // vor jedem Dateizugriff: auch im laufenden Windows mit vollen Rechten keiner Junction folgen, die ein normales Konto unterschoben hat
+        RedirectionGuard.Enable();
         var a = new Args(args);
         try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
         Config = LoadConfig();
