@@ -75,11 +75,12 @@ public sealed partial class RestoreTargetModel : ObservableObject
     private readonly DiskImage _disk;
     private readonly PartitionImage? _part;
 
-    public RestoreTargetModel(JobViewModel job, SnapshotRow snap, SnapshotManifest manifest, PartitionRow? part, IReadOnlyList<DiskChoice> disks, string vhdxFolder)
+    /// <param name="storeTarget">Ziel der Sicherung, schon über die Volume-ID aufgelöst.</param>
+    public RestoreTargetModel(JobViewModel job, SnapshotRow snap, SnapshotManifest manifest, PartitionRow? part, IReadOnlyList<DiskChoice> disks, string storeTarget, string vhdxFolder)
     {
         _part = part?.Partition;
         _disk = part?.Disk ?? manifest.Disks.FirstOrDefault(d => d.IsSystem) ?? manifest.Disks.First();
-        string? storeRoot = Root(job.Job.Image.Target);
+        string? storeRoot = Root(storeTarget);
 
         WhatSymbol = part?.Symbol ?? SymbolRegular.HardDrive20;
         WhatTitle = part != null

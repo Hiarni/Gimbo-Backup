@@ -82,7 +82,7 @@ internal static class Screenshots
             if (vm.Manifest is { } m && vm.RestoreJob is { } rj && vm.SelectedSnapshot is { } snap)
             {
                 var disks = await vm.Machine.DisksAsync();
-                var model = new Views.RestoreTargetModel(rj, snap, m, null, disks, Views.RestoreTargetModel.VhdxFolder(rj.Job.Image.Target));
+                var model = new Views.RestoreTargetModel(rj, snap, m, null, disks, rj.Job.Image.Target, Views.RestoreTargetModel.VhdxFolder(rj.Job.Image.Target));
                 var rw = Offscreen(new Views.RestoreWindow(model));
                 await Task.Delay(700);
                 App.Save(rw, F("wiederherstellen.png"));
