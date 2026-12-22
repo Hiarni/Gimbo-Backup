@@ -275,8 +275,12 @@ public partial class ReportWindow : FluentWindow
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
-            // während des Ladens geschlossen: der Fehler kommt vom Wegräumen, kein Browser und kein zweites Close
-            if (_closed) return;
+            // während des Ladens geschlossen: kein Browser und kein zweites Close; ein wirklich gescheiterter Start wird trotzdem vergessen
+            if (_closed)
+            {
+                if (_environment?.IsFaulted == true) _environment = null;
+                return;
+            }
             _environment = null; // sonst bliebe ein gescheiterter Start bis zum Neustart der App gemerkt
             LoadingText.Text = L.T("Der Bericht lässt sich hier nicht anzeigen. Er wird im Browser geöffnet.", "The report cannot be shown here. It is opened in the browser.");
             OpenInBrowser();
