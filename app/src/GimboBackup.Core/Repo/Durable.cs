@@ -52,10 +52,13 @@ internal static partial class Durable
         int err = Marshal.GetLastPInvokeError();
         // 80 = ERROR_FILE_EXISTS, 183 = ERROR_ALREADY_EXISTS
         if (err is 80 or 183)
-            throw new IOException(L.T("Datei existiert bereits: ", "File already exists: ") + to);
+            throw new IOException(L.T("Datei existiert bereits: ", "File already exists: ") + to, ExistsHResult);
         throw new IOException(L.T("Umbenennen fehlgeschlagen: ", "Rename failed: ") + to + " (" + Marshal.GetPInvokeErrorMessage(err) + ")",
             unchecked((int)0x80070000) | err);
     }
+
+    /// <summary>HResult der Meldung „Datei existiert bereits“ aus <see cref="Move"/> (ERROR_FILE_EXISTS).</summary>
+    public const int ExistsHResult = unchecked((int)0x80070050);
 
     public static bool TryDelete(string path)
     {

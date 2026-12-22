@@ -435,8 +435,14 @@ public sealed partial class Repository : IDisposable
         return m;
     }
 
-    internal void WriteManifest(SnapshotManifest m, bool overwrite) =>
+    internal void WriteManifest(SnapshotManifest m, bool overwrite)
+    {
         Durable.WriteAtomic(RepoFormat.SnapshotPath(Folder, m.Id), SerializeManifest(m), overwrite);
+        AfterManifestWritten?.Invoke(m.Id);
+    }
+
+    /// <summary>Tests: Fehler nach dem Schreiben eines Stands nachstellen (Antwort des NAS ging verloren).</summary>
+    internal Action<string>? AfterManifestWritten { get; set; }
 
     private static SnapshotInfo InfoOf(SnapshotManifest m) =>
         new(m.Id, Retention.ToUtc(m.Created), m.JobName, m.TotalBytes, m.StoredBytes, m.Pinned, m.Note, m.Machine ?? "");

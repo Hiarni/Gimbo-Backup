@@ -262,6 +262,23 @@ public class RobustnessTests
     }
 
     [Fact]
+    public async Task LostReplyAfterManifestRenameDoesNotWriteTheSnapshotTwice()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path);
+        bool failed = false;
+        repo.AfterManifestWritten = _ =>
+        {
+            if (failed) return;
+            failed = true;
+            throw new IOException("Der angegebene Netzwerkname ist nicht mehr verfügbar.");
+        };
+        string id = await Kit.BackupAsync(repo, Distinct(3, 8));
+        Assert.True(failed);
+        Assert.Equal([id], repo.ListSnapshots().Select(s => s.Id));
+    }
+
+    [Fact]
     public async Task IndexFileUnreadableAtLoadIsReadAgainLater()
     {
         // Rettung hält Speicher und Leser die ganze Sitzung offen: ein Aussetzer beim Laden darf nicht bis zum Schluss „Blöcke fehlen“ heißen

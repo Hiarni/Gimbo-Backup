@@ -386,9 +386,14 @@ public sealed class RepoWriter : IChunkSink, IDisposable
                 _repo.WriteManifest(manifest, overwrite: false);
                 break;
             }
-            catch (IOException) when (attempt < 5 && File.Exists(RepoFormat.SnapshotPath(_repo.Folder, manifest.Id)))
+            catch (IOException ex) when (attempt < 5 && ex.HResult == Durable.ExistsHResult)
             {
                 // Id schon vergeben (gleiche Sekunde): neue Endung
+            }
+            catch (IOException) when (File.Exists(RepoFormat.SnapshotPath(_repo.Folder, manifest.Id)))
+            {
+                // Umbenannt, nur die Antwort ging verloren (NAS): der Stand steht; wir halten die Sperre, kein anderer schreibt diese Id
+                break;
             }
         }
         _state = 1;
