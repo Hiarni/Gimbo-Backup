@@ -260,6 +260,9 @@ public class RestoreSafetyTests
         Assert.Equal(42, warned.BytesWritten);
         Assert.Equal(42, warned.VerifiedBytes);
         Assert.NotEqual(warned.Summary, BootRepair.Apply(ok, BootRepairOutcome.Failed, vhdx: true).Summary);
+        var second = BootRepair.Apply(ok, BootRepairOutcome.OnlyFirst);
+        Assert.Equal(RunOutcome.Warning, second.Outcome);
+        Assert.NotEqual(warned.Summary, second.Summary);
         // ein schon gescheiterter Lauf bleibt gescheitert
         var failed = new RestoreResult { Outcome = RunOutcome.Failed, Summary = "x" };
         Assert.Same(failed, BootRepair.Apply(failed, BootRepairOutcome.Failed));
@@ -756,6 +759,10 @@ public class DiskStructsTests
             var w = new PartitionImage { Number = 3, FileSystem = "NTFS" };
             string? Mount(PartitionImage p) => p == w ? win : p == d ? data : throw new InvalidOperationException("EFI nicht einhängen");
             Assert.Same(w, BootRepair.FindWindows(new DiskImage { Partitions = [efi, d, w] }, Mount));
+            // zweites Windows auf derselben Platte: wird genannt, Daten und EFI nicht
+            var w2 = new PartitionImage { Number = 4, FileSystem = "NTFS" };
+            Assert.Equal([w2], BootRepair.OtherWindows(new DiskImage { Partitions = [efi, d, w, w2] }, w, p => p == w2 ? win : Mount(p)));
+            Assert.Empty(BootRepair.OtherWindows(new DiskImage { Partitions = [efi, d, w] }, w, Mount));
             // reine Datenplatte: nichts einhängen, nichts zu tun
             Assert.Null(BootRepair.FindWindows(new DiskImage { Partitions = [d] }, _ => throw new InvalidOperationException()));
             Assert.Null(BootRepair.FindWindows(new DiskImage { Partitions = [efi, d] }, Mount));

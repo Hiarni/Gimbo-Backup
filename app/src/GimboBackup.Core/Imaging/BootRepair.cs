@@ -47,7 +47,13 @@ public static class BootRepair
             }
             if (r.Ok) log.Info(L.T("Windows-Start (BCD) für die neuen IDs eingerichtet.", "Windows boot (BCD) set up for the new IDs."));
             else log.Warn(L.T($"Startreparatur mit bcdboot fehlgeschlagen: {r.Output.Trim()}", $"Boot repair with bcdboot failed: {r.Output.Trim()}"));
-            return r.Ok ? BootRepairOutcome.Repaired : BootRepairOutcome.Failed;
+            if (!r.Ok) return BootRepairOutcome.Failed;
+            var others = OtherWindows(image, win, p => MountPartition(diskNumber, p.Offset, mounted));
+            if (others.Count == 0) return BootRepairOutcome.Repaired;
+            string list = string.Join(", ", others.Select(p => p.Number));
+            log.Warn(L.T($"Startreparatur: eingerichtet wurde nur das Windows auf Partition {win.Number}. Weiteres Windows auf Partition {list}: dort in Windows „bcdboot <Laufwerk>:\\Windows“ ausführen, damit es wieder im Startmenü steht.",
+                         $"Boot repair: only Windows on partition {win.Number} was set up. Another Windows on partition {list}: run “bcdboot <drive>:\\Windows” to get it back into the boot menu."));
+            return BootRepairOutcome.OnlyFirst;
         }
         catch (Exception ex)
         {
@@ -65,9 +71,16 @@ public static class BootRepair
     {
         if (image.Partitions.FirstOrDefault(p => p.IsWindows) is { } known) return known;
         if (!image.Partitions.Any(p => p.Role == "Efi" || p.MbrActive)) return null;
-        return image.Partitions.FirstOrDefault(p => p.Role == "Basic" && string.Equals(p.FileSystem, "NTFS", StringComparison.OrdinalIgnoreCase)
-            && mount(p) is { } root && new[] { "winload.efi", "winload.exe" }.Any(f => File.Exists(Path.Combine(root, @"Windows\System32", f))));
+        return image.Partitions.FirstOrDefault(p => HasWindows(p, mount));
     }
+
+    /// <summary>Weitere Windows auf derselben Platte: deren Starteinträge zeigen noch auf die alten IDs.</summary>
+    internal static List<PartitionImage> OtherWindows(DiskImage image, PartitionImage repaired, Func<PartitionImage, string?> mount) =>
+        image.Partitions.Where(p => p != repaired && HasWindows(p, mount)).ToList();
+
+    private static bool HasWindows(PartitionImage p, Func<PartitionImage, string?> mount) =>
+        p.Role == "Basic" && string.Equals(p.FileSystem, "NTFS", StringComparison.OrdinalIgnoreCase)
+        && mount(p) is { } root && new[] { "winload.efi", "winload.exe" }.Any(f => File.Exists(Path.Combine(root, @"Windows\System32", f)));
 
     /// <summary>Welche bcdboot.exe in welcher Reihenfolge. Das des wiederhergestellten Windows passt zu dessen Startdateien, kommt aber aus dem Abbild:
     /// im laufenden Windows liefe es mit Adminrechten auf diesem PC, darum dort nur das eigene. Zweites: anderes Prozessor-Format (ARM64-Windows in der x64-Rettung).</summary>
@@ -78,10 +91,10 @@ public static class BootRepair
         yield return SystemTools.Path("bcdboot.exe");
     }
 
-    /// <summary>Gescheiterte Startreparatur: Daten vollständig, aber die Platte startet nicht; darf nicht als „Fertig, alles gleich“ erscheinen.</summary>
+    /// <summary>Gescheiterte oder unvollständige Startreparatur: Daten vollständig, aber (ein) Windows startet nicht; darf nicht als „Fertig, alles gleich“ erscheinen.</summary>
     public static RestoreResult Apply(RestoreResult result, BootRepairOutcome outcome, bool vhdx = false)
     {
-        if (outcome != BootRepairOutcome.Failed || result.Outcome == RunOutcome.Failed) return result;
+        if (outcome is not (BootRepairOutcome.Failed or BootRepairOutcome.OnlyFirst) || result.Outcome == RunOutcome.Failed) return result;
         return new RestoreResult
         {
             Outcome = RunOutcome.Warning,
@@ -89,7 +102,10 @@ public static class BootRepair
             VerifiedBytes = result.VerifiedBytes,
             VerifyErrors = result.VerifyErrors,
             Duration = result.Duration,
-            Summary = result.Summary + (vhdx
+            Summary = result.Summary + (outcome == BootRepairOutcome.OnlyFirst
+                ? L.T(" · Es liegt noch ein zweites Windows darauf, das so vielleicht nicht startet (Einzelheiten im Protokoll).",
+                      " · There is a second Windows on it that may not boot as it is (details in the log).")
+                : vhdx
                 ? L.T(" · Windows-Start nicht eingerichtet – die Daten sind vollständig, aber Windows startet aus dieser VHDX so nicht (Einzelheiten im Protokoll).",
                       " · Windows boot not set up – the data is complete, but Windows will not boot from this VHDX as it is (details in the log).")
                 : L.T(" · Windows-Start nicht eingerichtet – die Daten sind vollständig, aber Windows startet von dieser Platte so nicht (Einzelheiten im Protokoll).",
@@ -134,6 +150,9 @@ public enum BootRepairOutcome
     NotNeeded,
 
     Repaired,
+
+    /// <summary>Eingerichtet ist nur ein Windows, auf der Platte liegen weitere.</summary>
+    OnlyFirst,
 
     /// <summary>Windows liegt darauf, die Starteinträge ließen sich aber nicht anlegen.</summary>
     Failed,
