@@ -139,21 +139,21 @@ public sealed class AutoTriggers : IDisposable
         if (await w.MovedAsync(job) && _watches.TryGetValue(job.Id, out var cur) && cur == w) Reset(job);
     }
 
-    /// <summary>Ist das Ziel erreichbar? Wechseldatenträger über die Volume-Kennung; unknownShare: was eine nie geprüfte Netzfreigabe zählt.</summary>
-    public static bool TargetPresent(BackupJob job, bool unknownShare = false)
+    /// <summary>Ist das Ziel erreichbar? Wechseldatenträger über die Volume-Kennung.</summary>
+    public static bool TargetPresent(BackupJob job)
     {
         var (path, volumeId) = ScheduleMath.DriveTarget(job);
-        return DrivePresent(path, volumeId, unknownShare);
+        return DrivePresent(path, volumeId);
     }
 
     /// <summary>Steckt das Laufwerk des Ordners? Netzfreigaben nach der Prüfung des letzten Takts.</summary>
-    private static bool DrivePresent(string path, string? volumeId, bool unknownShare = false)
+    private static bool DrivePresent(string path, string? volumeId)
     {
         try
         {
             // nie geprüft: als fehlend, sonst startete „Ziel angeschlossen“ beim ausgeschalteten NAS; die erste erfolgreiche Prüfung gilt als Anschließen
             return ScheduleMath.PathReady(path, volumeId, root => IsShare(root)
-                ? _shares.TryGetValue(root, out var reachable) ? reachable : unknownShare
+                ? _shares.GetValueOrDefault(root)
                 : Directory.Exists(root));
         }
         catch

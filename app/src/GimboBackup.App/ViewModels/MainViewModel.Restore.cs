@@ -193,6 +193,15 @@ public sealed partial class MainViewModel
         SnapshotsLoading = true;
         try
         {
+            // zuerst das Ziel: weckt ein schlafendes NAS, und ein ausgeschaltetes heißt nicht „noch keine Sicherung“
+            var img = job.Job.Image;
+            bool present = Demo || await Task.Run(() => ScheduleMath.PathReady(img.Target, img.TargetVolumeId, Directory.Exists));
+            if (n != _snapLoads || job != RestoreJob) return;
+            if (!present)
+            {
+                RestoreStatus = L.T($"Das Ziel {img.Target} ist nicht erreichbar. Schließe die Platte an oder schalte das NAS ein.", $"The target {img.Target} is not reachable. Connect the drive or turn on the NAS.");
+                return;
+            }
             // Seite gleich wieder geöffnet: das laufende Laden derselben Aufgabe abwarten, ein zweites fragte erneut nach dem Kennwort
             var pending = !fresh && _snapPending is { } p && p.Job == job && !p.List.IsCompleted ? p.List : null;
             if (pending == null)
@@ -212,9 +221,7 @@ public sealed partial class MainViewModel
             // jetzt lesbar (Platte da, Kennwort eingegeben): auch die Zahlen der Aufgabe nachholen
             if (job.StatsProblem != null) _ = LoadStatsAsync(job);
             if (Snapshots.Count == 0)
-                RestoreStatus = AutoTriggers.TargetPresent(job.Job, unknownShare: true)
-                    ? L.T("Für diese Aufgabe gibt es noch keinen Sicherungsstand.", "There is no backup for this task yet.")
-                    : L.T($"Das Ziel {job.Job.Image.Target} ist nicht erreichbar. Schließe die Platte an.", $"The target {job.Job.Image.Target} is not reachable. Connect the drive.");
+                RestoreStatus = L.T("Für diese Aufgabe gibt es noch keinen Sicherungsstand.", "There is no backup for this task yet.");
         }
         catch (Exception ex)
         {
@@ -317,10 +324,10 @@ public sealed partial class MainViewModel
         if (!RestoreWriting) _restoreCts?.Cancel();
     }
 
-    /// <summary>Rückfrage vor dem Abbrechen laufender Sicherungen oder einer Aktion auf der Seite „Wiederherstellen“; what: „beenden“, „neu starten“ …</summary>
+    /// <summary>Rückfrage vor dem Abbrechen laufender Sicherungen oder einer Aktion auf der Seite „Zurückholen“; what: „beenden“, „neu starten“ …</summary>
     public string StopQuestion(string what, string whatEn) => AnyRunning
         ? L.T($"Es laufen noch Sicherungen. Abbrechen und {what}?", $"Backups are still running. Cancel and {whatEn}?")
-        : L.T($"Auf der Seite „Wiederherstellen“ läuft noch eine Aktion (etwa eine VHDX-Ausgabe). Abbrechen und {what}?",
+        : L.T($"Auf der Seite „Zurückholen“ läuft noch eine Aktion (etwa eine VHDX-Ausgabe). Abbrechen und {what}?",
               $"An action is still running on the “Restore” page (such as a VHDX export). Cancel it and {whatEn}?");
 
     partial void OnRestoreBusyChanged(bool value) => RunsChanged();
