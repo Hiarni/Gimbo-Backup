@@ -245,6 +245,11 @@ public class AppUpdateTests : IDisposable
             Assert.Null(r.Sha256);
         }
 
+        // ein neueres unsigniertes Release verdeckt das signierte nicht; ohne signiertes bleibt die Warnung
+        string list = "[" + Rel("v9.1.0", "Gimbo-Backup-v9.1.0.zip", sha, null) + "," + Rel("v9.0.0", zip, sha, $"{zip} {Sig(mine, zip, sha)}") + "]";
+        Assert.Equal("9.0.0", AppUpdate.PickRelease(list, includePrerelease: false, pub)!.VersionText);
+        Assert.True(AppUpdate.PickRelease("[" + Rel("v9.1.0", "Gimbo-Backup-v9.1.0.zip", sha, null) + "]", false, pub)!.Unsigned);
+
         // ein unsigniertes Update wird gar nicht erst geladen
         using var http = new HttpClient(new ZipServer(Zip(AppUpdate.ExeName)));
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>

@@ -18,7 +18,6 @@ public static partial class AppUpdate
     public const string Repo = "Hiarni/Gimbo-Backup";
     public const string ExeName = "Gimbo Backup.exe";
     public const string OldExeName = "GimboBackup.exe";
-    public static readonly Uri LatestUrl = new($"https://api.github.com/repos/{Repo}/releases/latest");
 
     /// <summary>Öffentlicher Gimbo-Release-Schlüssel (ECDSA P-256); der private bleibt beim Entwickler, ein übernommenes GitHub-Konto allein kann so kein Update verteilen.</summary>
     private const string ReleasePublicKey =
@@ -80,7 +79,7 @@ public static partial class AppUpdate
         return http;
     }
 
-    /// <summary>Alle Releases (auch Vorabversionen wie Alpha/Beta): solange das Programm selbst eine Vorabversion ist, sollen Updates ankommen.</summary>
+    /// <summary>Die letzten Releases, auch Vorabversionen (Alpha/Beta kommen nur an, solange das Programm selbst eine ist).</summary>
     public static readonly Uri ReleasesUrl = new($"https://api.github.com/repos/{Repo}/releases?per_page=15");
 
     /// <summary>So lange darf die Update-Suche dauern; der Client selbst wartet für Downloads bis zu 15 Minuten.</summary>
@@ -93,7 +92,7 @@ public static partial class AppUpdate
         string json;
         try
         {
-            using var resp = await http.GetAsync(includePrerelease ? ReleasesUrl : LatestUrl, limit.Token).ConfigureAwait(false);
+            using var resp = await http.GetAsync(ReleasesUrl, limit.Token).ConfigureAwait(false);
             if (resp.StatusCode == HttpStatusCode.NotFound)
                 throw new InvalidOperationException(L.T("Auf GitHub ist keine Version abrufbar (Seite nicht öffentlich oder noch kein Release).",
                                                         "No version can be fetched from GitHub (page not public or no release yet)."));
@@ -106,15 +105,21 @@ public static partial class AppUpdate
         {
             throw new TimeoutException(TimeoutText);
         }
-        if (!includePrerelease) return ParseGitHub(json);
+        return PickRelease(json, includePrerelease);
+    }
+
+    /// <summary>Neuestes signiertes Release; ein unsigniertes nur, wenn keines signiert ist (sonst verdeckte eines ohne Signatur das letzte gute).</summary>
+    internal static AppRelease? PickRelease(string json, bool includePrerelease, string? publicKey = null)
+    {
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
-        return doc.RootElement.EnumerateArray()
-            .Select(e => ParseGitHub(e.GetRawText(), allowPrerelease: true))
-            .Where(r => r != null)
-            .OrderByDescending(r => r!.Version)
-            .ThenByDescending(r => r!.Stage)
-            .FirstOrDefault();
+        var all = doc.RootElement.EnumerateArray()
+            .Select(e => ParseGitHub(e.GetRawText(), includePrerelease, publicKey))
+            .OfType<AppRelease>()
+            .OrderByDescending(r => r.Version)
+            .ThenByDescending(r => r.Stage)
+            .ToList();
+        return all.FirstOrDefault(r => !r.Unsigned) ?? all.FirstOrDefault();
     }
 
     private static string TimeoutText => L.T("GitHub antwortet nicht (Zeitüberschreitung).", "GitHub does not respond (timeout).");
