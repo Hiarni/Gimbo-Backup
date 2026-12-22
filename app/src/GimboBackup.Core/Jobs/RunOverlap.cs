@@ -91,8 +91,9 @@ public static class RunOverlap
     {
         host = host.ToLowerInvariant();
         if (host is "localhost" or "127.0.0.1" or "." ) return true;
-        string me = Environment.MachineName.ToLowerInvariant();
-        if (host == me || host.StartsWith(me + ".", StringComparison.Ordinal)) return true;
+        // MachineName ist der NetBIOS-Name (höchstens 15 Zeichen), der Hostname kann länger sein
+        foreach (string me in new[] { Environment.MachineName, System.Net.Dns.GetHostName() }.Select(n => n.ToLowerInvariant()))
+            if (host == me || host.StartsWith(me + ".", StringComparison.Ordinal)) return true;
         if (!System.Net.IPAddress.TryParse(host, out var ip)) return false;
         try
         {

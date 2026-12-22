@@ -98,6 +98,8 @@ public class RunOverlapTests
             Assert.Equal(@"D:\Sicherung\x", RunOverlap.LocalForm(@"\\" + Environment.MachineName + @"\sicherung\x"));
             Assert.Equal(@"D:\Sicherung", RunOverlap.LocalForm(@"\\127.0.0.1\Sicherung"));
             Assert.Equal(@"D:\Sicherung\x", RunOverlap.LocalForm(@"\\" + Environment.MachineName + @".fritz.box\Sicherung\x"));
+            // Hostname statt NetBIOS-Name (der ist bei langen PC-Namen auf 15 Zeichen gekürzt)
+            Assert.Equal(@"D:\Sicherung\x", RunOverlap.LocalForm(@"\\" + System.Net.Dns.GetHostName() + @"\Sicherung\x"));
             Assert.Equal(@"\\nas\Sicherung\x", RunOverlap.LocalForm(@"\\nas\Sicherung\x"));
             Assert.Equal(@"\\localhost\Fremd", RunOverlap.LocalForm(@"\\localhost\Fremd"));
         }
