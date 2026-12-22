@@ -14,6 +14,7 @@ using Wpf.Ui.Controls;
 namespace GimboBackup.App.ViewModels;
 
 /// <summary>Ende eines Laufs (für Danach-Aktion, Beenden nach Zeitplan-Start und die Befehlszeile).</summary>
+/// <summary>Ein Lauf ist fertig; Started ist leer, wenn er die Warteschlange verließ, ohne zu laufen.</summary>
 public sealed record RunFinished(JobViewModel Job, RunResult Result, string Trigger, DateTime Started, bool QueueEmpty);
 
 /// <summary>Aufgaben, Läufe (Warteschlange, Pause, Abbruch), Übersicht und Navigation; der Rest steht in den Teildateien.</summary>
@@ -366,12 +367,17 @@ public sealed partial class MainViewModel : ObservableObject
             // Während des Wartens kann eine Wiederherstellung oder das Löschen eines Stands begonnen haben: dann wie oben nicht starten
             if (!ct.IsCancellationRequested && Refuse(out bool refusedLater) is var late && refusedLater)
             {
-                j.State = JobState.Idle;
+                LeftQueue();
                 return late;
+            }
+            // inzwischen ausgeschaltet
+            if (!ct.IsCancellationRequested && automatic && !j.Enabled)
+            {
+                LeftQueue();
+                return null;
             }
             if (ct.IsCancellationRequested)
             {
-                j.State = JobState.Idle;
                 // wartender automatischer Lauf abgebrochen: als Lauf vermerken, sonst reiht ihn der Zeitplan nach einer halben Minute wieder ein
                 if (automatic)
                 {
@@ -380,12 +386,20 @@ public sealed partial class MainViewModel : ObservableObject
                     cur.LastOutcome = RunOutcome.Cancelled;
                     cur.LastSummary = L.T("Abgebrochen, bevor der Lauf begann", "Cancelled before the run began");
                     SaveJobs();
-                    j.Refresh();
                 }
-                RunsChanged();
-                return null;
+                LeftQueue();
+                return RunResult.Cancelled();
             }
             return await ExecuteAsync(j, trigger, automatic, ownWrite, ct);
+
+            // auch ohne Lauf melden: „Danach“ wartet, bis nichts mehr läuft oder ansteht
+            void LeftQueue()
+            {
+                j.State = JobState.Idle;
+                j.Refresh();
+                RunsChanged();
+                RunCompleted?.Invoke(new RunFinished(j, RunResult.Cancelled(), trigger, default, !Jobs.Any(o => o != j && o.IsBusy)));
+            }
         }
         finally
         {

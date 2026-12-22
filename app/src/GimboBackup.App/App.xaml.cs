@@ -844,13 +844,21 @@ public partial class App
                ?? _vm.Jobs.FirstOrDefault(j => j.Name.Equals(k, StringComparison.CurrentCultureIgnoreCase));
     }
 
+    /// <summary>Letzter fertiger Lauf, der über „Danach“ entscheidet, solange noch andere laufen oder warten.</summary>
+    private RunFinished? _lastStarted;
+
     /// <summary>Ein Lauf ist fertig: nach dem letzten Lauf die gewählte Aktion „Danach“ ausführen.</summary>
     private void OnRunCompleted(RunFinished f)
     {
-        if (_vm == null || _exiting || !f.QueueEmpty) return;
+        if (_vm == null || _exiting || _vm.ShuttingDown) return;
+        // Echtzeit, Leerlauf und Laufwerk entscheiden nichts: endet so ein Lauf zuletzt, gilt der letzte gestartete davor
+        if (f.Started != default && !AfterRun.KeepsAppRunning(f.Trigger)) _lastStarted = f;
+        if (!f.QueueEmpty) return;
+        f = _lastStarted ?? f;
+        _lastStarted = null;
         var chosen = _vm.AfterThisRun ?? _settings.After;
         // Echtzeit, Leerlauf und Laufwerk verbrauchen die einmalige Wahl nicht: sie gilt dem nächsten gestarteten Lauf
-        if (!AfterRun.KeepsAppRunning(f.Trigger)) _vm.AfterThisRun = null;
+        if (f.Started != default && !AfterRun.KeepsAppRunning(f.Trigger)) _vm.AfterThisRun = null;
         var (action, why) = AfterRun.Decide(chosen, f.Trigger, f.Result.Outcome.IsOk(), _vm.Demo, () => PcInUse(f.Started), OwnWork);
         if (why != null)
             ShowNotice(new Notice(NoticeKind.Warning, chosen switch
@@ -892,13 +900,13 @@ public partial class App
             ExitApp();
     }
 
-    /// <summary>Wird der PC gerade benutzt oder zurückgeschrieben? Dann nicht ausschalten. Rückgabe: Grund für den Hinweis oder null.</summary>
     /// <summary>Wiederherstellung, VHDX-Ausgabe oder Rettungsstick in Arbeit: „Danach“ beendete sie mittendrin.</summary>
     private string? OwnWork() =>
         _vm is { ExclusiveWork: true } ? _vm.ExclusiveWorkText
-        : _vm is { RestoreBusy: true } ? L.T("Auf der Seite „Wiederherstellen“ läuft noch eine Aktion.", "An action is still running on the “Restore” page.")
+        : _vm is { RestoreBusy: true } ? L.T("Auf der Seite „Zurückholen“ läuft noch eine Aktion.", "An action is still running on the “Restore” page.")
         : null;
 
+    /// <summary>Wird der PC gerade benutzt oder zurückgeschrieben? Dann nicht ausschalten. Rückgabe: Grund für den Hinweis oder null.</summary>
     private string? PcInUse(DateTime started)
     {
         if (OwnWork() is { } work) return work;
