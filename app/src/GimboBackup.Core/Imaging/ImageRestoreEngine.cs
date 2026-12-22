@@ -185,9 +185,9 @@ public sealed class ImageRestoreEngine
         var deferred = new List<WriteItem>();
         AddItems(part, await LoadBlocks(part, ct).ConfigureAwait(false), target.Offset, items, deferred);
         items.AddRange(deferred);
-        target.Prepare(log);
         try
         {
+            target.Prepare(log); // nullt schon den Anfang der Partition: ein Fehler ab hier heißt „teilweise beschrieben“
             var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
             target.Complete(log);
             return Result(written, verified, verifyErrors, sw.Elapsed, null);

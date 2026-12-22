@@ -384,6 +384,31 @@ public class RoundTripTests
         Assert.Equal(orig, head);
     }
 
+    private sealed class FailingPrepare(DeviceRegionTarget inner) : IRestorePartitionTarget
+    {
+        public string Name => inner.Name;
+        public IBlockDevice Device => inner.Device;
+        public long Offset => inner.Offset;
+        public long Length => inner.Length;
+        public void Prepare(IRunLog? log) => throw new IOException("Gerät nicht bereit");
+        public void Complete(IRunLog? log) => inner.Complete(log);
+        public void Dispose() => inner.Dispose();
+    }
+
+    [Fact]
+    public async Task PartitionPrepareFailureSaysTheTargetIsPartlyWritten()
+    {
+        // Prepare nullt schon den Anfang der Zielpartition: ein Fehler darin heißt nicht „nichts verändert“
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
+        var (r, store) = await Backup(disk);
+        var di = r.Manifest.Disks[0];
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 64 * MiB, 512);
+        var t = new FailingPrepare(new DeviceRegionTarget(target, 10 * MiB, 30 * MiB));
+        var ex = await Assert.ThrowsAsync<IOException>(() => new ImageRestoreEngine(store).RestorePartitionAsync(di, di.Partitions[2], t));
+        Assert.True(ex.Message.Contains("teilweise") || ex.Message.Contains("partly"), ex.Message);
+    }
+
     [Fact]
     public async Task PartitionRestoreIntoBiggerPartition()
     {
