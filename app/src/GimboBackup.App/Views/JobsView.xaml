@@ -128,7 +128,7 @@
                         <c:KpiCard Caption="{l:T 'Letzter Lauf', 'Last run'}" Detail="{Binding StateText}" Symbol="History24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastRunText}" />
                         <c:KpiCard Caption="{l:T 'Zuletzt erfolgreich', 'Last success'}" Detail="{Binding Job.LastSummary}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastSuccessText}" />
                         <c:KpiCard Caption="{l:T 'Nächster Lauf', 'Next run'}" Detail="{Binding ScheduleText}" Symbol="CalendarClock24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding NextRunText}" />
-                        <c:KpiCard Caption="{l:T 'Sicherungsstände', 'Restore points'}" Detail="{Binding StoredText}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding SnapshotCount}" Visibility="{Binding IsImage, Converter={StaticResource Vis}}" />
+                        <c:KpiCard Caption="{l:T 'Sicherungsstände', 'Restore points'}" Detail="{Binding StoredText}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding SnapshotText}" Visibility="{Binding IsImage, Converter={StaticResource Vis}}" />
                     </c:AdaptiveGrid>
 
                     <Border Style="{StaticResource Panel}">

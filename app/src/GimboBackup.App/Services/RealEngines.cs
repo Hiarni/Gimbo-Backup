@@ -663,7 +663,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             return await Task.Run(() =>
             {
                 var snaps = repo.ListSnapshots();
-                if (snaps.Count == 0) return null;
+                if (snaps.Count == 0) return new StoreStats(0, 0);
                 var st = repo.GetStats();
                 return new StoreStats(snaps.Count, st.StoredBytes);
             }, ct);

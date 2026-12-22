@@ -6,6 +6,7 @@ using GimboBackup.Core.Runs;
 namespace GimboBackup.App.Services;
 
 /// <summary>Bestand eines Sicherungsspeichers für die Anzeige.</summary>
+/// <summary>Bestand eines Sicherungsspeichers; StatsAsync liefert null, wenn er gerade nicht lesbar ist (nicht erreichbar, Kennwort fehlt).</summary>
 public sealed record StoreStats(int Snapshots, long StoredBytes);
 
 public enum RestoreKind

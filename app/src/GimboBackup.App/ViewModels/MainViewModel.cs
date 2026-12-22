@@ -867,7 +867,9 @@ public sealed partial class MainViewModel : ObservableObject
         long stored = Jobs.Sum(j => j.StoredBytes);
         int snaps = Jobs.Sum(j => j.SnapshotCount);
         StoredText = stored > 0 ? Fmt.Bytes(stored) : "—";
-        StoredDetail = snaps > 0 ? L.T($"{snaps} Sicherungsstände", $"{snaps} restore points") : L.T("Noch keine Abbilder", "No images yet");
+        StoredDetail = snaps > 0 ? L.T($"{snaps} Sicherungsstände", $"{snaps} restore points")
+            : Jobs.Any(j => j.StatsUnknown) ? L.T("Ziel nicht erreichbar", "Target not reachable")
+            : L.T("Noch keine Abbilder", "No images yet");
         JobsText = $"{active.Count}";
         int auto = active.Count(j => j.Job.Schedule.Kind != TriggerKind.Manual);
         JobsDetail = L.T($"{auto} davon automatisch", $"{auto} of them automatic");
@@ -881,9 +883,14 @@ public sealed partial class MainViewModel : ObservableObject
         {
             try
             {
-                var s = await Catalog.StatsAsync(j.Job);
-                j.SnapshotCount = s?.Snapshots ?? 0;
-                j.StoredBytes = s?.StoredBytes ?? 0;
+                // nicht lesbar (Platte abgezogen): bisher Bekanntes bleibt stehen, sonst „unbekannt“ statt „0 Stände“
+                if (await Catalog.StatsAsync(j.Job) is { } s)
+                {
+                    j.SnapshotCount = s.Snapshots;
+                    j.StoredBytes = s.StoredBytes;
+                    j.StatsUnknown = false;
+                }
+                else if (j.SnapshotCount == 0) j.StatsUnknown = true;
             }
             catch
             {

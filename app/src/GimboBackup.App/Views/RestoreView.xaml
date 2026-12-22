@@ -42,7 +42,7 @@
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Name}" />
                                                 <TextBlock Margin="0,2,0,0" Style="{StaticResource Faint}">
-                                                    <Run Text="{Binding SnapshotCount, Mode=OneWay}" />
+                                                    <Run Text="{Binding SnapshotText, Mode=OneWay}" />
                                                     <Run Text="{l:T 'Stände ·', 'backups ·'}" />
                                                     <Run Text="{Binding StoredText, Mode=OneWay}" />
                                                 </TextBlock>

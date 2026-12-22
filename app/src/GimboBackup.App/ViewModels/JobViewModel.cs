@@ -272,9 +272,22 @@ public sealed partial class JobViewModel : ObservableObject
     [ObservableProperty] private int _snapshotCount;
     [ObservableProperty] private long _storedBytes;
 
-    public string StoredText => StoredBytes > 0 ? Fmt.Bytes(StoredBytes) : "—";
+    /// <summary>Bestand noch nie gelesen, weil das Ziel nicht erreichbar war: dann „—“ statt 0.</summary>
+    [ObservableProperty] private bool _statsUnknown;
+
+    public string SnapshotText => StatsUnknown ? "—" : SnapshotCount.ToString(L.Culture);
+
+    public string StoredText => StatsUnknown ? L.T("Ziel nicht erreichbar", "target not reachable") : StoredBytes > 0 ? Fmt.Bytes(StoredBytes) : "—";
 
     partial void OnStoredBytesChanged(long value) => OnPropertyChanged(nameof(StoredText));
+
+    partial void OnSnapshotCountChanged(int value) => OnPropertyChanged(nameof(SnapshotText));
+
+    partial void OnStatsUnknownChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SnapshotText));
+        OnPropertyChanged(nameof(StoredText));
+    }
 
     [RelayCommand]
     private void Run() => _ = _owner.RunJobAsync(this, "manual");
