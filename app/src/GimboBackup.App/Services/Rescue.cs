@@ -214,14 +214,15 @@ public sealed class RealRescue : IRescueBuilder
         {
             if (!enabled)
             {
-                await RescueBootEntry.RemoveAsync(log, ct);
+                await Task.Run(() => RescueBootEntry.RemoveAsync(log, ct), ct);
                 return new RunResult(RunOutcome.Success, L.T("Starteintrag entfernt.", "Boot entry removed."));
             }
             var catalog = await Task.Run(DiskCatalog.Read, ct);
-            long need = WinRe.Locate(catalog).Size + (300L << 20);
-            if (RescueBootEntry.ChooseHost(catalog, need, out string why) is not { } host) return RunResult.Failed(why);
+            var (chosen, why) = await Task.Run(() => (RescueBootEntry.ChooseHost(catalog, WinRe.Locate(catalog).Size + (300L << 20), out string w), w), ct);
+            if (chosen is not { } host) return RunResult.Failed(why);
             var stamp = await BuildAsync(Range(progress, 0, 0.7), log, ct);
-            await RescueBootEntry.CreateAsync(_builder.WimPath, stamp, host, Range(progress, 0.7, 1), log, ct);
+            var rest = Range(progress, 0.7, 1);
+            await Task.Run(() => RescueBootEntry.CreateAsync(_builder.WimPath, stamp, host, rest, log, ct), ct);
             return new RunResult(RunOutcome.Success, L.T(
                 $"Starteintrag „{RescueNames.EntryName}“ angelegt. Beim Einschalten zeigt Windows jetzt {RescueBootEntry.MenuSeconds} Sekunden lang die Auswahl.",
                 $"Boot entry “{RescueNames.EntryName}” created. At startup Windows now shows the choice for {RescueBootEntry.MenuSeconds} seconds."));
@@ -251,12 +252,14 @@ public sealed class RealRescue : IRescueBuilder
             if (disk == null || !RescueStick.Matches(disk, stick.Disk))
                 return RunResult.Failed(L.T("Der Stick wurde nicht gefunden oder gewechselt. Ist er noch eingesteckt? Bitte ihn in der Liste neu wählen.",
                                             "The stick was not found or has changed. Is it still plugged in? Please choose it again in the list."));
-            if (RescueStick.Refusal(disk, WinRe.Locate(catalog).Size) is { } why) return RunResult.Failed(why);
+            if (await Task.Run(() => RescueStick.Refusal(disk, WinRe.Locate(catalog).Size), ct) is { } why) return RunResult.Failed(why);
             var (jobVolumes, unreadable) = await Task.Run(() => (JobVolumes(out var u), u), ct);
             if (jobVolumes == null) return RunResult.Failed(UnreadableJobs(unreadable) + ".");
             if (await Task.Run(() => RescueStick.BackupRefusal(disk, jobVolumes), ct) is { } backup) return RunResult.Failed(backup);
             var stamp = await BuildAsync(Range(progress, 0, 0.5), log, ct);
-            string letter = await RescueStick.CreateAsync(stick.Disk, _builder.WimPath, stamp, jobVolumes, Range(progress, 0.5, 1), log, ct);
+            var rest = Range(progress, 0.5, 1);
+            // nicht im UI-Thread: vor dem Löschen wird der ganze Stick noch einmal nach Sicherungen durchsucht
+            string letter = await Task.Run(() => RescueStick.CreateAsync(stick.Disk, _builder.WimPath, stamp, jobVolumes, rest, log, ct), ct);
             return new RunResult(RunOutcome.Success, L.T($"Rettungsstick {letter} erstellt und geprüft.", $"Rescue stick {letter} created and verified."));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -274,7 +277,7 @@ public sealed class RealRescue : IRescueBuilder
     {
         // nicht im UI-Thread: BuildConfig fragt die Ziele aller Abbild-Aufgaben ab und wartet bei ausgeschaltetem NAS
         var (tool, config) = await Task.Run(() => (ExtractTool(), BuildConfig()), ct);
-        return await _builder.EnsureAsync(tool, config, progress, log, ct);
+        return await Task.Run(() => _builder.EnsureAsync(tool, config, progress, log, ct), ct);
     }
 
     /// <summary>Das Rettungswerkzeug liegt als Ressource in der EXE; ausgepackt wird es nur, wenn es sich geändert hat.</summary>
