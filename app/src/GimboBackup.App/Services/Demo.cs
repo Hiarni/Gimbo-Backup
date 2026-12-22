@@ -241,7 +241,6 @@ public static class Demo
         public Task<StoreStats> StatsAsync(BackupJob job, CancellationToken ct = default)
         {
             var l = For(job);
-            if (l.Count == 0) return Task.FromResult<StoreStats?>(null);
             return Task.FromResult(new StoreStats(l.Count, l.Sum(s => s.StoredBytes)));
         }
 
