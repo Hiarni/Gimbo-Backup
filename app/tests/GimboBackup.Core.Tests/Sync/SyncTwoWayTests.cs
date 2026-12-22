@@ -24,6 +24,35 @@ public class SyncTwoWayTests : SyncTestBase
         Assert.Equal(RunOutcome.Skipped, (await RunAsync(job)).Outcome);
     }
 
+    [Theory]
+    [InlineData(ConflictPolicy.KeepBoth)]
+    [InlineData(ConflictPolicy.RightWins)]
+    public async Task SourceGrowingWhileItsCopyStarts_IsNoConflictNextTime(ConflictPolicy policy)
+    {
+        // Protokolldatei: wächst zwischen dem Messen und dem Öffnen der Kopie, danach auch weiter
+        Write(Src, "dienst.log", new string('a', 1000));
+        long start = new FileInfo(P(Src, "dienst.log")).Length;
+        var job = TwoWay(policy);
+        bool grown = false;
+        await Engine().RunAsync(job, null, new SyncRunOptions
+        {
+            OwnWrite = p =>
+            {
+                if (grown || !p.EndsWith("dienst.log", StringComparison.OrdinalIgnoreCase)) return;
+                grown = true;
+                File.AppendAllText(P(Src, "dienst.log"), new string('b', 10));
+            },
+        });
+        Assert.True(grown);
+        Assert.Equal(start + 10, new FileInfo(P(Dst, "dienst.log")).Length);
+        File.AppendAllText(P(Src, "dienst.log"), new string('c', 10));
+        await RunAsync(job);
+        Assert.Equal(["dienst.log"], Files(Src));
+        Assert.Equal(["dienst.log"], Files(Dst));
+        Assert.Equal(start + 20, new FileInfo(P(Src, "dienst.log")).Length);
+        Assert.Equal(start + 20, new FileInfo(P(Dst, "dienst.log")).Length);
+    }
+
     [Fact]
     public async Task RemovingAPair_LaterPairKeepsItsOwnState()
     {

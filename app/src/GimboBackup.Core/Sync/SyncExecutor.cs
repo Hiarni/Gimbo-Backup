@@ -1319,6 +1319,7 @@ public static class SyncExecutor
                 throw Win32(err, L.T("Kopieren", "Copy"));
             }
 
+            long size = sd.Size;
             // Zwischendatei verwerfen: erst den eigenen Griff schließen, sonst ließe sie sich nicht löschen
             void Discard()
             {
@@ -1349,6 +1350,8 @@ public static class SyncExecutor
                                            : FileCopier.SetTimesAndAttributes(tmpLong, c, w, (FileAttributes)sd.Attributes);
                     if (serr != 0) throw Win32(serr, L.T("Zeiten setzen", "Set times"));
                 }
+                // für den Stand zählt die Größe der Kopie: eine wachsende Quelle (Protokolldatei) kann beim Öffnen schon größer gewesen sein, sonst gälte nächstes Mal auch das Ziel als geändert
+                if (_plan.Mode == SyncMode.TwoWay && SyncNative.TryStat(tmpLong, out var copied, out _)) size = copied.Size;
                 _ct.ThrowIfCancellationRequested();
                 Own(toFull); // nochmals direkt vor dem Einsetzen (große Dateien brauchen lange)
                 if (exists)
@@ -1405,7 +1408,7 @@ public static class SyncExecutor
             long srcW = SyncNative.TicksFromFileTime(sd.LastWrite);
             // Zielzeit nur für den Stand nötig (FAT rundet auf 2 s); bei Einweg-Abgleich ein Dateizugriff weniger
             long dstW = _plan.Mode == SyncMode.TwoWay && SyncNative.TryStat(toLong, out var nd, out _) ? SyncNative.TicksFromFileTime(nd.LastWrite) : srcW;
-            return (srcW, dstW, sd.Size);
+            return (srcW, dstW, size);
         }
 
         /// <summary>Zwischendatei an den Platz: über den eigenen Griff, sonst (oder darf er nicht umbenennen) über den Namen.</summary>
