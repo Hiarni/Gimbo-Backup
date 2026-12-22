@@ -456,16 +456,8 @@ public sealed partial class Repository
                 var dest = ArrayPool<byte>.Shared.Rent(Math.Max(1, loc.RawLength));
                 try
                 {
-                    try
-                    {
-                        await reader.ReadLocatedAsync(w.Name, loc, id, dest.AsMemory(0, loc.RawLength), token).ConfigureAwait(false);
-                    }
-                    catch (RepoCorruptException first) when (first.InnerException is not IOException)
-                    {
-                        // einmal falsch gelesen kann auch eine wackelige Verbindung sein: erst ein zweites (ungepuffertes) Lesen zählt
-                        BeforeReread?.Invoke();
-                        await reader.ReadLocatedAsync(w.Name, loc, id, dest.AsMemory(0, loc.RawLength), token).ConfigureAwait(false);
-                    }
+                    // ein einmal falsch gelesener Block wird im Leser ein zweites Mal gelesen
+                    await reader.ReadLocatedAsync(w.Name, loc, id, dest.AsMemory(0, loc.RawLength), token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is RepoCorruptException or PackMissingException)
                 {

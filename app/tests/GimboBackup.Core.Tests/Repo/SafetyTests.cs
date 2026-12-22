@@ -562,6 +562,29 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task BlockListPartReadWrongOnlyOnceIsNoDamage()
+    {
+        // wackelige Verbindung beim Prüfen: ein Teil der Blockliste kommt einmal falsch, beim zweiten Lesen richtig
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(10, 64);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        var listId = repo.LoadSnapshot(idA).Disks[0].Partitions[0].BlockList[0].Id;
+        Assert.True(repo.Index.TryGet(listId, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var good = File.ReadAllBytes(path);
+        var bad = (byte[])good.Clone();
+        bad[loc.Offset + RepoFormat.EntryHeaderSize + 20] ^= 0x5A;
+        int rereads = 0;
+        repo.BeforeReread = () => { if (rereads++ == 0) File.WriteAllBytes(path, good); };
+        File.WriteAllBytes(path, bad);
+        var v = await repo.VerifyAsync(VerifyLevel.Full);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+        Assert.True(rereads >= 1);
+        await Kit.AssertRestoresAsync(repo, idA, a);
+    }
+
+    [Fact]
     public async Task BlockReadWrongOnlyOnceStaysInIndexAndPack()
     {
         // wackelige USB-Verbindung: der erste Lesevorgang liefert falsche Bytes, der zweite die richtigen

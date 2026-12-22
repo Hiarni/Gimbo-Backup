@@ -15,7 +15,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     private readonly ReaderMarker? _marker;
     private readonly bool _uncached;
     private readonly HandleCache _buffered;
-    /// <summary>Ungepufferte Griffe für das zweite Lesen eines falschen Blocks (nur gepufferte Leser; ungepufferte prüfen selbst nach).</summary>
+    /// <summary>Ungepufferte Griffe für das zweite Lesen eines falschen Blocks bei gepufferten Lesern; ungepufferte nehmen ihre eigenen.</summary>
     private readonly HandleCache? _reread;
     private volatile bool _uncachedFails;
     private int _disposed;
@@ -97,16 +97,11 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         try
         {
             int n = await ReadRawAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            if (n == total && TryDecode(loc, id, buf.AsSpan(0, total), dest.Span)) return;
+            // einmal falsch oder zu kurz gelesen kann eine wackelige Verbindung sein: erst ein zweites, ungepuffertes Lesen entscheidet
+            n = await RereadAsync(_reread ?? _handles, packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
             if (n < total)
                 throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated"));
-            if (_reread != null)
-            {
-                if (TryDecode(loc, id, buf.AsSpan(0, total), dest.Span)) return;
-                // einmal falsch gelesen kann eine wackelige Verbindung sein: wie beim Prüfen entscheidet ein zweites, ungepuffertes Lesen
-                n = await RereadAsync(_reread, packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
-                if (n < total)
-                    throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated"));
-            }
             Decode(packName, loc, id, buf.AsSpan(0, total), dest.Span);
         }
         finally
