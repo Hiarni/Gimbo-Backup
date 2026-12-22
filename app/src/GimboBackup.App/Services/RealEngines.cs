@@ -835,7 +835,14 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             var src = Source(repo.LoadSnapshot(snapshotId), request);
             RestoreResult r;
             if (request.Kind == RestoreKind.Vhdx)
-                r = await VhdxImaging.RestoreToNewVhdxAsync(request.Target, src, reader, options, progress, pause, log, ct);
+            {
+                // erst unter Zwischennamen: endet Gimbo mittendrin, liegt keine halbe VHDX unter dem fertigen Namen
+                string partial = Path.ChangeExtension(request.Target, ".partial.vhdx");
+                if (File.Exists(request.Target)) return RunResult.Failed(L.T($"Die Datei gibt es schon: {request.Target}", $"The file already exists: {request.Target}"));
+                if (File.Exists(partial)) File.Delete(partial);
+                r = await VhdxImaging.RestoreToNewVhdxAsync(partial, src, reader, options, progress, pause, log, ct);
+                if (r.Outcome != RunOutcome.Failed) File.Move(partial, request.Target);
+            }
             else
             {
                 var catalog = DiskCatalog.Read();

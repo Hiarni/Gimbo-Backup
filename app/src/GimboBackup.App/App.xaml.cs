@@ -513,6 +513,9 @@ public partial class App
                                 "Backups are still running. Cancel and exit?\n\nExisting backups stay untouched; the run starts again at the next scheduled time."), DialogKind.Question))
                 return;
         }
+        else if (_vm is { RestoreBusy: true } && ScreenshotFolder == null && !_stopConfirmed
+                 && !Dialog.Ask(_vm.StopQuestion("beenden", "exit"), DialogKind.Question))
+            return;
         _exiting = true;
         if (_vm != null) _vm.ShuttingDown = true;
         _trayLost?.Stop();
@@ -537,7 +540,8 @@ public partial class App
     {
         if (_vm == null) return;
         _vm.StopAll();
-        for (int i = 0; i < 150 && _vm.AnyRunning; i++)
+        _vm.StopRestoreAction();
+        for (int i = 0; i < 150 && (_vm.AnyRunning || _vm.RestoreBusy); i++)
             await Task.Delay(100);
     }
 
@@ -563,8 +567,8 @@ public partial class App
                 ShowNotice(new Notice(NoticeKind.Warning, L.T("Kein Neustart", "No restart"), _vm.ExclusiveWorkText));
                 return false;
             }
-            if (_vm != null && _vm.AnyRunning && !_stopConfirmed
-                && !Dialog.Ask(L.T("Es laufen noch Sicherungen. Abbrechen und neu starten?", "Backups are still running. Cancel and restart?"), DialogKind.Question))
+            if (_vm != null && (_vm.AnyRunning || _vm.RestoreBusy) && !_stopConfirmed
+                && !Dialog.Ask(_vm.StopQuestion("neu starten", "restart"), DialogKind.Question))
                 return false;
             _exiting = true;
             if (_vm != null) _vm.ShuttingDown = true;
@@ -656,6 +660,7 @@ public partial class App
         try
         {
             _vm?.StopAll();
+            _vm?.StopRestoreAction();
             _win?.SavePlacement();
             _settings.Save();
             if (_win != null) _win.ReallyClose = true;
@@ -882,6 +887,7 @@ public partial class App
     {
         // Herunterfahren beendete eine Wiederherstellung bzw. das Einrichten des Sticks mittendrin
         if (_vm is { ExclusiveWork: true }) return _vm.ExclusiveWorkText;
+        if (_vm is { RestoreBusy: true }) return L.T("Auf der Seite „Wiederherstellen“ läuft noch eine Aktion.", "An action is still running on the “Restore” page.");
         var since = started == default ? TimeSpan.Zero : DateTime.Now - started;
         var need = TimeSpan.FromMinutes(Math.Clamp(since.TotalMinutes, 2, 10));
         if (UserPresence.FullscreenApp() != null)
@@ -1025,9 +1031,9 @@ public partial class App
             Dialog.Info(_vm.ExclusiveWorkText);
             return false;
         }
-        if (_vm == null || !_vm.AnyRunning || _stopConfirmed) return true;
-        if (!Dialog.Ask(L.T($"Es laufen noch Sicherungen. Abbrechen und auf Version {release.VersionText} aktualisieren?\n\nBisherige Sicherungsstände bleiben unberührt.",
-                            $"Backups are still running. Cancel them and update to version {release.VersionText}?\n\nExisting backups stay untouched."), DialogKind.Question))
+        if (_vm == null || !(_vm.AnyRunning || _vm.RestoreBusy) || _stopConfirmed) return true;
+        if (!Dialog.Ask(_vm.StopQuestion($"auf Version {release.VersionText} aktualisieren", $"update to version {release.VersionText}")
+                        + L.T("\n\nBisherige Sicherungsstände bleiben unberührt.", "\n\nExisting backups stay untouched."), DialogKind.Question))
             return false;
         _stopConfirmed = true;
         return true;
@@ -1035,7 +1041,7 @@ public partial class App
 
     /// <summary>Für das automatische Update zu beschäftigt: Läufe, Wiederherstellen/Rettung oder ein offener Dialog.</summary>
     private static bool BusyForAutoUpdate(MainViewModel vm) =>
-        vm.AnyRunning || vm.ExclusiveWork || System.Windows.Interop.ComponentDispatcher.IsThreadModal;
+        vm.AnyRunning || vm.RestoreBusy || vm.ExclusiveWork || System.Windows.Interop.ComponentDispatcher.IsThreadModal;
 
     private void OfferUpdateAgain(MainViewModel vm, AppRelease release)
     {

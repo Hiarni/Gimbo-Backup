@@ -309,6 +309,18 @@ public sealed partial class MainViewModel
         _restoreCts?.Cancel();
     }
 
+    /// <summary>Beim Beenden: eine Aktion, die keine Platte beschreibt (VHDX-Ausgabe, Prüfen, Einbinden), abbrechen; ihr Aufräumen läuft danach selbst.</summary>
+    public void StopRestoreAction()
+    {
+        if (!RestoreWriting) _restoreCts?.Cancel();
+    }
+
+    /// <summary>Rückfrage vor dem Abbrechen laufender Sicherungen oder einer Aktion auf der Seite „Wiederherstellen“; what: „beenden“, „neu starten“ …</summary>
+    public string StopQuestion(string what, string whatEn) => AnyRunning
+        ? L.T($"Es laufen noch Sicherungen. Abbrechen und {what}?", $"Backups are still running. Cancel and {whatEn}?")
+        : L.T($"Auf der Seite „Wiederherstellen“ läuft noch eine Aktion (etwa eine VHDX-Ausgabe). Abbrechen und {what}?",
+              $"An action is still running on the “Restore” page (such as a VHDX export). Cancel it and {whatEn}?");
+
     partial void OnRestoreBusyChanged(bool value) => RunsChanged();
 
     partial void OnRescueBusyChanged(bool value) => RunsChanged();
