@@ -484,7 +484,7 @@ public sealed partial class MainViewModel
         }
         try
         {
-            if (s.VersionFolder.Length > 0 && Path.IsPathFullyQualified(s.VersionFolder))
+            if (s.VersionFolder.Length > 0 && Path.IsPathFullyQualified(s.VersionFolder) && Ready(s.VersionFolder, null))
                 candidates.Add(GimboBackup.Core.Sync.SyncPaths.NormalizeRoot(s.VersionFolder));
             for (int i = 0; i < s.Pairs.Count; i++)
             {
