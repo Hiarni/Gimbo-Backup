@@ -127,14 +127,16 @@ internal static class Program
 
     private static int List(Args a)
     {
-        string store = a.Value("--store") ?? throw new UsageException("--store fehlt");
+        string store = a.Value("--store") ?? throw new UsageException(L.T("--store fehlt", "--store is missing"));
+        var zone = RescueApp.ZoneFor(Config);
+        string utc = zone == TimeZoneInfo.Utc ? " UTC" : "";
         using var repo = Repository.Open(store, Password(a, store));
         foreach (var s in repo.ListSnapshots())
         {
             var m = repo.LoadSnapshot(s.Id);
-            Console.WriteLine($"{s.Id}  {s.Created:yyyy-MM-dd HH:mm}  {s.JobName}  {Fmt.Bytes(s.TotalBytes)}" + (string.IsNullOrWhiteSpace(s.Machine) ? "" : "  PC " + s.Machine));
+            Console.WriteLine($"{s.Id}  {TimeZoneInfo.ConvertTime(s.Created, zone):yyyy-MM-dd HH:mm}{utc}  {s.JobName}  {Fmt.Bytes(s.TotalBytes)}" + (string.IsNullOrWhiteSpace(s.Machine) ? "" : "  PC " + s.Machine));
             foreach (var d in m.Disks)
-                Console.WriteLine($"    Platte {d.Number}: {d.Model} {Fmt.Bytes(d.Size)} {d.Style}{(d.Partial ? " (Teil)" : "")}: " +
+                Console.WriteLine($"    {L.T("Platte", "Disk")} {d.Number}: {d.Model} {Fmt.Bytes(d.Size)} {d.Style}{(d.Partial ? L.T(" (Teil)", " (partial)") : "")}: " +
                                   string.Join(", ", d.Partitions.Select(p => $"#{p.Number} {p.Role} {p.Letter} {Fmt.Bytes(p.Length)} @{p.Offset}")));
         }
         return 0;
@@ -142,8 +144,8 @@ internal static class Program
 
     private static async Task<int> RestoreCli(Args a)
     {
-        string store = a.Value("--store") ?? throw new UsageException("--store fehlt");
-        if (!a.Has("--yes")) { Console.Error.WriteLine("--yes fehlt: Zurückschreiben überschreibt die Zielplatte."); return 3; }
+        string store = a.Value("--store") ?? throw new UsageException(L.T("--store fehlt", "--store is missing"));
+        if (!a.Has("--yes")) { Console.Error.WriteLine(L.T("--yes fehlt: Zurückschreiben überschreibt die Zielplatte.", "--yes is missing: writing back overwrites the target disk.")); return 3; }
         int target = (int)Number(a, "--target-disk", required: true)!.Value;
         int? sourceDisk = (int?)Number(a, "--source-disk");
         int? partNo = (int?)Number(a, "--partition");
@@ -212,7 +214,7 @@ internal static class Program
         string? v = a.Value(name);
         if (v == null)
         {
-            if (required) throw new UsageException(name + " fehlt");
+            if (required) throw new UsageException(name + L.T(" fehlt", " is missing"));
             return null;
         }
         return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out long n) && n >= 0 && (name == "--target-offset" || n <= int.MaxValue)

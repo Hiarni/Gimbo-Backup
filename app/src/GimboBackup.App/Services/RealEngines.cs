@@ -683,7 +683,8 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
     {
         using var repo = await OpenAsync(job, true);
         if (repo == null) return [];
-        return await Task.Run(() => (IReadOnlyList<SnapshotInfo>)repo.ListSnapshots().OrderByDescending(s => s.Created).ToList(), ct);
+        return await Task.Run(() => (IReadOnlyList<SnapshotInfo>)repo.ListSnapshots().OrderByDescending(s => s.Created)
+            .Select(s => s with { Created = s.Created.ToLocalTime() }).ToList(), ct); // gespeichert ist UTC, angezeigt wird Ortszeit
     }
 
     public async Task<SnapshotManifest?> ManifestAsync(BackupJob job, string snapshotId, CancellationToken ct = default)

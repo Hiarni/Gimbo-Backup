@@ -12,7 +12,7 @@ internal sealed class RescueApp(RescueConfig? config)
 {
     private readonly List<FoundStore> _extra = new();
     private List<FoundStore>? _stores;
-    private readonly TimeZoneInfo? _zone = FindZone(config?.TimeZone);
+    private readonly TimeZoneInfo _zone = ZoneFor(config);
 
     public int Run()
     {
@@ -607,10 +607,14 @@ internal sealed class RescueApp(RescueConfig? config)
 
     private DateTime Show(DateTime t)
     {
-        if (_zone == null || t.Kind == DateTimeKind.Unspecified) return t;
+        if (t.Kind == DateTimeKind.Unspecified) return t;
         try { return TimeZoneInfo.ConvertTime(t, _zone); }
         catch { return t; }
     }
+
+    /// <summary>Zeitzone des gesicherten PCs; ohne Angabe die dieses Windows, in der Rettungsumgebung (dort gilt immer die von Redmond) UTC.</summary>
+    internal static TimeZoneInfo ZoneFor(RescueConfig? config) =>
+        FindZone(config?.TimeZone) ?? (StoreFinder.IsRescueEnvironment() ? TimeZoneInfo.Utc : TimeZoneInfo.Local);
 
     private static TimeZoneInfo? FindZone(string? id)
     {
