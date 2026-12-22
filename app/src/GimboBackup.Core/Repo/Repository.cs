@@ -321,8 +321,9 @@ public sealed partial class Repository : IDisposable
                             && RepoFormat.IsName(Path.GetFileNameWithoutExtension(f)))
                 .ToList();
         }
-        catch (DirectoryNotFoundException)
+        catch (DirectoryNotFoundException) when (Exists(Folder))
         {
+            // nur ein Speicher, der selbst noch da ist, hat wirklich keinen Index; ein abgezogenes Laufwerk meldet auch „nicht gefunden“
             return new List<string>();
         }
         list.Sort(StringComparer.OrdinalIgnoreCase);

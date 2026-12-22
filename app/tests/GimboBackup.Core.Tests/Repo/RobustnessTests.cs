@@ -138,6 +138,29 @@ public class RobustnessTests
     }
 
     [Fact]
+    public async Task VanishedStoreIsAnErrorNotAnEmptyIndex()
+    {
+        // abgezogenes Laufwerk: das Auflisten meldet „nicht gefunden“, das darf kein leerer Index werden
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path);
+        await Kit.BackupAsync(repo, Kit.MixedBlocks(5, 62));
+        string index = Path.Combine(tmp.Path, RepoFormat.IndexDir), aside = tmp.Path + "-weg";
+        Directory.CreateDirectory(aside);
+        Directory.Move(index, Path.Combine(aside, "index"));
+        foreach (var f in Directory.GetFiles(tmp.Path, RepoFormat.ConfigFile + "*")) File.Move(f, Path.Combine(aside, Path.GetFileName(f)));
+        try
+        {
+            Assert.ThrowsAny<IOException>(() => repo.ListIndexFiles());
+        }
+        finally
+        {
+            foreach (var f in Directory.GetFiles(aside)) File.Move(f, Path.Combine(tmp.Path, Path.GetFileName(f)));
+            Directory.Move(Path.Combine(aside, "index"), index);
+            Directory.Delete(aside);
+        }
+    }
+
+    [Fact]
     public void UnlistableReadersFolderCountsAsSomeoneReading()
     {
         // Netzwerkfehler oder fehlende Rechte beim Auflisten: sonst räumte das Aufräumen Packs weg, die ein anderer PC gerade liest
