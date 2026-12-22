@@ -16,7 +16,14 @@ public static class BootRepair
         var mounted = new List<string>();
         try
         {
-            var win = FindWindows(image, p => MountPartition(diskNumber, p.Offset, mounted));
+            var win = FindWindows(image, p =>
+            {
+                string? root = MountPartition(diskNumber, p.Offset, mounted);
+                if (root == null)
+                    log.Warn(L.T($"Startreparatur: Partition {p.Number} ließ sich nicht einhängen. Liegt darauf ein Windows, startet es vielleicht nicht.",
+                                 $"Boot repair: partition {p.Number} could not be mounted. If it contains Windows, it may not boot."));
+                return root;
+            });
             if (win == null) return BootRepairOutcome.NotNeeded;
             var sys = gpt ? image.Partitions.FirstOrDefault(p => p.Role == "Efi") : image.Partitions.FirstOrDefault(p => p.MbrActive) ?? win;
             if (sys == null)
