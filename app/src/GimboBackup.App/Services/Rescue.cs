@@ -148,11 +148,11 @@ public sealed class RealRescue : IRescueBuilder
         }, ct);
     }
 
-    /// <summary>Volume-Kennungen aller Ziele und Abgleich-Quellen aller Konten (gemerkt oder über den Buchstaben): Platten damit werden nie als Rettungsstick gelöscht. null, wenn eine Aufgabenliste nicht lesbar ist.</summary>
     private static string UnreadableJobs(string? file) =>
         L.T($"Die Aufgabenliste {file ?? JobStore.Folder} ist nicht lesbar, Gimbo weiß nicht sicher, welche Platten Sicherungen tragen",
             $"The task list {file ?? JobStore.Folder} cannot be read, Gimbo cannot tell for sure which disks hold backups");
 
+    /// <summary>Volume-Kennungen aller Ziele und Abgleich-Quellen aller Konten (gemerkt oder über den Buchstaben): Platten damit werden nie als Rettungsstick gelöscht. null, wenn eine Aufgabenliste nicht lesbar ist.</summary>
     private static List<string>? JobVolumes(out string? unreadable)
     {
         unreadable = null;
@@ -268,8 +268,9 @@ public sealed class RealRescue : IRescueBuilder
 
     private async Task<RescueBuildStamp> BuildAsync(IProgress<RunProgress> progress, IRunLog log, CancellationToken ct)
     {
-        string tool = ExtractTool();
-        return await _builder.EnsureAsync(tool, BuildConfig(), progress, log, ct);
+        // nicht im UI-Thread: BuildConfig fragt die Ziele aller Abbild-Aufgaben ab und wartet bei ausgeschaltetem NAS
+        var (tool, config) = await Task.Run(() => (ExtractTool(), BuildConfig()), ct);
+        return await _builder.EnsureAsync(tool, config, progress, log, ct);
     }
 
     /// <summary>Das Rettungswerkzeug liegt als Ressource in der EXE; ausgepackt wird es nur, wenn es sich geändert hat.</summary>
