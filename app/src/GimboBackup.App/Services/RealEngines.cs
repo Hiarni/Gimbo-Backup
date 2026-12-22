@@ -805,7 +805,8 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
                 string dir = Path.GetDirectoryName(request.Target) ?? "";
                 if (!Directory.Exists(dir)) return ["!" + L.T($"Ordner {dir} gibt es nicht.", $"Folder {dir} does not exist.")];
                 if (File.Exists(request.Target)) return ["!" + L.T("Die Datei gibt es schon.", "The file already exists.")];
-                return VhdxImaging.TargetProblem(dir, VhdxImaging.SpaceNeeded(src.Disk)) is { } why ? ["!" + why] : [];
+                var partial = new FileInfo(VhdxImaging.PartialPath(request.Target));
+                return VhdxImaging.TargetProblem(dir, VhdxImaging.SpaceNeeded(src.Disk), partial.Exists ? partial.Length : 0) is { } why ? ["!" + why] : [];
             }
             return await Task.Run(() =>
             {
@@ -840,8 +841,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             RestoreResult r;
             if (request.Kind == RestoreKind.Vhdx)
             {
-                // erst unter Zwischennamen: endet Gimbo mittendrin, liegt keine halbe VHDX unter dem fertigen Namen
-                string partial = Path.ChangeExtension(request.Target, ".partial.vhdx");
+                string partial = VhdxImaging.PartialPath(request.Target);
                 if (File.Exists(request.Target)) return RunResult.Failed(L.T($"Die Datei gibt es schon: {request.Target}", $"The file already exists: {request.Target}"));
                 if (File.Exists(partial)) File.Delete(partial);
                 r = await VhdxImaging.RestoreToNewVhdxAsync(partial, src, reader, options, progress, pause, log, ct);

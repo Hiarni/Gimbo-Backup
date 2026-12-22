@@ -39,11 +39,12 @@ public static class VhdxImaging
     }
 
     /// <summary>Passt eine VHDX von etwa <paramref name="need"/> Bytes in den Ordner (auch \\nas\freigabe\…)? null = ja, sonst der Grund.</summary>
-    public static unsafe string? TargetProblem(string folder, long need)
+    /// <param name="leftover">Größe einer liegengebliebenen Zwischendatei, die vor dem Schreiben gelöscht wird: ihr Platz zählt als frei.</param>
+    public static unsafe string? TargetProblem(string folder, long need, long leftover = 0)
     {
         // UNC-Pfade brauchen den abschließenden Backslash, sonst scheitert die Abfrage und der Platz bliebe ungeprüft
         string dir = Path.EndsInDirectorySeparator(folder) ? folder : folder + "\\";
-        long free = Native.GetDiskFreeSpaceEx(dir, out ulong f, out _, out _) ? (long)f : -1;
+        long free = Native.GetDiskFreeSpaceEx(dir, out ulong f, out _, out _) ? (long)f + leftover : -1;
         string fs = "";
         char* name = stackalloc char[64];
         if (Native.VolumeRootForPath(folder) is { } root && Native.GetVolumeInformation(root, null, 0, out _, out _, out _, name, 64)) fs = new string(name);
@@ -61,6 +62,9 @@ public static class VhdxImaging
             return L.T($"Zu wenig Platz: nötig etwa {Fmt.Bytes(need)}, frei {Fmt.Bytes(free)}.", $"Not enough space: about {Fmt.Bytes(need)} needed, {Fmt.Bytes(free)} free.");
         return null;
     }
+
+    /// <summary>Zwischenname, unter dem eine VHDX entsteht: endet Gimbo mittendrin, liegt keine halbe unter dem fertigen Namen.</summary>
+    public static string PartialPath(string target) => Path.ChangeExtension(target, ".partial.vhdx");
 
     /// <summary>Stellt in eine neue, dynamische VHDX wieder her; Teil-Abbilder liegen an ihren Original-Offsets. Bei einem Fehler wird die halbe Datei gelöscht.</summary>
     public static async Task<RestoreResult> RestoreToNewVhdxAsync(string vhdxPath, SnapshotManifestRef src, IChunkSource source, RestoreOptions options,
