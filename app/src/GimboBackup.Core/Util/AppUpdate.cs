@@ -438,10 +438,11 @@ public static partial class AppUpdate
                 {
                     try { DeleteFile(f); } catch { }
                 }
-                // Reste der DLLs nur zu einer DLL, die es gibt: der Ordner einer tragbaren Kopie kann fremde Dateien enthalten
+                // Reste nur zu einer DLL oder einem unserer Lizenztexte, die es gibt: der Ordner einer tragbaren Kopie kann fremde Dateien enthalten
                 var sub = Path.Combine(dir, "runtimes");
                 foreach (var f in Directory.GetFiles(dir).Concat(Directory.Exists(sub) ? Directory.GetFiles(sub, "*", SearchOption.AllDirectories) : []))
-                    if (LeftoverOf(f) is { } dll && dll.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(dll))
+                    if (LeftoverOf(f) is { } own && File.Exists(own) && (own.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                        || Path.GetFileName(own).ToUpperInvariant() is "LICENSE.TXT" or "THIRD-PARTY-NOTICES.TXT"))
                         try { DeleteFile(f); } catch { }
             }
         }

@@ -168,7 +168,10 @@ public class AppUpdateTests : IDisposable
     {
         var exe = Put(AppUpdate.ExeName, "x");
         Put("a.dll", "x");
-        var gone = new[] { Put("a.dll.old", "x"), Put("a.dll.new", "x"), Put("a.dll.old.0a1b2c", "x"), Put(AppUpdate.ExeName + ".old", "x") };
+        Put("LICENSE.txt", "x");
+        Put("THIRD-PARTY-NOTICES.txt", "x");
+        var gone = new[] { Put("a.dll.old", "x"), Put("a.dll.new", "x"), Put("a.dll.old.0a1b2c", "x"), Put(AppUpdate.ExeName + ".old", "x"),
+            Put("LICENSE.txt.old", "x"), Put("THIRD-PARTY-NOTICES.txt.old", "x") };
         // fremde Dateien einer tragbaren Kopie bleiben
         var kept = new[] { Put("notiz.txt.old", "x"), Put("b.dll.new", "x"), Put("a.dll.old.zzz", "x") };
         AppUpdate.CleanupOld(exe);
