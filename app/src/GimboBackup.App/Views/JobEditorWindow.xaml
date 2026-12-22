@@ -375,8 +375,8 @@
                                 <c:SettingCard Header="{l:T 'Kennwort', 'Password'}" Sub="True" Visibility="{Binding Encrypt, Converter={StaticResource Vis}}" Wide="True">
                                     <StackPanel>
                                         <UniformGrid Columns="2">
-                                            <ui:PasswordBox Margin="0,0,8,0" Password="{Binding Password, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Kennwort (mind. 8 Zeichen)', 'Password (min. 8 characters)'}" />
-                                            <ui:PasswordBox Password="{Binding PasswordRepeat, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Wiederholen', 'Repeat'}" />
+                                            <ui:PasswordBox Margin="0,0,8,0" Password="{Binding Password, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Kennwort (mind. 8 Zeichen)', 'Password (min. 8 characters)'}" />
+                                            <ui:PasswordBox Password="{Binding PasswordRepeat, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{l:T 'Wiederholen', 'Repeat'}" />
                                         </UniformGrid>
                                         <TextBlock Margin="2,6,0,0" Style="{StaticResource Faint}" Text="{l:T 'Leer lassen, um das gespeicherte Kennwort zu behalten.', 'Leave empty to keep the saved password.'}" Visibility="{Binding HasStoredPassword, Converter={StaticResource Vis}}" />
                                         <CheckBox Margin="0,8,0,0" Content="{l:T 'Kennwort für automatische Läufe sicher speichern (nur für dein Windows-Konto lesbar)', 'Store the password securely for automatic runs (readable only by your Windows account)'}" IsChecked="{Binding SavePassword}" />
