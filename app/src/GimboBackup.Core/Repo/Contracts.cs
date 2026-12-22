@@ -12,8 +12,6 @@ public readonly record struct ChunkId(ulong Hi, ulong Lo) : IComparable<ChunkId>
 {
     public const int Size = 16;
 
-    public bool IsEmpty => Hi == 0 && Lo == 0;
-
     public override string ToString() => Hi.ToString("x16", CultureInfo.InvariantCulture) + Lo.ToString("x16", CultureInfo.InvariantCulture);
 
     public static ChunkId Parse(string hex)

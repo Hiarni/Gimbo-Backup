@@ -63,11 +63,7 @@ public sealed partial class Repository
                     {
                         continue; // beschädigt: nie automatisch löschen
                     }
-                    if (m.Pinned)
-                    {
-                        result.SkippedPinned.Add(s.Id);
-                        continue;
-                    }
+                    if (m.Pinned) continue;
                     File.Delete(path);
                     result.Deleted.Add(s.Id);
                 }
@@ -939,7 +935,6 @@ public sealed partial class Repository
                         foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
                         throw;
                     }
-                    result.PacksWritten = newPacks.Count;
                     if (gone)
                     {
                         lk.EnsureHeld();

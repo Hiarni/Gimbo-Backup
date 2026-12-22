@@ -81,9 +81,6 @@ public sealed class RetentionResult
     /// <summary>Tatsächlich gelöschte Stände (bei DryRun leer).</summary>
     public List<string> Deleted { get; } = new();
 
-    /// <summary>Stände, die zwischen Planung und Löschen angeheftet wurden und deshalb bleiben.</summary>
-    public List<string> SkippedPinned { get; } = new();
-
     /// <summary>Nichts gelöscht, weil gerade ein anderer Vorgang aus der Sicherung liest (nächstes Mal erneut).</summary>
     public bool SkippedForReaders { get; set; }
 }
@@ -116,8 +113,6 @@ public sealed class PruneResult
     public int PacksDeleted { get; set; }
 
     public int PacksRepacked { get; set; }
-
-    public int PacksWritten { get; set; }
 
     public int OrphanPacksDeleted { get; set; }
 

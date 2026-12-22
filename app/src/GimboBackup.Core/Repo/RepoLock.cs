@@ -19,15 +19,12 @@ internal sealed class RepoLock : IDisposable
     private readonly byte[] _content;
     private int _disposed;
 
-    public string Purpose { get; }
-
-    private RepoLock(FileStream fs, string key, string path, byte[] content, string purpose)
+    private RepoLock(FileStream fs, string key, string path, byte[] content)
     {
         _fs = fs;
         _key = key;
         _path = path;
         _content = content;
-        Purpose = purpose;
         s_held.AddOrUpdate(key, 1, (_, n) => n + 1);
     }
 
@@ -108,7 +105,7 @@ internal sealed class RepoLock : IDisposable
                     var content = JsonSerializer.SerializeToUtf8Bytes(Describe(purpose), GimboJson.Default.RepoLockInfo);
                     fs.Write(content);
                     fs.Flush(true);
-                    return new RepoLock(fs, Key(folder), path, content, purpose);
+                    return new RepoLock(fs, Key(folder), path, content);
                 }
                 catch
                 {

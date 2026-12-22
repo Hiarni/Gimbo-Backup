@@ -104,12 +104,6 @@ public sealed class ScanTree
     /// <summary>Liegengebliebene eigene Zwischendateien (älter als ein Tag; vollständige Pfade, höchstens 10 000).</summary>
     public IReadOnlyList<string> OwnTemps => _temps;
 
-    public ReadOnlySpan<ScanEntry> Children(int directory)
-    {
-        ref readonly var d = ref Items[directory];
-        return d.ChildCount == 0 ? default : new ReadOnlySpan<ScanEntry>(Items, d.ChildStart, d.ChildCount);
-    }
-
     /// <summary>Pfad relativ zur Wurzel („Ordner\Datei.txt“).</summary>
     public string RelativePath(int index)
     {
@@ -135,14 +129,6 @@ public sealed class ScanTree
     }
 
     public string FullPath(int index) => SyncPaths.Combine(Root, RelativePath(index));
-
-    /// <summary>Tiefe (Wurzel 0, direkte Kinder 1 …).</summary>
-    public int Depth(int index)
-    {
-        int d = 0;
-        for (int i = index; i > 0; i = Items[i].Parent) d++;
-        return d;
-    }
 
     /// <summary>Eintrag zu einem relativen Pfad suchen (-1 = nicht da). Für Tests und Einzelabfragen.</summary>
     public int Find(string relativePath)

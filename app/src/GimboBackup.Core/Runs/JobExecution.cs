@@ -20,8 +20,6 @@ public sealed record RunResult(RunOutcome Outcome, string Summary)
         new(RunOutcome.Cancelled, summary ?? L.T("Abgebrochen", "Cancelled"));
 
     public static RunResult Failed(string reason) => new(RunOutcome.Failed, reason);
-
-    public static RunResult Skipped(string reason) => new(RunOutcome.Skipped, reason);
 }
 
 public sealed class RunContext
