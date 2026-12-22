@@ -537,6 +537,8 @@ public class SyncMirrorTests : SyncTestBase
         Assert.Equal(RunOutcome.Success, r.Outcome);
         Assert.Equal(["Fotos\\neu.jpg", "Original\\o.txt"], Files(Dst));
         Assert.True(Exists(P(Base, "nas-original"), "o.txt"));
+        // Paar 2 sieht im selben Lauf, was Paar 1 eben nach Dst\Fotos kopiert hat
+        Assert.True(Exists(P(Base, "nas-fotos"), "neu.jpg"));
     }
 
     [Fact]

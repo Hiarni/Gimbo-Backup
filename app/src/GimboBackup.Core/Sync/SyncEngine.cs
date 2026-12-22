@@ -338,20 +338,40 @@ public sealed class SyncEngine
             return total;
         }
 
-        foreach (var p in plan.Pairs)
+        var written = new List<string>();
+        for (int i = 0; i < plan.Pairs.Count; i++)
         {
+            var p = plan.Pairs[i];
             if (ct.IsCancellationRequested)
             {
                 total.Outcome = SyncResult.Worse(total.Outcome, RunOutcome.Cancelled);
                 total.Message ??= L.T("Abgebrochen.", "Cancelled.");
                 break;
             }
+            bool confirmed = options.ConfirmedDeletions;
+            // Kette: die Quelle liegt im eben beschriebenen Ziel eines früheren Paars; der Plan von vorhin kennt dessen neue Dateien nicht
+            if (!p.HasError && plan.Pairs.Count == s.Pairs.Count && written.Any(w => SyncPaths.TryGetRelativeResolved(w, p.Source.Root, out _)))
+            {
+                try
+                {
+                    var fresh = await PlanPairAsync(job, i, options.Log, options.Progress, options.Pause, ct).ConfigureAwait(false);
+                    // bestätigt war nur die Bremse des alten Plans
+                    confirmed &= p.NeedsConfirmation || !fresh.NeedsConfirmation;
+                    p = fresh;
+                }
+                catch (OperationCanceledException)
+                {
+                    total.Outcome = SyncResult.Worse(total.Outcome, RunOutcome.Cancelled);
+                    total.Message ??= L.T("Abgebrochen.", "Cancelled.");
+                    break;
+                }
+            }
             SyncResult r;
             if (p.HasError)
             {
                 r = new SyncResult { Outcome = RunOutcome.Failed, Message = p.Error };
             }
-            else if (p.NeedsConfirmation && !options.ConfirmedDeletions)
+            else if (p.NeedsConfirmation && !confirmed)
             {
                 string msg = p.SuspiciousEmptySource
                     ? L.T($"Sicherheitsbremse: Die Quelle {p.Source.Root} ist leer – im Ziel würde alles gelöscht. Nicht ausgeführt; bitte prüfen und bestätigen.",
@@ -380,6 +400,8 @@ public sealed class SyncEngine
                     Journal = options.Journal,
                     IgnoredProblems = _o.IgnoredProblems,
                 }, ct).ConfigureAwait(false);
+                written.Add(p.Target.Root);
+                if (s.Mode == SyncMode.TwoWay) written.Add(p.Source.Root);
             }
             if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
             total.Merge(r);
