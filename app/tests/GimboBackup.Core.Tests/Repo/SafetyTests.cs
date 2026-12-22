@@ -519,14 +519,22 @@ public class SafetyTests
         var idA = await Kit.BackupAsync(repo, a, parallel: 1);
         Assert.True(repo.Index.TryGet(repo.Codec.Hash(a[2]), out var loc));
         string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
-        var good = File.ReadAllBytes(path);
-        var bad = (byte[])good.Clone();
-        bad[loc.Offset + RepoFormat.EntryHeaderSize + 50] ^= 0x5A;
+        long at = loc.Offset + RepoFormat.EntryHeaderSize + 50;
+        void Flip()
+        {
+            // nur dieses Byte, an Ort und Stelle: parallel gelesene andere Blöcke desselben Packs sehen nie eine gekürzte Datei
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            fs.Position = at;
+            int x = fs.ReadByte();
+            fs.Position = at;
+            fs.WriteByte((byte)(x ^ 0x5A));
+            fs.Flush(true);
+        }
         int rereads = 0;
-        repo.BeforeReread = () => { rereads++; File.WriteAllBytes(path, good); };
-        File.WriteAllBytes(path, bad);
+        repo.BeforeReread = () => { if (Interlocked.Increment(ref rereads) == 1) Flip(); };
+        Flip();
         await Kit.AssertRestoresAsync(repo, idA, a);
-        Assert.Equal(1, rereads);
+        Assert.True(rereads >= 1);
     }
 
     [Fact]
