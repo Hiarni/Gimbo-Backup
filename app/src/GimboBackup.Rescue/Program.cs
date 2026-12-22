@@ -153,26 +153,26 @@ internal static class Program
         using var log = new RescueLog(a.Value("--log")) { Echo = true };
         using var repo = Repository.Open(store, Password(a, store));
         var snaps = repo.ListSnapshots();
-        if (snaps.Count == 0) throw new RepoException("Keine Sicherungsstände.");
+        if (snaps.Count == 0) throw new RepoException(L.T("Keine Sicherungsstände.", "No backups found."));
         string id = a.Value("--snapshot") is { } s && s != "latest" ? s : snaps[^1].Id;
         using var reader = repo.OpenReader(); // Lesemarke vor dem Laden: Aufräumen anderswo lässt die Packs dann stehen
         var m = repo.LoadSnapshot(id);
-        if (m.Disks.Count == 0) throw new RepoException("Dieser Stand enthält keine Platte.");
+        if (m.Disks.Count == 0) throw new RepoException(L.T("Dieser Stand enthält keine Platte.", "This backup contains no disk."));
         var disk = sourceDisk is int sd
-            ? m.Disks.FirstOrDefault(d => d.Number == sd) ?? throw new UsageException($"Platte {sd} ist nicht im Stand.")
+            ? m.Disks.FirstOrDefault(d => d.Number == sd) ?? throw new UsageException(L.T($"Platte {sd} ist nicht im Stand.", $"Disk {sd} is not in this backup."))
             : m.Disks.FirstOrDefault(d => d.IsSystem) ?? m.Disks[0];
         var catalog = DiskCatalog.Read();
-        var t = catalog.Disk(target) ?? throw new UsageException($"Platte {target} nicht gefunden.");
+        var t = catalog.Disk(target) ?? throw new UsageException(L.T($"Platte {target} nicht gefunden.", $"Disk {target} not found."));
         bool keep = a.Has("--keep-ids") || (!a.Has("--new-ids") && RestoreSafety.SuggestKeepIds(disk, catalog, target));
         var options = new RestoreOptions { NewIds = !keep };
         var progress = new LineProgress();
-        log.Info($"Stand {id}, Platte {disk.Number} -> Platte {target}, IDs {(keep ? "behalten" : "neu")}");
+        log.Info(L.T($"Stand {id}, Platte {disk.Number} -> Platte {target}, IDs {(keep ? "behalten" : "neu")}", $"Backup {id}, disk {disk.Number} -> disk {target}, IDs {(keep ? "kept" : "new")}"));
         try
         {
             RestoreResult r;
             if (partNo is int pn)
             {
-                var part = disk.Partitions.FirstOrDefault(p => p.Number == pn) ?? throw new UsageException($"Partition {pn} ist nicht im Stand.");
+                var part = disk.Partitions.FirstOrDefault(p => p.Number == pn) ?? throw new UsageException(L.T($"Partition {pn} ist nicht im Stand.", $"Partition {pn} is not in this backup."));
                 long offset = targetOffset ?? part.Offset;
                 r = await WindowsRestore.RestorePartitionAsync(new SnapshotManifestRef(m, disk, part), reader, t.Identity, offset, options, [repo.Folder], progress, null, log);
             }
@@ -219,7 +219,7 @@ internal static class Program
         }
         return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out long n) && n >= 0 && (name == "--target-offset" || n <= int.MaxValue)
             ? n
-            : throw new UsageException($"{name}: „{v}“ ist keine gültige Zahl");
+            : throw new UsageException(L.T($"{name}: „{v}“ ist keine gültige Zahl", $"{name}: “{v}” is not a valid number"));
     }
 
     /// <summary>Falscher Aufruf (fehlendes oder ungültiges Argument): Exit 3.</summary>
