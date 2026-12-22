@@ -28,6 +28,7 @@ public partial class ReportWindow : FluentWindow
     private readonly Uri _uri;
     private string? _themeScript;
     private bool _shown;
+    private bool _closed;
     private string? _pdf;
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(8) };
 
@@ -180,6 +181,7 @@ public partial class ReportWindow : FluentWindow
         ApplicationThemeManager.Changed += OnThemeChanged;
         Closed += (_, _) =>
         {
+            _closed = true;
             ApplicationThemeManager.Changed -= OnThemeChanged;
             _statusTimer.Stop();
             try { Web.Dispose(); } catch { }
@@ -273,6 +275,8 @@ public partial class ReportWindow : FluentWindow
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
+            // während des Ladens geschlossen: der Fehler kommt vom Wegräumen, kein Browser und kein zweites Close
+            if (_closed) return;
             _environment = null; // sonst bliebe ein gescheiterter Start bis zum Neustart der App gemerkt
             LoadingText.Text = L.T("Der Bericht lässt sich hier nicht anzeigen. Er wird im Browser geöffnet.", "The report cannot be shown here. It is opened in the browser.");
             OpenInBrowser();

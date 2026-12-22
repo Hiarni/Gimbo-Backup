@@ -640,6 +640,12 @@ public sealed partial class MainViewModel
         }
         if (!Dialog.Ask(L.T($"Der Stick {stick.ConfirmText} wird gelöscht und als Rettungsstick eingerichtet. Alle Daten darauf gehen verloren.\n\nFortfahren?",
                             $"The stick {stick.ConfirmText} will be erased and set up as a rescue stick. All data on it will be lost.\n\nContinue?"), DialogKind.Warning, defaultNo: true)) return;
+        // während der Suche oder der Rückfrage gestartet (Starteintrag): sonst gäbe dessen Ende die Sperre mitten im Stickbau frei
+        if (RescueBusy)
+        {
+            RescueStatus = L.T("Gerade wird der Starteintrag geändert. Bitte danach den Rettungsstick erstellen.", "The boot entry is being changed. Please create the rescue stick afterwards.");
+            return;
+        }
         var r = await RescueActionAsync(L.T("Rettungsstick wird erstellt …", "Creating rescue stick …"), (p, ct) => RescueBuilder.CreateUsbAsync(stick, p, ct));
         if (r?.Outcome == RunOutcome.Success)
         {
