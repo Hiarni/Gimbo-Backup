@@ -5,9 +5,8 @@ using GimboBackup.Core.Runs;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>Bestand eines Sicherungsspeichers für die Anzeige.</summary>
-/// <summary>Bestand eines Sicherungsspeichers; StatsAsync liefert null, wenn er gerade nicht lesbar ist (nicht erreichbar, Kennwort fehlt).</summary>
-public sealed record StoreStats(int Snapshots, long StoredBytes);
+/// <summary>Bestand eines Sicherungsspeichers für die Anzeige; <paramref name="Problem"/>: warum er gerade nicht lesbar ist (dann sind die Zahlen ohne Bedeutung).</summary>
+public sealed record StoreStats(int Snapshots, long StoredBytes, string? Problem = null);
 
 public enum RestoreKind
 {
@@ -27,7 +26,7 @@ public sealed record RestoreRequest(RestoreKind Kind, int SourceDisk, int Source
 /// <summary>Sicherungsstände der Abbild-Aufgaben lesen und verwalten (echt über den Sicherungsspeicher, Demo mit Beispieldaten).</summary>
 public interface IBackupCatalog
 {
-    Task<StoreStats?> StatsAsync(BackupJob job, CancellationToken ct = default);
+    Task<StoreStats> StatsAsync(BackupJob job, CancellationToken ct = default);
 
     Task<IReadOnlyList<SnapshotInfo>> ListAsync(BackupJob job, CancellationToken ct = default);
 

@@ -124,6 +124,9 @@ public sealed partial class MainViewModel : ObservableObject
         job.LastSuccess = j.Job.LastSuccess;
         job.LastOutcome = j.Job.LastOutcome;
         job.LastSummary = j.Job.LastSummary;
+        // anderes Ziel: die Zahlen des alten gelten nicht mehr, auch wenn das neue gerade nicht lesbar ist
+        if (!job.Image.Target.Equals(j.Job.Image.Target, StringComparison.OrdinalIgnoreCase) || job.Image.TargetVolumeId != j.Job.Image.TargetVolumeId)
+            (j.SnapshotCount, j.StoredBytes, j.StatsProblem) = (0, 0, null);
         j.Update(job);
         SaveJobs();
         _ = Task.Run(() => GimboBackup.Core.Sync.SyncState.DeleteOrphans(GimboBackup.Core.Sync.SyncState.DefaultFolder, job, JobPaths.Resolve));
@@ -875,8 +878,8 @@ public sealed partial class MainViewModel : ObservableObject
         int snaps = Jobs.Sum(j => j.SnapshotCount);
         StoredText = stored > 0 ? Fmt.Bytes(stored) : "—";
         StoredDetail = snaps > 0 ? L.T($"{snaps} Sicherungsstände", $"{snaps} restore points")
-            : Jobs.Any(j => j.StatsUnknown) ? L.T("Ziel nicht erreichbar", "Target not reachable")
-            : L.T("Noch keine Abbilder", "No images yet");
+            : Jobs.FirstOrDefault(j => j.StatsProblem != null)?.StatsProblem
+              ?? L.T("Noch keine Abbilder", "No images yet");
         JobsText = $"{active.Count}";
         int auto = active.Count(j => j.Job.Schedule.Kind != TriggerKind.Manual);
         JobsDetail = L.T($"{auto} davon automatisch", $"{auto} of them automatic");
@@ -890,14 +893,18 @@ public sealed partial class MainViewModel : ObservableObject
         {
             try
             {
-                // nicht lesbar (Platte abgezogen): bisher Bekanntes bleibt stehen, sonst „unbekannt“ statt „0 Stände“
-                if (await Catalog.StatsAsync(j.Job) is { } s)
+                var job = j.Job;
+                var s = await Catalog.StatsAsync(job);
+                // inzwischen bearbeitet: die Zahlen gehören zum alten Ziel
+                if (j.Job != job) continue;
+                if (s.Problem == null)
                 {
                     j.SnapshotCount = s.Snapshots;
                     j.StoredBytes = s.StoredBytes;
-                    j.StatsUnknown = false;
+                    j.StatsProblem = null;
                 }
-                else if (j.SnapshotCount == 0) j.StatsUnknown = true;
+                // nicht lesbar (Platte abgezogen): bisher Bekanntes bleibt stehen, sonst der Grund statt „0 Stände“
+                else if (j.SnapshotCount == 0) j.StatsProblem = s.Problem;
             }
             catch
             {

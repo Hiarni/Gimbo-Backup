@@ -238,11 +238,11 @@ public static class Demo
             return list;
         }
 
-        public Task<StoreStats?> StatsAsync(BackupJob job, CancellationToken ct = default)
+        public Task<StoreStats> StatsAsync(BackupJob job, CancellationToken ct = default)
         {
             var l = For(job);
             if (l.Count == 0) return Task.FromResult<StoreStats?>(null);
-            return Task.FromResult<StoreStats?>(new StoreStats(l.Count, l.Sum(s => s.StoredBytes)));
+            return Task.FromResult(new StoreStats(l.Count, l.Sum(s => s.StoredBytes)));
         }
 
         public Task<IReadOnlyList<SnapshotInfo>> ListAsync(BackupJob job, CancellationToken ct = default) =>

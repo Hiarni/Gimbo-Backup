@@ -272,18 +272,18 @@ public sealed partial class JobViewModel : ObservableObject
     [ObservableProperty] private int _snapshotCount;
     [ObservableProperty] private long _storedBytes;
 
-    /// <summary>Bestand noch nie gelesen, weil das Ziel nicht erreichbar war: dann „—“ statt 0.</summary>
-    [ObservableProperty] private bool _statsUnknown;
+    /// <summary>Bestand noch nie gelesen und warum (Ziel nicht erreichbar, Kennwort fehlt): dann „—“ statt 0.</summary>
+    [ObservableProperty] private string? _statsProblem;
 
-    public string SnapshotText => StatsUnknown ? "—" : SnapshotCount.ToString(L.Culture);
+    public string SnapshotText => StatsProblem != null ? "—" : SnapshotCount.ToString(L.Culture);
 
-    public string StoredText => StatsUnknown ? L.T("Ziel nicht erreichbar", "target not reachable") : StoredBytes > 0 ? Fmt.Bytes(StoredBytes) : "—";
+    public string StoredText => StatsProblem ?? (StoredBytes > 0 ? Fmt.Bytes(StoredBytes) : "—");
 
     partial void OnStoredBytesChanged(long value) => OnPropertyChanged(nameof(StoredText));
 
     partial void OnSnapshotCountChanged(int value) => OnPropertyChanged(nameof(SnapshotText));
 
-    partial void OnStatsUnknownChanged(bool value)
+    partial void OnStatsProblemChanged(string? value)
     {
         OnPropertyChanged(nameof(SnapshotText));
         OnPropertyChanged(nameof(StoredText));

@@ -209,6 +209,8 @@ public sealed partial class MainViewModel
                 first = false;
             }
             SelectedSnapshot = Snapshots.FirstOrDefault();
+            // jetzt lesbar (Platte da, Kennwort eingegeben): auch die Zahlen der Aufgabe nachholen
+            if (job.StatsProblem != null) _ = LoadStatsAsync(job);
             if (Snapshots.Count == 0)
                 RestoreStatus = AutoTriggers.TargetPresent(job.Job, unknownShare: true)
                     ? L.T("Für diese Aufgabe gibt es noch keinen Sicherungsstand.", "There is no backup for this task yet.")

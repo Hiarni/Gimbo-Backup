@@ -654,12 +654,16 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         }
     }
 
-    public async Task<StoreStats?> StatsAsync(BackupJob job, CancellationToken ct = default)
+    public async Task<StoreStats> StatsAsync(BackupJob job, CancellationToken ct = default)
     {
         try
         {
             using var repo = await OpenAsync(job, false);
-            if (repo == null) return null;
+            if (repo == null)
+                return await Task.Run(() =>
+                    !ScheduleMath.PathReady(job.Image.Target, job.Image.TargetVolumeId, Directory.Exists) ? new StoreStats(0, 0, L.T("Ziel nicht erreichbar", "Target not reachable"))
+                    : FolderOf(job) != null ? new StoreStats(0, 0, L.T("Kennwort nicht gespeichert", "Password not saved"))
+                    : new StoreStats(0, 0), ct); // Ziel da, aber noch nie gesichert
             return await Task.Run(() =>
             {
                 var snaps = repo.ListSnapshots();
@@ -670,7 +674,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         }
         catch (Exception ex) when (ex is RepoException or IOException or UnauthorizedAccessException)
         {
-            return null;
+            return new StoreStats(0, 0, ex is WrongPasswordException ? L.T("Kennwort passt nicht", "Password does not match") : L.T("Speicher nicht lesbar", "Store not readable"));
         }
     }
 

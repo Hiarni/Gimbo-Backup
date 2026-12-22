@@ -264,6 +264,7 @@ public partial class App
             {
                 if (_exiting) return;
                 _triggers?.DrivesChanged();
+                foreach (var j in _vm.Jobs.Where(j => j.StatsProblem != null).ToList()) _ = _vm.LoadStatsAsync(j);
                 // Stick ein- oder ausgesteckt, während die Rettungsseite offen ist: Liste gleich aktualisieren
                 if (_win?.CurrentPage == "rescue" && _vm != null) _ = _vm.RefreshRescueSticksAsync();
             });
