@@ -373,6 +373,8 @@ public sealed class SyncEngine
         var order = Enumerable.Range(0, plan.Pairs.Count).ToList();
         var done = new List<int>();
         var again = new HashSet<int>();
+        // Ergebnis eines Paars, das nicht lief (Fehler, Bremse): läuft es später noch einmal, zählt nur der neue Versuch
+        var notRun = new SyncResult?[plan.Pairs.Count];
         static bool Overlap(string a, string b) => SyncPaths.TryGetRelativeResolved(a, b, out _) || SyncPaths.TryGetRelativeResolved(b, a, out _);
         for (int n = 0; n < order.Count; n++)
         {
@@ -405,6 +407,7 @@ public sealed class SyncEngine
                 }
             }
             SyncResult r;
+            bool ran = false;
             if (p.HasError)
             {
                 r = new SyncResult { Outcome = RunOutcome.Failed, Message = p.Error };
@@ -438,6 +441,7 @@ public sealed class SyncEngine
                     Journal = options.Journal,
                     IgnoredProblems = _o.IgnoredProblems,
                 }, ct).ConfigureAwait(false);
+                ran = true;
                 // nichts geändert: spätere Paare brauchen keinen neuen Plan
                 if (p.Actions.Count > 0)
                 {
@@ -448,12 +452,22 @@ public sealed class SyncEngine
                             if (j != i && !again.Contains(j) && mine.Any(w => Overlap(w, plan.Pairs[j].Source.Root)) && again.Add(j)) order.Add(j);
                 }
             }
-            done.Add(i);
-            if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
-            total.Merge(r);
+            // noch einmal nur, wenn es lief oder seine Quelle fehlte (die ein späteres Paar anlegen kann); eine Bremse hielte wieder an
+            if (ran || p.SourceMissing) done.Add(i);
+            notRun[i] = null;
+            if (ran) Merge(r);
+            else notRun[i] = r;
         }
+        foreach (var r in notRun)
+            if (r != null) Merge(r);
         total.Duration = clock.Elapsed;
         options.Log.Info(total.Summary());
         return total;
+
+        void Merge(SyncResult r)
+        {
+            if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
+            total.Merge(r);
+        }
     }
 }

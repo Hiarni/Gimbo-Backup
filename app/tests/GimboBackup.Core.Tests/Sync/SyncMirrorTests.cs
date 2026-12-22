@@ -591,6 +591,18 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task ChainedMirror_ReverseOrder_SourceCreatedByLaterPair_EndsSuccessful()
+    {
+        // Paar 2 legt die Quelle von Paar 1 erst an: Paar 1 läuft danach noch einmal, der Lauf meldet keinen Fehler „Quelle fehlt“
+        Write(Base, "nas-fotos\\f.jpg", "f");
+        var job = Job(SyncMode.Mirror, s => s.Pairs[0].Source = P(Base, "fotos"));
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Base, "nas-fotos"), Target = P(Base, "fotos") });
+        var r = await RunAsync(job);
+        Assert.True(Exists(Dst, "f.jpg"));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+    }
+
+    [Fact]
     public async Task ChainedMirror_LaterPairWritesIntoEarlierSource_SeenInSameRun()
     {
         // umgekehrte Reihenfolge: Paar 2 holt Fotos in die Quelle von Paar 1; Paar 1 läuft danach noch einmal
