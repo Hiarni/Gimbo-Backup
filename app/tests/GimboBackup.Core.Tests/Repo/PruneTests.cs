@@ -93,6 +93,37 @@ public class PruneTests
     }
 
     [Fact]
+    public async Task RepackWrittenWrongKeepsOldPacks()
+    {
+        // das Ziel schreibt beim Umpacken ein Byte falsch: die alten Packs (einzige gute Kopie) bleiben, der Index zeigt weiter auf sie
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 128 * 1024);
+        var shared = Enumerable.Range(0, 4).Select(i => Kit.RandomBytes(10_000, i)).ToList();
+        var big = shared.Concat(Enumerable.Range(0, 40).Select(i => Kit.RandomBytes(10_000, 100 + i))).ToList();
+        var a = await Kit.BackupAsync(repo, big.OrderBy(x => x[0]).ToList(), parallel: 1);
+        var b = await Kit.BackupAsync(repo, shared);
+        await repo.DeleteSnapshotsAsync([a]);
+        int corrupted = 0;
+        repo.BeforeReadBack = path =>
+        {
+            if (corrupted++ > 0) return;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
+            fs.Position = RepoFormat.PackHeaderSize + RepoFormat.EntryHeaderSize + 10;
+            int x = fs.ReadByte();
+            fs.Position--;
+            fs.WriteByte((byte)(x ^ 0x5A));
+        };
+        var res = await repo.PruneAsync();
+        Assert.True(corrupted > 0, "es wurde umgepackt");
+        Assert.Equal(0, res.PacksRepacked);
+        Assert.Contains(res.Problems, p => p.Contains("umgepackte Packs bleiben") || p.Contains("repacked packs left"));
+        await Kit.AssertRestoresAsync(repo, b, shared);
+        using var fresh = Kit.Open(tmp.Path);
+        var v = await fresh.VerifyAsync(VerifyLevel.Full);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+    }
+
+    [Fact]
     public async Task RepackMovesLiveChunksAndDeletesOldPacks()
     {
         using var tmp = new TempDir();

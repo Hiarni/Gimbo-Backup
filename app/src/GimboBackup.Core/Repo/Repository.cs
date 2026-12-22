@@ -661,6 +661,9 @@ public sealed partial class Repository : IDisposable
     /// <summary>Nur für Tests: läuft vor dem zweiten Lesen eines beim ersten Mal falsch gelesenen Blocks.</summary>
     internal Action? BeforeReread { get; set; }
 
+    /// <summary>Test: vor dem Zurücklesen eines umgepackten Packs (Pfad).</summary>
+    internal Action<string>? BeforeReadBack { get; set; }
+
     internal void ReaderDisposed(ChunkReader r)
     {
         lock (_readers) _readers.Remove(r);

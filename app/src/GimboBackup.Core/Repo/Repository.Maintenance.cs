@@ -1181,6 +1181,13 @@ public sealed partial class Repository
                 else appender.Discard();
                 appender = null;
             }
+            // die alten Packs sind gleich die einzige Kopie: die neuen erst ungepuffert zurücklesen (Schreibfehler am Ziel, gefälschter Stick)
+            if (newPacks.Count > 0 && await ReadBackAsync(newPacks, ct).ConfigureAwait(false) is { } wrong)
+            {
+                foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
+                result.Problems.Add(wrong + L.T(" – neu geschrieben falsch, umgepackte Packs bleiben unverändert", " – written wrong, repacked packs left unchanged"));
+                return (new List<IndexPack>(), new List<int>());
+            }
             return (newPacks, done);
         }
         catch
@@ -1190,6 +1197,39 @@ public sealed partial class Repository
             foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
             throw;
         }
+    }
+
+    /// <summary>Liest neu geschriebene Packs ungepuffert und prüft jeden Eintrag; liefert die erste Abweichung oder null.</summary>
+    private async Task<string?> ReadBackAsync(List<IndexPack> written, CancellationToken ct)
+    {
+        foreach (var np in written) BeforeReadBack?.Invoke(RepoFormat.PackPath(Folder, np.Name));
+        using var reader = new ChunkReader(this, uncached: true);
+        foreach (var np in written)
+        {
+            foreach (var e in np.Entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                int len = RepoFormat.EntryHeaderSize + e.StoredLength;
+                var buf = ArrayPool<byte>.Shared.Rent(len);
+                var scratch = ArrayPool<byte>.Shared.Rent(Math.Max(1, e.RawLength));
+                try
+                {
+                    int n = await reader.ReadRawAsync(np.Name, e.Offset, buf.AsMemory(0, len), ct).ConfigureAwait(false);
+                    if (n < len) return ChunkReader.Where(np.Name, e.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated");
+                    Codec.DecodeEntry(buf.AsSpan(0, len), e.StoredLength, e.RawLength, e.Id, scratch);
+                }
+                catch (Exception ex) when (ex is ChunkDataException or RepoCorruptException or PackMissingException)
+                {
+                    return ChunkReader.Where(np.Name, e.Offset) + ex.Message;
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buf);
+                    ArrayPool<byte>.Shared.Return(scratch);
+                }
+            }
+        }
+        return null;
     }
 
     /// <summary>Baut alle Indexdateien aus den Packs neu (jeder Eintrag geprüft, Beschädigtes übersprungen). Für nicht ganz lesbare Packs kommen ungelesene Stellen aus alten Indexdateien; unlesbare alte bleiben dann liegen, damit das Aufräumen das Pack nicht löscht.</summary>
