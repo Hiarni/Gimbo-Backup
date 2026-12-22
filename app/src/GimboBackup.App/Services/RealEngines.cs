@@ -658,12 +658,13 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
     {
         try
         {
+            // zuerst das Ziel: weckt ein schlafendes NAS, bevor der Speicher gesucht wird
+            if (!await Task.Run(() => ScheduleMath.PathReady(job.Image.Target, job.Image.TargetVolumeId, Directory.Exists), ct))
+                return new StoreStats(0, 0, L.T("Ziel nicht erreichbar", "Target not reachable"));
             using var repo = await OpenAsync(job, false);
             if (repo == null)
-                return await Task.Run(() =>
-                    !ScheduleMath.PathReady(job.Image.Target, job.Image.TargetVolumeId, Directory.Exists) ? new StoreStats(0, 0, L.T("Ziel nicht erreichbar", "Target not reachable"))
-                    : FolderOf(job) != null ? new StoreStats(0, 0, L.T("Kennwort nicht gespeichert", "Password not saved"))
-                    : new StoreStats(0, 0), ct); // Ziel da, aber noch nie gesichert
+                return await Task.Run(() => FolderOf(job), ct) == null ? new StoreStats(0, 0) // noch nie gesichert
+                    : new StoreStats(0, 0, job.Image.Encrypt ? L.T("Kennwort nicht gespeichert", "Password not saved") : L.T("Speicher nicht lesbar", "Store not readable"));
             return await Task.Run(() =>
             {
                 var snaps = repo.ListSnapshots();
