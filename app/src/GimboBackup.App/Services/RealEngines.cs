@@ -456,17 +456,28 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             if (deep || img.VerifyAfterBackup)
             {
                 c.Log.Info(deep ? L.T("Vollständige Prüfung aller Stände …", "Full verification of all backups …") : L.T("Prüfung der neuen Blöcke …", "Verifying new blocks …"));
-                var v = deep
-                    ? await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token)
-                    : await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token, onlySnapshotId: id, onlyNewSinceLastFullVerify: true);
-                if (journal != null)
+                VerifyResult? v = null;
+                try
+                {
+                    v = deep
+                        ? await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token)
+                        : await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token, onlySnapshotId: id, onlyNewSinceLastFullVerify: true);
+                }
+                catch (Exception ex) when (ex is RepoException or IOException or UnauthorizedAccessException)
+                {
+                    // der Stand ist schon gespeichert: ein Aussetzer des Ziels bei der Prüfung macht den Lauf nicht zum Fehlschlag
+                    c.Log.Warn(L.T("Prüfung nicht möglich: ", "Verification not possible: ") + ex.Message);
+                    notes.Add(L.T("Prüfung nicht möglich", "verification not possible"));
+                    outcome = Worse(outcome, RunOutcome.Warning);
+                }
+                if (journal != null && v != null)
                 {
                     journal.Verified = v.Ok;
                     journal.DeepVerify = deep;
                     journal.VerifyProblems = v.Problems.Count;
                 }
-                if (v.Ok) notes.Add(deep ? L.T("alles geprüft", "everything verified") : L.T("geprüft", "verified"));
-                else
+                if (v is { Ok: true }) notes.Add(deep ? L.T("alles geprüft", "everything verified") : L.T("geprüft", "verified"));
+                else if (v != null)
                 {
                     foreach (var p in v.Problems.Take(50)) c.Log.Error(p.Message);
                     if (await Task.Run(() => Store.Affected(repo, v)) is { } affected) c.Log.Error(affected);
