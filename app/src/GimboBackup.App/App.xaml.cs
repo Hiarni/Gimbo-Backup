@@ -422,6 +422,7 @@ public partial class App
     private BackupJob? EditJob(BackupJob? job, string? preset)
     {
         if (_vm == null) return null;
+        string? savedPassword = job?.Image.ProtectedPassword;
         var model = new JobEditorViewModel(job, preset, _vm.Machine, _vm.Jobs.Select(j => j.Job).ToList());
         var w = new Views.JobEditorWindow(model);
         if (_win is { IsVisible: true }) w.Owner = _win;
@@ -432,6 +433,8 @@ public partial class App
         {
             if (result.Kind != JobKind.Image || !result.Image.Encrypt) pw.Forget(result.Id);
             else if (model.Password.Length > 0) pw.Remember(result.Id, model.Password);
+            // „Kennwort speichern“ abgewählt, Feld leer gelassen: das bisher gespeicherte gilt wie ein eingetipptes bis zum Beenden
+            else if (result.Image.ProtectedPassword == null && Dpapi.Unprotect(savedPassword) is { Length: > 0 } old) pw.Remember(result.Id, old);
         }
         return result;
     }
