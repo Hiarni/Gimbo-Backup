@@ -758,7 +758,7 @@ public static class SyncPlanner
         {
             // Datensatz 0 ist die Wurzel und gehört nie zu einer Aktion: 0 heißt hier „nicht gesetzt“
             if (a.StateRecord == 0 || _records == null) a = a with { StateRecord = -1 };
-            _actions.Add(a with { StateRecord2 = -1 });
+            _actions.Add(a);
             return _actions.Count - 1;
         }
 
@@ -824,7 +824,6 @@ public static class SyncPlanner
                     Kind = SyncActionKind.Move,
                     To = del.To,
                     Bytes = 0,
-                    StateRecord2 = del.StateRecord,
                     Flags = a.Flags | (_settings.Compare == CompareMethod.Content ? SyncActionFlags.VerifyContent : 0),
                 };
                 _actions[pick] = del with { Flags = del.Flags | SyncActionFlags.Dropped };

@@ -10,7 +10,6 @@ public sealed unsafe class VolumeLockSet : IDisposable
 {
     private readonly List<(string Volume, SafeFileHandle Handle)> _locks = new();
 
-    public IReadOnlyList<string> Locked => _locks.Select(l => l.Volume).ToList();
 
     /// <summary>Sperrt das Volume, mit force notfalls nach Zwangsaushängen (offene Dateien anderer Programme werden ungültig). Nach neuer Partitionstabelle legt Windows Volumes unter demselben GUID-Pfad teils mehrmals neu an, darum zählt eine Sperre nur, solange ihr Handle noch zum Volume gehört.</summary>
     public void Lock(string guidPath, string display, bool force, IRunLog? log)

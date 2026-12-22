@@ -69,9 +69,6 @@ public sealed class BitmapAllocation : IVolumeAllocation
 
     public long DataOffset { get; }
 
-    /// <summary>Zählt die ReadBitmap-Aufrufe (Tests: Bitmap wird stückweise gelesen).</summary>
-    public int Reads { get; private set; }
-
     public void Set(long start, long count, bool used = true)
     {
         for (long c = start; c < start + count; c++)
@@ -95,7 +92,6 @@ public sealed class BitmapAllocation : IVolumeAllocation
     public long ReadBitmap(long startCluster, Span<byte> dest)
     {
         if (startCluster % 8 != 0) throw new ArgumentException("Start kein Vielfaches von 8", nameof(startCluster));
-        Reads++;
         long valid = Math.Clamp(ClusterCount - startCluster, 0, (long)dest.Length * 8);
         if (valid == 0)
         {
@@ -114,12 +110,11 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
 {
     private readonly SafeFileHandle _volume;
 
-    private WindowsVolumeAllocation(SafeFileHandle volume, string path, int clusterSize, int bytesPerSector, long clusterCount, long dataOffset)
+    private WindowsVolumeAllocation(SafeFileHandle volume, string path, int clusterSize, long clusterCount, long dataOffset)
     {
         _volume = volume;
         Path = path;
         ClusterSize = clusterSize;
-        BytesPerSector = bytesPerSector;
         ClusterCount = clusterCount;
         DataOffset = dataOffset;
     }
@@ -127,8 +122,6 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
     public string Path { get; }
 
     public int ClusterSize { get; }
-
-    public int BytesPerSector { get; }
 
     public long ClusterCount { get; }
 
@@ -208,7 +201,7 @@ public sealed unsafe class WindowsVolumeAllocation : IVolumeAllocation, IDisposa
             }
 
             long count = QueryClusterCount(h, devicePath);
-            return new WindowsVolumeAllocation(h, devicePath, (int)clusterSize, bps, count, baseSectors * bps) { Locked = locked };
+            return new WindowsVolumeAllocation(h, devicePath, (int)clusterSize, count, baseSectors * bps) { Locked = locked };
         }
         catch
         {

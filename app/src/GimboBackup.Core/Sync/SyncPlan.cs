@@ -72,8 +72,6 @@ public readonly record struct SyncAction
     public long Bytes { get; init; }
 
     internal int StateRecord { get; init; }
-
-    internal int StateRecord2 { get; init; }
 }
 
 public sealed class SyncPlanTotals

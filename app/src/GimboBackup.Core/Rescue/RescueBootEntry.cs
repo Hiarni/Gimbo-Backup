@@ -16,17 +16,12 @@ public static partial class RescueBootEntry
 
     private const string MenuFile = "bootmenu.txt";
 
-    /// <summary>Nur für Tests: statt des Startmenüs dieses PCs eine BCD-Datei bearbeiten (null = das echte).</summary>
-    public static string? TestStore { get; set; }
-
-    private static string[] Args(params string[] a) => TestStore == null ? a : ["/store", TestStore, .. a];
-
     public static async Task<bool> ExistsAsync(CancellationToken ct = default) =>
         Listed(await EnumEntryAsync(ct).ConfigureAwait(false));
 
     // bcdedit meldet einen fehlenden Eintrag nicht immer per Fehlercode, darum zählt nur die ausgegebene GUID; /v zeigt echte GUIDs statt {default}.
     private static Task<ToolResult> EnumEntryAsync(CancellationToken ct) =>
-        SystemTools.RunAsync("bcdedit.exe", Args("/enum", RescueNames.BootEntryId, "/v"), Timeout, ct);
+        SystemTools.RunAsync("bcdedit.exe", ["/enum", RescueNames.BootEntryId, "/v"], Timeout, ct);
 
     private static bool Listed(ToolResult r) => r.Ok && r.Output.Contains(RescueNames.BootEntryId, StringComparison.OrdinalIgnoreCase);
 
@@ -188,12 +183,12 @@ public static partial class RescueBootEntry
         if (listed && HostLetter(en.Output) is { } host) folder = host + "\\" + RescueNames.BootFolder;
         if (listed)
         {
-            var del = await SystemTools.RunAsync("bcdedit.exe", Args("/delete", RescueNames.BootEntryId, "/cleanup"), Timeout, ct).ConfigureAwait(false);
+            var del = await SystemTools.RunAsync("bcdedit.exe", ["/delete", RescueNames.BootEntryId, "/cleanup"], Timeout, ct).ConfigureAwait(false);
             // Scheitert das Löschen, bleibt alles, wie es ist (ohne Abbild und mit alter Wartezeit wäre der Eintrag kaputt, gemeldet aber „entfernt“); nur, wenn er noch gelistet ist.
             if (!del.Ok && Listed(await EnumEntryAsync(ct).ConfigureAwait(false)))
                 throw new IOException(L.T($"Der Starteintrag ließ sich nicht entfernen: {del.Tail(2)}", $"The boot entry could not be removed: {del.Tail(2)}"));
         }
-        await SystemTools.RunAsync("bcdedit.exe", Args("/delete", RescueNames.RamdiskOptionsId), Timeout, ct).ConfigureAwait(false);
+        await SystemTools.RunAsync("bcdedit.exe", ["/delete", RescueNames.RamdiskOptionsId], Timeout, ct).ConfigureAwait(false);
 
         // Ordner auch ohne Eintrag aufräumen (etwa nach einem abgebrochenen Anlegen)
         var folders = new List<string>();
@@ -212,7 +207,7 @@ public static partial class RescueBootEntry
         {
             // nur zurückstellen, wenn niemand die Wartezeit inzwischen selbst geändert hat
             if (RememberedTimeout(f) is { } restore && await MenuTimeoutAsync(ct).ConfigureAwait(false) == MenuSeconds)
-                await SystemTools.RunAsync("bcdedit.exe", Args(restore), Timeout, ct).ConfigureAwait(false);
+                await SystemTools.RunAsync("bcdedit.exe", restore, Timeout, ct).ConfigureAwait(false);
             RescueImageBuilder.TryDeleteDir(f);
         }
         if (listed) log.Info(L.T("Starteintrag entfernt.", "Boot entry removed."));
@@ -243,7 +238,7 @@ public static partial class RescueBootEntry
 
     /// <summary>Wartezeit des Startmenüs in Sekunden (null = nicht gesetzt).</summary>
     private static async Task<int?> MenuTimeoutAsync(CancellationToken ct) =>
-        MenuTimeout(await SystemTools.RunAsync("bcdedit.exe", Args("/enum", "{bootmgr}"), Timeout, ct).ConfigureAwait(false));
+        MenuTimeout(await SystemTools.RunAsync("bcdedit.exe", ["/enum", "{bootmgr}"], Timeout, ct).ConfigureAwait(false));
 
     /// <summary>Scheitert bcdedit, ist die Wartezeit unbekannt, nicht „nicht gesetzt“: sonst löschte das Entfernen später den Wert des Benutzers.</summary>
     internal static int? MenuTimeout(ToolResult r)
@@ -264,7 +259,7 @@ public static partial class RescueBootEntry
     }
 
     private static Task<string> Bcd(IRunLog? log, CancellationToken ct, params string[] args) =>
-        SystemTools.RunCheckedAsync("bcdedit.exe", Args(args), Timeout, log, ct);
+        SystemTools.RunCheckedAsync("bcdedit.exe", args, Timeout, log, ct);
 
     [GeneratedRegex(@"^timeout\s+(\d+)\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex TimeoutLine();

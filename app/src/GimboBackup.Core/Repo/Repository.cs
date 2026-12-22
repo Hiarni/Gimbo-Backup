@@ -348,7 +348,7 @@ public sealed partial class Repository : IDisposable
     }
 
     /// <summary>Index neu laden, wenn sich die Indexdateien geändert haben; nicht während eines eigenen Schreibvorgangs (dessen Packs stehen nur im Speicher).</summary>
-    internal bool RefreshIndexIfChanged(bool force = false, bool forWriterStart = false)
+    internal bool RefreshIndexIfChanged(bool forWriterStart = false)
     {
         lock (_writerGate)
         {
@@ -359,7 +359,7 @@ public sealed partial class Repository : IDisposable
         {
             // Ließ sich eine Indexdatei beim Laden nicht lesen (Aussetzer), ändert sich ihr Name nicht: dann trotzdem neu laden, höchstens alle 2 s
             bool retry = _indexProblems.Count > 0 && DateTime.UtcNow - _indexLoadedUtc >= TimeSpan.FromSeconds(2);
-            if (_index != null && !force && !retry && Signature(ListIndexFiles()) == _indexSignature) return false;
+            if (_index != null && !retry && Signature(ListIndexFiles()) == _indexSignature) return false;
             LoadIndexLocked();
             return true;
         }
