@@ -131,6 +131,19 @@ public sealed class ImageRestoreEngine
         log.Info(L.T($"Partitionstabelle geschrieben ({wanted.Style}, {wanted.Partitions.Count} Partitionen).",
                      $"Partition table written ({wanted.Style}, {wanted.Partitions.Count} partitions)."));
 
+        try
+        {
+            return await WriteDiskAsync(target, lists, mbrCode, actual, sw, progress, pause, log, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not RestoreRefusedException)
+        {
+            throw PartlyWritten(ex, target.Name);
+        }
+    }
+
+    private async Task<RestoreResult> WriteDiskAsync(IRestoreDiskTarget target, List<(PartitionImage Part, IReadOnlyList<BlockRef> Blocks)> lists,
+        byte[]? mbrCode, DiskLayout actual, Stopwatch sw, IProgress<RunProgress>? progress, PauseGate? pause, IRunLog? log, CancellationToken ct)
+    {
         if (mbrCode is { Length: > 0 })
         {
             // Bootcode (Bytes 0–439) in den neuen MBR übernehmen; Signatur und Tabelle dahinter bleiben, wie Windows sie schrieb
@@ -174,10 +187,22 @@ public sealed class ImageRestoreEngine
         var deferred = new List<WriteItem>();
         AddItems(part, blocks, target.Offset, items, deferred);
         items.AddRange(deferred);
-        var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
-        target.Complete(log);
-        return Result(written, verified, verifyErrors, sw.Elapsed, null);
+        try
+        {
+            var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
+            target.Complete(log);
+            return Result(written, verified, verifyErrors, sw.Elapsed, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not RestoreRefusedException)
+        {
+            throw PartlyWritten(ex, target.Name);
+        }
     }
+
+    /// <summary>Ab dem ersten Schreiben ist das Ziel verändert: jeder Fehler muss das sagen, sonst hält man es für unberührt.</summary>
+    private static IOException PartlyWritten(Exception ex, string name) => new(L.T(
+        $"{ex.Message} {name} ist nur teilweise beschrieben und so unbrauchbar: bitte noch einmal wiederherstellen.",
+        $"{ex.Message} {name} is only partly written and unusable like this: please restore it again."), ex);
 
     private RestoreResult Result(long written, long verified, int verifyErrors, TimeSpan elapsed, DiskLayout? layout)
     {

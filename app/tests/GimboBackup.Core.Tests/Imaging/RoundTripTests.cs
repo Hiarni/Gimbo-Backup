@@ -295,6 +295,21 @@ public class RoundTripTests
     }
 
     [Fact]
+    public async Task FailureWhileWritingSaysTheTargetIsPartlyWritten()
+    {
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
+        var (r, store) = await Backup(disk, new ImageBackupOptions { BlockSize = 64 * 1024 });
+        // ein Datenblock wird erst beim Schreiben gelesen: die Blocklisten sind heil, das Ziel ist schon verändert
+        var data = store.AllChunks.OrderByDescending(c => c.Length).First();
+        data[0] ^= 0xFF;
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 40 * MiB, 512);
+        var ex = await Assert.ThrowsAnyAsync<IOException>(() => new ImageRestoreEngine(store, new RestoreOptions { Workers = 2 })
+            .RestoreDiskAsync(r.Manifest, r.Manifest.Disks[0], new FileDiskTarget(target)));
+        Assert.True(ex.Message.Contains("teilweise") || ex.Message.Contains("partly"), ex.Message);
+    }
+
+    [Fact]
     public async Task CancelStopsQuickly()
     {
         using var tmp = new TempDir();
