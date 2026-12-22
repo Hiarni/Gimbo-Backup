@@ -254,8 +254,6 @@ public partial class App
         _notifier.Register();
         _tray = new TrayIcon(new AppTrayHost(this, _vm), _notifier) { Visible = _settings.TrayIcon };
         _tray.AvailableChanged += OnTrayAvailableChanged;
-        // erst hier endet die Sitzung wirklich; SessionEnding kommt schon bei der Anfrage, die ein anderes Programm noch abbrechen kann
-        Microsoft.Win32.SystemEvents.SessionEnded += (_, _) => EndSession();
         WarnBrokenSettings();
 
         if (!demo)
@@ -641,7 +639,7 @@ public partial class App
         return false;
     }
 
-    /// <summary>Abmelden oder Herunterfahren angefragt: nur sichern. Bricht ein anderes Programm ab, läuft Gimbo unverändert weiter.</summary>
+    /// <summary>Abmelden oder Herunterfahren: Läufe abbrechen und Einstellungen sichern, ohne Rückfrage.</summary>
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
@@ -651,21 +649,6 @@ public partial class App
             e.Cancel = true;
             return;
         }
-        try
-        {
-            _win?.SavePlacement();
-            _settings.Save();
-        }
-        catch
-        {
-            // nichts darf das Abmelden aufhalten
-        }
-    }
-
-    /// <summary>Die Sitzung endet wirklich: Läufe abbrechen und sichern, ohne Rückfrage.</summary>
-    private void EndSession()
-    {
-        if (_exiting) return;
         _exiting = true;
         if (_vm != null) _vm.ShuttingDown = true;
         try
