@@ -781,7 +781,11 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         catch { }
     });
 
-    public async Task<IReadOnlyList<string>> CheckRestoreAsync(BackupJob job, string snapshotId, RestoreRequest request)
+    // Öffnen und Plattenliste laufen synchron bis zum ersten echten Warten: nie im UI-Thread
+    public Task<IReadOnlyList<string>> CheckRestoreAsync(BackupJob job, string snapshotId, RestoreRequest request)
+        => Task.Run(() => CheckRestoreCoreAsync(job, snapshotId, request));
+
+    private async Task<IReadOnlyList<string>> CheckRestoreCoreAsync(BackupJob job, string snapshotId, RestoreRequest request)
     {
         try
         {
