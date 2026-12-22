@@ -468,7 +468,7 @@ public sealed partial class MainViewModel
         if (folder == null)
         {
             if (missing != null)
-                Dialog.Info(L.T($"Das Ziel {missing} ist nicht erreichbar. Schließe die Platte an.", $"The target {missing} is not reachable. Connect the drive."));
+                Dialog.Info(L.T($"{missing} ist nicht erreichbar. Schließe die Platte an oder schalte das NAS ein.", $"{missing} is not reachable. Connect the drive or switch on the NAS."));
             else if (first != null)
                 Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{first}", $"There are no older versions yet.\n\n{first}"));
             return;
@@ -571,7 +571,7 @@ public sealed partial class MainViewModel
     public bool RescueBootOutdated => RescueBootEntry && _rescueTool != null && Settings.RescueBootTool != _rescueTool;
 
     public string RescueBootText =>
-        L.T("Eintrag „Gimbo Backup Rettung“ beim Einschalten, etwa 600 MB auf der Systemplatte.", "Entry “Gimbo Backup Rescue” at startup, about 600 MB on the system disk.")
+        L.T("Eintrag „Gimbo Backup Rettung“ beim Einschalten, etwa 1–2 GB auf der Systemplatte.", "Entry “Gimbo Backup Rescue” at startup, about 1–2 GB on the system disk.")
         + (RescueBootOutdated ? L.T(" · Gimbo Backup hat seitdem ein neueres Rettungswerkzeug, bitte einmal aus- und wieder einschalten", " · Gimbo Backup has a newer rescue tool since, please switch it off and on again") : "")
         + (RescueBootEntry && _rescueBootWarning != null ? " · " + _rescueBootWarning : "");
 

@@ -79,7 +79,7 @@ internal static partial class Power
                 }
                 finally { CloseHandle(token); }
             }
-            return InitiateShutdown(null, L.T("Gimbo Backup: Pflege erledigt, der PC wird heruntergefahren.", "Gimbo Backup: maintenance done, shutting down the PC."),
+            return InitiateShutdown(null, L.T("Gimbo Backup: Sicherung fertig, der PC wird heruntergefahren.", "Gimbo Backup: backup finished, shutting down the PC."),
                                     15, ShutdownPoweroff, ReasonPlannedMaintenance);
         }
         catch
