@@ -48,19 +48,19 @@ public static partial class SecureFolder
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
         var di = new DirectoryInfo(full);
         RejectLink(full);
-        // War der Ordner schon abgesichert, konnte darin nur ein Administrator schreiben: dann zählt jeder Besitzer (auch ein anderes Admin-Konto bei abgeschalteter Benutzerkontensteuerung).
-        // In einen offenen legt dagegen jeder nicht erhöhte Prozess Dateien mit dem eigenen Konto als Besitzer.
-        bool secured = false;
+        // Eigene Dateien stammen nur sicher von diesem erhöhten Programm, wenn der Ordner schon abgesichert war: in einen offenen legt sie jeder nicht erhöhte Prozess desselben Kontos.
+        SecurityIdentifier? me = null;
         try
         {
-            secured = di.Exists && IsAdminOnly(di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner));
+            if (di.Exists && IsAdminOnly(di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner)))
+                using (var id = WindowsIdentity.GetCurrent()) me = id.User;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Rechte nicht lesbar: nicht abgesichert
         }
         // Hat ein fremdes Konto den Ordner angelegt, kann darin schon etwas untergeschoben sein: beiseitestellen (nicht hineinsteigen) und neu anlegen
-        if (di.Exists && !IsTrustedOwner(OwnerOf(di), secured))
+        if (di.Exists && !IsTrustedOwner(OwnerOf(di), me))
         {
             MoveAside(di, Path.GetDirectoryName(full));
             di.Refresh();
@@ -77,7 +77,7 @@ public static partial class SecureFolder
         // Wettlauf: zwischen Prüfen und Anlegen kann ein anderes Konto den Ordner (oder eine Verknüpfung) angelegt haben
         RejectLink(full);
         var sec = di.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
-        if (!IsTrustedOwner(sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier, secured)) throw NotSecure(full);
+        if (!IsTrustedOwner(sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier, me)) throw NotSecure(full);
         // Schon abgesichert: nicht neu setzen (das würde die Rechte jedes Mal über den ganzen Inhalt neu verteilen)
         if (!IsAdminOnly(sec))
         {
@@ -86,7 +86,7 @@ public static partial class SecureFolder
             di.SetAccessControl(set);
             RejectLink(full);
         }
-        PurgeForeign(full, secured);
+        PurgeForeign(full, me);
     }
 
     /// <summary>App-Datenordner: nur Administratoren und SYSTEM schreiben, das Konto liest; kein Schutz für Ausführbares (das Konto kann den Ordner umbenennen), darum liegen Aufgaben und Aufträge unter ProgramData. Löscht nichts.</summary>
@@ -120,11 +120,11 @@ public static partial class SecureFolder
     }
 
     /// <summary>Löscht Einträge, die einem fremden Konto gehören oder Verknüpfungen sind (darin abgelegt, bevor der Ordner abgesichert war).</summary>
-    private static void PurgeForeign(string dir, bool secured)
+    private static void PurgeForeign(string dir, SecurityIdentifier? me)
     {
         foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos())
         {
-            if ((e.Attributes & FileAttributes.ReparsePoint) == 0 && IsTrustedOwner(OwnerOf(e), secured)) continue;
+            if ((e.Attributes & FileAttributes.ReparsePoint) == 0 && IsTrustedOwner(OwnerOf(e), me)) continue;
             // ein fremder Ordner kann innen jederzeit umgebaut werden: nicht löschen, sondern als Ganzes hinausschieben
             if (e is DirectoryInfo d && (d.Attributes & FileAttributes.ReparsePoint) == 0) MoveAside(d, Path.GetDirectoryName(dir));
             else Remove(e);
@@ -226,9 +226,9 @@ public static partial class SecureFolder
         return sec;
     }
 
-    /// <summary>Besitzer, den ein normales Konto nicht setzen kann (Administratoren, SYSTEM, TrustedInstaller für DISM-Dateien), in einem schon abgesicherten Ordner (<paramref name="secured"/>) jeder; null gilt als fremd.</summary>
-    internal static bool IsTrustedOwner(SecurityIdentifier? owner, bool secured) =>
-        owner != null && (secured || owner == Admins || owner == SystemSid || owner == TrustedInstaller);
+    /// <summary>Besitzer, den ein normales Konto nicht setzen kann (Administratoren, SYSTEM, TrustedInstaller für DISM-Dateien), dazu <paramref name="me"/> nur in schon abgesicherten Ordnern; null gilt als fremd.</summary>
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? me) =>
+        owner != null && (owner == Admins || owner == SystemSid || owner == TrustedInstaller || owner == me);
 
     /// <summary>Gehört der Pfad Administratoren oder SYSTEM (kann ein normales Konto nicht setzen)? Fehlt er oder ist eine Verknüpfung (Besitzer wäre der des Ziels): false.</summary>
     public static bool OwnedByAdmins(string path)

@@ -31,7 +31,7 @@ public class RedirectionGuardTests
             // eigene Junction: ohne Adminrechte angelegt weiter abgelehnt, erhöht (CI) wie jede Administrator-Verknüpfung erlaubt
             if (Rescue.RescueSafetyTests.MakeJunction(link, target))
             {
-                bool admin = Core.Rescue.SecureFolder.IsTrustedOwner(RedirectionGuard.LinkOwner(link), false);
+                bool admin = Core.Rescue.SecureFolder.IsTrustedOwner(RedirectionGuard.LinkOwner(link), null);
                 Assert.Equal(admin ? 0 : RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT, RedirectionGuard.CheckPath(Path.Combine(link, "x"), null));
             }
         }
