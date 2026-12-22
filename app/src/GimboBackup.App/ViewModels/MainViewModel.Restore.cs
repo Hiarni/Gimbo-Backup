@@ -402,6 +402,8 @@ public sealed partial class MainViewModel
     /// <summary>Aufgaben, deren Stand gerade gelöscht wird (samt Aufräumen); nur im UI-Thread.</summary>
     private readonly HashSet<JobViewModel> _snapshotDeletes = new();
 
+    public bool IsDeletingSnapshot(JobViewModel j) => _snapshotDeletes.Contains(j);
+
     [RelayCommand]
     private async Task DeleteSnapshotAsync()
     {

@@ -68,14 +68,14 @@ public sealed class AutoTriggers : IDisposable
         return run;
     }
 
-    // während einer Wiederherstellung startet RunJobAsync nichts; der Merker muss bis danach stehen bleiben
-    private bool CanDriveRun(JobViewModel j) => j.Job.Enabled && !j.IsBusy && !_vm.RestoreWriting && j.Job.Schedule.Kind == TriggerKind.DriveConnected
+    // während einer Wiederherstellung oder dem Löschen eines Stands startet RunJobAsync nichts; der Merker muss bis danach stehen bleiben
+    private bool CanDriveRun(JobViewModel j) => j.Job.Enabled && !j.IsBusy && !_vm.RestoreWriting && !_vm.IsDeletingSnapshot(j) && j.Job.Schedule.Kind == TriggerKind.DriveConnected
         && ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun);
 
     private async Task RunDriveAsync(JobViewModel j)
     {
-        // Wiederherstellung begann, während der Lauf in der Schlange wartete: Merker wieder setzen, sonst erst beim nächsten Anstecken
-        if (await _vm.RunJobAsync(j, "drive") == null && _vm.RestoreWriting && _targetOf.ContainsKey(j.Id)) _drivePending.Add(j.Id);
+        // Wiederherstellung oder Löschen eines Stands begann, während der Lauf in der Schlange wartete: Merker wieder setzen, sonst erst beim nächsten Anstecken
+        if (await _vm.RunJobAsync(j, "drive") == null && (_vm.RestoreWriting || _vm.IsDeletingSnapshot(j)) && _targetOf.ContainsKey(j.Id)) _drivePending.Add(j.Id);
     }
 
     private JobViewModel? Find(Guid id) => _vm.Jobs.FirstOrDefault(j => j.Id == id);
