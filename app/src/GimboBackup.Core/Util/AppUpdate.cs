@@ -170,7 +170,7 @@ public static partial class AppUpdate
             var sha = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..].ToLowerInvariant() : null;
             // Die Prüfsumme zählt nur mit Signatur darüber, und nur für ein Paket genau dieser Version (kein altes, signiertes Paket)
             var notes = root.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null;
-            bool signed = sha is not null && name.Contains("-" + tagName, StringComparison.OrdinalIgnoreCase)
+            bool signed = sha is not null && name.Equals($"Gimbo-Backup-{tagName}.zip", StringComparison.OrdinalIgnoreCase)
                           && IsSigned(notes, name, sha, publicKey ?? ReleasePublicKey);
             return new AppRelease(version, ZipUrl: uri, Sha256: signed ? sha : null, Stage: ParseStage(tagName), Unsigned: !signed, Notes: notes);
         }

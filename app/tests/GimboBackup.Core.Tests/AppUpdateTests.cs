@@ -237,6 +237,7 @@ public class AppUpdateTests : IDisposable
             Rel("v9.0.0", zip, sha, $"{zip} {Sig(mine, zip, "cd" + sha[2..])}"),
             Rel("v9.0.0", zip, sha, $"{zip} {Sig(other, zip, sha)}"),
             Rel("v9.0.0", "Gimbo-Backup-v1.0.0.zip", sha, $"Gimbo-Backup-v1.0.0.zip {Sig(mine, "Gimbo-Backup-v1.0.0.zip", sha)}"),
+            Rel("v9.0.0", "Gimbo-Backup-v9.0.0-beta.1.zip", sha, $"Gimbo-Backup-v9.0.0-beta.1.zip {Sig(mine, "Gimbo-Backup-v9.0.0-beta.1.zip", sha)}"),
         })
         {
             var r = Parse(json)!;
