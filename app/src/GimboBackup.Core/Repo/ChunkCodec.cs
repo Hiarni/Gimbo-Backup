@@ -102,6 +102,17 @@ internal sealed class ChunkCodec(RepoKeys keys)
         }
     }
 
+    /// <summary>Kopf lesen, gegen den Index abgleichen und den Eintrag geprüft entpacken; jeder Fehler als <see cref="ChunkDataException"/>.</summary>
+    public EntryHeader DecodeEntry(ReadOnlySpan<byte> entry, int storedLength, int rawLength, ChunkId id, Span<byte> dest)
+    {
+        if (!EntryHeader.TryRead(entry, out var h))
+            throw new ChunkDataException(L.T("Eintragskopf beschädigt", "Entry header damaged"));
+        if (h.StoredLength != storedLength || h.RawLength != rawLength)
+            throw new ChunkDataException(L.T("Eintrag passt nicht zum Index", "Entry does not match the index"));
+        DecodeVerified(entry, h, id, dest);
+        return h;
+    }
+
     /// <summary>Entpackt nach <paramref name="dest"/> und liefert den Inhaltsschlüssel; expected null (RebuildIndex): nur berechnen, sonst prüfen.</summary>
     public ChunkId DecodeVerified(ReadOnlySpan<byte> entry, in EntryHeader h, ChunkId? expected, Span<byte> dest)
     {

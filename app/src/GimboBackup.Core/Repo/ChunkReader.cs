@@ -106,13 +106,9 @@ public sealed class ChunkReader : IChunkSource, IDisposable
 
     private void Decode(string packName, ChunkLocation loc, ChunkId id, ReadOnlySpan<byte> entry, Span<byte> dest)
     {
-        if (!EntryHeader.TryRead(entry, out var h))
-            throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Eintragskopf beschädigt", "Entry header damaged"));
-        if (h.StoredLength != loc.StoredLength || h.RawLength != loc.RawLength)
-            throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Eintrag passt nicht zum Index", "Entry does not match the index"));
         try
         {
-            _repo.Codec.DecodeVerified(entry, h, id, dest);
+            _repo.Codec.DecodeEntry(entry, loc.StoredLength, loc.RawLength, id, dest);
         }
         catch (ChunkDataException ex)
         {

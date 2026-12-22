@@ -1135,9 +1135,8 @@ public sealed partial class Repository
                     try
                     {
                         int n = await reader.ReadRawAsync(name, e.Offset, buf.AsMemory(0, len), ct).ConfigureAwait(false);
-                        if (n < len || !EntryHeader.TryRead(buf, out var h) || h.StoredLength != e.StoredLength || h.RawLength != e.RawLength)
-                            throw new ChunkDataException(L.T("Eintrag unlesbar", "Entry unreadable"));
-                        Codec.DecodeVerified(buf.AsSpan(0, len), h, e.Id, scratch);
+                        if (n < len) throw new ChunkDataException(L.T("Pack ist abgeschnitten", "Pack is truncated"));
+                        var h = Codec.DecodeEntry(buf.AsSpan(0, len), e.StoredLength, e.RawLength, e.Id, scratch);
                         appender ??= new PackAppender(Folder, Encrypted, PackSize, bufferSize);
                         appender.Append(buf.AsSpan(0, len), h with { Id = e.Id });
                     }
@@ -1358,8 +1357,7 @@ public sealed partial class Repository
         {
             fs.Position = e.Offset;
             fs.ReadExactly(buf, 0, len);
-            if (!EntryHeader.TryRead(buf, out var h) || h.StoredLength != e.StoredLength || h.RawLength != e.RawLength) return false;
-            Codec.DecodeVerified(buf.AsSpan(0, len), h, e.Id, dest);
+            Codec.DecodeEntry(buf.AsSpan(0, len), e.StoredLength, e.RawLength, e.Id, dest);
             return true;
         }
         catch (ChunkDataException)
