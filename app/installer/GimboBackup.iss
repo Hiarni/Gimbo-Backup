@@ -97,8 +97,12 @@ Filename: "{app}\{#ExeName}"; Parameters: "--deinstallieren"; Flags: runhidden w
 [UninstallDelete]
 ; Reste von Updates aus der App und von der EXE angelegte DLLs; nur eigene Namen, der Ordner kann fremde Dateien enthalten
 Type: files; Name: "{app}\{#ExeName}.*"
-Type: files; Name: "{app}\LICENSE.txt.*"
-Type: files; Name: "{app}\THIRD-PARTY-NOTICES.txt.*"
+Type: files; Name: "{app}\LICENSE.txt.old"
+Type: files; Name: "{app}\LICENSE.txt.new"
+Type: files; Name: "{app}\LICENSE.txt.old.*"
+Type: files; Name: "{app}\THIRD-PARTY-NOTICES.txt.old"
+Type: files; Name: "{app}\THIRD-PARTY-NOTICES.txt.new"
+Type: files; Name: "{app}\THIRD-PARTY-NOTICES.txt.old.*"
 Type: files; Name: "{app}\wpfgfx_cor3.dll*"
 Type: files; Name: "{app}\PresentationNative_cor3.dll*"
 Type: files; Name: "{app}\D3DCompiler_47_cor3.dll*"
