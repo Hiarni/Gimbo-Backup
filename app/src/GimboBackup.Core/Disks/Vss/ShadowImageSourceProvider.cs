@@ -105,7 +105,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
         }
     }
 
-    /// <summary>Speicherbereich der Schattenkopien („System Volume Information\…{3808876b-c176-4e48-b7ae-04046e6cc752}“) gilt in der Kopie als belegt, enthält aber nur alten freien Platz (auch Gelöschtes): wie freier Platz behandeln.</summary>
+    /// <summary>Speicherbereich der Schattenkopien („System Volume Information\…{3808876b-c176-4e48-b7ae-04046e6cc752}“) enthält die Wiederherstellungspunkte und „Vorherige Versionen“: weggelassen spart Platz, nach dem Wiederherstellen gibt es sie nicht mehr.</summary>
     private static void ExcludeShadowStorage(PlannedPartition p, ShadowCopy shadow, WindowsVolumeAllocation alloc, PartitionSource src)
     {
         IEnumerable<string> files;
@@ -135,8 +135,8 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             }
         }
         if (clusters > 0)
-            src.Notes.Add(L.T($"{p.Display}: Speicher der Schattenkopien ausgelassen ({Fmt.Bytes(clusters * alloc.ClusterSize)}).",
-                              $"{p.Display}: shadow copy storage skipped ({Fmt.Bytes(clusters * alloc.ClusterSize)})."));
+            src.Notes.Add(L.T($"{p.Display}: Wiederherstellungspunkte und „Vorherige Versionen“ ausgelassen ({Fmt.Bytes(clusters * alloc.ClusterSize)}), nach dem Wiederherstellen gibt es sie nicht mehr.",
+                              $"{p.Display}: restore points and “Previous Versions” skipped ({Fmt.Bytes(clusters * alloc.ClusterSize)}), they are gone after a restore."));
     }
 
     protected override void Dispose(bool disposing)
