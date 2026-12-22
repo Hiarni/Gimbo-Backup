@@ -139,9 +139,8 @@ public sealed class RealRescue : IRescueBuilder
         return await Task.Run(() =>
         {
             // ohne vollständige Aufgabenlisten ist nicht bekannt, welche Platten Sicherungen tragen: dann keinen Stick anbieten
-            if (JobVolumes() is not { } volumes)
-                return new RescueStickList([], [L.T("Eine Aufgabenliste ist nicht lesbar, Gimbo weiß nicht sicher, welche Platten Sicherungen tragen",
-                    "A task list cannot be read, Gimbo cannot tell for sure which disks hold backups")]);
+            if (JobVolumes(out string? unreadable) is not { } volumes)
+                return new RescueStickList([], [UnreadableJobs(unreadable)]);
             var catalog = DiskCatalog.Read();
             var sticks = RescueStick.Candidates(catalog, volumes, out var refused);
             return new RescueStickList(sticks.Select(RescueStickChoice.From).ToList(),
@@ -150,8 +149,13 @@ public sealed class RealRescue : IRescueBuilder
     }
 
     /// <summary>Volume-Kennungen aller Ziele und Abgleich-Quellen aller Konten (gemerkt oder über den Buchstaben): Platten damit werden nie als Rettungsstick gelöscht. null, wenn eine Aufgabenliste nicht lesbar ist.</summary>
-    private static List<string>? JobVolumes()
+    private static string UnreadableJobs(string? file) =>
+        L.T($"Die Aufgabenliste {file ?? JobStore.Folder} ist nicht lesbar, Gimbo weiß nicht sicher, welche Platten Sicherungen tragen",
+            $"The task list {file ?? JobStore.Folder} cannot be read, Gimbo cannot tell for sure which disks hold backups");
+
+    private static List<string>? JobVolumes(out string? unreadable)
     {
+        unreadable = null;
         var ids = new List<string>();
         void Add(string target, string? volumeId)
         {
@@ -171,8 +175,8 @@ public sealed class RealRescue : IRescueBuilder
         List<BackupJob> jobs;
         try
         {
-            jobs = JobStore.LoadAllAccounts(out bool damaged);
-            if (damaged) return null;
+            jobs = JobStore.LoadAllAccounts(out unreadable);
+            if (unreadable != null) return null;
         }
         catch
         {
@@ -180,7 +184,12 @@ public sealed class RealRescue : IRescueBuilder
         }
         foreach (var job in jobs)
         {
-            if (job.Kind == JobKind.Image) Add(job.Image.Target, job.Image.TargetVolumeId);
+            if (job.Kind == JobKind.Image)
+            {
+                Add(job.Image.Target, job.Image.TargetVolumeId);
+                // ein gesichertes Laufwerk (etwa ein USB-Stick) ist kein Rettungsstick
+                ids.AddRange(job.Image.Sources.Where(s => s.Kind == ImageSourceKind.Volume && s.Id.Length > 0).Select(s => s.Id));
+            }
             else foreach (var p in job.Sync.Pairs)
             {
                 Add(p.Target, p.TargetVolumeId);
@@ -239,9 +248,8 @@ public sealed class RealRescue : IRescueBuilder
                 return RunResult.Failed(L.T("Der Stick wurde nicht gefunden oder gewechselt. Ist er noch eingesteckt? Bitte ihn in der Liste neu wählen.",
                                             "The stick was not found or has changed. Is it still plugged in? Please choose it again in the list."));
             if (RescueStick.Refusal(disk, WinRe.Locate(catalog).Size) is { } why) return RunResult.Failed(why);
-            if (await Task.Run(JobVolumes, ct) is not { } jobVolumes)
-                return RunResult.Failed(L.T("Eine Aufgabenliste ist nicht lesbar, Gimbo weiß nicht sicher, welche Platten Sicherungen tragen.",
-                                            "A task list cannot be read, Gimbo cannot tell for sure which disks hold backups."));
+            var (jobVolumes, unreadable) = await Task.Run(() => (JobVolumes(out var u), u), ct);
+            if (jobVolumes == null) return RunResult.Failed(UnreadableJobs(unreadable) + ".");
             if (await Task.Run(() => RescueStick.BackupRefusal(disk, jobVolumes), ct) is { } backup) return RunResult.Failed(backup);
             var stamp = await BuildAsync(Range(progress, 0, 0.5), log, ct);
             string letter = await RescueStick.CreateAsync(stick.Disk, _builder.WimPath, stamp, jobVolumes, Range(progress, 0.5, 1), log, ct);

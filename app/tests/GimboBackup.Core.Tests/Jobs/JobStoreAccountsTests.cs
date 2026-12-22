@@ -17,14 +17,15 @@ public class JobStoreAccountsTests
         File.WriteAllText(Path.Combine(other, "jobs.json"), JobStore.Serialize(
             [new BackupJob { Name = "Fremd", Sync = { Pairs = [new FolderPair { Source = @"C:\Daten", Target = @"E:\Spiegel" }] } }]));
 
-        bool damaged = false;
-        var jobs = JobStore.LoadOtherAccounts(tmp.Path, own + "\\", ref damaged);
-        Assert.False(damaged);
+        string? unreadable = null;
+        var jobs = JobStore.LoadOtherAccounts(tmp.Path, own + "\\", ref unreadable);
+        Assert.Null(unreadable);
         Assert.Equal("Fremd", Assert.Single(jobs).Name);
         Assert.Equal(@"E:\Spiegel", jobs[0].Sync.Pairs[0].Target);
 
         File.WriteAllText(Path.Combine(other, "jobs.json"), "{kaputt");
-        JobStore.LoadOtherAccounts(tmp.Path, own, ref damaged);
-        Assert.True(damaged, "eine unlesbare Liste eines anderen Kontos darf nicht als leer gelten");
+        JobStore.LoadOtherAccounts(tmp.Path, own, ref unreadable);
+        // nicht als leer werten, und die Datei nennen: sonst weiß niemand, was den Rettungsstick sperrt
+        Assert.Equal(Path.Combine(other, "jobs.json"), unreadable);
     }
 }

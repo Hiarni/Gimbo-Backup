@@ -186,30 +186,31 @@ public static class JobStore
         }
     }
 
-    /// <summary>Nur lesend: die eigene Liste und die aller anderen Konten (je SID-Ordner). damaged, wenn eine davon nicht ganz lesbar ist.</summary>
-    public static List<BackupJob> LoadAllAccounts(out bool damaged)
+    /// <summary>Nur lesend: die eigene Liste und die aller anderen Konten (je SID-Ordner). unreadable: die erste nicht ganz lesbare Liste.</summary>
+    public static List<BackupJob> LoadAllAccounts(out string? unreadable)
     {
         var all = Load();
-        damaged = LoadDamaged;
+        unreadable = LoadDamaged ? MigrationFailed ?? FilePath : null;
         if (OverridePath != null) return all;
-        all.AddRange(LoadOtherAccounts(Folder, UserFolder, ref damaged));
+        all.AddRange(LoadOtherAccounts(Folder, UserFolder, ref unreadable));
         return all;
     }
 
-    internal static List<BackupJob> LoadOtherAccounts(string folder, string own, ref bool damaged)
+    internal static List<BackupJob> LoadOtherAccounts(string folder, string own, ref string? unreadable)
     {
         var all = new List<BackupJob>();
         IEnumerable<string> dirs;
         try { dirs = Directory.GetDirectories(folder, "S-1-*"); }
         catch (DirectoryNotFoundException) { return all; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { damaged = true; return all; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unreadable ??= folder; return all; }
         foreach (var dir in dirs)
         {
             if (string.Equals(dir.TrimEnd('\\'), own.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
+            string file = Path.Combine(dir, "jobs.json");
             try
             {
-                var list = SafeFile.Load(Path.Combine(dir, "jobs.json"), Parse, out bool d);
-                damaged |= d;
+                var list = SafeFile.Load(file, Parse, out bool d);
+                if (d) unreadable ??= file;
                 if (list == null) continue;
                 foreach (var j in list.Where(j => j != null))
                 {
@@ -217,7 +218,7 @@ public static class JobStore
                     all.Add(j);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { damaged = true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { unreadable ??= file; }
         }
         return all;
     }
