@@ -61,6 +61,9 @@ public class RescueSafetyTests
         Assert.NotNull(RescueStick.BackupRefusal(disk, [@"\\?\VOLUME{AAAA}"], _ => false));
         Assert.NotNull(RescueStick.BackupRefusal(disk, [@"\\?\Volume{aaaa}\"], _ => false));
         Assert.Null(RescueStick.BackupRefusal(disk, [@"\\?\Volume{bbbb}\"], _ => false));
+        // Gimbo läuft von diesem Stick
+        Assert.NotNull(RescueStick.BackupRefusal(disk, [], _ => false, (_, _) => false, [@"\\?\Volume{aaaa}\"]));
+        Assert.Null(RescueStick.BackupRefusal(disk, [], _ => false, (_, _) => false, [@"\\?\Volume{bbbb}\"]));
     }
 
     [Fact]

@@ -34,8 +34,12 @@ public static class RescueStick
     }
 
     /// <summary>Liegt auf der Platte ein Aufgabenziel (<paramref name="jobVolumes"/>, „\\?\Volume{…}\“) oder ein Sicherungsspeicher? null = nein, sonst der Grund; gesperrtes BitLocker gilt nie als leer. <paramref name="hasStore"/> und <paramref name="isBitLocker"/> nur für Tests.</summary>
-    public static string? BackupRefusal(DiskInfo disk, IReadOnlyCollection<string> jobVolumes, Func<string, bool>? hasStore = null, Func<int, long, bool>? isBitLocker = null)
+    public static string? BackupRefusal(DiskInfo disk, IReadOnlyCollection<string> jobVolumes, Func<string, bool>? hasStore = null, Func<int, long, bool>? isBitLocker = null,
+                                       IReadOnlyCollection<string>? programVolumes = null)
     {
+        // Gimbo läuft von dieser Platte (portabel vom Stick): gewaltsam ausgehängt fehlte dem laufenden Programm sein Code
+        programVolumes ??= Imaging.WindowsRestore.ProgramPaths().Select(Jobs.RunOverlap.VolumeOf).OfType<string>().ToList();
+        var program = new HashSet<string>(programVolumes.Select(NormalizeVolumeId), StringComparer.OrdinalIgnoreCase);
         hasStore ??= root => StoreFinder.HasStore(root);
         isBitLocker ??= RescueBootEntry.IsBitLocker;
         var keep = new HashSet<string>(jobVolumes.Select(NormalizeVolumeId), StringComparer.OrdinalIgnoreCase);
@@ -50,6 +54,9 @@ public static class RescueStick
             }
             if (p.Volume is not { } v) continue;
             string name = v.Letter ?? (v.Label.Length > 0 ? v.Label : v.Display);
+            if (v.GuidPath.Length > 0 && program.Contains(NormalizeVolumeId(v.GuidPath)))
+                return L.T($"Gimbo Backup läuft von {name}. Diese Platte kann nicht als Rettungsstick gelöscht werden.",
+                           $"Gimbo Backup is running from {name}. This disk cannot be erased as a rescue stick.");
             if (v.GuidPath.Length > 0 && keep.Contains(NormalizeVolumeId(v.GuidPath)))
                 return L.T($"Auf {name} sichert eine Aufgabe von Gimbo Backup. Diese Platte wird nie als Rettungsstick gelöscht.",
                            $"A Gimbo Backup task backs up to {name}. This disk is never erased as a rescue stick.");
