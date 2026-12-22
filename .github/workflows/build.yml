@@ -55,6 +55,8 @@ jobs:
           if ($ver -ne $projVer) { throw "Tag $tag passt nicht zur Version $projVer in GimboBackup.App.csproj" }
           # Vorabversion nur unter 1.0 mit Zusatz
           $major = [int]$base.Split('.')[0]
+          # ab 1.0 würde ein Zusatz als normales Release allen Nutzern angeboten
+          if ($tag.Contains('-') -and $major -ge 1) { throw "Tag ${tag}: ab 1.0 keine Versionen mit Zusatz" }
           $pre = if ($tag.Contains('-') -and $major -lt 1) { 'true' } else { 'false' }
           "version=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "prerelease=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
