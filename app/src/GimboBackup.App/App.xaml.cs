@@ -851,10 +851,11 @@ public partial class App
         var chosen = _vm.AfterThisRun ?? _settings.After;
         // Echtzeit, Leerlauf und Laufwerk verbrauchen die einmalige Wahl nicht: sie gilt dem nächsten gestarteten Lauf
         if (!AfterRun.KeepsAppRunning(f.Trigger)) _vm.AfterThisRun = null;
-        var (action, why) = AfterRun.Decide(chosen, f.Trigger, f.Result.Outcome.IsOk(), _vm.Demo, () => PcInUse(f.Started));
+        var (action, why) = AfterRun.Decide(chosen, f.Trigger, f.Result.Outcome.IsOk(), _vm.Demo, () => PcInUse(f.Started), OwnWork);
         if (why != null)
             ShowNotice(new Notice(NoticeKind.Warning, chosen switch
             {
+                AfterRunAction.CloseApp => L.T("Beenden ausgelassen", "Exit skipped"),
                 AfterRunAction.Sleep => L.T("Energiesparen ausgelassen", "Sleep skipped"),
                 AfterRunAction.Hibernate => L.T("Ruhezustand ausgelassen", "Hibernate skipped"),
                 _ => L.T("Herunterfahren ausgelassen", "Shutdown skipped"),
@@ -892,11 +893,15 @@ public partial class App
     }
 
     /// <summary>Wird der PC gerade benutzt oder zurückgeschrieben? Dann nicht ausschalten. Rückgabe: Grund für den Hinweis oder null.</summary>
+    /// <summary>Wiederherstellung, VHDX-Ausgabe oder Rettungsstick in Arbeit: „Danach“ beendete sie mittendrin.</summary>
+    private string? OwnWork() =>
+        _vm is { ExclusiveWork: true } ? _vm.ExclusiveWorkText
+        : _vm is { RestoreBusy: true } ? L.T("Auf der Seite „Wiederherstellen“ läuft noch eine Aktion.", "An action is still running on the “Restore” page.")
+        : null;
+
     private string? PcInUse(DateTime started)
     {
-        // Herunterfahren beendete eine Wiederherstellung bzw. das Einrichten des Sticks mittendrin
-        if (_vm is { ExclusiveWork: true }) return _vm.ExclusiveWorkText;
-        if (_vm is { RestoreBusy: true }) return L.T("Auf der Seite „Wiederherstellen“ läuft noch eine Aktion.", "An action is still running on the “Restore” page.");
+        if (OwnWork() is { } work) return work;
         var since = started == default ? TimeSpan.Zero : DateTime.Now - started;
         var need = TimeSpan.FromMinutes(Math.Clamp(since.TotalMinutes, 2, 10));
         if (UserPresence.FullscreenApp() != null)
