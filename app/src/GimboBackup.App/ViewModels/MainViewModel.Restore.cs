@@ -451,14 +451,37 @@ public sealed partial class MainViewModel
     }
 
     [RelayCommand]
-    private void OpenVersions(JobViewModel? job)
+    private async Task OpenVersionsAsync(JobViewModel? job)
     {
         if (job == null) return;
         var s = job.Job.Sync;
         if (s.Pairs.Count == 0) return;
         // wie der Abgleich: Laufwerk über die Volume-ID, relative Ordner je Seite; ein absoluter Ordner wird als Ganzes geöffnet (darin „1“, „2“ bzw. „left“/„right“)
         bool twoWay = s.Mode == GimboBackup.Core.Jobs.SyncMode.TwoWay;
+        // nicht im UI-Thread: ein ausgeschaltetes NAS hielte das Fenster an
+        var (folder, first, missing) = await Task.Run(() => FindVersions(s, twoWay));
+        if (folder == null)
+        {
+            if (missing != null)
+                Dialog.Info(L.T($"Das Ziel {missing} ist nicht erreichbar. Schließe die Platte an.", $"The target {missing} is not reachable. Connect the drive."));
+            else if (first != null)
+                Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{first}", $"There are no older versions yet.\n\n{first}"));
+            return;
+        }
+        try { Services.Explorer.Open(folder); } catch { }
+    }
+
+    /// <summary>Erster vorhandener Versionsordner, sonst wo er läge (First) und welches Laufwerk oder welche Freigabe fehlt (Missing).</summary>
+    private static (string? Folder, string? First, string? Missing) FindVersions(GimboBackup.Core.Jobs.SyncSettings s, bool twoWay)
+    {
         var candidates = new List<string>();
+        string? missing = null;
+        bool Ready(string path, string? volumeId)
+        {
+            if (ScheduleMath.PathReady(path, volumeId, Directory.Exists)) return true;
+            missing ??= path;
+            return false;
+        }
         try
         {
             if (s.VersionFolder.Length > 0 && Path.IsPathFullyQualified(s.VersionFolder))
@@ -466,9 +489,10 @@ public sealed partial class MainViewModel
             for (int i = 0; i < s.Pairs.Count; i++)
             {
                 var p = s.Pairs[i];
-                candidates.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(GimboBackup.Core.Sync.SyncPaths.NormalizeRoot(JobPaths.Resolve(p.Target, p.TargetVolumeId)),
+                if (Ready(p.Target, p.TargetVolumeId))
+                    candidates.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(GimboBackup.Core.Sync.SyncPaths.NormalizeRoot(JobPaths.Resolve(p.Target, p.TargetVolumeId)),
                     s.VersionFolder, i, s.Pairs.Count, twoWay, leftSide: false));
-                if (twoWay)
+                if (twoWay && Ready(p.Source, p.SourceVolumeId))
                     candidates.Add(GimboBackup.Core.Sync.SyncVersions.RootFor(GimboBackup.Core.Sync.SyncPaths.NormalizeRoot(JobPaths.Resolve(p.Source, p.SourceVolumeId)),
                         s.VersionFolder, i, s.Pairs.Count, true, leftSide: true));
             }
@@ -477,14 +501,7 @@ public sealed partial class MainViewModel
         {
             // ungültiger Pfad in der Aufgabe: unten mit dem, was sich bestimmen ließ
         }
-        if (candidates.Count == 0) return;
-        string? folder = candidates.FirstOrDefault(Directory.Exists);
-        if (folder == null)
-        {
-            Dialog.Info(L.T($"Es gibt noch keine älteren Fassungen.\n\n{candidates[0]}", $"There are no older versions yet.\n\n{candidates[0]}"));
-            return;
-        }
-        try { Services.Explorer.Open(folder); } catch { }
+        return (candidates.FirstOrDefault(Directory.Exists), candidates.FirstOrDefault(), missing);
     }
 
     public IRescueBuilder RescueBuilder { get; init; } = new DemoRescue();
