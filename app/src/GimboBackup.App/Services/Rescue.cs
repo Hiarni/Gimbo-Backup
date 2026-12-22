@@ -54,7 +54,7 @@ public interface IRescueBuilder
     Task<RescueState> StateAsync();
 
     /// <summary>Mögliche Rettungssticks; Platten mit Aufgabenziel oder Sicherungsspeicher nie, sondern mit Grund in <see cref="RescueStickList.Refused"/>.</summary>
-    Task<RescueStickList> SticksAsync();
+    Task<RescueStickList> SticksAsync(CancellationToken ct = default);
 
     Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct);
 
@@ -68,7 +68,7 @@ public sealed class DemoRescue : IRescueBuilder
 
     public Task<RescueState> StateAsync() => Task.FromResult(new RescueState(_boot, true, L.T("Windows-Wiederherstellungsumgebung gefunden (Windows 11 25H2)", "Windows recovery environment found (Windows 11 25H2)")) { Source = "demo" });
 
-    public Task<RescueStickList> SticksAsync() => Task.FromResult(new RescueStickList(
+    public Task<RescueStickList> SticksAsync(CancellationToken ct = default) => Task.FromResult(new RescueStickList(
         [new RescueStickChoice(new DiskIdentity(4, 64L << 30, "SanDisk Ultra 64GB", "0401123456789", DiskStyle.Mbr, Guid.Empty, 0x1234ABCD), "G:", "USB-STICK")], []));
 
     public async Task<RunResult> CreateUsbAsync(RescueStickChoice stick, IProgress<RunProgress> progress, CancellationToken ct)
@@ -134,7 +134,7 @@ public sealed class RealRescue : IRescueBuilder
         }
     });
 
-    public async Task<RescueStickList> SticksAsync()
+    public async Task<RescueStickList> SticksAsync(CancellationToken ct = default)
     {
         return await Task.Run(() =>
         {
@@ -142,10 +142,10 @@ public sealed class RealRescue : IRescueBuilder
             if (JobVolumes(out string? unreadable) is not { } volumes)
                 return new RescueStickList([], [UnreadableJobs(unreadable)]);
             var catalog = DiskCatalog.Read();
-            var sticks = RescueStick.Candidates(catalog, volumes, out var refused);
+            var sticks = RescueStick.Candidates(catalog, volumes, out var refused, ct: ct);
             return new RescueStickList(sticks.Select(RescueStickChoice.From).ToList(),
                 refused.Select(r => $"{RescueStickChoice.From(r.Disk).ConfirmText}: {r.Reason}").ToList());
-        });
+        }, ct);
     }
 
     /// <summary>Volume-Kennungen aller Ziele und Abgleich-Quellen aller Konten (gemerkt oder über den Buchstaben): Platten damit werden nie als Rettungsstick gelöscht. null, wenn eine Aufgabenliste nicht lesbar ist.</summary>

@@ -541,7 +541,8 @@ public sealed partial class MainViewModel
 
     public async Task OpenRescuePageAsync()
     {
-        await RefreshRescueSticksAsync();
+        // die Stickliste durchsucht jede Platte nach Sicherungen und kann dauern: der Starteintrag soll nicht darauf warten
+        var sticks = RefreshRescueSticksAsync();
         try
         {
             var st = await RescueBuilder.StateAsync();
@@ -561,16 +562,27 @@ public sealed partial class MainViewModel
         }
         OnPropertyChanged(nameof(RescueCreatedText));
         OnPropertyChanged(nameof(RescueBootText));
+        await sticks;
     }
+
+    private CancellationTokenSource? _stickScan;
 
     /// <summary>Stickliste neu lesen (Seite geöffnet, Stick ein- oder ausgesteckt, nach dem Erstellen); die Auswahl bleibt beim selben Stick.</summary>
     public async Task RefreshRescueSticksAsync()
     {
         if (RescueBusy) return;
+        // eine neuere Suche (Stick ein- oder ausgesteckt) ersetzt die laufende
+        _stickScan?.Cancel();
+        var scan = _stickScan = new CancellationTokenSource();
         RescueStickList list;
-        try { list = await RescueBuilder.SticksAsync(); }
+        try { list = await RescueBuilder.SticksAsync(scan.Token); }
+        catch (OperationCanceledException) { return; }
         catch { list = new RescueStickList([], []); }
-        if (RescueBusy) return;
+        finally
+        {
+            if (_stickScan == scan) _stickScan = null;
+        }
+        if (RescueBusy || scan.IsCancellationRequested) return;
         var keep = _rescueStickChosen;
         RescueSticks.Clear();
         foreach (var s in list.Sticks) RescueSticks.Add(s);
