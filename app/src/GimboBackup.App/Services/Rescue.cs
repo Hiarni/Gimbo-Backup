@@ -164,8 +164,8 @@ public sealed class RealRescue : IRescueBuilder
             {
                 string path = JobPaths.Resolve(target, volumeId);
                 if (path.Length == 0 || path.StartsWith(@"\\", StringComparison.Ordinal)) return;
-                string? root = Path.GetPathRoot(Path.GetFullPath(path));
-                if (!string.IsNullOrEmpty(root) && RealMachine.VolumeId(root) is { } id) ids.Add(id);
+                // das Volume, auf dem der Ordner wirklich liegt: auch ein Stick, der nur in einen Ordner eingebunden ist
+                if (RunOverlap.VolumeOf(path) is { } id) ids.Add(id);
             }
             catch
             {
