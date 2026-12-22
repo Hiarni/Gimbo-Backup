@@ -217,6 +217,39 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task CancelledIndexRebuildIsNotCountedAsTried()
+    {
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(25, 13);
+        var oldBlocks = Kit.MixedBlocks(25, 14);
+        string id, old;
+        using (var repo = Kit.Create(tmp.Path, packSize: 64 * 1024))
+        {
+            old = await Kit.BackupAsync(repo, oldBlocks);
+            id = await Kit.BackupAsync(repo, blocks);
+            await repo.DeleteSnapshotsAsync([old]);
+        }
+        void DamageIndex()
+        {
+            var idx = Kit.IndexFiles(tmp.Path);
+            var bytes = File.ReadAllBytes(idx[0]);
+            bytes[bytes.Length / 2] ^= 0xFF;
+            File.WriteAllBytes(idx[0], bytes);
+        }
+        DamageIndex();
+        foreach (var f in Kit.PackFiles(tmp.Path)) Kit.Age(f, TimeSpan.FromDays(1));
+
+        using var repo2 = Kit.Open(tmp.Path);
+        using var cts = new CancellationTokenSource();
+        var progress = new SyncProgress(p => { if (p.Current is "Index neu aufbauen" or "Rebuilding index") cts.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            repo2.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true }, progress, cts.Token));
+        Assert.Null(repo2.LastAutoRebuild);
+        var pr = await repo2.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero, RebuildDamagedIndex = true });
+        Assert.NotNull(pr.IndexRebuild);
+    }
+
+    [Fact]
     public async Task PruneRebuildsDamagedIndexWhenAllowedAndNotTooOften()
     {
         using var tmp = new TempDir();

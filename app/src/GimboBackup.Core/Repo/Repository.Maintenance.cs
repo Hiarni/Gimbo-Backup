@@ -744,8 +744,17 @@ public sealed partial class Repository
             // Unter derselben Sperre neu aufbauen, dann alles noch einmal von vorn
             result.Problems.Add(why + L.T(" Der Index wird neu aufgebaut.", " Rebuilding the index."));
             Report(L.T("Index neu aufbauen", "Rebuilding index"));
+            // erst danach als Versuch merken: ein abgebrochener Neuaufbau (Abbruch, Herunterfahren) sperrte sonst eine Woche lang das Aufräumen
+            try
+            {
+                result.IndexRebuild = RebuildIndexCore(lk, progress, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                SaveAutoRebuild();
+                throw;
+            }
             SaveAutoRebuild();
-            result.IndexRebuild = RebuildIndexCore(lk, progress, ct);
             result.Problems.AddRange(result.IndexRebuild.Problems);
         }
 
