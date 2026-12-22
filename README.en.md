@@ -50,6 +50,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 - Images of GPT and MBR disks with NTFS, ReFS, FAT32 and exFAT. Dynamic disks and Storage Spaces are not supported.
 - The running Windows is restored from the rescue environment, not from within itself. If Windows is encrypted with BitLocker, use the stick instead of the boot entry.
 - Targets are local and USB drives and network folders; cloud storage only through its folder on the PC.
+- Shadow copies are made without VSS writers: databases (e.g. SQL Server) and running virtual machines are captured as after a power cut and may need a repair after restoring. Use the program's own backup for them.
 - Images, shadow copies and the rescue need administrator rights.
 
 ## What you can rely on

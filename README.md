@@ -50,6 +50,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 - Abbilder von GPT- und MBR-Platten mit NTFS, ReFS, FAT32 und exFAT. Dynamische Datenträger und Speicherplätze werden nicht unterstützt.
 - Das laufende Windows wird aus der Rettung zurückgeschrieben, nicht aus sich selbst heraus. Ist Windows mit BitLocker verschlüsselt, den Stick statt des Starteintrags nehmen.
 - Ziele sind lokale und USB-Platten und Netzwerkordner; Cloud-Speicher nur über deren Ordner auf dem PC.
+- Schattenkopien entstehen ohne VSS-Writer: Datenbanken (z. B. SQL Server) und laufende virtuelle Maschinen sind im Abbild wie nach einem Stromausfall gesichert und brauchen danach eventuell eine Reparatur. Für sie die eigene Sicherung des Programms nutzen.
 - Abbilder, Schattenkopien und die Rettung brauchen Administratorrechte.
 
 ## Darauf ist Verlass

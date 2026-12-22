@@ -17,7 +17,7 @@ public sealed class ShadowCopy
     public DateTime Created { get; init; }
 }
 
-/// <summary>VSS-Schattenkopien über WMI (Win32_ShadowCopy.Create, „ClientAccessible“), je Volume nacheinander (WMI kann keinen gemeinsamen Satz); nur dieser Ordner braucht WMI und fehlt in der Rettungsumgebung. Nach Absturz räumt <see cref="CleanupStale"/> auf.</summary>
+/// <summary>VSS-Schattenkopien über WMI (Win32_ShadowCopy.Create, „ClientAccessible“: ohne VSS-Writer, Datenbanken und VMs nur absturzsicher, steht so in der README), je Volume nacheinander (WMI kann keinen gemeinsamen Satz); nur dieser Ordner braucht WMI und fehlt in der Rettungsumgebung. Nach Absturz räumt <see cref="CleanupStale"/> auf.</summary>
 public sealed class ShadowCopySet : IDisposable
 {
     private readonly string _workDir;
