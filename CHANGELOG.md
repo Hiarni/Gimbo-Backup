@@ -12,6 +12,63 @@
 
 </div>
 
+## 3.0.1
+
+- Zwei-Wege-Abgleich: Bei „beide behalten“ bleiben auch nach einem Abbruch beide Fassungen erhalten, und wachsende Dateien wie Protokolle lösen keinen falschen Konflikt mehr aus
+- Aufräumen gibt auch auf einem fast vollen Ziel Platz frei und bleibt bei beschädigten Speicherdateien nicht mehr hängen
+- Kurze Aussetzer von NAS oder USB brechen Prüfen und Wiederherstellen nicht mehr ab, und das Fenster friert bei ausgeschaltetem NAS nicht mehr ein
+- „Alles gesichert“ und die Erfolgsquote stimmen jetzt auch bei neuen Aufgaben und Läufen ohne Änderungen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-40.svg" alt="40 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Wird vor dem ersten Lauf nach dem Update ein Ordnerpaar geändert oder entfernt, kommt Gelöschtes nicht zurück und Neues geht nicht verloren |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Wird die Aufgabe während eines Laufs geändert, bleibt kein veralteter Stand zurück |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Ein beschädigter gespeicherter Stand lässt den Lauf nicht mehr scheitern, es wird nur zusammengeführt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege, Konflikt „beide behalten“: Scheitert das Kopieren, bleiben beide Fassungen erhalten; eine gelöschte Konfliktdatei kommt nicht zurück |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Dateien, die beim Kopieren wachsen (etwa Protokolle), lösen keinen falschen Konflikt mehr aus |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Eine fremde Datei mit riesiger Nummer im Versionsordner lässt den Lauf nicht mehr scheitern |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Kurzer Aussetzer von NAS oder USB beim Lesen: Gimbo liest mit frisch geöffneter Datei noch einmal, statt Wiederherstellen oder Prüfen abzubrechen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Lässt sich eine Speicherdatei nicht öffnen, meldet die Prüfung sie und prüft den Rest weiter |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Aufräumen auf dem NAS: Geht eine Antwort verloren, zeigt der Index nicht auf schon gelöschte Daten |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Wird die Platte beim Prüfen abgezogen, bricht die Prüfung mit klarer Meldung ab, statt jeden Block einzeln zu melden |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein beschädigter Anfang einer Datendatei blockiert das Aufräumen nicht mehr dauerhaft |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein kurzer Aussetzer des NAS beim Prüfen meldet heile Daten nicht mehr als fehlend |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Große Erstsicherungen auf ein NAS laufen gegen Ende nicht mehr zunehmend langsamer |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Fällt das Ziel erst bei der Prüfung nach der Sicherung aus, gilt die gespeicherte Sicherung nicht mehr als fehlgeschlagen, sondern als erledigt mit Hinweis |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Aufräumen läuft wieder, auch wenn eine Indexdatei und ein Datenblock zugleich beschädigt sind |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Auf einem fast vollen Ziel gibt das Aufräumen Schritt für Schritt Platz frei, statt jedes Mal zu scheitern |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | „Ältere Fassungen öffnen“ sagt, wenn die Platte fehlt, statt „keine älteren Fassungen“ |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | VHDX ausgeben: Der Rest eines abgebrochenen Versuchs führt nicht mehr zu „Zu wenig Platz“ |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Zurückholen sagt bei ausgeschaltetem NAS „nicht erreichbar“ statt „noch keinen Sicherungsstand“ |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Eine verschlüsselte Aufgabe öffnet keine unverschlüsselten Sicherungen an ihrem Ziel |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Nach dem Zurückschreiben startet auch ein Windows, das beim Sichern nicht lief |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Die Liste der Sicherungsstände und der VHDX-Name zeigen die Ortszeit |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Liegt auf der zurückgeschriebenen Platte ein zweites Windows, weist Gimbo darauf hin |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Das Fenster friert beim Erstellen von Rettungsstick oder Starteintrag nicht mehr ein, auch bei ausgeschaltetem NAS |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Rettungsstick: Auch Platten mit Ordner-Sicherungen ohne Aufgabe und mit eigenem Versionsordner werden erkannt und nicht gelöscht |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Danach: Beenden“ wartet auf eine laufende VHDX-Ausgabe, statt mitten hinein zu fragen |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Danach: Herunterfahren“ wirkt auch, wenn ein Echtzeit-Lauf zuletzt endet |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Eine ausgeschaltete Aufgabe startet nicht mehr aus der Warteschlange; Anhalten dort zählt als Abbruch |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Zwei Windows-Konten mit denselben Aufgaben löschen sich die Termine nicht mehr gegenseitig |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Danach: Gimbo Backup beenden“ meldet Skripten und der Aufgabenplanung das richtige Ergebnis von --run |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Aufgaben-Editor: Ein erst nach dem Öffnen angesteckter Stick wird wiedererkannt, ein anderer mit demselben Buchstaben nie beschrieben |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Einstellungen sichern klappt auch nach einem abgebrochenen Versuch unter demselben Namen |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Alte Lizenztexte bleiben nach Updates und nach dem Deinstallieren nicht mehr liegen |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | „Ziel nicht erreichbar“ steht nur noch da, wenn das Ziel wirklich fehlt; nach dem Anstecken oder einem Zielwechsel stimmen die Zahlen gleich |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | „Durchsuchen“ öffnet auch bei ausgeschaltetem NAS nach höchstens 2 Sekunden, das Fenster hängt nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | „Alles gesichert“ steht nur noch da, wenn jede eingeschaltete Aufgabe schon erfolgreich lief |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Läufe ohne Änderungen zählen in Ring und Erfolgsquote als Erfolg |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Falsche Beschriftungen berichtigt, letzte nur deutsche Meldungen übersetzt |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Wird der Aufgaben-Editor geschlossen, während „Durchsuchen“ noch wartet, geht kein Ordnerdialog mehr auf |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Klarere Texte beim Herunterfahren, bei älteren Fassungen auf dem NAS und beim Platzbedarf des Starteintrags |
+
+</details>
+
 ## 3.0.0
 
 - Mehr Verlass bei wackeligen Verbindungen: ein einmal falsch gelesener Block wird beim Prüfen, Wiederherstellen und Aufräumen ein zweites Mal gelesen, bevor er als beschädigt gilt

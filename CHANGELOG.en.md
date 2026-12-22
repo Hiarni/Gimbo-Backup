@@ -12,6 +12,63 @@
 
 </div>
 
+## 3.0.1
+
+- Two-way sync: with “keep both”, both versions survive even an interrupted run, and growing files such as logs no longer cause a false conflict
+- Cleanup frees space even on a nearly full target and no longer gets stuck on damaged store files
+- Short NAS or USB dropouts no longer abort checks and restores, and the window no longer freezes when the NAS is off
+- “Everything is backed up” and the success rate are now also right for new tasks and runs without changes
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-40.svg" alt="40 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: if a folder pair is changed or removed before the first run after the update, deleted files do not return and new ones are not lost |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: if the task is changed during a run, no outdated state is left behind |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: a damaged saved state no longer makes the run fail, the folders are merged instead |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way, conflict “keep both”: if copying fails, both versions are kept; a deleted conflict file does not return |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: files that grow while being copied (such as logs) no longer cause a false conflict |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A foreign file with a huge number in the version folder no longer makes the run fail |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Brief NAS or USB dropout while reading: Gimbo reopens the file and reads again instead of aborting a restore or check |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If a store file cannot be opened, the check reports it and continues with the rest |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Clean-up on a NAS: if a reply gets lost, the index no longer points to data already deleted |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If the drive is unplugged during a check, it stops with a clear message instead of reporting every block |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A damaged start of a data file no longer blocks the cleanup for good |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A short dropout of the NAS during a check no longer reports intact data as missing |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Large first backups to a NAS no longer get slower and slower |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If the target drops out only during the check after a backup, the saved backup no longer counts as failed but as done with a notice |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Cleanup works again even if an index file and a data block are damaged at the same time |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | On a nearly full target, cleanup frees space step by step instead of failing every time |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | “Open older versions” says when the drive is missing instead of “no older versions” |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | VHDX export: leftovers of an interrupted attempt no longer cause “Not enough space” |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Restore says “not reachable” when the NAS is off instead of “no backup yet” |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | An encrypted task does not open unencrypted backups at its target |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A Windows installation that was not running during the backup also boots after being written back |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | The list of backups and the VHDX name show local time |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If the restored disk holds a second Windows, Gimbo points it out |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The window no longer freezes while creating the rescue stick or boot entry, even when the NAS is off |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Rescue stick: drives with folder backups without a task or with a separate version folder are recognized and not erased |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | “Afterwards: exit” waits for a running VHDX export instead of asking in the middle of it |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | “Afterwards: shut down” also works when a real-time run finishes last |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | A task that was turned off no longer starts from the queue; stopping it there counts as cancelled |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Two Windows accounts with the same tasks no longer delete each other’s schedules |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | “Afterwards: exit Gimbo Backup” reports the correct result of --run to scripts and the Task Scheduler |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Task editor: a stick plugged in after opening it is recognised, and another one with the same letter is never written to |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Saving the settings also works after an interrupted attempt with the same name |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Old license texts no longer stay behind after updates or uninstalling |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | “Target not reachable” only appears when the target is really missing; after plugging in or changing the target the numbers are right at once |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | “Browse” opens after at most 2 seconds even when the NAS is off, the window no longer hangs |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | “Everything is backed up” only appears once every enabled task has run successfully |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Runs without changes count as success in the ring and the success rate |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Wrong labels corrected, last German-only messages translated |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Closing the task editor while “Browse” is still waiting no longer opens a folder dialog |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Clearer texts for shutdown, older versions on the NAS and the space needed by the boot entry |
+
+</details>
+
 ## 3.0.0
 
 - More reliable on shaky connections: a block read wrong once is read a second time during verify, restore and clean-up before it counts as damaged
