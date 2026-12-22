@@ -78,6 +78,9 @@ public static class SyncExecutor
 
     private enum TargetState { Same, Missing, Changed }
 
+    /// <summary>Letztes fehlerfreies Aufräumen je Versionsordner (UTC): Echtzeit-Läufe ohne neue Versionen durchsuchen ihn höchstens stündlich.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> VersionsCleaned = new(StringComparer.OrdinalIgnoreCase);
+
     private sealed class Exec
     {
         private readonly SyncPlan _plan;
@@ -1527,20 +1530,28 @@ public static class SyncExecutor
             }
         }
 
+        // mit Frist und Anzahl im Schlüssel: geänderte Einstellungen greifen gleich beim nächsten Lauf
+        private string CleanedKey(string root) => $"{root}|{_s.VersionKeepDays}|{_s.VersionKeepCount}";
+
         private void CleanupVersions()
         {
             if (_s.VersionKeepDays <= 0 && _s.VersionKeepCount <= 0) return;
+            bool both = _plan.Mode == SyncMode.TwoWay && !string.Equals(_versionRoots[0], _versionRoots[1], StringComparison.OrdinalIgnoreCase);
+            var roots = both ? _versionRoots : [_versionRoots[1]];
+            if (!_versioningUsed && roots.All(r => VersionsCleaned.TryGetValue(CleanedKey(r), out var t) && DateTime.UtcNow - t < TimeSpan.FromHours(1))) return;
             _activity = (int)RunActivity.None;
             _current = null;
             _currentTarget = null;
             Report(RunPhase.Cleanup, null, force: true);
             for (int side = 1; side >= 0; side--)
             {
-                if (side == 0 && (_plan.Mode != SyncMode.TwoWay || string.Equals(_versionRoots[0], _versionRoots[1], StringComparison.OrdinalIgnoreCase))) continue;
+                if (side == 0 && !both) continue;
                 try
                 {
                     var r = SyncVersions.Cleanup(_versionRoots[side], _s.VersionKeepDays, _s.VersionKeepCount, _stamp, _log, _ct, _c.JobId, Tree(side).Root);
                     _r.VersionsRemoved += r.FilesRemoved;
+                    if (r.Errors == 0) VersionsCleaned[CleanedKey(_versionRoots[side])] = DateTime.UtcNow;
+                    else VersionsCleaned.TryRemove(CleanedKey(_versionRoots[side]), out _);
                     // abgelehnt (Verknüpfung, fremder Ordner) oder Reste: sonst wüchse der Versionsordner unbemerkt
                     if (r.Errors > 0)
                         _r.AddError(SyncPaths.Plain(_versionRoots[side]), L.T("Versionen nicht vollständig aufgeräumt (siehe Protokoll)", "Versions not fully cleaned up (see log)"));

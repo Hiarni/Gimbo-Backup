@@ -448,6 +448,27 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
+    public async Task VersionCleanup_WithoutNewVersions_AtMostHourly()
+    {
+        // Echtzeit-Abgleich ohne neue Versionen: der Versionsordner wird nicht bei jedem Lauf ganz durchsucht
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionKeepCount = 0; s.VersionKeepDays = 1; });
+        Write(Dst, "weg.txt", "nur im Ziel");
+        async Task Run(DateTime stamp)
+        {
+            var plan = await Engine().PlanAsync(job, Log);
+            Assert.NotEqual(RunOutcome.Failed, (await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler(), StampLocal = stamp })).Outcome);
+        }
+        await Run(new DateTime(2025, 1, 1));
+        Assert.Single(VersionFiles(Dst));
+        await Run(new DateTime(2025, 1, 10));
+        Assert.Single(VersionFiles(Dst));
+        foreach (var k in SyncExecutor.VersionsCleaned.Keys.Where(k => k.StartsWith(Dst, StringComparison.OrdinalIgnoreCase)).ToList())
+            SyncExecutor.VersionsCleaned[k] = DateTime.UtcNow.AddHours(-2);
+        await Run(new DateTime(2025, 1, 10));
+        Assert.Empty(VersionFiles(Dst));
+    }
+
+    [Fact]
     public async Task OldVersionsAreStillCleanedAfterVersioningWasSwitchedOff()
     {
         var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionKeepCount = 0; s.VersionKeepDays = 0; });
