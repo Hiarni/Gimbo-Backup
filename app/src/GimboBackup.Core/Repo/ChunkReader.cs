@@ -106,7 +106,15 @@ public sealed class ChunkReader : IChunkSource, IDisposable
             }
             if (n == total && TryDecode(loc, id, buf.AsSpan(0, total), dest.Span)) return;
             // Lesefehler, falsch oder zu kurz gelesen kann eine wackelige Verbindung sein: erst ein zweites, ungepuffertes Lesen entscheidet
-            n = await RereadAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            try
+            {
+                n = await RereadAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            }
+            catch (PackMissingException) when (readError != null)
+            {
+                // Laufwerk inzwischen weg: der erste Fehler sagt mehr als „Pack fehlt“
+                throw readError;
+            }
             if (readError != null)
             {
                 // nach einem Lesefehler ist falscher Inhalt kein Nachweis für einen Schaden: es bleibt beim Lesefehler

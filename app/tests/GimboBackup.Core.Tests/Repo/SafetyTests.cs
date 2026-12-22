@@ -584,6 +584,23 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task ReadErrorIsReportedEvenIfTheFileIsGoneAfterwards()
+    {
+        // Platte beim Lesen abgezogen: gemeldet wird der Lesefehler, nicht „Pack fehlt“
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(4, 68);
+        using var repo = Kit.Create(tmp.Path, packSize: 1024 * 1024);
+        await Kit.BackupAsync(repo, a, parallel: 1);
+        Assert.True(repo.Index.TryGet(repo.Codec.Hash(a[2]), out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var block = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var reader = repo.OpenReader();
+        repo.BeforeReread = () => { block.Dispose(); File.Delete(path); };
+        var ex = await Assert.ThrowsAsync<RepoCorruptException>(async () => await reader.ReadAsync(new ChunkRef(repo.Codec.Hash(a[2]), a[2].Length), new byte[a[2].Length]));
+        Assert.Matches("Lesefehler|Read error", ex.Message);
+    }
+
+    [Fact]
     public async Task ReadErrorOnlyOnceDoesNotStopTheRestore()
     {
         // kurzer Aussetzer: das erste Lesen scheitert ganz, beim zweiten ist die Datei wieder da
