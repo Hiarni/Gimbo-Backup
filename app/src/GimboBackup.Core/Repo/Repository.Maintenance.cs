@@ -470,6 +470,8 @@ public sealed partial class Repository
                 }
                 catch (Exception ex) when (ex is RepoCorruptException or PackMissingException)
                 {
+                    // Laufwerk oder NAS ganz weg: abbrechen, statt für jeden weiteren Block erneut auf das Netz zu warten
+                    if (ex is RepoCorruptException { InnerException: IOException } && !Exists(Folder)) throw;
                     packOk = false;
                     lock (gate)
                     {
@@ -1153,6 +1155,7 @@ public sealed partial class Repository
                     }
                     catch (Exception ex) when (ex is ChunkDataException or RepoCorruptException or PackMissingException)
                     {
+                        if (ex is RepoCorruptException { InnerException: IOException } && !Exists(Folder)) throw;
                         ok = false;
                         result.Problems.Add(ChunkReader.Where(name, e.Offset) + ex.Message + L.T(" – Pack bleibt unverändert", " – pack left unchanged"));
                         break;

@@ -15,8 +15,6 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     private readonly ReaderMarker? _marker;
     private readonly bool _uncached;
     private readonly HandleCache _buffered;
-    /// <summary>Ungepufferte Griffe für das zweite Lesen eines falschen Blocks bei gepufferten Lesern; ungepufferte nehmen ihre eigenen.</summary>
-    private readonly HandleCache? _reread;
     private volatile bool _uncachedFails;
     private int _disposed;
 
@@ -29,12 +27,12 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         _fixedIndex = fixedIndex;
         _marker = marker;
         _uncached = uncached;
-        _handles = new HandleCache(64, uncached ? (FileOptions)NoBuffering : FileOptions.Asynchronous | FileOptions.RandomAccess);
-        _buffered = uncached ? new HandleCache(64, FileOptions.Asynchronous | FileOptions.RandomAccess) : _handles;
-        _reread = uncached ? null : new HandleCache(4, (FileOptions)NoBuffering);
+        _handles = new HandleCache(64, uncached ? (FileOptions)NoBuffering : Buffered);
+        _buffered = uncached ? new HandleCache(64, Buffered) : _handles;
     }
 
     private const int NoBuffering = 0x20000000;
+    private const FileOptions Buffered = FileOptions.Asynchronous | FileOptions.RandomAccess;
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _packExists = new(StringComparer.OrdinalIgnoreCase);
 
@@ -96,10 +94,25 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         var buf = ArrayPool<byte>.Shared.Rent(total);
         try
         {
-            int n = await ReadRawAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            int n = 0;
+            RepoCorruptException? readError = null;
+            try
+            {
+                n = await ReadRawAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            }
+            catch (RepoCorruptException ex) when (ex.InnerException is IOException)
+            {
+                readError = ex;
+            }
             if (n == total && TryDecode(loc, id, buf.AsSpan(0, total), dest.Span)) return;
-            // einmal falsch oder zu kurz gelesen kann eine wackelige Verbindung sein: erst ein zweites, ungepuffertes Lesen entscheidet
-            n = await RereadAsync(_reread ?? _handles, packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            // Lesefehler, falsch oder zu kurz gelesen kann eine wackelige Verbindung sein: erst ein zweites, ungepuffertes Lesen entscheidet
+            n = await RereadAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+            if (readError != null)
+            {
+                // nach einem Lesefehler ist falscher Inhalt kein Nachweis für einen Schaden: es bleibt beim Lesefehler
+                if (n == total && TryDecode(loc, id, buf.AsSpan(0, total), dest.Span)) return;
+                throw readError;
+            }
             if (n < total)
                 throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated"));
             Decode(packName, loc, id, buf.AsSpan(0, total), dest.Span);
@@ -123,34 +136,38 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         }
     }
 
-    private async ValueTask<int> RereadAsync(HandleCache cache, string packName, long offset, Memory<byte> buffer, CancellationToken ct)
+    /// <summary>Immer mit frisch geöffneter Datei: der alte Griff ist nach einem Aussetzer des NAS tot.</summary>
+    private async ValueTask<int> RereadAsync(string packName, long offset, Memory<byte> buffer, CancellationToken ct)
     {
         _repo.BeforeReread?.Invoke();
         string path = RepoFormat.PackPath(_repo.Folder, packName);
-        var lease = cache.Get(path);
         try
         {
             try
             {
-                return ReadUncached(lease.Handle, offset, buffer.Span);
+                using var h = HandleCache.Open(path, (FileOptions)NoBuffering);
+                return ReadUncached(h, offset, buffer.Span);
             }
             catch (IOException ex) when (ex.HResult == unchecked((int)0x80070057))
             {
                 // Sektoren über 4 KiB: ungepuffert geht hier nicht, dann gepuffert
-                var b = _buffered.Get(path);
-                try { return await ReadFullyAsync(b.Handle, offset, buffer, ct).ConfigureAwait(false); }
-                finally { _buffered.Release(b); }
+                using var h = HandleCache.Open(path, Buffered);
+                return await ReadFullyAsync(h, offset, buffer, ct).ConfigureAwait(false);
             }
         }
-        catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
+        catch (Exception ex) when (IsReadError(ex))
         {
-            throw new RepoCorruptException(Where(packName, offset) + L.T("Lesefehler: ", "Read error: ") + ex.Message, ex);
-        }
-        finally
-        {
-            cache.Release(lease);
+            throw ReadError(packName, offset, ex);
         }
     }
+
+    /// <summary>Lesen oder Öffnen gescheitert (auch gesperrt oder kein Zugriff), aber nicht „Pack fehlt“.</summary>
+    private static bool IsReadError(Exception ex) =>
+        ex is UnauthorizedAccessException or IOException and not (PackMissingException or FileNotFoundException or DirectoryNotFoundException);
+
+    /// <summary>Innen immer eine IOException: daran erkennen die Aufrufer den Lesefehler, der kein nachgewiesener Schaden ist.</summary>
+    private static RepoCorruptException ReadError(string packName, long offset, Exception ex) =>
+        new(Where(packName, offset) + L.T("Lesefehler: ", "Read error: ") + ex.Message, ex as IOException ?? new IOException(ex.Message, ex));
 
     private void Decode(string packName, ChunkLocation loc, ChunkId id, ReadOnlySpan<byte> entry, Span<byte> dest)
     {
@@ -170,9 +187,10 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         string path = RepoFormat.PackPath(_repo.Folder, packName);
         bool uncached = _uncached && !_uncachedFails;
         var cache = uncached ? _handles : _buffered;
-        var lease = cache.Get(path);
+        HandleCache.Lease? lease = null;
         try
         {
+            lease = cache.Get(path);
             if (!uncached) return await ReadFullyAsync(lease.Handle, offset, buffer, ct).ConfigureAwait(false);
             try
             {
@@ -187,13 +205,15 @@ public sealed class ChunkReader : IChunkSource, IDisposable
                 finally { _buffered.Release(b); }
             }
         }
-        catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
+        catch (Exception ex) when (IsReadError(ex))
         {
-            throw new RepoCorruptException(Where(packName, offset) + L.T("Lesefehler: ", "Read error: ") + ex.Message, ex);
+            // der Griff kann nach einem Aussetzer tot sein: das nächste Lesen öffnet neu
+            if (lease != null) cache.Drop(lease);
+            throw ReadError(packName, offset, ex);
         }
         finally
         {
-            cache.Release(lease);
+            if (lease != null) cache.Release(lease);
         }
     }
 
@@ -272,7 +292,6 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _handles.Dispose();
         if (_buffered != _handles) _buffered.Dispose();
-        _reread?.Dispose();
         _marker?.Dispose();
         _repo.ReaderDisposed(this);
     }
@@ -296,6 +315,19 @@ internal sealed class HandleCache(int capacity, FileOptions options) : IDisposab
     private readonly LinkedList<Lease> _lru = new();
     private bool _disposed;
 
+    public static SafeFileHandle Open(string path, FileOptions options)
+    {
+        try
+        {
+            // Delete teilen: Aufräumen in einem anderen Vorgang darf die Datei löschen, laufendes Lesen bleibt gültig.
+            return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, options);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new PackMissingException(path, ex);
+        }
+    }
+
     public Lease Get(string path)
     {
         lock (_map)
@@ -309,16 +341,7 @@ internal sealed class HandleCache(int capacity, FileOptions options) : IDisposab
                 return l;
             }
         }
-        SafeFileHandle h;
-        try
-        {
-            // Delete teilen: Aufräumen in einem anderen Vorgang darf die Datei löschen, laufendes Lesen bleibt gültig.
-            h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, options);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            throw new PackMissingException(path, ex);
-        }
+        var h = Open(path, options);
         lock (_map)
         {
             if (_disposed)
@@ -345,6 +368,18 @@ internal sealed class HandleCache(int capacity, FileOptions options) : IDisposab
                 if (victim.Refs == 0) victim.Handle.Dispose();
             }
             return l;
+        }
+    }
+
+    /// <summary>Nicht weiterverwenden; geschlossen wird mit dem letzten <see cref="Release"/>.</summary>
+    public void Drop(Lease l)
+    {
+        lock (_map)
+        {
+            if (l.Evicted) return;
+            l.Evicted = true;
+            _map.Remove(l.Path);
+            _lru.Remove(l.Node!);
         }
     }
 

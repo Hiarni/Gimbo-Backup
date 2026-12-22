@@ -562,6 +562,52 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task VerifyReportsPackThatCannotBeOpenedAndGoesOn()
+    {
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(40, 66);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        await Kit.BackupAsync(repo, a, parallel: 1);
+        Assert.True(repo.Index.TryGet(repo.Codec.Hash(a[2]), out var loc));
+        string name = repo.Index.GetPack(loc.Pack).Name;
+        using (new FileStream(RepoFormat.PackPath(tmp.Path, name), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var v = await repo.VerifyAsync(VerifyLevel.Full);
+            Assert.NotEmpty(v.Problems);
+            Assert.All(v.Problems.Where(p => p.Pack != null), p => Assert.Equal(name, p.Pack));
+            Assert.Contains(v.Problems, p => p.Pack == name);
+            // gesperrt ist kein nachgewiesener Schaden: der Index bleibt vollständig
+            Assert.Empty(v.Corrupt);
+        }
+        var again = await repo.VerifyAsync(VerifyLevel.Full);
+        Assert.True(again.Ok, string.Join("\n", again.Problems));
+    }
+
+    [Fact]
+    public async Task ReadErrorOnlyOnceDoesNotStopTheRestore()
+    {
+        // kurzer Aussetzer: das erste Lesen scheitert ganz, beim zweiten ist die Datei wieder da
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(10, 67);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        Assert.True(repo.Index.TryGet(repo.Codec.Hash(a[2]), out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var block = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        int rereads = 0;
+        repo.BeforeReread = () => { Interlocked.Increment(ref rereads); block.Dispose(); };
+        try
+        {
+            await Kit.AssertRestoresAsync(repo, idA, a);
+        }
+        finally
+        {
+            block.Dispose();
+        }
+        Assert.True(rereads >= 1);
+    }
+
+    [Fact]
     public async Task BlockListPartReadWrongOnlyOnceIsNoDamage()
     {
         // wackelige Verbindung beim Prüfen: ein Teil der Blockliste kommt einmal falsch, beim zweiten Lesen richtig
