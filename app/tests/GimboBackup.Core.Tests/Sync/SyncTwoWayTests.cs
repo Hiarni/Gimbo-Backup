@@ -98,6 +98,68 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public async Task OutdatedNumberedStateOfTheSameFolders_IsNeverUsed()
+    {
+        // zwei Nummern-Dateien zu denselben Ordnern (Paar rückte einmal auf): nur die neuere zählt, danach sind beide weg
+        Write(Src, "a.txt", "a");
+        Write(Src, "b.txt", "b");
+        var job = TwoWay();
+        await RunAsync(job);
+        string now = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]);
+        string stale = SyncState.LegacyPathFor(StateDir, job.Id, 0), newer = SyncState.LegacyPathFor(StateDir, job.Id, 1);
+        File.Copy(now, stale);
+        File.Delete(P(Src, "a.txt"));
+        // der alte Stand bleibt neben dem Stand unter neuem Namen nicht liegen
+        SyncState.DeleteOrphans(StateDir, job);
+        Assert.False(File.Exists(stale));
+        File.Copy(now, stale);
+        await RunAsync(job);
+        Assert.False(File.Exists(stale));
+        // Lage nach dem Update: alter Rest und aktueller Stand, beide nach Nummern; a.txt kam unverändert zurück
+        await RunAsync(job);
+        File.Move(now, newer);
+        var old = SyncState.Read(newer);
+        new SyncState(BothFiles(), old.LeftKey, old.RightKey, old.SavedUtc.AddDays(-90)).Save(stale);
+        foreach (var bak in Directory.GetFiles(StateDir, "*.bak")) File.Delete(bak);
+        Write(Src, "a.txt", "a");
+        await RunAsync(job);
+        Assert.True(Exists(Src, "a.txt"));
+        Assert.True(Exists(Dst, "a.txt"));
+        Assert.False(File.Exists(stale));
+        Assert.False(File.Exists(newer));
+
+        ScanTree BothFiles()
+        {
+            var info = new FileInfo(P(Dst, "b.txt"));
+            var tree = new ScanTree("") { Items = new ScanEntry[3], ItemCount = 3, FileCount = 2 };
+            tree.Items[0] = new ScanEntry { Name = "", Flags = ScanFlags.Directory, Parent = -1, ChildStart = 1, ChildCount = 2 };
+            int i = 1;
+            foreach (var n in new[] { "a.txt", "b.txt" })
+                tree.Items[i++] = new ScanEntry { Name = n, Size = 1, WriteTicks = info.LastWriteTimeUtc.Ticks, CreateTicks = info.LastWriteTimeUtc.Ticks, Parent = 0 };
+            return tree;
+        }
+    }
+
+    [Fact]
+    public async Task DamagedNumberedState_StopsNeitherTheRunNorTheCleanUp()
+    {
+        // Kopf heil, gepackter Inhalt kaputt
+        Write(Src, "a.txt", "a");
+        var job = TwoWay();
+        await RunAsync(job);
+        string now = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]), old = SyncState.LegacyPathFor(StateDir, job.Id, 3);
+        var data = File.ReadAllBytes(now);
+        for (int i = 8; i < data.Length; i++) data[i] = 0xFF;
+        File.WriteAllBytes(old, data);
+        SyncState.DeleteOrphans(StateDir, job);
+        // auch ein so beschädigter eigener Stand: nur vereinigen
+        File.WriteAllBytes(now, data);
+        Write(Src, "b.txt", "b");
+        Assert.Equal(RunOutcome.Success, (await RunAsync(job)).Outcome);
+        Assert.True(Exists(Dst, "b.txt"));
+    }
+
+    [Fact]
     public void StateFileName_IgnoresSpellingOfTheFolders()
     {
         var id = Guid.NewGuid();

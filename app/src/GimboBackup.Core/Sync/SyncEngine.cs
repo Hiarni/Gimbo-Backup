@@ -246,7 +246,7 @@ public sealed class SyncEngine
         LogLinks(right, log);
 
         SyncState? state = null;
-        string? statePath = null, legacyStatePath = null;
+        string? statePath = null;
         string leftKey = "", rightKey = "";
         if (twoWay)
         {
@@ -261,7 +261,6 @@ public sealed class SyncEngine
             {
                 // Stand von vor der Benennung nach Ordnern: übernehmen, wenn er zu diesen Ordnern gehört; der nächste Speicherstand liegt unter dem neuen Namen
                 state = SyncState.Load(legacy, leftKey, rightKey, log, out damaged);
-                if (state != null) legacyStatePath = legacy;
             }
             else state = SyncState.Load(statePath, leftKey, rightKey, log, out damaged);
             if (damaged)
@@ -291,7 +290,6 @@ public sealed class SyncEngine
         if (twoWay)
         {
             plan.StatePath = statePath;
-            plan.LegacyStatePath = legacyStatePath;
             plan.LeftKey = leftKey;
             plan.RightKey = rightKey;
         }

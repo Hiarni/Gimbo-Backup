@@ -57,11 +57,14 @@ public sealed class SyncState
         try
         {
             if (!Directory.Exists(folder)) return;
-            foreach (var g in Directory.GetFiles(folder, $"{job.Id:N}-*.state*").GroupBy(MainFile, StringComparer.OrdinalIgnoreCase))
+            var files = Directory.GetFiles(folder, $"{job.Id:N}-*.state*").GroupBy(MainFile, StringComparer.OrdinalIgnoreCase).ToList();
+            // gibt es zu denselben Ordnern schon einen Stand unter neuem Namen, ist die Nummern-Datei veraltet
+            var taken = pairs.Count == 0 ? [] : files.Where(g => !IsLegacy(g.Key)).Select(g => ReadKeys(g.Key)).OfType<StateKeys>().ToList();
+            foreach (var g in files)
             {
                 if (keep.Contains(g.Key)) continue;
                 // unlesbar: bleibt, übernommen wird sie ohnehin nie
-                if (IsLegacy(g.Key) && pairs.Count > 0 && (ReadKeys(g.Key) is not { } k || pairs.Any(p => Belongs(k, p)))) continue;
+                if (IsLegacy(g.Key) && pairs.Count > 0 && (ReadKeys(g.Key) is not { } k || !taken.Any(t => t.Fits(k.Left, k.Right)) && pairs.Any(p => Belongs(k, p)))) continue;
                 foreach (var f in g)
                 {
                     try { File.Delete(f); }
@@ -77,13 +80,9 @@ public sealed class SyncState
             return Path.Combine(Path.GetDirectoryName(f)!, name[..(name.IndexOf(".state", StringComparison.OrdinalIgnoreCase) + ".state".Length)]);
         }
 
-        bool Belongs((string Left, string Right) k, FolderPair p)
+        bool Belongs(StateKeys k, FolderPair p)
         {
-            try
-            {
-                return k.Left.Equals(Key(p.Source, p.SourceVolumeId), StringComparison.OrdinalIgnoreCase)
-                       && k.Right.Equals(Key(p.Target, p.TargetVolumeId), StringComparison.OrdinalIgnoreCase);
-            }
+            try { return k.Fits(Key(p.Source, p.SourceVolumeId), Key(p.Target, p.TargetVolumeId)); }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { return false; }
         }
 
@@ -96,26 +95,43 @@ public sealed class SyncState
         return int.TryParse(name[(name.IndexOf('-') + 1)..], out _);
     }
 
-    /// <summary>Nummern-Datei, deren Ordner passen, gleich unter welcher Nummer: ein entferntes Paar verschiebt die Nummern der übrigen.</summary>
-    internal static string? FindLegacy(string folder, Guid jobId, string leftKey, string rightKey)
+    /// <summary>Nummern-Dateien, deren Ordner passen, gleich unter welcher Nummer (ein entferntes Paar verschiebt die Nummern der übrigen), die neueste zuerst: ältere sind Reste.</summary>
+    private static List<string> LegacyFiles(string folder, Guid jobId, string leftKey, string rightKey)
     {
         try
         {
-            if (!Directory.Exists(folder)) return null;
-            return Directory.GetFiles(folder, $"{jobId:N}-*.state").FirstOrDefault(f => IsLegacy(f) && ReadKeys(f) is { } k
-                && k.Left.Equals(leftKey, StringComparison.OrdinalIgnoreCase) && k.Right.Equals(rightKey, StringComparison.OrdinalIgnoreCase));
+            if (!Directory.Exists(folder)) return [];
+            return Directory.GetFiles(folder, $"{jobId:N}-*.state").Where(IsLegacy).Select(f => (File: f, Keys: ReadKeys(f)))
+                .Where(x => x.Keys is { } k && k.Fits(leftKey, rightKey)).OrderByDescending(x => x.Keys!.SavedTicks).Select(x => x.File).ToList();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
-    /// <summary>Nur die Kennungen beider Seiten; null = nicht lesbar.</summary>
-    private static (string Left, string Right)? ReadKeys(string file)
+    internal static string? FindLegacy(string folder, Guid jobId, string leftKey, string rightKey) => LegacyFiles(folder, jobId, leftKey, rightKey).FirstOrDefault();
+
+    /// <summary>Nach dem Speichern unter neuem Namen alle Nummern-Dateien derselben Ordner löschen: eine liegengebliebene käme sonst später veraltet zum Zug.</summary>
+    internal static void DeleteLegacy(string folder, Guid jobId, string leftKey, string rightKey)
+    {
+        foreach (var f in LegacyFiles(folder, jobId, leftKey, rightKey).SelectMany(f => new[] { f, f + ".bak" }))
+        {
+            try { File.Delete(f); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed record StateKeys(string Left, string Right, long SavedTicks)
+    {
+        public bool Fits(string left, string right) => Left.Equals(left, StringComparison.OrdinalIgnoreCase) && Right.Equals(right, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Nur die Kennungen beider Seiten und der Zeitpunkt; null = nicht lesbar.</summary>
+    private static StateKeys? ReadKeys(string file)
     {
         try
         {
             using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var r = OpenBody(fs);
-            return (r.ReadString(), r.ReadString());
+            return new StateKeys(r.ReadString(), r.ReadString(), r.ReadInt64());
         }
         catch (Exception ex) when (IsUnreadable(ex)) { return null; }
     }
@@ -156,9 +172,9 @@ public sealed class SyncState
         return null;
     }
 
-    // FormatException: kaputtes Längenpräfix eines Namens; OverflowException: unsinnige Zahlen – beschädigt wie die anderen
+    // FormatException: kaputtes Längenpräfix eines Namens; OverflowException: unsinnige Zahlen; InvalidOperationException: kaputte Brotli-Daten
     private static bool IsUnreadable(Exception ex) =>
-        ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or OverflowException;
+        ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or OverflowException or InvalidOperationException;
 
     /// <summary>Prüft den Kopf und liefert den entpackten Inhalt; mit dem Leser schließt auch die Datei.</summary>
     private static BinaryReader OpenBody(FileStream fs)
