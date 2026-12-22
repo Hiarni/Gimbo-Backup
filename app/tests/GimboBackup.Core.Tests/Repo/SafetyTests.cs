@@ -510,6 +510,30 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task EntryHeaderReadWrongOnlyOnceStaysInIndex()
+    {
+        // wackelige Verbindung beim Neuaufbau: der Eintragskopf kommt einmal falsch, beim zweiten Lesen richtig
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(10, 62);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        var id = repo.Codec.Hash(a[3]);
+        Assert.True(repo.Index.TryGet(id, out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var good = File.ReadAllBytes(path);
+        var bad = (byte[])good.Clone();
+        bad[loc.Offset + 4] ^= 0x5A;
+        int rereads = 0;
+        repo.BeforeReread = () => { rereads++; File.WriteAllBytes(path, good); };
+        File.WriteAllBytes(path, bad);
+        var rb = await repo.RebuildIndexAsync();
+        Assert.True(rb.Complete);
+        Assert.True(repo.Index.Contains(id));
+        Assert.Equal(1, rereads);
+        await Kit.AssertRestoresAsync(repo, idA, a);
+    }
+
+    [Fact]
     public async Task BlockReadWrongOnlyOnceStaysInIndexAndPack()
     {
         // wackelige USB-Verbindung: der erste Lesevorgang liefert falsche Bytes, der zweite die richtigen

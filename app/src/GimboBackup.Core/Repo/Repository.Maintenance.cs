@@ -1422,7 +1422,8 @@ public sealed partial class Repository
                 ct.ThrowIfCancellationRequested();
                 fs.Position = pos;
                 fs.ReadExactly(eh);
-                if (!EntryHeader.TryRead(eh, out var h))
+                // wie beim Inhalt: einmal falsch gelesen verwirft den Eintrag erst nach einem zweiten (ungepufferten) Lesen
+                if (!EntryHeader.TryRead(eh, out var h) && !RereadHeader(again, name, pos, eh, out h))
                 {
                     incomplete = true;
                     long next = FindNextEntryHeader(fs, pos + 1, length, ct);
@@ -1498,6 +1499,23 @@ public sealed partial class Repository
         {
             throw io;
         }
+    }
+
+    /// <summary>Liest einen beim ersten Mal unlesbaren Eintragskopf erneut ungepuffert in <paramref name="eh"/>; Lesefehler als IOException.</summary>
+    private bool RereadHeader(ChunkReader reader, string pack, long pos, byte[] eh, out EntryHeader h)
+    {
+        BeforeReread?.Invoke();
+        try
+        {
+            int n = reader.ReadRawAsync(pack, pos, eh.AsMemory(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            if (n == eh.Length && EntryHeader.TryRead(eh, out h)) return true;
+        }
+        catch (RepoCorruptException ex) when (ex.InnerException is IOException io)
+        {
+            throw io;
+        }
+        h = default;
+        return false;
     }
 
     /// <summary>Sucht ab <paramref name="from"/> den nächsten Eintragskopf mit gültiger Prüfsumme; -1 = keiner mehr.</summary>
