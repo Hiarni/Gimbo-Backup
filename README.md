@@ -38,9 +38,9 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 |---|---|
 | **System-Abbild** | Windows im laufenden Betrieb über Schattenkopien, auf Wunsch weitere Laufwerke oder ganze Platten; nur belegte Bereiche |
 | **Sicherungsspeicher** | Jeder Stand vollständig, gespeichert wird nur Neues; komprimiert, auf Wunsch verschlüsselt (AES); Aufbewahrung nach Regeln, Prüfung nach jeder Sicherung |
-| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen; Altes in den Versionsordner; erkennt Verschobenes, liest geöffnete Dateien über eine Schattenkopie |
+| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen; Altes in den Versionsordner; erkennt Verschobenes, liest geöffnete Dateien über eine Schattenkopie; Ketten mehrerer Ordnerpaare in einem Lauf, schont Festplatten mit Lesekopf |
 | **Zurückholen** | Stand als Laufwerk einbinden, Dateien einzeln kopieren, Partition oder Platte zurückschreiben, als VHDX ausgeben |
-| **Rettung** | Stick oder Starteintrag mit der Wiederherstellungsumgebung von Windows; findet Sicherungen auf allen Platten und im Netzwerk, schreibt auch auf eine neue Platte |
+| **Rettung** | Stick oder Starteintrag mit der Wiederherstellungsumgebung von Windows; findet Sicherungen auf allen Platten und im Netzwerk, schreibt auch auf eine neue Platte; überschreibt nie eine Platte mit Sicherungen |
 | **Automatik** | Zeitplan, Anmelden, Leerlauf, Echtzeit oder beim Anschließen des Ziels; holt Verpasstes nach, weckt auf Wunsch den PC; pausiert bei Akku, Vollbild oder Arbeit am PC |
 | **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, Lauf-Feld während des Laufs, Verlauf, Windows-Benachrichtigungen, auf Wunsch aufs Handy |
 | **Mehr** | Infobereich, Updates mit Changelog in der App, Einstellungen in einer Datei sichern, Befehle davor und danach, Befehlszeile (`--run "Name"`, `--run-all`, `--list`) |
@@ -56,9 +56,9 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 ## Darauf ist Verlass
 
 - **Erst geschrieben, dann gültig:** Neue Daten kommen auf die Platte, bevor ein Stand sie verwendet; eine abgebrochene Sicherung hinterlässt keinen halben Stand und macht beim nächsten Mal weiter.
-- **Geprüft:** Nach jeder Sicherung werden die neuen Daten gelesen und geprüft, in einstellbarem Abstand der ganze Speicher; ein beschädigter Stand macht die anderen nicht unbrauchbar.
+- **Geprüft:** Nach jeder Sicherung werden die neuen Daten gelesen und geprüft, in einstellbarem Abstand der ganze Speicher. Ein einmal falsch gelesener Block wird ein zweites Mal gelesen, bevor er als beschädigt gilt; die Meldung nennt die betroffenen Stände, fehlende Daten speichert die nächste Sicherung neu. Ein beschädigter Stand macht die anderen nicht unbrauchbar.
 - **Nichts geht verloren:** Der Abgleich ersetzt eine Datei erst, wenn die neue Fassung vollständig ist; Altes kommt in Papierkorb oder Versionsordner. Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach.
-- **Geschützt:** Einstellungen und Aufgaben liegen in einem Ordner nur für Administratoren; Befehle aus Ordnern, die jedes Konto ändern darf, laufen nie automatisch mit vollen Rechten.
+- **Geschützt:** Einstellungen und Aufgaben liegen in einem Ordner nur für Administratoren; Befehle aus Ordnern, die jedes Konto ändern darf, laufen nie automatisch mit vollen Rechten. Wiederherstellen und Rettungsstick überschreiben nie die Platte mit der Sicherung, das laufende Windows oder die Platte, von der Gimbo läuft.
 - **Nur echte Updates:** Jedes Release ist signiert; Gimbo installiert nur, wenn Signatur und Prüfsumme passen.
 
 Trotzdem: Sicherungen ab und zu zurückholen und prüfen, wichtige Daten an mehr als einem Ort aufbewahren.

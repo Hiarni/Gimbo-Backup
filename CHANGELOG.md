@@ -12,6 +12,106 @@
 
 </div>
 
+## 3.0.0
+
+- Mehr Verlass bei wackeligen Verbindungen: ein einmal falsch gelesener Block wird beim Prüfen, Wiederherstellen und Aufräumen ein zweites Mal gelesen, bevor er als beschädigt gilt
+- Prüfen nennt die betroffenen Sicherungsstände, fehlende oder abgeschnittene Pack-Dateien speichert die nächste Sicherung von selbst neu
+- Rettungsstick und Wiederherstellen schützen deutlich mehr: Platten mit Sicherungen, offline geschaltete Platten, die Platte von Gimbo Backup und Freigaben dieses PCs werden nie überschrieben
+- Ordner-Abgleich: Festplatten mit Lesekopf werden schonender beschrieben, Ketten von Ordnerpaaren reichen neue Dateien im selben Lauf weiter, Echtzeit meldet Fehlschläge
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-83.svg" alt="83 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Spiegeln auf eine geklonte Platte gilt nicht mehr als derselbe Ordner |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein Paar mit Fehler verhindert die Rückfrage der Sicherheitsbremse für die anderen Paare nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Vergleich nach Inhalt: eine nur online liegende Zieldatei wird nach der Zeit verglichen statt als gleich zu gelten |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Die Laufwerksfreigabe des eigenen PCs (\\localhost\D$) zählt bei der Prüfung auf Überschneidungen als derselbe Ordner |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Die Warnung bei zu wenig Platz prüft den Zielordner selbst, auch Bereitstellungsordner und Freigaben |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Verschwindet ein Laufwerk mitten im Abgleich, endet er als Fehler, und geplantes Löschen gilt nicht als erledigt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Alte Versionen werden weiter aufgeräumt, auch wenn das Versionieren inzwischen abgeschaltet ist |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Echtzeit: Fehlschläge und Hinweise melden sich jetzt, Wiederholungen ersetzen die Meldung |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Liest ein Paar das Ziel eines früheren Paars, kommen dessen neue Dateien im selben Lauf weiter |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Festplatten mit Lesekopf werden erkannt und mit weniger Threads beschrieben |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ketten von Ordnerpaaren übernehmen neue Dateien im selben Lauf, auch in Gegenrichtung und beim ersten Lauf |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ketten mit eigenem Versionsordnernamen bleiben gültig, die alten Fassungen wandern nicht ins nächste Ziel |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Schreibt ein späteres Paar in die Quelle eines früheren, läuft das frühere im selben Lauf noch einmal |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Echtzeit-Abgleich durchsucht den Versionsordner nur noch höchstens stündlich, wenn keine neuen Versionen dazukamen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ketten lassen Versionsordner anderer Paare mit eigenem Namen auch tiefer in Quelle oder Ziel aus |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Legt ein späteres Paar die Quelle eines früheren erst an, meldet der Lauf keinen Fehler mehr |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Zwei-Wege: Entfernt man ein Paar aus einer Aufgabe, holen die übrigen nichts Gelöschtes mehr zurück |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Fehlt eine Pack-Datei oder ist sie abgeschnitten, nimmt Prüfen ihre Blöcke aus dem Index; die nächste Sicherung speichert sie neu, statt still unvollständig zu sein |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein kurz unerreichbarer Indexordner auf dem NAS führt nicht mehr zu stundenlangem Neuaufbau oder doppelt abgelegten Daten |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Prüfen findet betroffene Stände nach einem Fehler deutlich schneller |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Bei einem abgeschnittenen Pack kommen beim Prüfen alle Blöcke hinter dem Ende aus dem Index |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein abgebrochener Neuaufbau des Index sperrt das Aufräumen nicht mehr eine Woche lang |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein kurzer Aussetzer gilt nicht mehr als „niemand liest“ oder dauerhaft als „Pack fehlt“ |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Prüfen nennt die Sicherungsstände, die ein Schaden betrifft |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein erfolgreicher Lauf löscht nur noch die eigenen Merkdateien abgebrochener Läufe, nicht die eines anderen PCs |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Der Schlüssel bleibt nach dem Schließen nicht mehr in Hintergrund-Threads zwischengespeichert |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Index-Neuaufbau: ist die Größe eines Packs kurz nicht lesbar, bleiben seine Einträge erhalten |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Aufräumen: ein Netzfehler lässt keine alte Indexdatei stehen, deren Packs danach fehlen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ließ sich eine Indexdatei kurz nicht lesen, wird sie später erneut gelesen statt bis zum Schließen zu fehlen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Geht die Antwort auf das Umbenennen verloren (NAS), wird derselbe Stand nicht doppelt geschrieben |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Aufräumen: ist eine Merkdatei abgebrochener Läufe nicht lesbar, bleiben deren Packs stehen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Ein einmal falsch gelesener Eintragskopf wird beim Index-Neuaufbau nicht mehr gleich verworfen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Beim Aufräumen werden umgepackte Daten zurückgelesen, bevor die alten gelöscht werden |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Prüfen meldet keinen Schaden mehr, wenn ein Teil einer Blockliste nur einmal falsch gelesen wurde |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Eine dauerhaft unlesbare Indexdatei lässt die volle Prüfung nicht mehr doppelt so lange laufen |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Der Neuaufbau des Index verwirft einen Block erst, wenn er auch beim zweiten Lesen falsch ist |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Wiederherstellen und Durchsuchen halten das Fenster beim Vorbereiten nicht mehr an |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Scheitert das Wiederherstellen mitten im Schreiben, sagt die Meldung, dass das Ziel nur teilweise beschrieben ist |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein Sicherungsstand lässt sich nicht löschen, während seine Aufgabe läuft, und die Liste wird auch nach einem Fehler neu geladen |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Große Platten brauchen beim Wiederherstellen deutlich weniger Arbeitsspeicher |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Die Vorabprüfung läuft im Hintergrund, die Oberfläche friert nicht mehr ein |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein Sicherungsspeicher unter einer Laufwerksfreigabe dieses PCs (\\localhost\E$) schützt seine Platte jetzt beim Wiederherstellen |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Partition: scheitert schon die Vorbereitung, sagt die Meldung, dass das Ziel teilweise beschrieben ist |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein Sicherungsspeicher auf einer Freigabe dieses PCs (Name, eigene IP) ist beim Wiederherstellen geschützt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Das Fenster hängt nicht mehr an einem schlafenden Netzwerkspeicher |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Die Startreparatur führt im laufenden Windows kein Programm aus dem wiederhergestellten Abbild mehr aus |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Freigaben dieses PCs werden auch bei PC-Namen über 15 Zeichen erkannt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ein einmal falsch gelesener Block bricht die Wiederherstellung nicht mehr ab, er wird ein zweites Mal gelesen |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Eine VHDX-Ausgabe entsteht erst unter einem Zwischennamen; Beenden, Neustart und Update fragen vorher, automatische Updates und „Danach“ warten |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Der Zieldialog erkennt die Sicherungsplatte auch unter einem neuen Laufwerksbuchstaben |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Rettungsstick: Ziele und Quellen der Aufgaben aller Konten werden nie gelöscht, eine unlesbare Aufgabenliste wird genannt und sperrt den Stick |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Rettungsstick: Sicherungen auf dem Stick werden in jeder Ordnertiefe erkannt, bevor er gelöscht wird |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Die Platte, von der Gimbo Backup läuft, wird nie als Rettungsstick gelöscht |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Ziele auf einem Stick in einem Bereitstellungsordner oder hinter einer Freigabe dieses PCs sind geschützt |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Ein nicht lesbarer Ordner auf dem Stick verhindert das Löschen |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Die Rettungsseite wartet nicht mehr auf die Stick-Suche, eine neue Suche bricht die alte ab |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Eine offline geschaltete Platte (etwa ein Klon) wird nie als Rettungsstick gelöscht |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Ein beschädigter Ordner auf dem Stick verhindert das Löschen |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Die Rückfrage vor dem Erstellen nennt den Stick immer mit aktuellem Namen |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Der Rettungsstick wird nicht gebaut, während sich der Starteintrag ändert |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Rettungsstick: ein Ordner mit Lesefehler gilt als nicht prüfbar, eine Sicherung darunter wird nicht gelöscht |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Das Rettungswerkzeug folgt auch im laufenden Windows keiner untergeschobenen Junction |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Lässt sich die Wartezeit des Startmenüs nicht zurückstellen, steht im Protokoll, wie es von Hand geht |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Während ein Stand gelöscht wird, wartet ein geplanter Lauf derselben Aufgabe statt zu scheitern |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Echtzeit meldet dasselbe Problem nur einmal, statt bei jedem Lauf |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Echtzeit Zwei-Wege: eine Änderung an einer gerade abgeglichenen Datei löst einen Folgelauf aus |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Läufe von Hand starten nicht, während wiederhergestellt oder ein Stand gelöscht wird, und sagen warum |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Ziel angeschlossen“ holt einen Lauf nach, der während des Löschens eines Stands fällig war |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Aus dem alten Ordner übernommene Einstellungen bringen keine Handy-Adresse, keinen Berichtsordner und kein Übergehen von Fehlern mit; Update-Suche, Warnung bei veralteter Sicherung und Benachrichtigungen beginnen neu |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Verschlüsselte Aufgaben lassen sich wieder anlegen: das eingegebene Kennwort kommt im Editor an |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Eine ungültige Zahl im Aufgaben-Editor wird gemeldet statt still durch den alten Wert ersetzt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Ein ungültiges Feld, das eine Option ausblendet, sperrt den Editor nicht mehr; bei einem anderen Schritt springt er dorthin |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | „Kennwort speichern“ abwählen und das Feld leer lassen: geplante Läufe kennen das Kennwort bis zum Beenden weiter |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Ein signiertes Paket zählt nur mit genau dem Namen seiner Version |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Ein neueres Release ohne Signatur verdeckt nicht mehr das letzte signierte |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Ein schlafendes Netz- oder DVD-Laufwerk hält das Öffnen des Aufgaben-Editors nicht mehr auf |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Eine Aufgabe, die während der Rückfrage startet, wird nicht mehr mitten im Lauf gelöscht |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Das Protokoll sagt, dass Wiederherstellungspunkte nicht im Abbild sind |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | „Geht am Netz von selbst weiter“ erscheint nur, wenn Gimbo die Sicherung selbst angehalten hat |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | „Alle jetzt sichern“ während einer Wiederherstellung zeigt nur eine Meldung |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Ein Bericht, der beim Laden geschlossen wird, öffnet sich nicht mehr im Browser |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Ein beim Laden geschlossenes Berichtsfenster verhindert spätere Berichte im Fenster nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Bei nicht erreichbarem Ziel zeigen Abbild-Aufgaben „Ziel nicht erreichbar“ statt „0 Sicherungsstände“ |
+
+</details>
+
 ## 2.8.1
 
 - Die tragbare ZIP enthält nur noch die Programmdatei, die nötigen DLLs legt sie selbst daneben

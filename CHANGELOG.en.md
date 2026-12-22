@@ -12,6 +12,106 @@
 
 </div>
 
+## 3.0.0
+
+- More reliable on shaky connections: a block read wrong once is read a second time during verify, restore and clean-up before it counts as damaged
+- Verify names the affected restore points, and the next backup stores missing or truncated pack files again by itself
+- Rescue stick and restore protect much more: disks with backups, offline disks, the disk Gimbo Backup runs from and shares of this PC are never overwritten
+- Folder sync: hard disks with a read head are written more gently, chains of folder pairs pass new files on in the same run, real-time sync reports failures
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-83.svg" alt="83 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Mirroring to a cloned disk no longer counts as the same folder |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A pair with an error no longer prevents the safety brake question for the other pairs |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Compare by content: an online-only target file is compared by time instead of counting as equal |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | The own PC's drive share (\\localhost\D$) counts as the same folder when checking for overlaps |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | The low-space warning checks the target folder itself, including mount folders and shares |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a drive disappears during a sync, the run fails and planned deletions are not counted as done |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Old versions are still cleaned up after versioning was switched off |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Real-time: failures and warnings are now reported, retries replace the notification |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | When a pair reads the target of an earlier pair, its new files are passed on in the same run |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Hard disks with a read head are detected and written with fewer threads |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Chains of folder pairs pick up new files in the same run, also in reverse and on the first run |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Chains with a custom version folder name stay valid, old versions do not move on to the next target |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a later pair writes into the source of an earlier one, the earlier one runs again in the same run |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Real-time sync searches the version folder at most hourly when no new versions were added |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Chains leave out version folders of other pairs with a custom name, also deeper inside source or target |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a later pair creates the source of an earlier one, the run no longer reports an error |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Two-way: removing a pair from a task no longer makes the other pairs bring back deleted files |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If a pack file is missing or truncated, verify removes its blocks from the index; the next backup stores them again instead of silently being incomplete |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A briefly unreachable index folder on the NAS no longer causes hours of rebuilding or data stored twice |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | After an error, verify finds the affected versions much faster |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | For a truncated pack, verify removes every block past its end from the index |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A cancelled index rebuild no longer blocks cleanup for a week |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A brief dropout no longer counts as "nobody is reading" or permanently as "pack missing" |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Verify names the backups a damage affects |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A successful run only removes its own markers of aborted runs, not another PC's |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | The key no longer stays cached in background threads after closing |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Index rebuild: if a pack's size briefly cannot be read, its entries are kept |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Clean-up: a network error no longer leaves an old index file whose packs are then gone |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | An index file that briefly could not be read is read again later instead of missing until closing |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If the reply to a rename is lost (NAS), the same backup is not written twice |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Clean-up: if a marker of aborted runs cannot be read, their packs stay |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | An entry header read wrong once is no longer discarded right away when rebuilding the index |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | When cleaning up, repacked data is read back before the old data is deleted |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Verify no longer reports damage when part of a block list was read wrong only once |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | A permanently unreadable index file no longer makes the full verify take twice as long |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Rebuilding the index drops a block only if it is also wrong on the second read |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Restoring and browsing no longer freeze the window while preparing |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If a restore fails while writing, the message says the target is only partly written |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A backup cannot be deleted while its task runs, and the list reloads after an error too |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Restoring large disks needs much less memory |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | The pre-check runs in the background, the window no longer freezes |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A backup store on an admin share of this PC (\\localhost\E$) now protects its disk during restore |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Partition: if preparation fails, the message says the target was partly written |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A backup store on a share of this PC (name, own IP) is protected when restoring |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | The window no longer hangs on a sleeping network store |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Boot repair in running Windows no longer runs a program from the restored image |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Shares of this PC are recognised even with PC names over 15 characters |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A block read wrong once no longer aborts the restore, it is read a second time |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | A VHDX export is first written under a temporary name; exit, restart and update ask first, automatic updates and “afterwards” actions wait |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | The target dialog recognises the backup disk under a new drive letter too |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Rescue stick: targets and sources of all accounts' tasks are never erased, an unreadable task list is named and blocks the stick |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Rescue stick: backups on the stick are found at any folder depth before it is erased |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The disk Gimbo Backup runs from is never erased as a rescue stick |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Targets on a stick in a mount folder or behind a share of this PC are protected |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | An unreadable folder on the stick prevents erasing it |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue page no longer waits for the stick search, a new search cancels the old one |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | An offline disk (such as a clone) is never erased as a rescue stick |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | A damaged folder on the stick prevents erasing it |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The confirmation before creating always names the stick as it is now |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue stick is not built while the boot entry is being changed |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Rescue stick: a folder with a read error counts as not checkable, a backup below it is not erased |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The rescue tool follows no planted junction in running Windows either |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | If the boot menu timeout cannot be restored, the log says how to do it by hand |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | While a backup is being deleted, a scheduled run of the same task waits instead of failing |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Real-time reports the same problem once instead of on every run |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Real-time two-way: a change to a file just synced triggers a follow-up run |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Manual runs do not start while restoring or deleting a backup, and say why |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | “Target connected” catches up on a run that was due while a backup was being deleted |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Settings taken over from the old folder bring no phone address, report folder or ignored errors; update check, stale-backup warning and notifications start fresh |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Encrypted tasks can be created again: the entered password now reaches the editor |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | An invalid number in the task editor is reported instead of being silently replaced by the old value |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | An invalid field hidden by an option no longer blocks the editor; on another step it jumps there |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Unticking “Save password” with an empty field: scheduled runs keep the password until exit |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | A signed package only counts with exactly the name of its version |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | A newer release without a signature no longer hides the last signed one |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | A sleeping network or DVD drive no longer delays opening the task editor |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | A task that starts while the delete prompt is open is no longer deleted mid-run |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | The log says that restore points are not in the image |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | "Resumes on mains power" only shows when Gimbo paused the backup itself |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | "Back up all now" during a restore shows only one message |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | A report closed while loading no longer opens in the browser |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | A report window closed while loading no longer keeps later reports out of the window |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | With an unreachable target, image tasks show “target not reachable” instead of “0 restore points” |
+
+</details>
+
 ## 2.8.1
 
 - The portable ZIP now contains only the program file, which places the DLLs it needs next to itself
