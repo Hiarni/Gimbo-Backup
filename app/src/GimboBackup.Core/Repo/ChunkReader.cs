@@ -332,7 +332,7 @@ internal sealed class HandleCache(int capacity, FileOptions options) : IDisposab
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new PackMissingException(path, ex);
+            throw new PackMissingException(L.T("Pack-Datei fehlt: ", "Pack file is missing: ") + path, ex);
         }
     }
 
