@@ -446,6 +446,26 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
+    public async Task OldVersionsAreStillCleanedAfterVersioningWasSwitchedOff()
+    {
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionKeepCount = 0; s.VersionKeepDays = 0; });
+        for (int i = 0; i < 3; i++)
+        {
+            Write(Dst, $"weg{i}.txt", $"nur im Ziel {i}");
+            var plan = await Engine().PlanAsync(job, Log);
+            var r = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext { Log = Log, Recycler = new NoRecycler(), StampLocal = new DateTime(2025, 1, 1).AddMinutes(i) });
+            Assert.Equal(RunOutcome.Success, r.Outcome);
+        }
+        Assert.Equal(3, VersionFiles(Dst).Count);
+
+        job.Sync!.Deletion = DeletionHandling.Permanent;
+        job.Sync.VersionKeepDays = 1;
+        var p2 = await Engine().PlanAsync(job, Log);
+        await SyncExecutor.ExecuteAsync(p2.Pairs[0], job.Sync, new SyncRunContext { Log = Log, Recycler = new NoRecycler(), StampLocal = new DateTime(2025, 1, 10) });
+        Assert.Empty(VersionFiles(Dst));
+    }
+
+    [Fact]
     public async Task VersionKeepCount_AppliedAfterRun()
     {
         var job = Job(SyncMode.Mirror, s => { s.VersionKeepCount = 2; s.VersionKeepDays = 0; });

@@ -194,7 +194,9 @@ public static class SyncExecutor
                 Sequential(idx.Where(i => acts[i].Kind == SyncActionKind.DeleteDir).OrderByDescending(i => acts[i].Depth), DeleteDir);
                 Copies(idx.Where(i => acts[i].Kind is SyncActionKind.Copy or SyncActionKind.Update or SyncActionKind.KeepBoth).ToList());
 
-                if (_versioningUsed || _s.Deletion == DeletionHandling.Versioning) CleanupVersions();
+                // auch wenn Versionen inzwischen abgeschaltet sind: frühere sollen nach Frist und Anzahl weiter verschwinden
+                if (_versioningUsed || _s.Deletion == DeletionHandling.Versioning
+                    || _versionRoots.Any(r => SyncNative.TryStat(SyncPaths.Long(r), out _, out _))) CleanupVersions();
             }
             catch (OperationCanceledException)
             {
