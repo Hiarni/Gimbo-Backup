@@ -14,16 +14,18 @@ public static class BootRepair
     {
         bool gpt = RestoreLayout.ParseStyle(image.Style) == DiskStyle.Gpt;
         var mounted = new List<string>();
+        var warned = new HashSet<PartitionImage>();
         try
         {
-            var win = FindWindows(image, p =>
+            string? Mount(PartitionImage p)
             {
                 string? root = MountPartition(diskNumber, p.Offset, mounted);
-                if (root == null)
+                if (root == null && warned.Add(p))
                     log.Warn(L.T($"Startreparatur: Partition {p.Number} ließ sich nicht einhängen. Liegt darauf ein Windows, startet es vielleicht nicht.",
                                  $"Boot repair: partition {p.Number} could not be mounted. If it contains Windows, it may not boot."));
                 return root;
-            });
+            }
+            var win = FindWindows(image, Mount);
             if (win == null) return BootRepairOutcome.NotNeeded;
             var sys = gpt ? image.Partitions.FirstOrDefault(p => p.Role == "Efi") : image.Partitions.FirstOrDefault(p => p.MbrActive) ?? win;
             if (sys == null)
@@ -48,7 +50,7 @@ public static class BootRepair
             if (r.Ok) log.Info(L.T("Windows-Start (BCD) für die neuen IDs eingerichtet.", "Windows boot (BCD) set up for the new IDs."));
             else log.Warn(L.T($"Startreparatur mit bcdboot fehlgeschlagen: {r.Output.Trim()}", $"Boot repair with bcdboot failed: {r.Output.Trim()}"));
             if (!r.Ok) return BootRepairOutcome.Failed;
-            var others = OtherWindows(image, win, p => MountPartition(diskNumber, p.Offset, mounted));
+            var others = OtherWindows(image, win, Mount);
             if (others.Count == 0) return BootRepairOutcome.Repaired;
             string list = string.Join(", ", others.Select(p => p.Number));
             log.Warn(L.T($"Startreparatur: eingerichtet wurde nur das Windows auf Partition {win.Number}. Weiteres Windows auf Partition {list}: dort in Windows „bcdboot <Laufwerk>:\\Windows“ ausführen, damit es wieder im Startmenü steht.",
