@@ -106,10 +106,10 @@ public static partial class StoreFinder
         return found || denied != null;
     }
 
-    /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
     /// <summary>Nur für Tests austauschbar (Lesefehler nachstellen).</summary>
     internal static Func<string, IEnumerable<string>> ListDirs = Directory.EnumerateDirectories;
 
+    /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
     private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth, Action<string>? denied = null)
     {
         // Breite zuerst: reicht das Budget nicht, fehlen nur die tiefsten Ebenen, nicht ganze Teile des Laufwerks
