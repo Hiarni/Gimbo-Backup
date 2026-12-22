@@ -162,6 +162,14 @@ public sealed class SyncEngine
         int pairCount = s.Pairs.Count;
         var versionRoots = new List<string> { SyncVersions.RootFor(dst, s.VersionFolder, pairIndex, pairCount, twoWay, false) };
         if (twoWay) versionRoots.Add(SyncVersions.RootFor(src, s.VersionFolder, pairIndex, pairCount, twoWay, true)); // links nur bei Zwei-Wege
+        // Kette: Versionsordner anderer Paare dieser Aufgabe, wo immer sie in Quelle oder Ziel liegen, nie mit abgleichen
+        // (der Standardname fällt im Filter ohnehin heraus, ein eigener Name nicht)
+        var otherVersionRoots = OtherVersionRoots(job, pairIndex).ToList();
+        foreach (var ovr in otherVersionRoots)
+        {
+            if (SyncPaths.TryGetRelative(src, ovr, out string os) && os.Length > 0) exSrc.Add(os);
+            if (SyncPaths.TryGetRelative(dst, ovr, out string od) && od.Length > 0) exDst.Add(od);
+        }
         foreach (var vr in versionRoots)
         {
             if (SyncPaths.TryGetRelative(src, vr, out string r1) && r1.Length > 0) exSrc.Add(r1);
@@ -172,12 +180,8 @@ public sealed class SyncEngine
                 // Standardname nimmt der Filter auf beiden Seiten immer aus (z. B. Kette: Ziel eines Abgleichs als Quelle des nächsten)
                 if (rel is not { Length: > 0 } || rel.Equals(SyncPaths.VersionFolderName, StringComparison.OrdinalIgnoreCase)) continue;
                 string twin = Path.Combine(other, rel);
-                // Kette: dort liegt der gleichnamige Versionsordner eines anderen Paars dieser Aufgabe, also auf dieser Seite auslassen
-                if (OtherVersionRoots(job, pairIndex).Contains(twin.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase))
-                {
-                    (other == src ? exSrc : exDst).Add(rel);
-                    continue;
-                }
+                // dort liegt der gleichnamige Versionsordner eines anderen Paars: oben schon ausgenommen
+                if (otherVersionRoots.Contains(twin.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase)) continue;
                 if (!versionRoots.Contains(twin, StringComparer.OrdinalIgnoreCase) && Directory.Exists(twin))
                     return Invalid(pairIndex, s.Mode, src, dst, L.T($"Der Versionsordner „{rel}“ heißt wie ein Ordner in {other}. Bitte den Versionsordner anders benennen.",
                                                                     $"The version folder “{rel}” has the same name as a folder in {other}. Please give the version folder another name."));

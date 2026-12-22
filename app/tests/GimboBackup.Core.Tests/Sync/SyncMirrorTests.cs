@@ -572,6 +572,25 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task ChainedMirror_OwnVersionFolderName_DeeperInNextSource_LeftOut()
+    {
+        // Paar 2 spiegelt eine Ebene über dem Ziel von Paar 1: dessen Versionsordner liegt tiefer in der Quelle von Paar 2
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionFolder = "_Alt"; s.Pairs[0].Target = P(Dst, "Daten"); });
+        job.Sync!.Pairs.Add(new FolderPair { Source = Dst, Target = P(Base, "nas") });
+        Write(Src, "a.txt", "1");
+        await RunAsync(job);
+        File.SetLastWriteTimeUtc(P(Src, "a.txt"), DateTime.UtcNow.AddMinutes(1));
+        Write(Src, "a.txt", "22");
+        await RunAsync(job);
+        Assert.True(Directory.Exists(P(Dst, "Daten\\_Alt")));
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.False(plan.Pairs[1].HasError, plan.Pairs[1].Error);
+        Assert.DoesNotContain(plan.Pairs[1].Describe(), a => a.Path.Contains("_Alt", StringComparison.OrdinalIgnoreCase));
+        Assert.False(Directory.Exists(P(Base, "nas\\Daten\\_Alt")));
+        Assert.Equal("22", File.ReadAllText(P(Base, "nas\\Daten\\a.txt")));
+    }
+
+    [Fact]
     public async Task ChainedMirror_LaterPairWritesIntoEarlierSource_SeenInSameRun()
     {
         // umgekehrte Reihenfolge: Paar 2 holt Fotos in die Quelle von Paar 1; Paar 1 läuft danach noch einmal
