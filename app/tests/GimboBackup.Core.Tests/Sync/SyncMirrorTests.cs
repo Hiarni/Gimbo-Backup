@@ -554,6 +554,24 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task ChainedMirror_OwnVersionFolderName_NextPairStaysValid()
+    {
+        // Kette mit eigenem Versionsordnernamen: der Versionsordner von Paar 1 liegt in der Quelle von Paar 2 und heißt wie dessen eigener
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionFolder = "_Versionen"; });
+        job.Sync!.Pairs.Add(new FolderPair { Source = Dst, Target = P(Base, "nas") });
+        Write(Src, "a.txt", "1");
+        Assert.Equal(RunOutcome.Success, (await RunAsync(job)).Outcome);
+        Write(Src, "a.txt", "22");
+        await RunAsync(job);
+        Assert.True(Directory.Exists(P(Dst, "_Versionen")));
+        var plan = await Engine().PlanAsync(job, Log);
+        Assert.False(plan.Pairs[1].HasError, plan.Pairs[1].Error);
+        // die alten Fassungen von Paar 1 gehören nicht aufs NAS
+        Assert.DoesNotContain(plan.Pairs[1].Describe(), a => a.Path.StartsWith("_Versionen", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("22", File.ReadAllText(P(Base, "nas\\a.txt")));
+    }
+
+    [Fact]
     public async Task ChainedMirror_FirstRun_SourceCreatedByEarlierPair()
     {
         // erster Lauf: den Ordner, den Paar 2 liest, legt erst Paar 1 an
