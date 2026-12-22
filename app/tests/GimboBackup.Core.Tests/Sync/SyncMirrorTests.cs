@@ -542,6 +542,30 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task ChainedMirror_TargetInsideLaterSource_SeenInSameRun()
+    {
+        // Gegenrichtung: Paar 1 schreibt in einen Unterordner der Quelle von Paar 2 (Sammelsicherung)
+        Write(Base, "docs\\a.txt", "a");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Insert(0, new FolderPair { Source = P(Base, "docs"), Target = P(Src, "Dok") });
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.True(Exists(Dst, "Dok\\a.txt"));
+    }
+
+    [Fact]
+    public async Task ChainedMirror_FirstRun_SourceCreatedByEarlierPair()
+    {
+        // erster Lauf: den Ordner, den Paar 2 liest, legt erst Paar 1 an
+        Write(Src, "Fotos\\neu.jpg", "n");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Dst, "Fotos"), Target = P(Base, "nas-fotos") });
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.True(Exists(P(Base, "nas-fotos"), "neu.jpg"));
+    }
+
+    [Fact]
     public async Task ChainedMirror_NewUnrelatedSourceFolder_DeletesOnlyAfterConfirmation()
     {
         // neuer, fremder Ordner „Fotos“ in der Quelle: ab da verwaltet Paar 1 den Ordner im Ziel mit und würde dort Originale löschen

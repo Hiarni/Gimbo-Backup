@@ -349,8 +349,10 @@ public sealed class SyncEngine
                 break;
             }
             bool confirmed = options.ConfirmedDeletions;
-            // Kette: die Quelle liegt im eben beschriebenen Ziel eines früheren Paars; der Plan von vorhin kennt dessen neue Dateien nicht
-            if (!p.HasError && plan.Pairs.Count == s.Pairs.Count && written.Any(w => SyncPaths.TryGetRelativeResolved(w, p.Source.Root, out _)))
+            // Kette: Quelle und eben beschriebenes Ziel eines früheren Paars liegen ineinander; der Plan von vorhin kennt dessen neue Dateien nicht
+            // (und beim ersten Lauf fehlte die Quelle vielleicht noch)
+            if ((!p.HasError || p.SourceMissing) && plan.Pairs.Count == s.Pairs.Count
+                && written.Any(w => SyncPaths.TryGetRelativeResolved(w, p.Source.Root, out _) || SyncPaths.TryGetRelativeResolved(p.Source.Root, w, out _)))
             {
                 try
                 {
@@ -400,8 +402,12 @@ public sealed class SyncEngine
                     Journal = options.Journal,
                     IgnoredProblems = _o.IgnoredProblems,
                 }, ct).ConfigureAwait(false);
-                written.Add(p.Target.Root);
-                if (s.Mode == SyncMode.TwoWay) written.Add(p.Source.Root);
+                // nichts geändert: spätere Paare brauchen keinen neuen Plan
+                if (r.Outcome != RunOutcome.Skipped)
+                {
+                    written.Add(p.Target.Root);
+                    if (s.Mode == SyncMode.TwoWay) written.Add(p.Source.Root);
+                }
             }
             if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
             total.Merge(r);
