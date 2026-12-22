@@ -441,6 +441,11 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 var pr = await PruneWithRepairAsync(repo, c);
                 if (pr.BytesFreed > 0) notes.Add(L.T($"{Fmt.Bytes(pr.BytesFreed)} freigegeben", $"{Fmt.Bytes(pr.BytesFreed)} freed"));
                 if (journal != null) journal.BytesFreed = pr.BytesFreed;
+                if (pr.PacksWithoutSpace > 0)
+                {
+                    notes.Add(L.T("zu wenig Platz am Ziel zum Aufräumen", "not enough space on the target to clean up"));
+                    outcome = Worse(outcome, RunOutcome.Warning);
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -720,12 +725,13 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         if (repo != null) await Task.Run(() => repo.SetPinned(snapshotId, pinned));
     }
 
-    public async Task DeleteAsync(BackupJob job, string snapshotId)
+    public async Task<string?> DeleteAsync(BackupJob job, string snapshotId)
     {
         using var repo = await OpenAsync(job, true);
-        if (repo == null) return;
+        if (repo == null) return null;
         await repo.DeleteSnapshotsAsync([snapshotId]);
-        await repo.PruneAsync();
+        var pr = await repo.PruneAsync();
+        return pr.Problems.Count > 0 ? string.Join(" ", pr.Problems.TakeLast(3)) : null;
     }
 
     public async Task<RunResult> VerifyAsync(BackupJob job, string snapshotId, bool full, IProgress<RunProgress> progress, CancellationToken ct)

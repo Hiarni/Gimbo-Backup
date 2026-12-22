@@ -159,7 +159,7 @@ public class PruneTests
     }
 
     [Fact]
-    public async Task RepackOnNearlyFullTargetTakesWhatFitsAndGoesOnNextTime()
+    public async Task RepackOnNearlyFullTargetGoesOnInPortions()
     {
         using var tmp = new TempDir();
         using var repo = Kit.Create(tmp.Path, packSize: 128 * 1024);
@@ -176,21 +176,33 @@ public class PruneTests
         var none = await repo.PruneAsync();
         Assert.Equal(0, none.PacksRepacked);
         Assert.Contains(none.Problems, p => p.Contains("Zu wenig Platz") || p.Contains("Not enough space"));
-        Assert.False(repo.PrunePending);
+        Assert.Equal(4, none.PacksWithoutSpace);
+        await Kit.AssertRestoresAsync(repo, b, shared);
 
-        // Platz für zwei der vier Blöcke
-        repo.FreeSpaceForTests = () => repo.RepackReserve() + 25_000;
-        var part = await repo.PruneAsync();
-        Assert.Equal(2, part.PacksRepacked);
+        // immer nur Platz für einen Block, und das zuerst gewählte Pack ist beschädigt: die anderen drei kommen trotzdem dran
+        repo.FreeSpaceForTests = () => repo.RepackReserve() + 15_000;
+        string? damaged = null;
+        var progress = new Imaging.SyncProgress(p =>
+        {
+            if (damaged != null || p.Current is not { } c || !(c.StartsWith("Umpacken ") || c.StartsWith("Repacking "))) return;
+            damaged = c[(c.IndexOf(' ') + 1)..];
+            string path = RepoFormat.PackPath(tmp.Path, damaged);
+            var bytes = File.ReadAllBytes(path);
+            for (int i = RepoFormat.PackHeaderSize + RepoFormat.EntryHeaderSize; i < bytes.Length; i += 1000) bytes[i] ^= 0x5A;
+            File.WriteAllBytes(path, bytes);
+        });
+        var part = await repo.PruneAsync(progress: progress);
+        Assert.NotNull(damaged);
+        Assert.Equal(3, part.PacksRepacked);
+        Assert.Equal(0, part.PacksWithoutSpace);
         Assert.True(part.BytesFreed > 100_000, "frei: " + part.BytesFreed);
-        Assert.True(repo.PrunePending, "der Rest folgt beim nächsten Lauf");
-        await Kit.AssertRestoresAsync(repo, b, shared);
-
-        var rest = await repo.PruneAsync();
-        Assert.Equal(2, rest.PacksRepacked);
         Assert.False(repo.PrunePending);
-        await Kit.AssertRestoresAsync(repo, b, shared);
-        Assert.True((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+        using var fresh = Kit.Open(tmp.Path);
+        Assert.All(fresh.Index.GetPacks(), p => Assert.True(File.Exists(RepoFormat.PackPath(tmp.Path, p.Name)), p.Name));
+        // beschädigt ist nur das eine Pack, alles Umgepackte ist heil
+        var v = await fresh.VerifyAsync(VerifyLevel.Full);
+        Assert.NotEmpty(v.Corrupt);
+        Assert.All(v.Corrupt, c => Assert.Equal(damaged, c.Pack));
     }
 
     [Fact]

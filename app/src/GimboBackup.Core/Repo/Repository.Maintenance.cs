@@ -940,22 +940,21 @@ public sealed partial class Repository
                 }
             }
 
-            // 4. Umpacken
-            bool restLater = false;
-            if (repack.Count > 0 && !result.SkippedForReaders)
+            // 4. Umpacken, bei wenig Platz portionsweise: jede gibt Platz für die nächste frei, ein nicht lesbares Pack hält die übrigen nicht auf
+            var movedOut = new HashSet<int>();
+            var movedTo = new List<IndexPack>();
+            for (var rest = repack; rest.Count > 0 && !result.SkippedForReaders;)
             {
-                var fit = FitToFreeSpace(repack, packs, liveBytes);
-                if (fit.Count < repack.Count)
+                var portion = FitToFreeSpace(rest, packs, liveBytes);
+                if (portion.Count == 0)
                 {
-                    result.Problems.Add(L.T($"Zu wenig Platz am Ziel, um alles umzupacken: {repack.Count - fit.Count} von {repack.Count} Packs bleiben vorerst.",
-                        $"Not enough space on the target to repack everything: {repack.Count - fit.Count} of {repack.Count} packs are kept for now."));
-                    restLater = fit.Count > 0; // der frei gewordene Platz reicht beim nächsten Lauf für weitere
-                    repack = fit;
+                    result.PacksWithoutSpace = rest.Count;
+                    result.Problems.Add(L.T($"Zu wenig Platz am Ziel, um alles umzupacken: {rest.Count} von {repack.Count} Packs bleiben vorerst.",
+                        $"Not enough space on the target to repack everything: {rest.Count} of {repack.Count} packs are kept for now."));
+                    break;
                 }
-            }
-            if (repack.Count > 0 && !result.SkippedForReaders)
-            {
-                var (newPacks, done) = await RepackAsync(idx, packs, perPack, repack, live, result, progress, ct).ConfigureAwait(false);
+                rest = rest.Except(portion).ToList();
+                var (newPacks, done) = await RepackAsync(idx, packs, perPack, portion, live, result, progress, ct).ConfigureAwait(false);
                 if (done.Count > 0)
                 {
                     try
@@ -969,34 +968,35 @@ public sealed partial class Repository
                     }
                     if (DeferForReaders()) done.Clear();
                 }
-                if (done.Count > 0)
-                {
-                    var doneSet = new HashSet<int>(done);
-                    var keep = Enumerable.Range(0, packs.Count).Where(p => !deleteSet.Contains(p) && !doneSet.Contains(p))
-                        .Select(p => new IndexPack(packs[p].Name, packs[p].Length, perPack[p]))
-                        .Concat(newPacks);
-                    if (RewriteIndex(keep, currentIdxFiles, ref filesWritten, newPacks))
-                    {
-                        lk.EnsureHeld();
-                        foreach (int p in done)
-                        {
-                            string path = RepoFormat.PackPath(Folder, packs[p].Name);
-                            long len = SafeLength(path);
-                            if (Durable.TryDelete(path))
-                            {
-                                result.PacksRepacked++;
-                                result.ChunksRemoved += perPack[p].Count - liveCount[p];
-                                result.BytesFreed += len;
-                            }
-                        }
-                        foreach (var np in newPacks) result.BytesFreed -= np.Length;
-                    }
-                    else result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht löschen; umgepackte Packs bleiben vorerst.", "Old index files could not be deleted; repacked packs are kept for now."));
-                }
-                else
+                if (done.Count == 0)
                 {
                     foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
+                    continue;
                 }
+                movedOut.UnionWith(done);
+                movedTo.AddRange(newPacks);
+                var keep = Enumerable.Range(0, packs.Count).Where(p => !deleteSet.Contains(p) && !movedOut.Contains(p))
+                    .Select(p => new IndexPack(packs[p].Name, packs[p].Length, perPack[p]))
+                    .Concat(movedTo);
+                if (!RewriteIndex(keep, currentIdxFiles, ref filesWritten, newPacks))
+                {
+                    result.Problems.Add(L.T("Alte Indexdateien ließen sich nicht löschen; umgepackte Packs bleiben vorerst.", "Old index files could not be deleted; repacked packs are kept for now."));
+                    break;
+                }
+                lk.EnsureHeld();
+                foreach (int p in done)
+                {
+                    string path = RepoFormat.PackPath(Folder, packs[p].Name);
+                    long len = SafeLength(path);
+                    if (Durable.TryDelete(path))
+                    {
+                        result.PacksRepacked++;
+                        result.ChunksRemoved += perPack[p].Count - liveCount[p];
+                        result.BytesFreed += len;
+                    }
+                }
+                foreach (var np in newPacks) result.BytesFreed -= np.Length;
+                if (rest.Count > 0) currentIdxFiles = new HashSet<string>(ListIndexFiles().Select(f => Path.GetFileName(f)), StringComparer.OrdinalIgnoreCase);
             }
 
             // 5. Viele kleine Indexdateien (z. B. aus langen Sicherungen) zusammenfassen: Öffnen auf dem NAS wird schneller.
@@ -1012,8 +1012,7 @@ public sealed partial class Repository
 
             result.IndexFilesWritten = filesWritten;
             // Verschobenes Aufräumen ist nachgeholt
-            if (restLater) MarkPrunePending();
-            else if (!result.SkippedForReaders) Durable.TryDelete(Path.Combine(Folder, RepoFormat.PrunePendingFile));
+            if (!result.SkippedForReaders) Durable.TryDelete(Path.Combine(Folder, RepoFormat.PrunePendingFile));
         }
         finally
         {

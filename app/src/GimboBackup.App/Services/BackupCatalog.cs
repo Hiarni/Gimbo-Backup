@@ -34,7 +34,8 @@ public interface IBackupCatalog
 
     Task PinAsync(BackupJob job, string snapshotId, bool pinned);
 
-    Task DeleteAsync(BackupJob job, string snapshotId);
+    /// <summary>Stand löschen und aufräumen; liefert, was beim Aufräumen nicht ging (Platz bleibt dann belegt), sonst null.</summary>
+    Task<string?> DeleteAsync(BackupJob job, string snapshotId);
 
     /// <summary>Stand prüfen: Quick liest nur die Verzeichnisse, sonst jeden Block samt Prüfsumme.</summary>
     Task<RunResult> VerifyAsync(BackupJob job, string snapshotId, bool full, IProgress<RunProgress> progress, CancellationToken ct);

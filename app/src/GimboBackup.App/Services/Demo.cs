@@ -286,10 +286,10 @@ public static class Demo
             return Task.CompletedTask;
         }
 
-        public Task DeleteAsync(BackupJob job, string snapshotId)
+        public Task<string?> DeleteAsync(BackupJob job, string snapshotId)
         {
             For(job).RemoveAll(x => x.Id == snapshotId);
-            return Task.CompletedTask;
+            return Task.FromResult<string?>(null);
         }
 
         public async Task<RunResult> VerifyAsync(BackupJob job, string snapshotId, bool full, IProgress<RunProgress> progress, CancellationToken ct)

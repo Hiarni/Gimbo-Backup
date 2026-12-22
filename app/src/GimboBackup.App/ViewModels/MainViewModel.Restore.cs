@@ -439,7 +439,7 @@ public sealed partial class MainViewModel
         _snapshotDeletes.Add(job);
         try
         {
-            await Catalog.DeleteAsync(job.Job, snap.Id);
+            error = await Catalog.DeleteAsync(job.Job, snap.Id);
         }
         catch (Exception ex)
         {

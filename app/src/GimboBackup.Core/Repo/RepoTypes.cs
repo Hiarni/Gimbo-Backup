@@ -131,6 +131,9 @@ public sealed class PruneResult
     /// <summary>Packs blieben, weil gerade ein anderer Vorgang aus der Sicherung liest (Reste und Temp-Dateien sind trotzdem weg).</summary>
     public bool SkippedForReaders { get; set; }
 
+    /// <summary>Packs, die umzupacken wären, für die am Ziel aber der Platz fehlt.</summary>
+    public int PacksWithoutSpace { get; set; }
+
     /// <summary>Packs abgebrochener Sicherungen, die für den nächsten Versuch stehen blieben.</summary>
     public int PacksKeptForRetry { get; set; }
 
