@@ -31,20 +31,6 @@ internal static class RepoCrypto
 
     private const int EnvelopeHeader = 12;
 
-    // AesGcm ist nicht für gleichzeitige Nutzung gedacht: je Thread eine Instanz.
-    [ThreadStatic] private static AesGcm? t_gcm;
-    [ThreadStatic] private static byte[]? t_gcmKey;
-
-    private static AesGcm Gcm(byte[] key)
-    {
-        if (t_gcm == null || !ReferenceEquals(t_gcmKey, key))
-        {
-            t_gcm?.Dispose();
-            t_gcm = new AesGcm(key, TagSize);
-            t_gcmKey = key;
-        }
-        return t_gcm;
-    }
 
     public static byte[] DeriveKek(string password, byte[] salt, int iterations) =>
         Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password.Normalize(NormalizationForm.FormC)), salt, iterations,
@@ -55,7 +41,9 @@ internal static class RepoCrypto
     {
         var nonce = dest[..NonceSize];
         RandomNumberGenerator.Fill(nonce);
-        Gcm(key).Encrypt(nonce, plain, dest.Slice(NonceSize, plain.Length), dest.Slice(NonceSize + plain.Length, TagSize), aad);
+        // je Aufruf eine Instanz: ein Zwischenspeicher je Thread hielt den Schlüssel nach dem Schließen weiter in Pool-Threads (kostet bei 1-MiB-Blöcken nichts Messbares)
+        using var gcm = new AesGcm(key, TagSize);
+        gcm.Encrypt(nonce, plain, dest.Slice(NonceSize, plain.Length), dest.Slice(NonceSize + plain.Length, TagSize), aad);
     }
 
     /// <summary>Entschlüsselt Nonce + Chiffrat + Tag; false, wenn die Daten verändert wurden oder der Schlüssel falsch ist.</summary>
@@ -63,9 +51,10 @@ internal static class RepoCrypto
     {
         if (sealedData.Length < Overhead) return false;
         int n = sealedData.Length - Overhead;
+        using var gcm = new AesGcm(key, TagSize);
         try
         {
-            Gcm(key).Decrypt(sealedData[..NonceSize], sealedData.Slice(NonceSize, n), sealedData[^TagSize..], plain[..n], aad);
+            gcm.Decrypt(sealedData[..NonceSize], sealedData.Slice(NonceSize, n), sealedData[^TagSize..], plain[..n], aad);
             return true;
         }
         catch (AuthenticationTagMismatchException)
