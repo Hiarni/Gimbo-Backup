@@ -151,7 +151,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
         return Native.DeviceIoControl(h, Native.IOCTL_DISK_SET_DISK_ATTRIBUTES, set, 40, null, 0, out _, 0);
     }
 
-    public DiskLayout ApplyLayout(DiskLayout layout, IRunLog? log)
+    public void ApplyLayout(DiskLayout layout, IRunLog? log)
     {
         if (!_prepared) throw new InvalidOperationException("ApplyLayout vor Prepare");
         // Identität noch einmal direkt vor dem ersten verändernden Zugriff
@@ -163,7 +163,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
         var create = DiskStructs.BuildCreateDisk(layout.Style, layout.DiskId, layout.Signature, layout.GptMaxPartitions);
         Ioctl(Native.IOCTL_DISK_CREATE_DISK, create, "IOCTL_DISK_CREATE_DISK");
         // Ab hier ist die alte Partitionstabelle weg: Fehler dürfen nicht mehr „nichts geschrieben“ melden
-        try { return ApplyAfterCreate(layout, log); }
+        try { ApplyAfterCreate(layout, log); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             throw new IOException(L.T(
@@ -172,7 +172,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
         }
     }
 
-    private DiskLayout ApplyAfterCreate(DiskLayout layout, IRunLog? log)
+    private void ApplyAfterCreate(DiskLayout layout, IRunLog? log)
     {
         Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, 0);
         if (layout.Style == DiskStyle.Gpt)
@@ -207,7 +207,6 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
         }
         // Alte Startsektoren löschen: nach einem Abbruch hängt Windows kein halb altes, halb neues Dateisystem ein (die eigenen kommen zuletzt).
         RestoreRegions.ClearStarts(Device, layout.Partitions.Select(p => (p.Offset, p.Length)));
-        return actual;
     }
 
     private bool _offline;

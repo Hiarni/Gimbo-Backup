@@ -299,7 +299,7 @@ public class CatalogLiveTests(ITestOutputHelper output)
     {
         var sw = Stopwatch.StartNew();
         var cat = DiskCatalog.Read();
-        output.WriteLine($"Katalog in {sw.ElapsedMilliseconds} ms, Admin: {cat.IsAdmin}");
+        output.WriteLine($"Katalog in {sw.ElapsedMilliseconds} ms");
         foreach (var n in cat.Notes) output.WriteLine("Hinweis: " + n);
         foreach (var d in cat.Disks)
         {

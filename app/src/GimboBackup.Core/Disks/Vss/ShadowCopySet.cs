@@ -13,8 +13,6 @@ public sealed class ShadowCopy
 
     /// <summary>Gerät der Schattenkopie: „\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy12“ (ohne Backslash am Ende).</summary>
     public required string DeviceObject { get; init; }
-
-    public DateTime Created { get; init; }
 }
 
 /// <summary>VSS-Schattenkopien über WMI (Win32_ShadowCopy.Create, „ClientAccessible“: ohne VSS-Writer, Datenbanken und VMs nur absturzsicher, steht so in der README), je Volume nacheinander (WMI kann keinen gemeinsamen Satz); nur dieser Ordner braucht WMI und fehlt in der Rettungsumgebung. Nach Absturz räumt <see cref="CleanupStale"/> auf.</summary>
@@ -30,8 +28,6 @@ public sealed class ShadowCopySet : IDisposable
         _workDir = workDir;
         _log = log;
     }
-
-    public IReadOnlyList<ShadowCopy> Copies => _copies;
 
     /// <summary>Je Volume (GUID-Pfad, „C:“, „C:\“ oder Ordner darauf) eine Schattenkopie; scheitert eine, werden die schon angelegten wieder gelöscht.</summary>
     public static async Task<ShadowCopySet> CreateAsync(IEnumerable<string> volumes, string workDir, IRunLog? log = null, CancellationToken ct = default)
@@ -149,23 +145,16 @@ public sealed class ShadowCopySet : IDisposable
 
     private static ShadowCopy? Query(string id)
     {
-        using var s = new ManagementObjectSearcher(@"root\cimv2", $"SELECT ID, VolumeName, DeviceObject, InstallDate FROM Win32_ShadowCopy WHERE ID='{id.Replace("'", "")}'");
+        using var s = new ManagementObjectSearcher(@"root\cimv2", $"SELECT ID, VolumeName, DeviceObject FROM Win32_ShadowCopy WHERE ID='{id.Replace("'", "")}'");
         foreach (ManagementObject o in s.Get())
         {
             using (o)
             {
-                DateTime created = DateTime.Now;
-                if (o["InstallDate"] is string d)
-                {
-                    try { created = ManagementDateTimeConverter.ToDateTime(d); }
-                    catch (FormatException) { }
-                }
                 return new ShadowCopy
                 {
                     Id = id,
                     Volume = o["VolumeName"] as string ?? "",
                     DeviceObject = (o["DeviceObject"] as string ?? "").TrimEnd('\\'),
-                    Created = created,
                 };
             }
         }

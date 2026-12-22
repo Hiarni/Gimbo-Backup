@@ -275,8 +275,6 @@ public sealed class DiskCatalogSnapshot
     /// <summary>Alle Volumes, auch solche ohne erkannte Partition (Netzwerk nicht).</summary>
     public List<VolumeInfo> Volumes { get; set; } = new();
 
-    public bool IsAdmin { get; set; }
-
     /// <summary>Hinweise zu Einschränkungen („ohne Administratorrechte nur Volumes“).</summary>
     public List<string> Notes { get; set; } = new();
 

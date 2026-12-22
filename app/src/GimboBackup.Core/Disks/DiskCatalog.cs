@@ -13,7 +13,7 @@ public static unsafe class DiskCatalog
 
     public static DiskCatalogSnapshot Read()
     {
-        var snap = new DiskCatalogSnapshot { IsAdmin = Environment.IsPrivilegedProcess };
+        var snap = new DiskCatalogSnapshot();
         try { snap.Volumes = ReadVolumes(); }
         catch (Exception ex) { snap.Notes.Add(L.T("Volumes nicht lesbar: ", "Volumes not readable: ") + ex.Message); }
 

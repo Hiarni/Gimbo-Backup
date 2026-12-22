@@ -71,8 +71,8 @@ public interface IRestoreDiskTarget : IRestoreTarget
     /// <summary>Teil-Abbilder (einzelne Partitionen) erlaubt (eigene, neue VHDX).</summary>
     bool AllowPartial { get; }
 
-    /// <summary>Schreibt die Partitionstabelle, prüft sie und liefert das tatsächliche Layout.</summary>
-    DiskLayout ApplyLayout(DiskLayout layout, IRunLog? log);
+    /// <summary>Schreibt die Partitionstabelle und prüft sie.</summary>
+    void ApplyLayout(DiskLayout layout, IRunLog? log);
 }
 
 public interface IRestorePartitionTarget : IRestoreTarget
@@ -123,13 +123,13 @@ public sealed class ImageRestoreEngine
         }
 
         target.Prepare(log);
-        var actual = target.ApplyLayout(wanted, log);
+        target.ApplyLayout(wanted, log);
         log.Info(L.T($"Partitionstabelle geschrieben ({wanted.Style}, {wanted.Partitions.Count} Partitionen).",
                      $"Partition table written ({wanted.Style}, {wanted.Partitions.Count} partitions)."));
 
         try
         {
-            return await WriteDiskAsync(target, lists, mbrCode, actual, sw, progress, pause, log, ct).ConfigureAwait(false);
+            return await WriteDiskAsync(target, lists, mbrCode, sw, progress, pause, log, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not RestoreRefusedException)
         {
@@ -138,7 +138,7 @@ public sealed class ImageRestoreEngine
     }
 
     private async Task<RestoreResult> WriteDiskAsync(IRestoreDiskTarget target, List<(PartitionImage Part, IReadOnlyList<BlockRef> Blocks)> lists,
-        byte[]? mbrCode, DiskLayout actual, Stopwatch sw, IProgress<RunProgress>? progress, PauseGate? pause, IRunLog? log, CancellationToken ct)
+        byte[]? mbrCode, Stopwatch sw, IProgress<RunProgress>? progress, PauseGate? pause, IRunLog? log, CancellationToken ct)
     {
         if (mbrCode is { Length: > 0 })
         {
@@ -419,11 +419,10 @@ public sealed class FileDiskTarget(IBlockDevice device, bool allowPartial = fals
 
     public void Prepare(IRunLog? log) => Prepared = true;
 
-    public DiskLayout ApplyLayout(DiskLayout layout, IRunLog? log)
+    public void ApplyLayout(DiskLayout layout, IRunLog? log)
     {
         if (!Prepared) throw new InvalidOperationException("ApplyLayout vor Prepare");
         AppliedLayout = layout;
-        return layout;
     }
 
     public void Complete(IRunLog? log) => Completed = true;
