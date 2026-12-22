@@ -15,7 +15,7 @@ public static class Tones
     public static event EventHandler<PropertyChangedEventArgs>? StaticPropertyChanged;
 
     /// <summary>Akzentfarbe der App (folgt Design und Windows-Akzent), als Fläche/Symbol mindestens 3:1.</summary>
-    public static SolidColorBrush Accent => ThemeBrushes.Series[0];
+    public static SolidColorBrush Accent => ThemeBrushes.Accent;
 
     /// <summary>Gleiche Farbe mit geringerer Deckkraft (für getönte Hintergründe), folgt dem Design.</summary>
     public static SolidColorBrush Tint(Brush? brush, double opacity) => ThemeBrushes.Tint(brush, opacity);

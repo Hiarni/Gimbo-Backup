@@ -474,31 +474,4 @@ public class RobustnessTests
         await Kit.AssertRestoresAsync(fresh, id, blocks);
         await Kit.AssertRestoresAsync(fresh, first, Distinct(4, 7));
     }
-
-    [Theory]
-    [InlineData("gimbo-repo.json")]
-    [InlineData("gimbo-repo.json.bak")]
-    public async Task FailedPasswordChangeKeepsOnlyOldPassword(string readOnlyFile)
-    {
-        using var tmp = new TempDir();
-        var blocks = Kit.MixedBlocks(3, 1);
-        string id;
-        string path = Path.Combine(tmp.Path, readOnlyFile);
-        using (var repo = Kit.Create(tmp.Path, "alt"))
-        {
-            id = await Kit.BackupAsync(repo, blocks);
-            File.SetAttributes(path, FileAttributes.ReadOnly);
-            try
-            {
-                Assert.ThrowsAny<IOException>(() => repo.ChangePassword("neu", iterations: 1000));
-            }
-            finally
-            {
-                File.SetAttributes(path, FileAttributes.Normal);
-            }
-        }
-        Assert.Throws<WrongPasswordException>(() => Repository.Open(tmp.Path, "neu"));
-        using var again = Kit.Open(tmp.Path, "alt");
-        await Kit.AssertRestoresAsync(again, id, blocks);
-    }
 }

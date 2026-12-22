@@ -278,7 +278,7 @@ public partial class App
         };
         _pauseTimer.Start();
 
-        _single?.OnRequests(() => Dispatcher.BeginInvoke(ShowMainWindow), () => Dispatcher.BeginInvoke(ShowMainWindow),
+        _single?.OnRequests(() => Dispatcher.BeginInvoke(ShowMainWindow),
             (a, reply) => Dispatcher.BeginInvoke(() =>
             {
                 // das Deinstallieren bittet ums Beenden: Läufe abbrechen und ohne Rückfrage beenden

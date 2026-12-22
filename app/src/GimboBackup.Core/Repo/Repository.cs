@@ -204,8 +204,8 @@ public sealed partial class Repository : IDisposable
         throw ioError!;
     }
 
-    /// <summary>Erst Kopie, dann Hauptdatei (<see cref="Open"/> liest sie zuerst); scheitert die Hauptdatei, kommt die Kopie zurück auf <paramref name="previous"/>. So gilt nach Erfolg nie das alte, nach Fehlschlag nie ein halbes neues Kennwort.</summary>
-    private static void WriteConfig(string folder, RepoConfig cfg, byte[]? previous = null)
+    /// <summary>Erst Kopie, dann Hauptdatei (<see cref="Open"/> liest sie zuerst); scheitert die Hauptdatei, bleibt auch keine Kopie.</summary>
+    private static void WriteConfig(string folder, RepoConfig cfg)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(cfg, GimboJson.Default.RepoConfig);
         string main = Path.Combine(folder, RepoFormat.ConfigFile);
@@ -218,35 +218,9 @@ public sealed partial class Repository : IDisposable
         }
         catch
         {
-            if (previous == null) Durable.TryDelete(backup);
-            else
-            {
-                try
-                {
-                    Durable.WriteAtomic(backup, previous, overwrite: true);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // Ziel nicht beschreibbar: der ursprüngliche Fehler zählt
-                }
-            }
+            Durable.TryDelete(backup);
             throw;
         }
-    }
-
-    private byte[] CurrentConfigBytes() => JsonSerializer.SerializeToUtf8Bytes(Config, GimboJson.Default.RepoConfig);
-
-    /// <summary>Kennwort ändern (nur verschlüsselte Sicherungen). Die Daten bleiben, nur der Hauptschlüssel wird neu verpackt.</summary>
-    public void ChangePassword(string newPassword, int iterations = RepoCrypto.DefaultIterations)
-    {
-        ThrowIfDisposed();
-        if (!Encrypted) throw new InvalidOperationException(L.T("Diese Sicherung ist nicht verschlüsselt.", "This backup is not encrypted."));
-        if (string.IsNullOrEmpty(newPassword)) throw new ArgumentException(L.T("Das Kennwort darf nicht leer sein.", "The password must not be empty."));
-        using var guard = MetadataGuard(L.T("Kennwort ändern", "change password"));
-        var cfg = JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(Config, GimboJson.Default.RepoConfig), GimboJson.Default.RepoConfig)!;
-        cfg.Encryption = RepoCrypto.Wrap(Keys, newPassword, cfg.RepoId, iterations);
-        WriteConfig(Folder, cfg, CurrentConfigBytes());
-        Config = cfg;
     }
 
     internal ChunkIndex Index
@@ -548,9 +522,6 @@ public sealed partial class Repository : IDisposable
     }
 
     public void SetPinned(string id, bool pinned) => UpdateManifest(id, m => m.Pinned = pinned);
-
-    public void SetNote(string id, string? note) =>
-        UpdateManifest(id, m => m.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim());
 
     /// <summary>Ändert ein Manifest unter der Sperre (sichert dieser Prozess gerade: unter dem prozessweiten Schloss), damit gleichzeitiges Löschen den Stand nie wiederbelebt.</summary>
     private void UpdateManifest(string id, Action<SnapshotManifest> change)

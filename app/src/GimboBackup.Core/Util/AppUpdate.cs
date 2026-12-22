@@ -219,7 +219,7 @@ public static partial class AppUpdate
              .OrderByDescending(r => r!.Version).ThenByDescending(r => r!.Stage).FirstOrDefault();
 
     /// <summary>Lädt das Paket, prüft die Prüfsumme und legt jede Datei als „&lt;Ziel&gt;.new“ neben ihr Ziel; Rückgabe: die Ziele, die EXE zuerst.</summary>
-    public static async Task<string[]> PrepareAsync(HttpClient? http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default, IProgress<string>? detail = null)
+    public static async Task<string[]> PrepareAsync(HttpClient? http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default)
     {
         var dir = Path.GetDirectoryName(exePath)!;
         var inside = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)) + Path.DirectorySeparatorChar;
@@ -233,7 +233,6 @@ public static partial class AppUpdate
             await Download.DownloadAsync(http, url, download, st =>
             {
                 if (st.Fraction >= 0) progress?.Report(Math.Min(0.9, st.Fraction * 0.9));
-                detail?.Report(st.Text);
             }, ct: ct).ConfigureAwait(false);
 
             // Nur mit Prüfsumme (GitHub nennt sie zu jeder Datei): ohne sie ließe sich eine abgebrochene oder veränderte Datei nicht erkennen

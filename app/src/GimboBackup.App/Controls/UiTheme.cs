@@ -16,7 +16,7 @@ public enum UiTone
     Orange,
 }
 
-/// <summary>Schlüssel je Ton: „Ui.{Ton}“ (Text, Symbol; 4,5:1 auf Karte, Seitengrund und Fill), „Ui.{Ton}.Fill“ (getönter Grund), „Ui.{Ton}.Stroke“ (Rahmen), dazu „Ui.Overlay“ und „Ui.OverlayText“.
+/// <summary>Schlüssel je Ton: „Ui.{Ton}“ (Text, Symbol; 4,5:1 auf Karte, Seitengrund und Fill), „Ui.{Ton}.Fill“ (getönter Grund), „Ui.{Ton}.Stroke“ (Rahmen).
 /// Nur über DynamicResource bzw. SetResourceReference nutzen: <see cref="Apply"/> stellt die Pinsel beim Designwechsel neu ein.</summary>
 public static class UiTheme
 {
@@ -68,8 +68,5 @@ public static class UiTheme
         app.Resources["Ui.DangerButton"] = Brush(Color.FromRgb(0xC4, 0x2B, 0x1C), 0xFF);
         app.Resources["Ui.DangerButtonHover"] = Brush(Color.FromRgb(0xB7, 0x28, 0x1A), 0xFF);
         app.Resources["Ui.DangerButtonPressed"] = Brush(Color.FromRgb(0xA4, 0x24, 0x18), 0xFF);
-        app.Resources["Ui.Overlay"] = Brush(light ? Color.FromRgb(0xF7, 0xF9, 0xFB) : Color.FromRgb(0x1B, 0x1F, 0x27), 0xE6);
-        app.Resources["Ui.OverlayText"] = Brush(light ? Color.FromRgb(0x1F, 0x23, 0x28) : Color.FromRgb(0xF0, 0xF3, 0xF6), 0xFF);
-        app.Resources["Ui.OverlaySubtext"] = Brush(light ? Color.FromRgb(0x4B, 0x53, 0x5D) : Color.FromRgb(0xC9, 0xD1, 0xD9), 0xFF);
     }
 }

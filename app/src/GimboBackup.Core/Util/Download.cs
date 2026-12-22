@@ -6,18 +6,6 @@ namespace GimboBackup.Core.Util;
 public sealed record DownloadStatus(long Done, long Total, double BytesPerSecond)
 {
     public double Fraction => Total > 0 ? Math.Min(1, Done / (double)Total) : -1;
-
-    public string Text
-    {
-        get
-        {
-            var speed = BytesPerSecond > 0 ? (BytesPerSecond / 1024 / 1024).ToString("N1", Fmt.De) + " MB/s" : "";
-            var size = Total > 0
-                ? L.T($"{Done / 1024 / 1024:N0} von {Total / 1024 / 1024:N0} MB", $"{Done / 1024 / 1024:N0} of {Total / 1024 / 1024:N0} MB")
-                : $"{Done / 1024 / 1024:N0} MB";
-            return speed.Length > 0 ? speed + " · " + size : size;
-        }
-    }
 }
 
 public static class Download

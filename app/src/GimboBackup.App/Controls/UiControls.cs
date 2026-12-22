@@ -145,7 +145,7 @@ public sealed class UiPageHeader : ContentControl
 
 
 
-/// <summary>Hinweisband mit optionalem Knopf rechts; ohne Text (und ohne <see cref="AlwaysVisible"/>) ausgeblendet, damit eine Bindung an eine leere Meldung genügt.</summary>
+/// <summary>Hinweisband mit optionalem Knopf rechts; ohne Text ausgeblendet, damit eine Bindung an eine leere Meldung genügt.</summary>
 [System.Windows.Markup.ContentProperty(nameof(Action))]
 public sealed class UiInfoBar : Border
 {
@@ -165,18 +165,12 @@ public sealed class UiInfoBar : Border
     public static readonly DependencyProperty ActionProperty = DependencyProperty.Register(nameof(Action), typeof(object), typeof(UiInfoBar),
         new PropertyMetadata(null, (d, _) => ((UiInfoBar)d).Update()));
 
-    public static readonly DependencyProperty AlwaysVisibleProperty = DependencyProperty.Register(nameof(AlwaysVisible), typeof(bool), typeof(UiInfoBar),
-        new PropertyMetadata(false, (d, _) => ((UiInfoBar)d).Update()));
-
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(nameof(Title), typeof(string), typeof(UiInfoBar),
         new PropertyMetadata("", (d, _) => ((UiInfoBar)d).Update()));
 
-    public static readonly DependencyProperty PartsProperty = DependencyProperty.Register(nameof(Parts), typeof(IReadOnlyList<string>), typeof(UiInfoBar),
-        new PropertyMetadata(null, (d, _) => ((UiInfoBar)d).Update()));
-
     private readonly UiIconBadge _badge = new() { Size = 28, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
     private readonly System.Windows.Controls.TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) };
-    private readonly WrapPanel _rich = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 0, 2) };
+    private readonly System.Windows.Controls.TextBlock _title = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 10, 4) };
     private readonly ContentPresenter _action = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
 
     public UiInfoBar()
@@ -187,12 +181,13 @@ public sealed class UiInfoBar : Border
         BorderThickness = new Thickness(1);
         SnapsToDevicePixels = true;
         _text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        _title.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        body.Children.Add(_rich);
+        body.Children.Add(_title);
         body.Children.Add(_text);
         Grid.SetColumn(body, 1);
         Grid.SetColumn(_action, 2);
@@ -218,42 +213,20 @@ public sealed class UiInfoBar : Border
     /// <summary>Rechts neben dem Text, z. B. ein Knopf.</summary>
     public object? Action { get => GetValue(ActionProperty); set => SetValue(ActionProperty, value); }
 
-    public bool AlwaysVisible { get => (bool)GetValue(AlwaysVisibleProperty); set => SetValue(AlwaysVisibleProperty, value); }
-
-    /// <summary>Kurzes Ergebnis fett vorn (z. B. „Fertig“); ist es gesetzt, ersetzt es zusammen mit <see cref="Parts"/> den Text.</summary>
+    /// <summary>Steht fett über dem Text.</summary>
     public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
 
-    /// <summary>Zahlen und Einzelheiten hinter dem Titel als ruhige Chips (brechen bei wenig Platz um).</summary>
-    public IReadOnlyList<string>? Parts { get => (IReadOnlyList<string>?)GetValue(PartsProperty); set => SetValue(PartsProperty, value); }
-
-    private bool HasContent => AlwaysVisible || !string.IsNullOrWhiteSpace(Title) || !string.IsNullOrWhiteSpace(Text);
+    private bool HasContent => !string.IsNullOrWhiteSpace(Title) || !string.IsNullOrWhiteSpace(Text);
 
     private void Update()
     {
         bool rich = !string.IsNullOrWhiteSpace(Title);
-        bool parts = Parts?.Any(p => !string.IsNullOrWhiteSpace(p)) == true;
         CoerceValue(VisibilityProperty);
         _text.Text = Text;
-        // Titel mit Chips ersetzt den Text; Titel ohne Chips steht fett über dem Text
-        _text.Visibility = !string.IsNullOrWhiteSpace(Text) && (!rich || !parts) ? Visibility.Visible : Visibility.Collapsed;
+        _text.Visibility = !string.IsNullOrWhiteSpace(Text) ? Visibility.Visible : Visibility.Collapsed;
         _text.Margin = rich ? new Thickness(0, 0, 0, 4) : new Thickness(0, 4, 0, 4);
-        _rich.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
-        _rich.Children.Clear();
-        if (rich)
-        {
-            var title = new System.Windows.Controls.TextBlock { Text = Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 10, 2) };
-            title.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-            _rich.Children.Add(title);
-            foreach (var p in Parts ?? [])
-            {
-                if (string.IsNullOrWhiteSpace(p)) continue;
-                var t = new System.Windows.Controls.TextBlock { Text = p, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-                t.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-                var chip = new Border { Padding = new Thickness(8, 2, 8, 3), CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 2, 6, 2), Child = t, VerticalAlignment = VerticalAlignment.Center };
-                chip.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
-                _rich.Children.Add(chip);
-            }
-        }
+        _title.Text = Title;
+        _title.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
         _action.Content = Action;
         _action.Visibility = Action is null ? Visibility.Collapsed : Visibility.Visible;
         _badge.Tone = Tone;

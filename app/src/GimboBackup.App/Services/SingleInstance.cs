@@ -11,7 +11,6 @@ public sealed class SingleInstance : IDisposable
     // Besitzer sind die Administratoren; ein anderer Besitzer heißt untergeschoben, dann neuer Schlüssel. Name und Datei stehen auch in GimboBackup.iss.
     private const string MutexPrefix = @"Local\GimboBackup.Instanz.";
     private const string ShowPrefix = @"Local\GimboBackup.Anzeigen.";
-    private const string AutoPrefix = @"Local\GimboBackup.Automatik.";
     private const string CommandPrefix = @"Local\GimboBackup.Auftrag.";
     private const string NoKey = "ohne-schluessel";
     // über alle Sitzungen: der Installer darf ein Gimbo einer anderen Sitzung (vielleicht mitten in einer Wiederherstellung) nicht hart beenden; nie besessen, Name auch in GimboBackup.iss
@@ -20,14 +19,13 @@ public sealed class SingleInstance : IDisposable
     private readonly Mutex _mutex;
     private readonly Mutex? _running;
     private readonly EventWaitHandle? _show;
-    private readonly EventWaitHandle? _auto;
     private readonly EventWaitHandle? _command;
     private bool _owner;
-    private RegisteredWaitHandle? _waitShow, _waitAuto, _waitCommand;
+    private RegisteredWaitHandle? _waitShow, _waitCommand;
 
     public SingleInstance(TimeSpan wait = default)
     {
-        (_mutex, _show, _auto, _command) = CreateHandles();
+        (_mutex, _show, _command) = CreateHandles();
         try
         {
             _owner = _mutex.WaitOne(wait);
@@ -54,8 +52,8 @@ public sealed class SingleInstance : IDisposable
     private static string KeyFile => Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder,
         "instanz-" + System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".id");
 
-    /// <summary>Sperre und drei Signale mit demselben Schlüssel öffnen oder anlegen (nur Administratoren und SYSTEM, Besitzer Administratoren); ist eines untergeschoben, mit neuem Schlüssel noch einmal.</summary>
-    private static (Mutex, EventWaitHandle?, EventWaitHandle?, EventWaitHandle?) CreateHandles()
+    /// <summary>Sperre und zwei Signale mit demselben Schlüssel öffnen oder anlegen (nur Administratoren und SYSTEM, Besitzer Administratoren); ist eines untergeschoben, mit neuem Schlüssel noch einmal.</summary>
+    private static (Mutex, EventWaitHandle?, EventWaitHandle?) CreateHandles()
     {
         var mutexSecurity = new MutexSecurity();
         mutexSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
@@ -81,9 +79,9 @@ public sealed class SingleInstance : IDisposable
                 made.Add(m);
                 if (createdNew || OwnedByAdmins(m.GetAccessControl))
                 {
-                    var events = new EventWaitHandle[3];
+                    var events = new EventWaitHandle[2];
                     bool ok = true;
-                    string[] prefixes = [ShowPrefix, AutoPrefix, CommandPrefix];
+                    string[] prefixes = [ShowPrefix, CommandPrefix];
                     for (int i = 0; i < prefixes.Length && ok; i++)
                     {
                         var e = EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, prefixes[i] + suffix, out bool newEvent, eventSecurity);
@@ -91,7 +89,7 @@ public sealed class SingleInstance : IDisposable
                         events[i] = e;
                         ok = newEvent || OwnedByAdmins(e.GetAccessControl);
                     }
-                    if (ok) return (m, events[0], events[1], events[2]);
+                    if (ok) return (m, events[0], events[1]);
                 }
             }
             catch (IOException ex) when (ex.HResult == unchecked((int)0x8007051B))
@@ -118,7 +116,7 @@ public sealed class SingleInstance : IDisposable
         {
             mutex = new Mutex(false); // lieber ohne Sperre als ohne Sicherung
         }
-        return (mutex, PlainEvent(ShowPrefix + suffix), PlainEvent(AutoPrefix + suffix), PlainEvent(CommandPrefix + suffix));
+        return (mutex, PlainEvent(ShowPrefix + suffix), PlainEvent(CommandPrefix + suffix));
 
         static EventWaitHandle? PlainEvent(string name)
         {
@@ -206,9 +204,9 @@ public sealed class SingleInstance : IDisposable
     private static readonly string RequestFolder =
         Path.Combine(GimboBackup.Core.Jobs.JobStore.Folder, "requests", System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-    public void SignalFirst(bool auto = false)
+    public void SignalFirst()
     {
-        try { (auto ? _auto : _show)?.Set(); } catch { }
+        try { _show?.Set(); } catch { }
     }
 
     /// <summary>Ein Auftrag. Reply: Kennung, unter der der zweite Start auf den Exitcode wartet (null = wartet nicht).</summary>
@@ -415,10 +413,9 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    public void OnRequests(Action show, Action auto, Action<string[], string?> command)
+    public void OnRequests(Action show, Action<string[], string?> command)
     {
         if (_show != null) _waitShow = ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => show(), null, Timeout.Infinite, executeOnlyOnce: false);
-        if (_auto != null) _waitAuto = ThreadPool.RegisterWaitForSingleObject(_auto, (_, _) => auto(), null, Timeout.Infinite, executeOnlyOnce: false);
         if (_command != null)
             _waitCommand = ThreadPool.RegisterWaitForSingleObject(_command, (_, _) =>
             {
@@ -429,10 +426,8 @@ public sealed class SingleInstance : IDisposable
     public void Dispose()
     {
         _waitShow?.Unregister(null);
-        _waitAuto?.Unregister(null);
         _waitCommand?.Unregister(null);
         _show?.Dispose();
-        _auto?.Dispose();
         _command?.Dispose();
         _running?.Dispose();
         if (_owner)

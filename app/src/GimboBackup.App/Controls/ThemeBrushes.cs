@@ -74,18 +74,8 @@ public static class ThemeBrushes
     private static readonly (string Light, string Dark) OrangeHex = ("#953800", "#FFA657");
     private static readonly (string Light, string Dark) AccentTextHex = ("#006B73", "#6BE6EE");
 
-    // Index 0 ist die Akzentfarbe der App
-    private static readonly (string Light, string Dark)[] SeriesHex =
-    [
-        ("#007C85", "#60CDFF"), // Akzent (Ersatz, falls die App-Ressource fehlt)
-        ("#7C3AED", "#A78BFA"), // Violett
-        ("#B45309", "#FBBF24"), // Bernstein
-        ("#DB2777", "#F472B6"), // Rosa
-        ("#15803D", "#4ADE80"), // Grün
-        ("#0F766E", "#2DD4BF"), // Türkis
-        ("#64748B", "#94A3B8"), // Schiefer
-        ("#DC2626", "#F87171"), // Rot
-    ];
+    // Ersatz, falls die App-Ressource fehlt
+    private static readonly (string Light, string Dark) AccentHex = ("#007C85", "#60CDFF");
 
     private static SolidColorBrush New() => new(Colors.Gray);
 
@@ -94,7 +84,7 @@ public static class ThemeBrushes
     // Schriftfarben von WPF-UI als feste Pinsel (für Code, der Pinsel speichert, z. B. Listenzeilen)
     public static readonly SolidColorBrush TextPrimary = New();
 
-    public static readonly SolidColorBrush[] Series = SeriesHex.Select(_ => New()).ToArray();
+    public static readonly SolidColorBrush Accent = New();
 
     private static bool _hooked;
     private static int _sinceSweep;
@@ -157,8 +147,7 @@ public static class ThemeBrushes
 
         TextPrimary.Color = Res("TextFillColorPrimaryBrush", light ? Color.FromArgb(0xE4, 0, 0, 0) : Colors.White);
 
-        for (var i = 0; i < Series.Length; i++)
-            Series[i].Color = GraphicOn(i == 0 ? Res("AccentFillColorDefaultBrush", Pick(SeriesHex[0])) : Pick(SeriesHex[i]));
+        Accent.Color = GraphicOn(Res("AccentFillColorDefaultBrush", Pick(AccentHex)));
 
         lock (Derived)
         {

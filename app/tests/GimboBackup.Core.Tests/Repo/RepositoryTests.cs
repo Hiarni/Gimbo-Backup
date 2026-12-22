@@ -151,22 +151,6 @@ public class RepositoryTests
         }
     }
 
-    [Fact]
-    public async Task ChangePasswordKeepsData()
-    {
-        using var tmp = new TempDir();
-        string id;
-        var blocks = Kit.MixedBlocks(5, 1);
-        using (var repo = Kit.Create(tmp.Path, "alt"))
-        {
-            id = await Kit.BackupAsync(repo, blocks);
-            repo.ChangePassword("neu", iterations: 1000);
-        }
-        Assert.Throws<WrongPasswordException>(() => Repository.Open(tmp.Path, "alt"));
-        using var again = Kit.Open(tmp.Path, "neu");
-        await Kit.AssertRestoresAsync(again, id, blocks);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -336,18 +320,13 @@ public class RepositoryTests
     }
 
     [Fact]
-    public async Task PinAndNotePersistAndValidateIds()
+    public async Task PinPersistsAndValidatesIds()
     {
         using var tmp = new TempDir();
         using var repo = Kit.Create(tmp.Path);
         var id = await Kit.BackupAsync(repo, Kit.MixedBlocks(3, 1));
         repo.SetPinned(id, true);
-        repo.SetNote(id, "  vor dem Grafiktreiber-Update ");
-        var info = repo.ListSnapshots().Single();
-        Assert.True(info.Pinned);
-        Assert.Equal("vor dem Grafiktreiber-Update", info.Note);
-        repo.SetNote(id, " ");
-        Assert.Null(repo.ListSnapshots().Single().Note);
+        Assert.True(repo.ListSnapshots().Single().Pinned);
         Assert.Throws<ArgumentException>(() => repo.SetPinned(@"..\gimbo-repo", true));
         Assert.Throws<RepoException>(() => repo.SetPinned("20200101-000000-abcd", true));
     }
