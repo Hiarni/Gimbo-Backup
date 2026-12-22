@@ -70,8 +70,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasJobs => Jobs.Count > 0;
 
-    [ObservableProperty] private bool _windowVisible;
-
     /// <summary>Angezeigte Seite des Hauptfensters (overview, jobs, history, reports …); setzt MainWindow.ShowPage.</summary>
     public string Page { get; set; } = "overview";
 
@@ -877,7 +875,6 @@ public sealed partial class MainViewModel : ObservableObject
                 var s = await Catalog.StatsAsync(j.Job);
                 j.SnapshotCount = s?.Snapshots ?? 0;
                 j.StoredBytes = s?.StoredBytes ?? 0;
-                j.ProtectedBytes = s?.ProtectedBytes ?? 0;
             }
             catch
             {

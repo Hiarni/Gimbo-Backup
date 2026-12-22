@@ -242,7 +242,7 @@ public static class Demo
         {
             var l = For(job);
             if (l.Count == 0) return Task.FromResult<StoreStats?>(null);
-            return Task.FromResult<StoreStats?>(new StoreStats(l.Count, l.Sum(s => s.StoredBytes), l.Max(s => s.TotalBytes), l.Max(s => s.Created)));
+            return Task.FromResult<StoreStats?>(new StoreStats(l.Count, l.Sum(s => s.StoredBytes)));
         }
 
         public Task<IReadOnlyList<SnapshotInfo>> ListAsync(BackupJob job, CancellationToken ct = default) =>

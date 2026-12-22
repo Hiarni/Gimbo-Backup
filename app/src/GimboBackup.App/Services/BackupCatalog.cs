@@ -6,7 +6,7 @@ using GimboBackup.Core.Runs;
 namespace GimboBackup.App.Services;
 
 /// <summary>Bestand eines Sicherungsspeichers für die Anzeige.</summary>
-public sealed record StoreStats(int Snapshots, long StoredBytes, long ProtectedBytes, DateTime? Newest);
+public sealed record StoreStats(int Snapshots, long StoredBytes);
 
 public enum RestoreKind
 {

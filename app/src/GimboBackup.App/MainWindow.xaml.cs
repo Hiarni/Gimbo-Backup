@@ -16,10 +16,6 @@ public partial class MainWindow
         Vm = vm;
         vm.NavigateRequested += ShowPage;
         vm.ResetWindowRequested += ResetPlacement;
-        IsVisibleChanged += (_, _) => vm.WindowVisible = IsVisible && WindowState != WindowState.Minimized;
-        StateChanged += (_, _) => vm.WindowVisible = IsVisible && WindowState != WindowState.Minimized;
-        // Start im Infobereich: das Fenster erscheint nie, die Ereignisse oben kämen nicht (sonst rechnete der Takt wie bei offenem Fenster)
-        vm.WindowVisible = IsVisible && WindowState != WindowState.Minimized;
         RestorePlacement();
         // erst jetzt steht der Bildschirm fest, auf dem das Fenster erscheint
         SourceInitialized += (_, _) => FitToWorkArea(place: true);

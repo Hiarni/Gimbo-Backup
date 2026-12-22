@@ -665,7 +665,7 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
                 var snaps = repo.ListSnapshots();
                 if (snaps.Count == 0) return null;
                 var st = repo.GetStats();
-                return new StoreStats(snaps.Count, st.StoredBytes, snaps.Max(s => s.TotalBytes), snaps.Max(s => s.Created));
+                return new StoreStats(snaps.Count, st.StoredBytes);
             }, ct);
         }
         catch (Exception ex) when (ex is RepoException or IOException or UnauthorizedAccessException)

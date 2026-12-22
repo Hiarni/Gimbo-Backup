@@ -271,7 +271,6 @@ public sealed partial class JobViewModel : ObservableObject
 
     [ObservableProperty] private int _snapshotCount;
     [ObservableProperty] private long _storedBytes;
-    [ObservableProperty] private long _protectedBytes;
 
     public string StoredText => StoredBytes > 0 ? Fmt.Bytes(StoredBytes) : "—";
 
