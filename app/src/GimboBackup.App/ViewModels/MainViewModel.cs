@@ -325,6 +325,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (automatic && !j.Enabled) return null;
         // während einer Wiederherstellung startet nichts automatisch (Zielplatte offline und halb beschrieben); der Termin bleibt fällig
         if (automatic && RestoreWriting) return null;
+        // Stand wird gelöscht und der Speicher aufgeräumt: die Sperre hält das, ein Lauf scheiterte daran; der Termin bleibt fällig
+        if (automatic && _snapshotDeletes.Contains(j)) return null;
         j.Trigger = trigger;
         j.Cts = new CancellationTokenSource();
         var ct = j.Cts.Token;
@@ -348,7 +350,7 @@ public sealed partial class MainViewModel : ObservableObject
                 if (ct.IsCancellationRequested) break;
             }
             // Während des Wartens kann eine Wiederherstellung begonnen haben: dann wie oben nicht starten, der Termin bleibt fällig
-            if (automatic && RestoreWriting && !ct.IsCancellationRequested)
+            if (automatic && (RestoreWriting || _snapshotDeletes.Contains(j)) && !ct.IsCancellationRequested)
             {
                 j.State = JobState.Idle;
                 return null;

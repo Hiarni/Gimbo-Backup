@@ -399,6 +399,9 @@ public sealed partial class MainViewModel
         SelectedSnapshot = Snapshots.FirstOrDefault(s => s.Id == id) ?? Snapshots.FirstOrDefault();
     }
 
+    /// <summary>Aufgaben, deren Stand gerade gelöscht wird (samt Aufräumen); nur im UI-Thread.</summary>
+    private readonly HashSet<JobViewModel> _snapshotDeletes = new();
+
     [RelayCommand]
     private async Task DeleteSnapshotAsync()
     {
@@ -412,6 +415,7 @@ public sealed partial class MainViewModel
             return;
         }
         string? error = null;
+        _snapshotDeletes.Add(job);
         try
         {
             await Catalog.DeleteAsync(job.Job, snap.Id);
@@ -419,6 +423,10 @@ public sealed partial class MainViewModel
         catch (Exception ex)
         {
             error = ex.Message;
+        }
+        finally
+        {
+            _snapshotDeletes.Remove(job);
         }
         // auch nach einem Fehler: der Stand kann schon gelöscht sein, nur das Aufräumen danach scheiterte
         await LoadSnapshotsAsync(fresh: true);
