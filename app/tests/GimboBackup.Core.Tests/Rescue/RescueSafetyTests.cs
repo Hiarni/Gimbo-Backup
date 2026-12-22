@@ -521,6 +521,27 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void FolderWithReadErrorCountsAsPossibleStore()
+    {
+        // beschädigter Ordner (Fehler 1392): darunter kann ein Speicher liegen, er darf nie als „kein Speicher“ gelten
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-lesefehler-" + Guid.NewGuid().ToString("N"));
+        string broken = Path.Combine(root, "Sicherung");
+        Directory.CreateDirectory(broken);
+        var old = StoreFinder.ListDirs;
+        StoreFinder.ListDirs = d => d == broken ? throw new IOException("Die Datei oder das Verzeichnis ist beschädigt und nicht lesbar.") : old(d);
+        try
+        {
+            Assert.True(StoreFinder.HasStore(root, out string? unreadable));
+            Assert.Equal(broken, unreadable);
+        }
+        finally
+        {
+            StoreFinder.ListDirs = old;
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void CancelledSearchNeverSaysNoStore()
     {
         using var cts = new CancellationTokenSource();

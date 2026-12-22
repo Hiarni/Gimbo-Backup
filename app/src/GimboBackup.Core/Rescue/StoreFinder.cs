@@ -107,6 +107,9 @@ public static partial class StoreFinder
     }
 
     /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
+    /// <summary>Nur für Tests austauschbar (Lesefehler nachstellen).</summary>
+    internal static Func<string, IEnumerable<string>> ListDirs = Directory.EnumerateDirectories;
+
     private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth, Action<string>? denied = null)
     {
         // Breite zuerst: reicht das Budget nicht, fehlen nur die tiefsten Ebenen, nicht ganze Teile des Laufwerks
@@ -123,13 +126,15 @@ public static partial class StoreFinder
             }
             if (depth >= maxDepth) continue;
             IEnumerable<string> subs;
-            try { subs = Directory.EnumerateDirectories(dir).ToList(); }
+            try { subs = ListDirs(dir).ToList(); }
             catch (UnauthorizedAccessException) when (denied != null)
             {
                 // Windows-eigene Ordner sind auch für Administratoren zu; Gimbo legt dort nie einen Speicher an
                 if (!dir.Contains(@"\System Volume Information", StringComparison.OrdinalIgnoreCase) && !dir.Contains(@"\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)) denied(dir);
                 continue;
             }
+            // Lesefehler (Ordner beschädigt): darunter kann ein Speicher liegen; nur ein eben verschwundener Ordner zählt nicht
+            catch (IOException) when (denied != null && Directory.Exists(dir)) { denied(dir); continue; }
             catch { continue; }
             foreach (var s in subs)
             {
