@@ -35,12 +35,14 @@ internal sealed class AccessDenier : IDisposable
 public class SyncSafetyTests : SyncTestBase
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TargetDriveGoneDuringTheRunFailsEvenWhenVanishedFilesAreIgnored(bool deletesOnly)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task TargetDriveGoneDuringTheRunFailsEvenWhenVanishedFilesAreIgnored(int what)
     {
         // „nicht gefunden“ für jede Datei, weil das Laufwerk weg ist: das ist kein Erfolg und kein „schon gelöscht“
-        if (deletesOnly) Write(Dst, "weg.txt", "nur im Ziel");
+        if (what == 1) Write(Dst, "weg.txt", "nur im Ziel");
+        else if (what == 2) Directory.CreateDirectory(P(Dst, "leer"));
         else Write(Src, "neu.txt", "neu");
         var job = Job(SyncMode.Mirror);
         var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler() });

@@ -402,11 +402,12 @@ public static class SyncExecutor
 
         private sealed class FatalException(string message) : Exception(message);
 
-        /// <summary>Seite, deren Wurzel nicht mehr erreichbar ist (Laufwerk abgezogen, Freigabe getrennt), sonst null.</summary>
+        /// <summary>Seite, deren Wurzel beim Einlesen da war und jetzt nicht mehr (Laufwerk abgezogen, Freigabe getrennt), sonst null.</summary>
         private int? LostSide()
         {
+            // fehlte sie schon beim Einlesen (erster Lauf), scheiterte eher ihr Anlegen: dessen Fehler steht beim Ordner
             for (int side = 0; side < 2; side++)
-                if (!SyncNative.TryStat(SyncPaths.Long(Tree(side).Root), out _, out _)) return side;
+                if (Tree(side).RootState == ScanRootState.Ok && !SyncNative.TryStat(SyncPaths.Long(Tree(side).Root), out _, out _)) return side;
             return null;
         }
 
@@ -781,6 +782,7 @@ public static class SyncExecutor
                 }
                 if (!SyncNative.TryStat(SyncPaths.Long(full), out _, out _))
                 {
+                    if (LostSide() is { } lost) throw RootLost(lost);
                     // weg, aber nicht als „im Papierkorb“ bestätigt: melden statt still als Erfolg werten
                     _status[i] = Status.Done;
                     Interlocked.Increment(ref _r.DeletedN);
@@ -957,6 +959,7 @@ public static class SyncExecutor
             string lp = SyncPaths.Long(full);
             if (!SyncNative.TryStat(lp, out var d, out int serr))
             {
+                if (Gone(serr) && LostSide() is { } lost) throw RootLost(lost);
                 if (Gone(serr)) Ok(i);
                 else Skip(i, tree.RelativePath(a.To), ChangedReason()); // wie bei Dateien: nicht erreichbar heißt nicht weg
                 return;
