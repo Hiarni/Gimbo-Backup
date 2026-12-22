@@ -15,6 +15,8 @@ public sealed class ChunkReader : IChunkSource, IDisposable
     private readonly ReaderMarker? _marker;
     private readonly bool _uncached;
     private readonly HandleCache _buffered;
+    /// <summary>Ungepufferte Griffe für das zweite Lesen eines falschen Blocks (nur gepufferte Leser; ungepufferte prüfen selbst nach).</summary>
+    private readonly HandleCache? _reread;
     private volatile bool _uncachedFails;
     private int _disposed;
 
@@ -29,6 +31,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         _uncached = uncached;
         _handles = new HandleCache(64, uncached ? (FileOptions)NoBuffering : FileOptions.Asynchronous | FileOptions.RandomAccess);
         _buffered = uncached ? new HandleCache(64, FileOptions.Asynchronous | FileOptions.RandomAccess) : _handles;
+        _reread = uncached ? null : new HandleCache(4, (FileOptions)NoBuffering);
     }
 
     private const int NoBuffering = 0x20000000;
@@ -96,11 +99,60 @@ public sealed class ChunkReader : IChunkSource, IDisposable
             int n = await ReadRawAsync(packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
             if (n < total)
                 throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated"));
+            if (_reread != null && !TryDecode(loc, id, buf.AsSpan(0, total), dest.Span))
+            {
+                // einmal falsch gelesen kann eine wackelige Verbindung sein: wie beim Prüfen entscheidet ein zweites, ungepuffertes Lesen
+                n = await RereadAsync(_reread, packName, loc.Offset, buf.AsMemory(0, total), ct).ConfigureAwait(false);
+                if (n < total)
+                    throw new RepoCorruptException(Where(packName, loc.Offset) + L.T("Pack ist abgeschnitten", "Pack is truncated"));
+            }
             Decode(packName, loc, id, buf.AsSpan(0, total), dest.Span);
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buf);
+        }
+    }
+
+    private bool TryDecode(ChunkLocation loc, ChunkId id, ReadOnlySpan<byte> entry, Span<byte> dest)
+    {
+        try
+        {
+            _repo.Codec.DecodeEntry(entry, loc.StoredLength, loc.RawLength, id, dest);
+            return true;
+        }
+        catch (ChunkDataException)
+        {
+            return false;
+        }
+    }
+
+    private async ValueTask<int> RereadAsync(HandleCache cache, string packName, long offset, Memory<byte> buffer, CancellationToken ct)
+    {
+        _repo.BeforeReread?.Invoke();
+        string path = RepoFormat.PackPath(_repo.Folder, packName);
+        var lease = cache.Get(path);
+        try
+        {
+            try
+            {
+                return ReadUncached(lease.Handle, offset, buffer.Span);
+            }
+            catch (IOException ex) when (ex.HResult == unchecked((int)0x80070057))
+            {
+                // Sektoren über 4 KiB: ungepuffert geht hier nicht, dann gepuffert
+                var b = _buffered.Get(path);
+                try { return await ReadFullyAsync(b.Handle, offset, buffer, ct).ConfigureAwait(false); }
+                finally { _buffered.Release(b); }
+            }
+        }
+        catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
+        {
+            throw new RepoCorruptException(Where(packName, offset) + L.T("Lesefehler: ", "Read error: ") + ex.Message, ex);
+        }
+        finally
+        {
+            cache.Release(lease);
         }
     }
 
@@ -224,6 +276,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _handles.Dispose();
         if (_buffered != _handles) _buffered.Dispose();
+        _reread?.Dispose();
         _marker?.Dispose();
         _repo.ReaderDisposed(this);
     }

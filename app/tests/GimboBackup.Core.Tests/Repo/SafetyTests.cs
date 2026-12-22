@@ -510,6 +510,26 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task RestoreReadsBlockWrongOnlyOnceAgain()
+    {
+        // wackelige NAS-Verbindung beim Wiederherstellen: ein Block kommt einmal falsch, beim zweiten (ungepufferten) Lesen richtig
+        using var tmp = new TempDir();
+        var a = Kit.MixedBlocks(10, 63);
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        var idA = await Kit.BackupAsync(repo, a, parallel: 1);
+        Assert.True(repo.Index.TryGet(repo.Codec.Hash(a[2]), out var loc));
+        string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        var good = File.ReadAllBytes(path);
+        var bad = (byte[])good.Clone();
+        bad[loc.Offset + RepoFormat.EntryHeaderSize + 50] ^= 0x5A;
+        int rereads = 0;
+        repo.BeforeReread = () => { rereads++; File.WriteAllBytes(path, good); };
+        File.WriteAllBytes(path, bad);
+        await Kit.AssertRestoresAsync(repo, idA, a);
+        Assert.Equal(1, rereads);
+    }
+
+    [Fact]
     public async Task EntryHeaderReadWrongOnlyOnceStaysInIndex()
     {
         // wackelige Verbindung beim Neuaufbau: der Eintragskopf kommt einmal falsch, beim zweiten Lesen richtig
