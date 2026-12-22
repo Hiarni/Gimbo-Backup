@@ -83,21 +83,31 @@ public static partial class StoreFinder
     }
 
     /// <summary>Liegt in diesem Ordner (etwa der Wurzel eines Volumes) irgendwo ein Sicherungsspeicher? Hört beim ersten auf.</summary>
-    public static bool HasStore(string folder, CancellationToken ct = default)
+    public static bool HasStore(string folder, CancellationToken ct = default) => HasStore(folder, out _, ct);
+
+    /// <summary>Wie <see cref="HasStore(string, CancellationToken)"/>; ein nicht lesbarer Ordner heißt „nicht prüfbar“ und zählt wie ein Fund (<paramref name="unreadable"/>). Abgebrochen: wirft, statt „keiner“ zu sagen.</summary>
+    public static bool HasStore(string folder, out string? unreadable, CancellationToken ct = default)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bool found = false;
+        string? denied = null;
         // ohne Budget, Tiefengrenze und ausgelassene Ordner („E:\Sicherung\Windows\…“): hier schützt die Suche Sicherungen vor dem Löschen
         Scan(folder, _ =>
         {
             found = true;
             stop.Cancel();
-        }, stop.Token, int.MaxValue, skipSystemDirs: false, maxDepth: int.MaxValue);
-        return found;
+        }, stop.Token, int.MaxValue, skipSystemDirs: false, maxDepth: int.MaxValue, denied: d =>
+        {
+            denied ??= d;
+            stop.Cancel();
+        });
+        ct.ThrowIfCancellationRequested();
+        unreadable = found ? null : denied;
+        return found || denied != null;
     }
 
     /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
-    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth)
+    private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth, Action<string>? denied = null)
     {
         // Breite zuerst: reicht das Budget nicht, fehlen nur die tiefsten Ebenen, nicht ganze Teile des Laufwerks
         var queue = new Queue<(string Dir, int Depth)>();
@@ -114,6 +124,12 @@ public static partial class StoreFinder
             if (depth >= maxDepth) continue;
             IEnumerable<string> subs;
             try { subs = Directory.EnumerateDirectories(dir).ToList(); }
+            catch (UnauthorizedAccessException) when (denied != null)
+            {
+                // Windows-eigene Ordner sind auch für Administratoren zu; Gimbo legt dort nie einen Speicher an
+                if (!dir.Contains(@"\System Volume Information", StringComparison.OrdinalIgnoreCase) && !dir.Contains(@"\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)) denied(dir);
+                continue;
+            }
             catch { continue; }
             foreach (var s in subs)
             {
