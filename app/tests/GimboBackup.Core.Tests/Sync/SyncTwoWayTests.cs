@@ -247,6 +247,46 @@ public class SyncTwoWayTests : SyncTestBase
         Assert.Equal(RunOutcome.Skipped, (await RunAsync(job)).Outcome);
     }
 
+    [Fact]
+    public async Task Conflict_KeepBoth_FailedCopy_LosesNeitherVersion()
+    {
+        // gleiche Größe und Zeit, anderer Inhalt: laut Stand auf keiner Seite geändert
+        Write(Src, "a.txt", "basis");
+        var job = Job(SyncMode.TwoWay, s => (s.Conflicts, s.Compare, s.Deletion) = (ConflictPolicy.KeepBoth, CompareMethod.Content, DeletionHandling.Permanent));
+        await RunAsync(job);
+        Write(Src, "a.txt", "links");
+        Write(Dst, "a.txt", "recht");
+        var plan = await Engine().PlanAsync(job, Log);
+        using (new FileStream(P(Src, "a.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var r = await Engine().RunAsync(job, plan, new SyncRunOptions { Log = Log });
+            Assert.True(r.ErrorCount > 0);
+        }
+        Assert.Equal("recht", Read(Dst, "a.txt")); // noch an ihrem Platz
+        await RunAsync(job);
+        var files = Files(Src);
+        Assert.Equal(files, Files(Dst));
+        Assert.Equal("links", Read(Src, "a.txt"));
+        Assert.Equal("links", Read(Dst, "a.txt"));
+        Assert.Equal("recht", Read(Src, files.Single(f => f != "a.txt")));
+    }
+
+    [Fact]
+    public async Task Conflict_KeepBoth_DeletedConflictFileStaysDeleted()
+    {
+        Write(Src, "o\\a.txt", "basis");
+        var job = TwoWay(ConflictPolicy.KeepBoth);
+        await RunAsync(job);
+        Write(Src, "o\\a.txt", "links", T0.AddHours(1));
+        Write(Dst, "o\\a.txt", "rechts!", T0.AddHours(2));
+        await RunAsync(job);
+        string conflict = Files(Src).Single(f => f != "o\\a.txt");
+        File.Delete(P(Src, conflict));
+        await RunAsync(job);
+        Assert.Equal(["o\\a.txt"], Files(Src));
+        Assert.Equal(["o\\a.txt"], Files(Dst));
+    }
+
     [Theory]
     [InlineData(ConflictPolicy.NewerWins, "rechts neuer")]
     [InlineData(ConflictPolicy.LeftWins, "links")]

@@ -1177,6 +1177,8 @@ public static class SyncExecutor
             Ok(i);
         }
 
+        private readonly System.Collections.Concurrent.ConcurrentBag<StateRecord> _conflictRecords = [];
+
         private void KeepBoth(int i)
         {
             var a = _plan.Actions[i];
@@ -1195,22 +1197,47 @@ public static class SyncExecutor
             string rConf = SyncPaths.Combine(ParentOf(rFull), conflictName);
             using var pin = Pin(rFull);
             Own(rFull);
-            Own(rConf);
-            if (!SyncNative.MoveFileEx(SyncPaths.Long(rFull), SyncPaths.Long(rConf), 0))
-                throw Win32(SyncPaths.LastError(), L.T("Konflikt-Fassung umbenennen", "Rename conflict version"));
             string confRel = SyncPaths.Combine(SyncPaths.ParentOf(rel), conflictName).TrimStart('\\');
+            // Schreibweise wurde vorher an links angeglichen: unter dem linken Namen ablegen
+            string rNew = (a.Flags & SyncActionFlags.UseSourceName) != 0 ? SyncPaths.Combine(ParentOf(rFull), left[a.From].Name) : rFull;
+            // Linke Fassung nach rechts; die rechte macht erst Platz, wenn die Kopie fertig daneben liegt: nach einem Abbruch
+            // dazwischen fehlte sie unter ihrem Namen, der nächste Lauf hielte das für gelöscht und löschte auch links
+            bool moved = false;
+            (long SourceWrite, long TargetWrite, long Size) res;
+            try
+            {
+                res = Transfer(lFull, left.Root, rNew, null, 1, rel, makeRoom: () =>
+                {
+                    Own(rConf);
+                    if (!SyncNative.MoveFileEx(SyncPaths.Long(rFull), SyncPaths.Long(rConf), 0))
+                        throw Win32(SyncPaths.LastError(), L.T("Konflikt-Fassung umbenennen", "Rename conflict version"));
+                    moved = true;
+                }) ?? throw new IOException(L.T("Ziel inzwischen vorhanden", "Target appeared meanwhile"));
+            }
+            catch when (moved)
+            {
+                // zurück an den Platz; geht das nicht, den alten Stand vergessen: der nächste Lauf vereinigt dann nur
+                if (!SyncNative.MoveFileEx(SyncPaths.Long(rConf), SyncPaths.Long(rFull), 0) && _plan.StateRecords is { } recs && a.StateRecord >= 0)
+                    recs[a.StateRecord].OldExists = false;
+                throw;
+            }
             _log.Warn(L.T($"Konflikt (beide geändert): {rel} – rechte Fassung heißt jetzt „{conflictName}“", $"Conflict (both changed): {rel} – right version is now named “{conflictName}”"));
             Interlocked.Increment(ref _r.ConflictsN);
-            // rechte Fassung nach links, linke Fassung nach rechts (unter dem ursprünglichen Namen)
-            if (Transfer(rConf, right.Root, SyncPaths.Combine(left.Root, confRel), null, 0, confRel) != null) Interlocked.Increment(ref _r.CopiedN);
-            else _log.Warn(L.T($"Konflikt-Fassung nicht nach links kopiert (Name dort inzwischen belegt), folgt beim nächsten Abgleich: {confRel}",
-                               $"Conflict version not copied to the left (name taken there meanwhile), follows with the next sync: {confRel}"));
-            // Schreibweise wurde vorher an links angeglichen: unter dem linken Namen ablegen
-            if ((a.Flags & SyncActionFlags.UseSourceName) != 0) rFull = SyncPaths.Combine(ParentOf(rFull), left[a.From].Name);
-            var res = Transfer(lFull, left.Root, rFull, null, 1, rel)
-                      ?? throw new IOException(L.T("Ziel inzwischen vorhanden", "Target appeared meanwhile"));
             Interlocked.Increment(ref _r.CopiedN);
             UpdateRecord(a, res.Size, res.SourceWrite, res.TargetWrite);
+            if (Transfer(rConf, right.Root, SyncPaths.Combine(left.Root, confRel), null, 0, confRel) is { } conf)
+            {
+                Interlocked.Increment(ref _r.CopiedN);
+                // auch die Konfliktdatei steht im Stand: sonst käme sie nach dem Löschen auf einer Seite von der anderen zurück
+                if (_plan.StateRecords is { } records && a.StateRecord >= 0)
+                    _conflictRecords.Add(new StateRecord
+                    {
+                        Parent = records[a.StateRecord].Parent, Name = conflictName, Action = i, NameAction = -1,
+                        NewExists = true, NewSize = conf.Size, NewLeft = conf.TargetWrite, NewRight = conf.SourceWrite,
+                    });
+            }
+            else _log.Warn(L.T($"Konflikt-Fassung nicht nach links kopiert (Name dort inzwischen belegt), folgt beim nächsten Abgleich: {confRel}",
+                               $"Conflict version not copied to the left (name taken there meanwhile), follows with the next sync: {confRel}"));
             Note(i, JournalKind.Conflict, rel, confRel, res.Size, note: L.T("auf beiden Seiten geändert, beide Fassungen behalten", "changed on both sides, both versions kept"));
             Ok(i);
         }
@@ -1235,9 +1262,10 @@ public static class SyncExecutor
         /// <summary>
         /// Quelle prüfen, unter Zwischennamen kopieren, Zeiten/Attribute (ggf. Rechte) setzen, optional prüfen, dann atomar an den Platz. expected: bisherige Zieldatei (Ersetzen) oder null (neu).
         /// Ergebnis null: Ziel hat sich geändert bzw. ist inzwischen vorhanden (übersprungen). keepVersion: die ersetzte Fassung kommt in jedem Fall in den Versionsordner.
+        /// makeRoom: räumt ein vorhandenes Ziel beiseite, direkt bevor die fertige Kopie an den Platz kommt.
         /// </summary>
         private (long SourceWrite, long TargetWrite, long Size)? Transfer(string fromFull, string fromRoot, string toFull, ScanEntry? expected, int toSide, string toRel,
-            bool keepVersion = false, ReplaceInfo? info = null)
+            bool keepVersion = false, ReplaceInfo? info = null, Action? makeRoom = null)
         {
             string srcLong = SyncPaths.Long(fromFull);
             if (!SyncNative.TryStat(srcLong, out var sd, out int err))
@@ -1252,7 +1280,8 @@ public static class SyncExecutor
             bool exists = SyncNative.TryStat(toLong, out var td, out _);
             if (expected == null)
             {
-                if (exists) return null;
+                if (exists && makeRoom == null) return null;
+                exists = false;
             }
             else if (exists)
             {
@@ -1343,6 +1372,7 @@ public static class SyncExecutor
                 }
                 if (!exists)
                 {
+                    makeRoom?.Invoke();
                     // ohne REPLACE_EXISTING: taucht das Ziel inzwischen auf, wird es nicht überschrieben.
                     // Kein WRITE_THROUGH: Umbenennen im selben Ordner, das kostete je Datei ~20 % ohne Gewinn.
                     int merr = Place(ref own, tmpLong, toLong, replace: false);
@@ -1569,7 +1599,7 @@ public static class SyncExecutor
             if (_plan.Mode != SyncMode.TwoWay || _plan.StateRecords == null || _plan.StatePath == null || _plan.HasError) return;
             try
             {
-                var state = SyncState.Build(_plan.StateRecords, a => _status[a] == Status.Done, _plan.LeftKey, _plan.RightKey);
+                var state = SyncState.Build([.. _plan.StateRecords, .. _conflictRecords], a => _status[a] == Status.Done, _plan.LeftKey, _plan.RightKey);
                 state.Save(_plan.StatePath);
                 if (_c.JobId is { } id) SyncState.DeleteLegacy(Path.GetDirectoryName(_plan.StatePath)!, id, _plan.LeftKey, _plan.RightKey);
             }
