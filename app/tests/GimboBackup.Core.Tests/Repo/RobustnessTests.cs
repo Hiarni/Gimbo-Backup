@@ -161,6 +161,33 @@ public class RobustnessTests
     }
 
     [Fact]
+    public void UnreachableStoreCountsAsSomeoneReading()
+    {
+        // Directory.Exists sagt bei jedem Fehler „nein“: ein getrenntes Laufwerk hieße sonst „niemand liest“
+        using var tmp = new TempDir();
+        Assert.Equal(1, ReaderMarker.CountLive(Path.Combine(tmp.Path, "getrennt")));
+        Assert.Equal(0, ReaderMarker.CountLive(tmp.Path)); // Speicher da, nur noch nie gelesen
+    }
+
+    [Fact]
+    public async Task PackMissingForAMomentIsFoundAgainBySameReader()
+    {
+        // ein kurzer Aussetzer darf nicht bis zum Schließen als „Pack fehlt“ gelten (Rettungsumgebung hält den Leser offen)
+        using var tmp = new TempDir();
+        var blocks = Kit.MixedBlocks(5, 63);
+        using var repo = Kit.Create(tmp.Path);
+        await Kit.BackupAsync(repo, blocks);
+        var id = repo.Codec.Hash(blocks[0]);
+        Assert.True(repo.Index.TryGet(id, out var loc));
+        string pack = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
+        using var reader = repo.OpenReader();
+        File.Move(pack, pack + ".weg");
+        Assert.False(reader.Has(id));
+        File.Move(pack + ".weg", pack);
+        Assert.True(reader.Has(id));
+    }
+
+    [Fact]
     public void UnlistableReadersFolderCountsAsSomeoneReading()
     {
         // Netzwerkfehler oder fehlende Rechte beim Auflisten: sonst räumte das Aufräumen Packs weg, die ein anderer PC gerade liest

@@ -35,13 +35,21 @@ public sealed class ChunkReader : IChunkSource, IDisposable
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _packExists = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Nur „vorhanden“ merken: File.Exists sagt bei einem kurzen Aussetzer (USB, Netz) auch „nein“, und das bliebe sonst bis zum Schließen.</summary>
+    private bool PackExists(string name)
+    {
+        if (_packExists.ContainsKey(name)) return true;
+        if (!File.Exists(RepoFormat.PackPath(_repo.Folder, name))) return false;
+        _packExists[name] = true;
+        return true;
+    }
+
     public bool Has(ChunkId id)
     {
         for (int attempt = 0; ; attempt++)
         {
             var idx = _fixedIndex ?? _repo.Index;
-            if (idx.TryGet(id, out var loc)
-                && _packExists.GetOrAdd(idx.GetPack(loc.Pack).Name, n => File.Exists(RepoFormat.PackPath(_repo.Folder, n)))) return true;
+            if (idx.TryGet(id, out var loc) && PackExists(idx.GetPack(loc.Pack).Name)) return true;
             // vielleicht inzwischen umgepackt: einmal mit neuem Index
             if (attempt > 0 || _fixedIndex != null || !_repo.RefreshIndexIfChanged()) return false;
         }

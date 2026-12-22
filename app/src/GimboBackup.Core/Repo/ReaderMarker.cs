@@ -52,12 +52,16 @@ internal sealed class ReaderMarker : IDisposable
     public static int CountLive(string repoFolder)
     {
         string dir = Folder(repoFolder);
-        if (!Directory.Exists(dir)) return 0;
         int live = 0;
         IEnumerable<string> files;
+        // ohne Exists-Abkürzer: das liefert bei jedem Fehler (Netz, Rechte) „nein“ und hieße „niemand liest“
         try
         {
             files = Directory.EnumerateFiles(dir, "*" + RepoFormat.ReaderExt).ToList();
+        }
+        catch (DirectoryNotFoundException) when (Directory.Exists(repoFolder))
+        {
+            return 0; // noch nie gelesen
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
