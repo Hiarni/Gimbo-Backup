@@ -24,10 +24,12 @@ public partial class JobEditorWindow
         // Eingaben mit LostFocus (Zahlenfelder) übernehmen, solange das Feld noch Fokus hat: Sperren nimmt ihn weg
         FocusManagerHelper.Commit(this);
         // ungültige Eingabe (etwa „1,5“ in einem Zahlenfeld): die Bindung behielt still den alten Wert, gespeichert würde der
-        if (FocusManagerHelper.FirstInvalid(Body) is { } invalid)
+        if (FocusManagerHelper.FirstInvalid(Body) is var (invalid, step))
         {
             _vm.Error = Core.Util.L.T("Ein Feld enthält keine gültige Zahl. Bitte korrigieren.", "A field does not contain a valid number. Please correct it.");
-            if (invalid.IsVisible) invalid.Focus();
+            // steht es auf einem anderen Schritt: dorthin wechseln, damit es zu sehen ist
+            if (step is int s && s != _vm.Step) _vm.Step = s;
+            _ = Dispatcher.BeginInvoke(() => invalid.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
             return;
         }
         var focused = System.Windows.Input.Keyboard.FocusedElement;
@@ -62,15 +64,42 @@ internal static class FocusManagerHelper
         return true;
     }
 
-    /// <summary>Erstes Eingabefeld, dessen Eingabe die Bindung nicht übernehmen konnte (auch auf anderen Schritten).</summary>
-    public static UIElement? FirstInvalid(DependencyObject root)
+    /// <summary>Erstes Eingabefeld, dessen Eingabe die Bindung nicht übernehmen konnte, mit seinem Schritt (auch auf anderen Schritten).
+    /// Blendet eine Option das Feld aus, gilt es nicht mehr: es zeigt wieder den gespeicherten Wert, sonst sperrte ein unsichtbarer Fehler Weiter und Speichern.</summary>
+    public static (UIElement Field, int? Step)? FirstInvalid(DependencyObject root)
+    {
+        foreach (var field in Invalid(root).ToList())
+        {
+            int? step = null;
+            bool hidden = field.Visibility != Visibility.Visible;
+            for (var d = LogicalTreeHelper.GetParent(field); d != null && d != root; d = LogicalTreeHelper.GetParent(d))
+            {
+                // Schrittseite: ihre Sichtbarkeit hängt an „Step“, die Schrittnummer ist der Parameter
+                if (d is FrameworkElement fe && System.Windows.Data.BindingOperations.GetBinding(fe, UIElement.VisibilityProperty) is { ConverterParameter: string p } b
+                    && b.Path?.Path == "Step" && int.TryParse(p, out int s))
+                {
+                    step = s;
+                    break;
+                }
+                if (d is UIElement u && u.Visibility != Visibility.Visible) hidden = true;
+            }
+            if (hidden)
+            {
+                System.Windows.Data.BindingOperations.GetBindingExpression(field, System.Windows.Controls.TextBox.TextProperty)?.UpdateTarget();
+                continue;
+            }
+            return (field, step);
+        }
+        return null;
+    }
+
+    private static IEnumerable<UIElement> Invalid(DependencyObject root)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root))
         {
             if (child is not DependencyObject d) continue;
-            if (d is UIElement e && System.Windows.Controls.Validation.GetHasError(e)) return e;
-            if (FirstInvalid(d) is { } found) return found;
+            if (d is UIElement e && System.Windows.Controls.Validation.GetHasError(e)) yield return e;
+            foreach (var inner in Invalid(d)) yield return inner;
         }
-        return null;
     }
 }
