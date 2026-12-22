@@ -262,6 +262,31 @@ public class RobustnessTests
     }
 
     [Fact]
+    public async Task RebuildKeepsOldEntriesWhenPackSizeCannotBeRead()
+    {
+        // Aussetzer beim Neuaufbau: weder Größe noch Inhalt eines Packs lesbar, der alte Index beschreibt es aber
+        using var tmp = new TempDir();
+        var blocks = Distinct(40, 6);
+        string id, pack;
+        long total;
+        using (var repo = Kit.Create(tmp.Path, packSize: 4L << 20))
+        {
+            id = await Kit.BackupAsync(repo, blocks, parallel: 1);
+            total = repo.Index.UniqueCount;
+            pack = BiggestPack(repo);
+        }
+        string packPath = RepoFormat.PackPath(tmp.Path, pack);
+        using (new FileStream(packPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            using var repo = Kit.Open(tmp.Path);
+            repo.PackLength = p => p.Equals(packPath, StringComparison.OrdinalIgnoreCase) ? 0 : new FileInfo(p).Length;
+            var res = await repo.RebuildIndexAsync();
+            Assert.Equal(total, res.ChunksIndexed);
+        }
+        using (var repo = Kit.Open(tmp.Path)) await Kit.AssertRestoresAsync(repo, id, blocks);
+    }
+
+    [Fact]
     public async Task RebuildKeepsEntriesWhenPackIsPartlyUnreadable()
     {
         using var tmp = new TempDir();

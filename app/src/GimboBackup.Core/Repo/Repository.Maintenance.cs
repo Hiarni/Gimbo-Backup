@@ -1223,7 +1223,7 @@ public sealed partial class Repository
             progress?.Report(new RunProgress(RunPhase.Cleanup, done, total, result.PacksScanned, files.Length, Path.GetFileName(f),
                 sw.Elapsed.TotalSeconds > 0 ? done / sw.Elapsed.TotalSeconds : 0));
             string name = Path.GetFileNameWithoutExtension(f);
-            long len = SafeLength(f);
+            long len = PackLength(f);
             lengths[name] = len;
             paths[name] = f;
             var p = ScanPack(f, result.Problems, ct, out bool incomplete, out long unreadFrom);
@@ -1253,6 +1253,8 @@ public sealed partial class Repository
             foreach (var op in oldPacks)
             {
                 if (!incompletePacks.TryGetValue(op.Name, out long unreadFrom) || !lengths.TryGetValue(op.Name, out long fileLength)) continue;
+                // Größe unbekannt (kurzer Aussetzer): die aus dem alten Index, sonst fiele jeder alte Eintrag des Packs weg
+                if (fileLength <= 0) fileLength = op.Length;
                 merged += MergeOldEntries(scanned, op, paths[op.Name], fileLength, unreadFrom, result.Problems);
             }
         }

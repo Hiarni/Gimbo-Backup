@@ -38,6 +38,9 @@ public sealed partial class Repository : IDisposable
     /// <summary>Nach so vielen fertigen Packs schon eine Indexdatei: ein Neuversuch nach Absturz entdoppelt dagegen.</summary>
     internal int IndexEveryPacks { get; set; } = 32;
 
+    /// <summary>Größe einer Pack-Datei beim Neuaufbau, 0 = unbekannt (Tests: Aussetzer nachstellen).</summary>
+    internal Func<string, long> PackLength { get; set; } = SafeLength;
+
     /// <summary>Ab so vielen Indexdateien fasst das Aufräumen sie zusammen.</summary>
     internal int ConsolidateIndexAbove { get; set; } = 32;
 
