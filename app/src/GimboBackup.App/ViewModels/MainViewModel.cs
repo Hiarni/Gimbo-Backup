@@ -641,6 +641,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    private readonly Dictionary<Guid, string> _realtimeNoticed = [];
+
     private void Report(JobViewModel j, RunResult r, DateTime start, List<string> problems, string? reportFile = null)
     {
         if (r.Outcome == RunOutcome.Cancelled && j.Trigger is "manual" or "tray") return;
@@ -655,6 +657,15 @@ public sealed partial class MainViewModel : ObservableObject
         // Echtzeit-Abgleich läuft oft: nur Probleme melden, die aber immer (sonst bliebe ein Spiegel tagelang unbemerkt stehen)
         bool realtime = j.Trigger == "realtime";
         bool quiet = !problem && (realtime || Settings.NotifyOnlyProblems);
+        // Echtzeit läuft bei jedem Speichern und wiederholt Fehlschläge: dasselbe Problem nur einmal melden, bis es sich ändert oder ein Lauf gelingt
+        bool repeat = false;
+        if (!problem) _realtimeNoticed.Remove(j.Id);
+        else if (realtime)
+        {
+            string key = kind + "|" + (problems.Count > 0 ? problems[0] : "");
+            repeat = _realtimeNoticed.TryGetValue(j.Id, out var last) && last == key;
+            _realtimeNoticed[j.Id] = key;
+        }
         string title = r.Outcome switch
         {
             RunOutcome.Success => L.T($"{j.Name}: fertig", $"{j.Name}: done"),
@@ -665,10 +676,10 @@ public sealed partial class MainViewModel : ObservableObject
         string summary = $"{r.Summary} · {Fmt.Duration(DateTime.Now - start)}";
         string text = summary + (problems.Count > 0 ? "\n" + problems[0] : "");
         // ein Wiederholungsversuch alle fünf Minuten ersetzt die Meldung, statt sie zu stapeln
-        if (!quiet) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target, Report = reportFile ?? "",
+        if (!quiet && !repeat) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target, Report = reportFile ?? "",
                                                           ReplaceKey = realtime ? "rt" + j.Job.Id.ToString("N") : "" });
         // ans Handy nur die Kurzfassung: die erste Meldung enthält meist einen vollständigen Pfad
-        if (!Demo && Settings.PushUrl.Length > 0 && (problem || (!Settings.NotifyOnlyProblems && !realtime)))
+        if (!Demo && Settings.PushUrl.Length > 0 && !repeat && (problem || (!Settings.NotifyOnlyProblems && !realtime)))
             _ = Push.SendAsync(Settings.PushUrl, title, summary, problem);
     }
 
