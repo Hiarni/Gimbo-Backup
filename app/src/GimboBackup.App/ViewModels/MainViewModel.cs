@@ -173,6 +173,12 @@ public sealed partial class MainViewModel : ObservableObject
             ? L.T("\n\nDie Sicherungsstände auf dem Ziel bleiben erhalten und lassen sich weiter wiederherstellen.", "\n\nThe backups on the target are kept and can still be restored.")
             : L.T("\n\nDie Dateien im Ziel bleiben erhalten.", "\n\nThe files in the target are kept.");
         if (!Dialog.Ask(L.T($"Aufgabe „{j.Name}“ löschen?", $"Delete task “{j.Name}”?") + extra, DialogKind.Question, defaultNo: true)) return;
+        // während der Rückfrage kann sie gestartet sein (Zeitplan, Echtzeit, Laufwerk)
+        if (j.IsBusy || !Jobs.Contains(j))
+        {
+            if (j.IsBusy) Dialog.Info(L.T("Die Aufgabe läuft gerade. Bitte erst anhalten.", "The task is running. Please stop it first."));
+            return;
+        }
         int i = Jobs.IndexOf(j);
         Jobs.Remove(j);
         SaveJobs();
