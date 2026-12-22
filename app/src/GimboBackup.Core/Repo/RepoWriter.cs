@@ -287,7 +287,7 @@ public sealed class RepoWriter : IChunkSink, IDisposable
         lock (_sync) text = string.Join("\n", _sealedNames) + "\n";
         try
         {
-            Durable.WriteAtomic(Path.Combine(_repo.Folder, RepoFormat.UnfinishedDir, _runName + RepoFormat.UnfinishedExt),
+            Durable.WriteAtomic(Path.Combine(_repo.Folder, RepoFormat.UnfinishedDir, Repository.UnfinishedPrefix + _runName + RepoFormat.UnfinishedExt),
                 System.Text.Encoding.ASCII.GetBytes(text), overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

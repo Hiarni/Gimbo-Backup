@@ -107,6 +107,19 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task SuccessfulRunKeepsTheUnfinishedMarkerOfAnotherPc()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path);
+        await Kit.BackupAsync(repo, Distinct(2, 11));
+        var dir = Directory.CreateDirectory(UnfinishedDir(tmp.Path)).FullName;
+        string foreign = Path.Combine(dir, "ANDERER-PC~" + new string('a', 32) + ".run");
+        File.WriteAllText(foreign, "pack\n");
+        await Kit.BackupAsync(repo, Distinct(2, 12));
+        Assert.True(File.Exists(foreign), "der andere PC soll seinen abgebrochenen Lauf noch fortsetzen können");
+    }
+
+    [Fact]
     public async Task PacksOfAbortedRunExpireAndCrashedRunIsProtectedToo()
     {
         using var tmp = new TempDir();

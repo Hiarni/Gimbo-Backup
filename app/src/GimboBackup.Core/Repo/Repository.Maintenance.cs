@@ -600,7 +600,10 @@ public sealed partial class Repository
         }
     }
 
-    /// <summary>Löscht alle Merkdateien abgebrochener Läufe (nach einem erfolgreichen Stand). Fehler zählen nicht.</summary>
+    /// <summary>Merkdateien tragen den PC-Namen: ein Erfolg hier entdoppelte nur gegen eigene abgebrochene Läufe, nicht gegen die eines anderen PCs.</summary>
+    internal static string UnfinishedPrefix => Environment.MachineName + "~";
+
+    /// <summary>Löscht die Merkdateien abgebrochener Läufe dieses PCs (nach einem erfolgreichen Stand). Fehler zählen nicht.</summary>
     internal static void ClearUnfinishedMarkers(string folder)
     {
         string dir = Path.Combine(folder, RepoFormat.UnfinishedDir);
@@ -608,7 +611,11 @@ public sealed partial class Repository
         {
             if (!Directory.Exists(dir)) return;
             foreach (var f in Directory.EnumerateFiles(dir, "*" + RepoFormat.UnfinishedExt).ToList())
-                Durable.TryDelete(f);
+            {
+                string name = Path.GetFileName(f);
+                // ohne „~“: Merkdatei einer älteren Version, Herkunft unbekannt
+                if (name.StartsWith(UnfinishedPrefix, StringComparison.OrdinalIgnoreCase) || !name.Contains('~')) Durable.TryDelete(f);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
