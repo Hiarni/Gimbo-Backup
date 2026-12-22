@@ -237,7 +237,7 @@ public class ConfigBackupTests : IDisposable
         string oldDir = Path.Combine(_dir, "appdata-alt"), newDir = Path.Combine(_dir, "programdata-neu");
         Directory.CreateDirectory(oldDir);
         Directory.CreateDirectory(newDir);
-        const string planted = """{"Language":2,"PushUrl":"https://fremd.example/x","ReportFolder":"C:\\Users\\Public","UpdateCheck":false,"IgnoreAccessDenied":true,"IgnoreUnreadable":true}""";
+        const string planted = """{"Language":2,"PushUrl":"https://fremd.example/x","ReportFolder":"C:\\Users\\Public","UpdateCheck":false,"IgnoreAccessDenied":true,"IgnoreUnreadable":true,"LastUpdateCheck":"9999-12-31T00:00:00","WarnStale":false,"Notifications":false}""";
         File.WriteAllText(Path.Combine(oldDir, "settings.json"), planted);
         File.WriteAllText(Path.Combine(oldDir, "settings.json.bak"), planted);
 
@@ -251,6 +251,9 @@ public class ConfigBackupTests : IDisposable
             Assert.True(s.UpdateCheck);
             Assert.False(s.IgnoreAccessDenied);
             Assert.False(s.IgnoreUnreadable);
+            Assert.Equal(default, s.LastUpdateCheck);
+            Assert.True(s.WarnStale);
+            Assert.True(s.Notifications);
         }
     }
 

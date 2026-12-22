@@ -201,6 +201,9 @@ public sealed class AppSettings
         s.PushUrl = d.PushUrl;
         s.ReportFolder = d.ReportFolder;
         s.UpdateCheck = d.UpdateCheck;
+        s.LastUpdateCheck = d.LastUpdateCheck; // ein Datum in der Zukunft schaltete die Update-Suche still ab
+        s.WarnStale = d.WarnStale;
+        s.Notifications = d.Notifications;
         s.IgnoreInUse = d.IgnoreInUse;
         s.IgnoreAccessDenied = d.IgnoreAccessDenied;
         s.IgnoreChangedDuringRun = d.IgnoreChangedDuringRun;
