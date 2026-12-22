@@ -326,7 +326,7 @@ public sealed partial class MainViewModel : ObservableObject
         RunResult? Refuse(out bool refused)
         {
             string? why = RestoreWriting
-                ? L.T("Gerade wird eine Sicherung wiederhergestellt. Bitte warten, bis das fertig ist.", "A backup is being restored. Please wait until it is done.")
+                ? RestoringText
                 : _snapshotDeletes.Contains(j)
                 ? L.T("Gerade wird ein Sicherungsstand dieser Aufgabe gelöscht. Bitte warten, bis das fertig ist.", "A backup of this task is being deleted. Please wait until it is done.")
                 : null;
@@ -717,10 +717,18 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool AllPaused => Jobs.Any(j => j.IsRunning) && Jobs.Where(j => j.IsRunning).All(j => j.Pause.IsPaused);
 
+    private static string RestoringText => L.T("Gerade wird eine Sicherung wiederhergestellt. Bitte warten, bis das fertig ist.", "A backup is being restored. Please wait until it is done.");
+
     /// <summary>Alle aktiven Aufgaben starten (Befehlszeile --run-all, Infobereich).</summary>
     [RelayCommand]
     public async Task RunAllAsync(string? trigger)
     {
+        // von Hand während einer Wiederherstellung: eine Meldung, nicht eine je Aufgabe
+        if (RestoreWriting && trigger is null or "manual" or "tray")
+        {
+            Dialog.Info(RestoringText);
+            return;
+        }
         var tasks = Jobs.Where(j => j.Enabled && !j.IsBusy).Select(j => RunJobAsync(j, trigger ?? "manual")).ToList();
         await Task.WhenAll(tasks);
     }
