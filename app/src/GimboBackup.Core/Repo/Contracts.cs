@@ -8,7 +8,7 @@ namespace GimboBackup.Core.Repo;
 
 /// <summary>Inhaltsschlüssel eines Datenblocks: 128-Bit-Hash des unverschlüsselten, unkomprimierten Inhalts.</summary>
 [JsonConverter(typeof(ChunkIdJsonConverter))]
-public readonly record struct ChunkId(ulong Hi, ulong Lo) : IComparable<ChunkId>
+public readonly record struct ChunkId(ulong Hi, ulong Lo)
 {
     public const int Size = 16;
 
@@ -29,8 +29,6 @@ public readonly record struct ChunkId(ulong Hi, ulong Lo) : IComparable<ChunkId>
 
     public static ChunkId Read(ReadOnlySpan<byte> src) =>
         new(BinaryPrimitives.ReadUInt64BigEndian(src), BinaryPrimitives.ReadUInt64BigEndian(src[8..]));
-
-    public int CompareTo(ChunkId other) => Hi != other.Hi ? Hi.CompareTo(other.Hi) : Lo.CompareTo(other.Lo);
 }
 
 public sealed class ChunkIdJsonConverter : JsonConverter<ChunkId>
