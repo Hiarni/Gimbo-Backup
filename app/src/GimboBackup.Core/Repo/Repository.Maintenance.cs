@@ -136,7 +136,8 @@ public sealed partial class Repository
         {
             if (newNames.Contains(old)) continue;
             string p = Path.Combine(Folder, RepoFormat.IndexDir, old);
-            if (File.Exists(p) && !Durable.TryDelete(p)) allGone = false;
+            // ohne File.Exists: das sagt bei einem Netzfehler „weg“, dann blieb die Datei und ihre Packs würden trotzdem gelöscht
+            if (!Durable.TryDelete(p)) allGone = false;
         }
         return allGone;
     }
