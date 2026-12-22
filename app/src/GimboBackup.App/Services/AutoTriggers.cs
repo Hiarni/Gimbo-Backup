@@ -229,6 +229,9 @@ public sealed class AutoTriggers : IDisposable
         /// <summary>Was der laufende Abgleich selbst schreibt (Pfad und Ordner darüber): keine Änderung des Benutzers.</summary>
         private readonly HashSet<string> _own = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Meldungen zu eigenen Pfaden während des Laufs.</summary>
+        private readonly HashSet<string> _ownHits = new(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Eigene Änderungen gelten während des Laufs und bis zu diesem Zeitpunkt danach (Meldungen kommen verzögert).</summary>
         private bool _ownRunning;
         private DateTime _ownUntil;
@@ -402,8 +405,25 @@ public sealed class AutoTriggers : IDisposable
             lock (_lock)
             {
                 if (_own.Count == 0 || (!_ownRunning && DateTime.UtcNow > _ownUntil)) return false;
-                return _own.Contains(path.TrimEnd('\\'));
+                if (!_own.Contains(path.TrimEnd('\\'))) return false;
+                // nach dem Lauf prüfen: hat der Benutzer dieselbe Datei inzwischen selbst geändert?
+                if (_ownRunning && _ownHits.Count < 20000) _ownHits.Add(path.TrimEnd('\\'));
+                return true;
             }
+        }
+
+        /// <summary>Eigene Kopien behalten die Änderungszeit der Quelle; ist sie jünger als der Laufbeginn, hat jemand anderes geschrieben.</summary>
+        private static bool ChangedSince(IEnumerable<string> files, DateTime startUtc)
+        {
+            foreach (var f in files)
+                try
+                {
+                    if (File.Exists(f) && File.GetLastWriteTimeUtc(f) > startUtc) return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            return false;
         }
 
         private void NoteOwnWrite(string path)
@@ -494,8 +514,10 @@ public sealed class AutoTriggers : IDisposable
             lock (_lock)
             {
                 _own.Clear();
+                _ownHits.Clear();
                 _ownRunning = true;
             }
+            DateTime started = DateTime.UtcNow;
             RunResult? result;
             try
             {
@@ -510,6 +532,14 @@ public sealed class AutoTriggers : IDisposable
                 }
             }
             if (_disposed) return; // Aufgabe inzwischen geändert oder entfernt: der neue Beobachter übernimmt
+            string[] hits;
+            lock (_lock)
+            {
+                hits = [.. _ownHits];
+                _ownHits.Clear();
+            }
+            if (hits.Length > 0 && await Task.Run(() => ChangedSince(hits, started))) lock (_lock) _dirty = true;
+            if (_disposed) return;
             if (result == null || !result.Outcome.IsOk())
             {
                 // nicht gelungen: beim nächsten Mal alles vergleichen, sonst gingen die Änderungen verloren; nach einem Fehler frühestens in fünf Minuten
