@@ -21,7 +21,7 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
             Phase = phase,
             Stage = running.Count == 1 ? running[0].PhaseText.TrimEnd(' ', '…') : L.T("Sicherung", "Backup"),
             AutoPaused = paused && running.All(j => j.AutoPaused),
-            BatteryPaused = paused && vm.AutoPauseReason == L.T("Akkubetrieb", "On battery"),
+            BatteryPaused = paused && running.All(j => j.AutoPaused) && vm.AutoPauseReason == L.T("Akkubetrieb", "On battery"),
             Profile = busy.Count == 0 ? L.T($"{vm.Jobs.Count(j => j.Enabled)} Aufgaben aktiv", $"{vm.Jobs.Count(j => j.Enabled)} tasks active") : "",
             ListPercent = percent,
             Total = busy.Count,
