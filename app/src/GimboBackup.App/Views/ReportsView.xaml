@@ -62,7 +62,7 @@
                                         </StackPanel>
                                         <TextBlock Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center" Style="{StaticResource Faint}" Text="{Binding Meta}" />
                                         <StackPanel Grid.Column="3" Orientation="Horizontal">
-                                            <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.OpenReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Open24}" ToolTip="{l:T 'Im Browser öffnen', 'Open in browser'}" />
+                                            <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.OpenReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Open24}" ToolTip="{l:T 'Bericht öffnen', 'Open report'}" />
                                             <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.ShowReportInFolderCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="{l:T 'Im Ordner zeigen', 'Show in folder'}" />
                                             <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.DeleteReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'In den Papierkorb', 'Move to recycle bin'}" />
                                         </StackPanel>

@@ -166,7 +166,7 @@ public sealed partial class MainViewModel
                                        }).ToList();
         History.Clear();
         foreach (var r in rows) History.Add(new HistoryRow(r));
-        int ok = rows.Count(r => r.Outcome is RunOutcome.Success);
+        int ok = rows.Count(r => r.Outcome is RunOutcome.Success or RunOutcome.Skipped);
         long written = rows.Sum(r => r.BytesWritten);
         HistorySummary = rows.Count == 0 ? "" : L.T(
             $"{Fmt.Number(rows.Count)} Läufe · {ok * 100 / rows.Count} % erfolgreich · {Fmt.Bytes(written)} übertragen",

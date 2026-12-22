@@ -279,7 +279,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Text für den Hinweis, warum gerade nicht beendet oder aktualisiert wird.</summary>
     public string ExclusiveWorkText => RestoreWriting
-        ? L.T("Eine Wiederherstellung läuft gerade. Bitte warten, bis sie fertig ist, oder sie auf der Seite „Wiederherstellen“ abbrechen.",
+        ? L.T("Eine Wiederherstellung läuft gerade. Bitte warten, bis sie fertig ist, oder sie auf der Seite „Zurückholen“ abbrechen.",
               "A restore is running. Please wait until it has finished or cancel it on the “Restore” page.")
         : L.T("Der Rettungsstick bzw. Starteintrag wird gerade eingerichtet. Bitte warten, bis das fertig ist.",
               "The rescue stick or boot entry is being set up. Please wait until it has finished.");
@@ -840,7 +840,8 @@ public sealed partial class MainViewModel : ObservableObject
         var stale = active.Where(j => j.IsStale && j.Job.LastOutcome != RunOutcome.Failed).ToList();
         var warn = active.Where(j => j.Job.LastOutcome == RunOutcome.Warning && !j.IsStale).ToList();
         var running = Jobs.Where(j => j.IsBusy).ToList();
-        int good = active.Count(j => j.Job.LastOutcome == RunOutcome.Success && !j.IsStale);
+        int good = active.Count(j => j.Job.LastOutcome is RunOutcome.Success or RunOutcome.Skipped && !j.IsStale); // Skipped: nichts zu tun, alles aktuell
+        var open = active.Where(j => j.Job.LastSuccess == default || j.Job.LastOutcome == RunOutcome.Cancelled).ToList();
         HealthShare = active.Count == 0 ? 0 : good * 100.0 / active.Count;
 
         if (Jobs.Count == 0)
@@ -874,6 +875,20 @@ public sealed partial class MainViewModel : ObservableObject
             (ProtectionTone, ProtectionSymbol) = (UiTone.Warn, SymbolRegular.ShieldCheckmark24);
             ProtectionTitle = L.T("Gesichert, mit Hinweisen", "Backed up, with warnings");
             ProtectionText = string.Join("\n", warn.Select(j => $"{j.Name}: {j.Job.LastSummary}"));
+        }
+        else if (active.Count == 0)
+        {
+            (ProtectionTone, ProtectionSymbol) = (UiTone.Neutral, SymbolRegular.Shield24);
+            ProtectionTitle = L.T("Alle Aufgaben sind ausgeschaltet", "All tasks are turned off");
+            ProtectionText = L.T("Es wird nichts automatisch gesichert. Schalte eine Aufgabe ein oder starte sie von Hand.", "Nothing is backed up automatically. Turn on a task or start it manually.");
+        }
+        else if (open.Count > 0)
+        {
+            (ProtectionTone, ProtectionSymbol) = (UiTone.Neutral, SymbolRegular.Shield24);
+            ProtectionTitle = L.T("Noch nicht alles gesichert", "Not everything is backed up yet");
+            ProtectionText = string.Join("\n", open.Select(j => j.Job.LastOutcome == RunOutcome.Cancelled
+                ? L.T($"{j.Name}: zuletzt abgebrochen, erfolgreich {j.LastSuccessText}", $"{j.Name}: last run cancelled, last success {j.LastSuccessText}")
+                : L.T($"{j.Name}: noch nie gelaufen", $"{j.Name}: never run yet")));
         }
         else
         {

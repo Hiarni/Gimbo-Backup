@@ -171,6 +171,9 @@ public sealed partial class JobViewModel : ObservableObject
 
     public string LastSuccessText => Job.LastSuccess == default ? L.T("noch nie", "never") : Relative(Job.LastSuccess);
 
+    /// <summary>Nur wenn der letzte Lauf der erfolgreiche war: sonst stünde hier die Meldung eines späteren Fehlschlags.</summary>
+    public string LastSuccessDetail => Job.LastSuccess != default && Job.LastSuccess == Job.LastRun ? Job.LastSummary ?? "" : "";
+
     /// <summary>Ist die letzte erfolgreiche Sicherung zu alt (Warnschwelle der Aufgabe)?</summary>
     public bool IsStale => Job.Enabled && Job.WarnAfterDays > 0 && (Job.LastSuccess == default
         ? DateTime.Now - Job.Created > TimeSpan.FromDays(Job.WarnAfterDays)
