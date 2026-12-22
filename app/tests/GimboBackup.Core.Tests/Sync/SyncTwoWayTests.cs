@@ -65,6 +65,39 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public async Task RemovingAPairBeforeTakeover_LaterPairFindsItsOldNumberedState()
+    {
+        // noch nach Nummern benannt (vor dem ersten Lauf nach dem Update), dann Paar 0 entfernt: Paar 1 rückt auf 0
+        string docsL = P(Base, "docs-l"), docsR = P(Base, "docs-r"), fotoL = P(Base, "foto-l"), fotoR = P(Base, "foto-r");
+        Write(docsL, "d.txt", "d");
+        Write(fotoL, "a.jpg", "a");
+        Write(fotoL, "b.jpg", "b");
+        Directory.CreateDirectory(docsR);
+        Directory.CreateDirectory(fotoR);
+        var job = TwoWay();
+        job.Sync.Pairs.Clear();
+        job.Sync.Pairs.Add(new FolderPair { Source = docsL, Target = docsR });
+        job.Sync.Pairs.Add(new FolderPair { Source = fotoL, Target = fotoR });
+        await RunAsync(job);
+        for (int i = 0; i < 2; i++)
+        {
+            string now = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[i]);
+            File.Move(now, SyncState.LegacyPathFor(StateDir, job.Id, i));
+            File.Delete(now + ".bak");
+        }
+        File.Delete(P(fotoL, "a.jpg"));
+        job.Sync.Pairs.RemoveAt(0);
+        SyncState.DeleteOrphans(StateDir, job);
+        // der Stand des entfernten Paars ist weg, sonst löschte er nach späterem Zurückstellen Neues
+        Assert.False(File.Exists(SyncState.LegacyPathFor(StateDir, job.Id, 0)));
+        Assert.True(File.Exists(SyncState.LegacyPathFor(StateDir, job.Id, 1)));
+        await RunAsync(job);
+        Assert.False(Exists(fotoL, "a.jpg"));
+        Assert.False(Exists(fotoR, "a.jpg"));
+        Assert.False(File.Exists(SyncState.LegacyPathFor(StateDir, job.Id, 1)));
+    }
+
+    [Fact]
     public void StateFileName_IgnoresSpellingOfTheFolders()
     {
         var id = Guid.NewGuid();

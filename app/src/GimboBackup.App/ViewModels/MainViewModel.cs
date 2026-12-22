@@ -126,7 +126,7 @@ public sealed partial class MainViewModel : ObservableObject
         job.LastSummary = j.Job.LastSummary;
         j.Update(job);
         SaveJobs();
-        _ = Task.Run(() => GimboBackup.Core.Sync.SyncState.DeleteOrphans(GimboBackup.Core.Sync.SyncState.DefaultFolder, job));
+        _ = Task.Run(() => GimboBackup.Core.Sync.SyncState.DeleteOrphans(GimboBackup.Core.Sync.SyncState.DefaultFolder, job, JobPaths.Resolve));
         ApplyWindowsTask(job);
         Triggers?.Reset(job);
         RefreshOverview();
@@ -472,6 +472,13 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (log is { Errors: > 0 } && result.Outcome == RunOutcome.Success)
             result = result with { Outcome = RunOutcome.Warning };
+
+        // während des Laufs bearbeitet: der Lauf hat den Stand des alten Ordnerpaars, den der Editor eben gelöscht hatte, neu geschrieben
+        if (!Demo && job.Kind == JobKind.Sync && job.Sync.Mode == GimboBackup.Core.Jobs.SyncMode.TwoWay)
+        {
+            var edited = j.Job;
+            await Task.Run(() => GimboBackup.Core.Sync.SyncState.DeleteOrphans(GimboBackup.Core.Sync.SyncState.DefaultFolder, edited, JobPaths.Resolve));
+        }
 
         // in die aktuelle Fassung: wurde die Aufgabe während des Laufs bearbeitet, ersetzt der Editor j.Job
         var current = j.Job;

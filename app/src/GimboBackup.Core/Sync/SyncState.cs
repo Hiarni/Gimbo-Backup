@@ -48,23 +48,76 @@ public sealed class SyncState
     public static string LegacyPathFor(string folder, Guid jobId, int pairIndex) => Path.Combine(folder, $"{jobId:N}-{pairIndex}.state");
 
     /// <summary>Stände von Paaren löschen, die nicht mehr zur Zwei-Wege-Aufgabe gehören: käme das Paar später wieder, löschte ein veralteter Stand,
-    /// was inzwischen auf einer Seite neu ist; ohne Stand vereinigt der erste Lauf nur. Alte Nummern-Dateien bleiben bis zur Übernahme.</summary>
-    public static void DeleteOrphans(string folder, BackupJob job)
+    /// was inzwischen auf einer Seite neu ist; ohne Stand vereinigt der erste Lauf nur. Alte Nummern-Dateien bleiben bis zur Übernahme, solange ihre Ordner passen.</summary>
+    /// <param name="resolve">Pfad am aktuellen Laufwerksbuchstaben, wie ihn der Abgleich benutzt.</param>
+    public static void DeleteOrphans(string folder, BackupJob job, Func<string, string?, string>? resolve = null)
     {
-        if (!Directory.Exists(folder)) return;
-        var keep = job.Kind == JobKind.Sync && job.Sync.Mode == SyncMode.TwoWay
-            ? job.Sync.Pairs.Select(p => Path.GetFileName(PathFor(folder, job.Id, p))).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>();
-        foreach (var f in Directory.EnumerateFiles(folder, $"{job.Id:N}-*.state*"))
+        var pairs = job.Kind == JobKind.Sync && job.Sync.Mode == SyncMode.TwoWay ? job.Sync.Pairs : [];
+        var keep = pairs.Select(p => PathFor(folder, job.Id, p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (!Directory.Exists(folder)) return;
+            foreach (var g in Directory.GetFiles(folder, $"{job.Id:N}-*.state*").GroupBy(MainFile, StringComparer.OrdinalIgnoreCase))
+            {
+                if (keep.Contains(g.Key)) continue;
+                // unlesbar: bleibt, übernommen wird sie ohnehin nie
+                if (IsLegacy(g.Key) && pairs.Count > 0 && (ReadKeys(g.Key) is not { } k || pairs.Any(p => Belongs(k, p)))) continue;
+                foreach (var f in g)
+                {
+                    try { File.Delete(f); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        static string MainFile(string f)
         {
             string name = Path.GetFileName(f);
-            int end = name.IndexOf(".state", StringComparison.OrdinalIgnoreCase);
-            string main = name[..(end + ".state".Length)];
-            bool legacy = int.TryParse(main[(main.IndexOf('-') + 1)..^".state".Length], out _);
-            if (keep.Contains(main) || legacy && keep.Count > 0) continue;
-            try { File.Delete(f); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return Path.Combine(Path.GetDirectoryName(f)!, name[..(name.IndexOf(".state", StringComparison.OrdinalIgnoreCase) + ".state".Length)]);
         }
+
+        bool Belongs((string Left, string Right) k, FolderPair p)
+        {
+            try
+            {
+                return k.Left.Equals(Key(p.Source, p.SourceVolumeId), StringComparison.OrdinalIgnoreCase)
+                       && k.Right.Equals(Key(p.Target, p.TargetVolumeId), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { return false; }
+        }
+
+        string Key(string path, string? volumeId) => SideKey(SyncPaths.NormalizeRoot(resolve?.Invoke(path, volumeId) ?? path), volumeId);
+    }
+
+    private static bool IsLegacy(string path)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        return int.TryParse(name[(name.IndexOf('-') + 1)..], out _);
+    }
+
+    /// <summary>Nummern-Datei, deren Ordner passen, gleich unter welcher Nummer: ein entferntes Paar verschiebt die Nummern der übrigen.</summary>
+    internal static string? FindLegacy(string folder, Guid jobId, string leftKey, string rightKey)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return null;
+            return Directory.GetFiles(folder, $"{jobId:N}-*.state").FirstOrDefault(f => IsLegacy(f) && ReadKeys(f) is { } k
+                && k.Left.Equals(leftKey, StringComparison.OrdinalIgnoreCase) && k.Right.Equals(rightKey, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Nur die Kennungen beider Seiten; null = nicht lesbar.</summary>
+    private static (string Left, string Right)? ReadKeys(string file)
+    {
+        try
+        {
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var r = OpenBody(fs);
+            return (r.ReadString(), r.ReadString());
+        }
+        catch (Exception ex) when (IsUnreadable(ex)) { return null; }
     }
 
     /// <summary>Mit Volume-ID (wechselnde Laufwerksbuchstaben) „Volume-ID|Pfad ohne Laufwerk“, sonst der Pfad; passt der Stand nicht mehr zu den Ordnern, wird er verworfen (dann nur vereinigt).</summary>
@@ -95,9 +148,7 @@ public sealed class SyncState
             }
             return s;
         }
-        // FormatException: kaputtes Längenpräfix eines Namens; OverflowException: unsinnige Zahlen – beschädigt wie die anderen
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or ArgumentException
-                                      or FormatException or OverflowException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             log.Warn(L.T($"Abgleich-Stand nicht lesbar ({ex.Message}): {path}", $"Sync state not readable ({ex.Message}): {path}"));
         }
@@ -105,16 +156,25 @@ public sealed class SyncState
         return null;
     }
 
-    internal static SyncState Read(string file)
+    // FormatException: kaputtes Längenpräfix eines Namens; OverflowException: unsinnige Zahlen – beschädigt wie die anderen
+    private static bool IsUnreadable(Exception ex) =>
+        ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or OverflowException;
+
+    /// <summary>Prüft den Kopf und liefert den entpackten Inhalt; mit dem Leser schließt auch die Datei.</summary>
+    private static BinaryReader OpenBody(FileStream fs)
     {
-        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         using (var head = new BinaryReader(fs, Encoding.UTF8, leaveOpen: true))
         {
             if (head.ReadUInt32() != Magic) throw new InvalidDataException("magic");
             if (head.ReadInt32() != Version) throw new InvalidDataException("version");
         }
-        using var z = new BrotliStream(fs, CompressionMode.Decompress);
-        using var r = new BinaryReader(new BufferedStream(z, 1 << 16), Encoding.UTF8);
+        return new BinaryReader(new BufferedStream(new BrotliStream(fs, CompressionMode.Decompress), 1 << 16), Encoding.UTF8);
+    }
+
+    internal static SyncState Read(string file)
+    {
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        using var r = OpenBody(fs);
         string left = r.ReadString();
         string right = r.ReadString();
         var saved = new DateTime(r.ReadInt64(), DateTimeKind.Utc);

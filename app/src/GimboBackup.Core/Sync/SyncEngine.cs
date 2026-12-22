@@ -254,8 +254,10 @@ public sealed class SyncEngine
             leftKey = SyncState.SideKey(src, pair.SourceVolumeId);
             rightKey = SyncState.SideKey(dst, pair.TargetVolumeId);
             bool damaged;
-            string legacy = SyncState.LegacyPathFor(StateFolder, job.Id, pairIndex);
-            if (!File.Exists(statePath) && !File.Exists(statePath + ".bak") && File.Exists(legacy))
+            string? legacy = null;
+            if (!File.Exists(statePath) && !File.Exists(statePath + ".bak"))
+                legacy = SyncState.FindLegacy(StateFolder, job.Id, leftKey, rightKey) ?? SyncState.LegacyPathFor(StateFolder, job.Id, pairIndex);
+            if (File.Exists(legacy))
             {
                 // Stand von vor der Benennung nach Ordnern: übernehmen, wenn er zu diesen Ordnern gehört; der nächste Speicherstand liegt unter dem neuen Namen
                 state = SyncState.Load(legacy, leftKey, rightKey, log, out damaged);
