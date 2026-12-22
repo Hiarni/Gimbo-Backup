@@ -405,16 +405,24 @@ public sealed partial class MainViewModel
         if (RestoreJob is not { } job || SelectedSnapshot is not { } snap) return;
         if (!Dialog.Ask(L.T($"Sicherungsstand vom {snap.DateText} endgültig löschen?\n\nDaten, die nur in diesem Stand stecken, sind danach weg. Andere Stände bleiben vollständig.",
                             $"Permanently delete the backup from {snap.DateText}?\n\nData that only exists in this backup will be gone. Other backups stay complete."), DialogKind.Warning, defaultNo: true)) return;
+        // eine laufende Sicherung derselben Aufgabe hält den Speicher: das Aufräumen danach scheiterte an der Sperre
+        if (job.IsBusy)
+        {
+            Dialog.Info(L.T("Die Aufgabe läuft gerade. Bitte warten, bis sie fertig ist.", "The task is running. Please wait until it has finished."));
+            return;
+        }
+        string? error = null;
         try
         {
             await Catalog.DeleteAsync(job.Job, snap.Id);
         }
         catch (Exception ex)
         {
-            RestoreStatus = ex.Message;
-            return;
+            error = ex.Message;
         }
+        // auch nach einem Fehler: der Stand kann schon gelöscht sein, nur das Aufräumen danach scheiterte
         await LoadSnapshotsAsync(fresh: true);
+        if (error != null) RestoreStatus = error;
         _ = LoadStatsAsync(job);
     }
 
