@@ -264,8 +264,11 @@ jobs:
           # Gibt es das Release schon, Dateien ersetzen und zurück auf Entwurf.
           $PSNativeCommandUseErrorActionPreference = $false
           # nie Dateien eines anderen Commits an einen Tag hängen, ob es das Release schon gibt oder nicht
-          git fetch --quiet --depth=1 origin "+refs/tags/$($env:VERSION):refs/tags/$($env:VERSION)" 2>&1 | Out-Null
+          git ls-remote --exit-code --tags origin "refs/tags/$($env:VERSION)" | Out-Null
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 2) { throw "Tag $env:VERSION nicht abfragbar (Exit-Code $LASTEXITCODE)" }
           if ($LASTEXITCODE -eq 0) {
+            git fetch --quiet --depth=1 origin "+refs/tags/$($env:VERSION):refs/tags/$($env:VERSION)"
+            if ($LASTEXITCODE -ne 0) { throw "Tag $env:VERSION nicht ladbar" }
             $tagSha = git rev-parse "$($env:VERSION)^{commit}"
             if ($tagSha -ne $env:GITHUB_SHA) { throw "Tag $env:VERSION zeigt auf $tagSha, dieser Lauf baut $env:GITHUB_SHA: nichts hochgeladen" }
           }
