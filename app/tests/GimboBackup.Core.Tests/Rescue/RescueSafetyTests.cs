@@ -542,6 +542,27 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void SubfolderWithUnreadableAttributesCountsAsPossibleStore()
+    {
+        // der Verzeichniseintrag selbst ist beschädigt: schon das Lesen seiner Attribute scheitert
+        string root = Path.Combine(Path.GetTempPath(), "gimbo-lesefehler-" + Guid.NewGuid().ToString("N"));
+        string broken = Path.Combine(root, "Sicherung");
+        Directory.CreateDirectory(broken);
+        var old = StoreFinder.Attributes;
+        StoreFinder.Attributes = d => d == broken ? throw new IOException("Die Datei oder das Verzeichnis ist beschädigt und nicht lesbar.") : old(d);
+        try
+        {
+            Assert.True(StoreFinder.HasStore(root, out string? unreadable));
+            Assert.Equal(broken, unreadable);
+        }
+        finally
+        {
+            StoreFinder.Attributes = old;
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void CancelledSearchNeverSaysNoStore()
     {
         using var cts = new CancellationTokenSource();

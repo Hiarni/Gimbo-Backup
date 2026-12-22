@@ -109,6 +109,9 @@ public static partial class StoreFinder
     /// <summary>Nur für Tests austauschbar (Lesefehler nachstellen).</summary>
     internal static Func<string, IEnumerable<string>> ListDirs = Directory.EnumerateDirectories;
 
+    /// <summary>Nur für Tests austauschbar (Lesefehler nachstellen).</summary>
+    internal static Func<string, FileAttributes> Attributes = File.GetAttributes;
+
     /// <param name="skipSystemDirs">Ordner aus <see cref="SkipDirs"/> auslassen (schnell, für die Suche); Verknüpfungen werden immer ausgelassen.</param>
     private static void Scan(string start, Action<string> hit, CancellationToken ct, int budget = MaxDirs, bool skipSystemDirs = true, int maxDepth = MaxDepth, Action<string>? denied = null)
     {
@@ -143,7 +146,13 @@ public static partial class StoreFinder
                 if (skipSystemDirs && SkipDirs.Contains(name)) continue;
                 try
                 {
-                    if ((File.GetAttributes(s) & FileAttributes.ReparsePoint) != 0) continue;
+                    if ((Attributes(s) & FileAttributes.ReparsePoint) != 0) continue;
+                }
+                // wie beim Auflisten: ein Lesefehler heißt „nicht prüfbar“, nur ein eben verschwundener Ordner zählt nicht
+                catch (IOException ex) when (denied != null && ex is not FileNotFoundException and not DirectoryNotFoundException)
+                {
+                    denied(s);
+                    continue;
                 }
                 catch { continue; }
                 queue.Enqueue((s, depth + 1));
