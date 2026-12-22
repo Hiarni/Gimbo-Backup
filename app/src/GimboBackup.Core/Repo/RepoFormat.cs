@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Hashing;
 using System.Security.Cryptography;
+using GimboBackup.Core.Util;
 
 namespace GimboBackup.Core.Repo;
 
@@ -105,11 +106,11 @@ internal static class RepoFormat
     /// <summary>Prüft den Pack-Kopf; null = in Ordnung, sonst der Grund.</summary>
     public static string? CheckPackHeader(ReadOnlySpan<byte> s, string name, bool encrypted)
     {
-        if (s.Length < PackHeaderSize || !s[..8].SequenceEqual(PackMagic)) return "kein Pack-Kopf";
-        if (BinaryPrimitives.ReadUInt16LittleEndian(s[8..]) != Version) return "unbekannte Pack-Version";
+        if (s.Length < PackHeaderSize || !s[..8].SequenceEqual(PackMagic)) return L.T("kein Pack-Kopf", "no pack header");
+        if (BinaryPrimitives.ReadUInt16LittleEndian(s[8..]) != Version) return L.T("unbekannte Pack-Version", "unknown pack version");
         bool enc = (BinaryPrimitives.ReadUInt16LittleEndian(s[10..]) & 1) != 0;
-        if (enc != encrypted) return "Verschlüsselung passt nicht zur Sicherung";
-        if (!s.Slice(16, 16).SequenceEqual(Convert.FromHexString(name))) return "Pack-Name passt nicht";
+        if (enc != encrypted) return L.T("Verschlüsselung passt nicht zur Sicherung", "encryption does not match the backup");
+        if (!s.Slice(16, 16).SequenceEqual(Convert.FromHexString(name))) return L.T("Pack-Name passt nicht", "pack name does not match");
         return null;
     }
 }

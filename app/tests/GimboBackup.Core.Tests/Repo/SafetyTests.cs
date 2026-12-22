@@ -239,7 +239,7 @@ public class SafetyTests
             (damaged, var loc) = EntriesOf(repo, pack)[3];
             string path = RepoFormat.PackPath(tmp.Path, pack);
             var bytes = File.ReadAllBytes(path);
-            bytes[0] ^= 0xFF; // Pack-Kopf unlesbar: der Scan liest die Einträge gar nicht
+            bytes[0] ^= 0xFF; // Pack-Kopf unlesbar
             bytes[loc.Offset + RepoFormat.EntryHeaderSize + 50] ^= 0x5A; // und ein Eintrag beschädigt
             File.WriteAllBytes(path, bytes);
         }

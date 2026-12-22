@@ -32,7 +32,8 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
         {
             OpenTail(p, src);
             if (dev.Length != p.Partition.Length)
-                src.Notes.Add($"{p.Display}: Schattenkopie {dev.Length:N0} Bytes, Partition {p.Partition.Length:N0} Bytes; der Rest kommt vom Volume bzw. von der Platte.");
+                src.Notes.Add(L.T($"{p.Display}: Schattenkopie {dev.Length:N0} Bytes, Partition {p.Partition.Length:N0} Bytes; der Rest kommt vom Volume bzw. von der Platte.",
+                                  $"{p.Display}: shadow copy {dev.Length:N0} bytes, partition {p.Partition.Length:N0} bytes; the rest is read from the volume or the disk."));
             WindowsVolumeAllocation alloc;
             try
             {
@@ -92,7 +93,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             try { ext = FileExtents.Query(shadow.DeviceObject + "\\" + name); }
             catch (Exception ex)
             {
-                src.Notes.Add($"{p.Display}: {name} nicht abfragbar ({ex.Message}), wird mitgesichert.");
+                src.Notes.Add(L.T($"{p.Display}: {name} nicht abfragbar ({ex.Message}), wird mitgesichert.", $"{p.Display}: {name} could not be queried ({ex.Message}), it is backed up as well."));
                 continue;
             }
             if (ext == null || ext.Count == 0) continue;
@@ -114,7 +115,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
         catch (Exception ex)
         {
             // nur Platz sparen: geht es nicht, wird der Bereich mitgesichert, die Sicherung läuft weiter
-            src.Notes.Add($"{p.Display}: Speicher der Schattenkopien nicht abfragbar ({ex.Message}), wird mitgesichert.");
+            src.Notes.Add(L.T($"{p.Display}: Speicher der Schattenkopien nicht abfragbar ({ex.Message}), wird mitgesichert.", $"{p.Display}: shadow copy storage could not be queried ({ex.Message}), it is backed up as well."));
             return;
         }
         long clusters = 0;
@@ -131,7 +132,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             catch (Exception ex)
             {
                 // FileExtents wirft auch Win32Exception (keine IOException): weglassen geht dann nicht, mitsichern
-                src.Notes.Add($"{p.Display}: {Path.GetFileName(f)} nicht abfragbar ({ex.Message}), wird mitgesichert.");
+                src.Notes.Add(L.T($"{p.Display}: {Path.GetFileName(f)} nicht abfragbar ({ex.Message}), wird mitgesichert.", $"{p.Display}: {Path.GetFileName(f)} could not be queried ({ex.Message}), it is backed up as well."));
             }
         }
         if (clusters > 0)

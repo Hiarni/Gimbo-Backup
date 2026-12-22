@@ -255,7 +255,7 @@ public sealed class ShadowCopySet : IDisposable
                 }
                 catch (Exception ex) when (attempt < 3)
                 {
-                    _log.Info($"Schattenkopie {c.Id}: {ex.Message}");
+                    _log.Info(L.T($"Schattenkopie {c.Id}: {ex.Message}", $"Shadow copy {c.Id}: {ex.Message}"));
                     Thread.Sleep(1000);
                 }
                 catch (Exception ex)
