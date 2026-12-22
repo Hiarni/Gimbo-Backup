@@ -572,6 +572,18 @@ public class SyncMirrorTests : SyncTestBase
     }
 
     [Fact]
+    public async Task ChainedMirror_LaterPairWritesIntoEarlierSource_SeenInSameRun()
+    {
+        // umgekehrte Reihenfolge: Paar 2 holt Fotos in die Quelle von Paar 1; Paar 1 läuft danach noch einmal
+        Write(Base, "nas-fotos\\f.jpg", "f");
+        var job = Job(SyncMode.Mirror);
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Base, "nas-fotos"), Target = P(Src, "Fotos") });
+        var r = await RunAsync(job);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.True(Exists(Dst, "Fotos\\f.jpg"));
+    }
+
+    [Fact]
     public async Task ChainedMirror_FirstRun_SourceCreatedByEarlierPair()
     {
         // erster Lauf: den Ordner, den Paar 2 liest, legt erst Paar 1 an

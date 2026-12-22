@@ -365,8 +365,14 @@ public sealed class SyncEngine
         }
 
         var written = new List<string>();
-        for (int i = 0; i < plan.Pairs.Count; i++)
+        // Reihenfolge der Läufe; ein schon gelaufenes Paar, in dessen Quelle danach geschrieben wurde, kommt noch einmal (je einmal)
+        var order = Enumerable.Range(0, plan.Pairs.Count).ToList();
+        var done = new List<int>();
+        var again = new HashSet<int>();
+        static bool Overlap(string a, string b) => SyncPaths.TryGetRelativeResolved(a, b, out _) || SyncPaths.TryGetRelativeResolved(b, a, out _);
+        for (int n = 0; n < order.Count; n++)
         {
+            int i = order[n];
             var p = plan.Pairs[i];
             if (ct.IsCancellationRequested)
             {
@@ -378,7 +384,7 @@ public sealed class SyncEngine
             // Kette: Quelle und eben beschriebenes Ziel eines früheren Paars liegen ineinander; der Plan von vorhin kennt dessen neue Dateien nicht
             // (und beim ersten Lauf fehlte die Quelle vielleicht noch)
             if ((!p.HasError || p.SourceMissing) && plan.Pairs.Count == s.Pairs.Count
-                && written.Any(w => SyncPaths.TryGetRelativeResolved(w, p.Source.Root, out _) || SyncPaths.TryGetRelativeResolved(p.Source.Root, w, out _)))
+                && written.Any(w => Overlap(w, p.Source.Root)))
             {
                 try
                 {
@@ -429,12 +435,16 @@ public sealed class SyncEngine
                     IgnoredProblems = _o.IgnoredProblems,
                 }, ct).ConfigureAwait(false);
                 // nichts geändert: spätere Paare brauchen keinen neuen Plan
-                if (r.Outcome != RunOutcome.Skipped)
+                if (p.Actions.Count > 0)
                 {
-                    written.Add(p.Target.Root);
-                    if (s.Mode == SyncMode.TwoWay) written.Add(p.Source.Root);
+                    var mine = s.Mode == SyncMode.TwoWay ? new[] { p.Target.Root, p.Source.Root } : new[] { p.Target.Root };
+                    written.AddRange(mine);
+                    if (plan.Pairs.Count == s.Pairs.Count)
+                        foreach (int j in done)
+                            if (j != i && !again.Contains(j) && mine.Any(w => Overlap(w, plan.Pairs[j].Source.Root)) && again.Add(j)) order.Add(j);
                 }
             }
+            done.Add(i);
             if (total.Outcome == RunOutcome.Skipped && r.Outcome != RunOutcome.Skipped) total.Outcome = r.Outcome;
             total.Merge(r);
         }
