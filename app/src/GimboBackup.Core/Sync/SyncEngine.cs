@@ -246,14 +246,22 @@ public sealed class SyncEngine
         LogLinks(right, log);
 
         SyncState? state = null;
-        string? statePath = null;
+        string? statePath = null, legacyStatePath = null;
         string leftKey = "", rightKey = "";
         if (twoWay)
         {
-            statePath = SyncState.PathFor(StateFolder, job.Id, pairIndex);
+            statePath = SyncState.PathFor(StateFolder, job.Id, pair);
             leftKey = SyncState.SideKey(src, pair.SourceVolumeId);
             rightKey = SyncState.SideKey(dst, pair.TargetVolumeId);
-            state = SyncState.Load(statePath, leftKey, rightKey, log, out bool damaged);
+            bool damaged;
+            string legacy = SyncState.LegacyPathFor(StateFolder, job.Id, pairIndex);
+            if (!File.Exists(statePath) && !File.Exists(statePath + ".bak") && File.Exists(legacy))
+            {
+                // Stand von vor der Benennung nach Ordnern: übernehmen, wenn er zu diesen Ordnern gehört; der nächste Speicherstand liegt unter dem neuen Namen
+                state = SyncState.Load(legacy, leftKey, rightKey, log, out damaged);
+                if (state != null) legacyStatePath = legacy;
+            }
+            else state = SyncState.Load(statePath, leftKey, rightKey, log, out damaged);
             if (damaged)
                 log.Warn(L.T("Abgleich-Stand beschädigt – dieser Lauf vereinigt nur und löscht nichts; überschriebene ältere Fassungen kommen in den Versionsordner.",
                              "Sync state damaged – this run only merges and deletes nothing; overwritten older versions go to the version folder."));
@@ -281,6 +289,7 @@ public sealed class SyncEngine
         if (twoWay)
         {
             plan.StatePath = statePath;
+            plan.LegacyStatePath = legacyStatePath;
             plan.LeftKey = leftKey;
             plan.RightKey = rightKey;
         }

@@ -34,8 +34,36 @@ public sealed class SyncState
     /// <summary>Standardordner: state im Datenordner der App (nur Administratoren: der Stand entscheidet über Löschungen).</summary>
     public static string DefaultFolder => Path.Combine(Settings.AppSettings.Folder, "state");
 
-    /// <summary>Datei für Aufgabe und Paar: &lt;Ordner&gt;\&lt;jobId&gt;-&lt;paarIndex&gt;.state.</summary>
-    public static string PathFor(string folder, Guid jobId, int pairIndex) => Path.Combine(folder, $"{jobId:N}-{pairIndex}.state");
+    /// <summary>Datei für Aufgabe und Ordnerpaar: &lt;jobId&gt;-&lt;Hash der Paar-Einstellung&gt;.state. Nach den Ordnern, nicht der Nummer: sonst lüde nach dem Entfernen eines Paars das nächste einen fremden Stand und holte Gelöschtes zurück.</summary>
+    public static string PathFor(string folder, Guid jobId, FolderPair pair)
+    {
+        string raw = string.Join("|", pair.Source, pair.SourceVolumeId, pair.Target, pair.TargetVolumeId).ToUpperInvariant();
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16].ToLowerInvariant();
+        return Path.Combine(folder, $"{jobId:N}-{hash}.state");
+    }
+
+    /// <summary>Bis 2.8.1 nach der Paarnummer benannt; wird einmal übernommen, wenn die Ordner passen.</summary>
+    public static string LegacyPathFor(string folder, Guid jobId, int pairIndex) => Path.Combine(folder, $"{jobId:N}-{pairIndex}.state");
+
+    /// <summary>Stände von Paaren löschen, die nicht mehr zur Zwei-Wege-Aufgabe gehören: käme das Paar später wieder, löschte ein veralteter Stand,
+    /// was inzwischen auf einer Seite neu ist; ohne Stand vereinigt der erste Lauf nur. Alte Nummern-Dateien bleiben bis zur Übernahme.</summary>
+    public static void DeleteOrphans(string folder, BackupJob job)
+    {
+        if (!Directory.Exists(folder)) return;
+        var keep = job.Kind == JobKind.Sync && job.Sync.Mode == SyncMode.TwoWay
+            ? job.Sync.Pairs.Select(p => Path.GetFileName(PathFor(folder, job.Id, p))).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>();
+        foreach (var f in Directory.EnumerateFiles(folder, $"{job.Id:N}-*.state*"))
+        {
+            string name = Path.GetFileName(f);
+            int end = name.IndexOf(".state", StringComparison.OrdinalIgnoreCase);
+            string main = name[..(end + ".state".Length)];
+            bool legacy = int.TryParse(main[(main.IndexOf('-') + 1)..^".state".Length], out _);
+            if (keep.Contains(main) || legacy && keep.Count > 0) continue;
+            try { File.Delete(f); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     /// <summary>Mit Volume-ID (wechselnde Laufwerksbuchstaben) „Volume-ID|Pfad ohne Laufwerk“, sonst der Pfad; passt der Stand nicht mehr zu den Ordnern, wird er verworfen (dann nur vereinigt).</summary>
     public static string SideKey(string resolvedPath, string? volumeId)

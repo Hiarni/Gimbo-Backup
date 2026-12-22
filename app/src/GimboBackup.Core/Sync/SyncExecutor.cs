@@ -1571,6 +1571,12 @@ public static class SyncExecutor
             {
                 var state = SyncState.Build(_plan.StateRecords, a => _status[a] == Status.Done, _plan.LeftKey, _plan.RightKey);
                 state.Save(_plan.StatePath);
+                if (_plan.LegacyStatePath is { } old)
+                    foreach (var f in new[] { old, old + ".bak" })
+                    {
+                        try { File.Delete(f); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                    }
             }
             catch (Exception ex)
             {

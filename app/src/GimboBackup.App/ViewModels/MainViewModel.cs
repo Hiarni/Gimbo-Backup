@@ -126,6 +126,7 @@ public sealed partial class MainViewModel : ObservableObject
         job.LastSummary = j.Job.LastSummary;
         j.Update(job);
         SaveJobs();
+        _ = Task.Run(() => GimboBackup.Core.Sync.SyncState.DeleteOrphans(GimboBackup.Core.Sync.SyncState.DefaultFolder, job));
         ApplyWindowsTask(job);
         Triggers?.Reset(job);
         RefreshOverview();
@@ -191,7 +192,7 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshOverview();
     }
 
-    /// <summary>Zwei-Wege-Stände („id-Paar.state“ samt .bak) und Protokollordner der gelöschten Aufgabe entfernen (blieben sonst für immer).</summary>
+    /// <summary>Zwei-Wege-Stände („id-….state“ samt .bak) und Protokollordner der gelöschten Aufgabe entfernen (blieben sonst für immer).</summary>
     private void DeleteJobFiles(Guid id)
     {
         string logs = Path.Combine(RunLogFile.Folder, id.ToString("N")[..8]);

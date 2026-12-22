@@ -183,6 +183,9 @@ public sealed class SyncPlan
     /// <summary>Datei für den Zwei-Wege-Stand (null = keiner).</summary>
     public string? StatePath { get; internal set; }
 
+    /// <summary>Übernommener Stand unter altem Namen (Paarnummer): nach dem Speichern unter <see cref="StatePath"/> weg.</summary>
+    internal string? LegacyStatePath { get; set; }
+
     internal StateRecord[]? StateRecords { get; set; }
 
     internal string LeftKey { get; set; } = "";

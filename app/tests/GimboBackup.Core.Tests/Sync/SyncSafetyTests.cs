@@ -384,7 +384,7 @@ public class SyncSafetyTests : SyncTestBase
             var r = await RunAsync(job, engine, confirm: true);
             Assert.Equal(RunOutcome.Failed, r.Outcome);
             Assert.Equal(["fremd.txt"], Files(Dst));
-            Assert.False(File.Exists(SyncState.PathFor(StateDir, job.Id, 0)));
+            Assert.False(File.Exists(SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0])));
 
             // Quelle auf dem falschen Laufwerk ebenso
             job.Sync.Pairs[0].TargetVolumeId = null;

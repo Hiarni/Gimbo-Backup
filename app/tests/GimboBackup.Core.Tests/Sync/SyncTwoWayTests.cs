@@ -20,8 +20,67 @@ public class SyncTwoWayTests : SyncTestBase
         Assert.Equal(RunOutcome.Success, r.Outcome);
         Assert.Equal(["gleich.txt", "links.txt", "rechts.txt"], Files(Src));
         Assert.Equal(["gleich.txt", "links.txt", "rechts.txt"], Files(Dst));
-        Assert.True(File.Exists(SyncState.PathFor(StateDir, job.Id, 0)));
+        Assert.True(File.Exists(SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0])));
         Assert.Equal(RunOutcome.Skipped, (await RunAsync(job)).Outcome);
+    }
+
+    [Fact]
+    public async Task RemovingAPair_LaterPairKeepsItsOwnState()
+    {
+        // Paar 0 Docs, Paar 1 Fotos; links in Fotos gelöscht, dann Docs entfernt: Fotos (jetzt Paar 0) darf die Datei nicht zurückholen
+        string docsL = P(Base, "docs-l"), docsR = P(Base, "docs-r"), fotoL = P(Base, "foto-l"), fotoR = P(Base, "foto-r");
+        Write(docsL, "d.txt", "d");
+        Write(fotoL, "a.jpg", "a");
+        Write(fotoL, "b.jpg", "b");
+        Directory.CreateDirectory(docsR);
+        Directory.CreateDirectory(fotoR);
+        var job = TwoWay();
+        job.Sync.Pairs.Clear();
+        job.Sync.Pairs.Add(new FolderPair { Source = docsL, Target = docsR });
+        job.Sync.Pairs.Add(new FolderPair { Source = fotoL, Target = fotoR });
+        await RunAsync(job);
+        Assert.True(Exists(fotoR, "a.jpg"));
+        File.Delete(P(fotoL, "a.jpg"));
+        job.Sync.Pairs.RemoveAt(0);
+        await RunAsync(job);
+        Assert.False(Exists(fotoL, "a.jpg"));
+        Assert.False(Exists(fotoR, "a.jpg"));
+    }
+
+    [Fact]
+    public async Task StateUnderOldPairNumber_IsTakenOverOnce()
+    {
+        Write(Src, "a.txt", "a");
+        Write(Src, "b.txt", "b");
+        var job = TwoWay();
+        await RunAsync(job);
+        string now = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]), old = SyncState.LegacyPathFor(StateDir, job.Id, 0);
+        File.Move(now, old);
+        File.Delete(now + ".bak");
+        File.Delete(P(Src, "a.txt"));
+        await RunAsync(job);
+        Assert.False(Exists(Dst, "a.txt"));
+        Assert.True(File.Exists(now));
+        Assert.False(File.Exists(old));
+    }
+
+    [Fact]
+    public async Task DeleteOrphans_KeepsOnlyStatesOfCurrentPairs()
+    {
+        Write(Src, "a.txt", "a");
+        var job = TwoWay();
+        await RunAsync(job);
+        string mine = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]);
+        string gone = SyncState.PathFor(StateDir, job.Id, new FolderPair { Source = P(Base, "weg"), Target = P(Base, "weg2") });
+        File.WriteAllText(gone, "x");
+        File.WriteAllText(gone + ".bak", "x");
+        SyncState.DeleteOrphans(StateDir, job);
+        Assert.True(File.Exists(mine));
+        Assert.False(File.Exists(gone));
+        Assert.False(File.Exists(gone + ".bak"));
+        job.Sync.Mode = SyncMode.Mirror;
+        SyncState.DeleteOrphans(StateDir, job);
+        Assert.False(File.Exists(mine));
     }
 
     [Fact]
@@ -129,9 +188,9 @@ public class SyncTwoWayTests : SyncTestBase
         File.SetLastWriteTimeUtc(P(Dst, "x.txt"), T0.AddMinutes(5));
         var plan = await Engine().PlanAsync(job, Log);
         Assert.Single(plan.Pairs[0].Actions); // ohne passenden Stand: rechts gilt als geändert
-        var st = SyncState.Load(SyncState.PathFor(StateDir, job.Id, 0), plan.Pairs[0].LeftKey, plan.Pairs[0].RightKey, null, out _)!;
+        var st = SyncState.Load(SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]), plan.Pairs[0].LeftKey, plan.Pairs[0].RightKey, null, out _)!;
         st.Tree.Items[st.Tree.Find("x.txt")].CreateTicks = T0.AddMinutes(5).Ticks;
-        st.Save(SyncState.PathFor(StateDir, job.Id, 0));
+        st.Save(SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]));
         var again = await Engine().PlanAsync(job, Log);
         Assert.Equal(0, again.Pairs[0].Totals.Conflicts);
         Assert.Empty(again.Pairs[0].Actions);
@@ -217,7 +276,7 @@ public class SyncTwoWayTests : SyncTestBase
         var job = TwoWay();
         await RunAsync(job);
         File.Delete(P(Src, "a.txt"));
-        string state = SyncState.PathFor(StateDir, job.Id, 0);
+        string state = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]);
         using (var fs = new FileStream(state, FileMode.Create))
         {
             using (var w = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: true))
@@ -286,7 +345,7 @@ public class SyncTwoWayTests : SyncTestBase
         var job = TwoWay();
         await RunAsync(job);
         File.Delete(P(Src, "a.txt"));
-        string state = SyncState.PathFor(StateDir, job.Id, 0);
+        string state = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]);
         File.WriteAllBytes(state, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
         File.Delete(state + ".bak");
         var r = await RunAsync(job);
@@ -322,7 +381,7 @@ public class SyncTwoWayTests : SyncTestBase
         Write(Src, "a.txt", "a");
         var job = TwoWay();
         await RunAsync(job);
-        string state = SyncState.PathFor(StateDir, job.Id, 0);
+        string state = SyncState.PathFor(StateDir, job.Id, job.Sync.Pairs[0]);
         File.Copy(state, state + ".bak", true);
         File.Delete(P(Dst, "a.txt"));
         File.WriteAllBytes(state, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
