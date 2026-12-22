@@ -28,6 +28,17 @@ public class WindowsTasksTests
     }
 
     [Fact]
+    public void EntryOfAnotherAccountIsRecognized()
+    {
+        static string Xml(string user) => $"<Task><Principals><Principal id=\"Author\"><UserId>{user}</UserId></Principal></Principals></Task>";
+        Assert.True(WindowsTasks.OfOtherUser(Xml("S-1-5-21-1-2-3-1001")));
+        Assert.False(WindowsTasks.OfOtherUser(Xml(System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value)));
+        Assert.False(WindowsTasks.OfOtherUser(Xml(Environment.UserDomainName + "\\" + Environment.UserName)));
+        // nicht lesbar: wie bisher der übliche Name, sonst entstünde ein zweiter Eintrag
+        Assert.False(WindowsTasks.OfOtherUser("kein XML"));
+    }
+
+    [Fact]
     public void AutostartNameIsPerUserAndValid()
     {
         Assert.StartsWith(WindowsTasks.Folder + "Autostart ", WindowsTasks.AutostartName);

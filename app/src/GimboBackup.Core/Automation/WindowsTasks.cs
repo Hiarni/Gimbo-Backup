@@ -31,7 +31,7 @@ public static class WindowsTasks
     /// <summary>Ohne feste Termine oder ausgeschaltet: entfernen. Rückgabe: Fehlertext oder null.</summary>
     public static string? SetJob(BackupJob job, string exePath, bool force = false)
     {
-        string name = JobTaskName(job.Id);
+        string name = OwnTaskName(job.Id);
         string? xml = DesiredXml(job, exePath);
         if (xml == null) return Delete(name);
         // auch bei unveränderter Signatur: ein schon bestehender Eintrag würde sonst weiter die austauschbare EXE starten
@@ -52,7 +52,17 @@ public static class WindowsTasks
             : null;
     }
 
-    public static string? RemoveJob(Guid id) => Delete(JobTaskName(id));
+    public static string? RemoveJob(Guid id) => Delete(OwnTaskName(id));
+
+    /// <summary>Aufgaben aus der Sicherung eines anderen Kontos haben dieselbe Kennung: gehört der übliche Eintrag ihm, einen eigenen Namen nehmen statt seinen zu löschen oder zu ersetzen.</summary>
+    private static string OwnTaskName(Guid id)
+    {
+        string name = JobTaskName(id);
+        var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{name}\" /XML", 15000);
+        return code == 0 && OfOtherUser(xml) ? name + " " + SafeName(Environment.UserName) : name;
+    }
+
+    internal static bool OfOtherUser(string xml) => PrincipalUser(xml) is { Length: > 0 } user && !IsCurrentUser(user);
 
     internal static string SafeName(string name)
     {
@@ -65,7 +75,7 @@ public static class WindowsTasks
     /// <summary>Nur eigene: der Ordner gilt für den ganzen PC, Aufgaben anderer Benutzer stehen nicht in unserer Liste.</summary>
     public static void RemoveOrphans(IEnumerable<Guid> existing)
     {
-        var keep = existing.Select(JobTaskName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keep = existing.Select(OwnTaskName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var tn in TasksInFolder())
             if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn) && OwnedByMe(tn)) Delete(tn);
     }
