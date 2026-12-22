@@ -620,21 +620,25 @@ public sealed partial class Repository
         }
     }
 
-    /// <summary>Packs aus allen Merkdateien, solange die jüngste jünger als <paramref name="keepFor"/> ist (so halten wiederholte Fehlversuche auch frühere); sonst leer und abgelaufene Merkdateien weg (nicht bei <paramref name="dryRun"/>).</summary>
-    private HashSet<string> UnfinishedPacks(TimeSpan keepFor, bool dryRun)
+    /// <summary>Packs aus allen Merkdateien, solange die jüngste jünger als <paramref name="keepFor"/> ist (so halten wiederholte Fehlversuche auch frühere); sonst leer und abgelaufene Merkdateien weg (nicht bei <paramref name="dryRun"/>). null: Merkdateien nicht ganz lesbar, dann schützt alles.</summary>
+    private HashSet<string>? UnfinishedPacks(TimeSpan keepFor, bool dryRun)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string dir = Path.Combine(Folder, RepoFormat.UnfinishedDir);
         List<string> files;
+        // ohne Exists-Abkürzer: ein kurz unerreichbarer Ordner hieße sonst „nichts zu schützen“
         try
         {
-            if (!Directory.Exists(dir)) return set;
             files = Directory.EnumerateFiles(dir, "*" + RepoFormat.UnfinishedExt)
                 .Where(f => f.EndsWith(RepoFormat.UnfinishedExt, StringComparison.OrdinalIgnoreCase)).ToList();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (DirectoryNotFoundException) when (Exists(Folder))
         {
             return set;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
         DateTime newest = DateTime.MinValue;
         foreach (var f in files)
@@ -649,9 +653,14 @@ public sealed partial class Repository
                     if (RepoFormat.IsName(name)) set.Add(name);
                 }
             }
+            catch (FileNotFoundException)
+            {
+                // gerade gelöscht (erfolgreicher Lauf)
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // gerade gelöscht oder unlesbar: schützt dann nichts
+                // unlesbar: welche Packs sie schützt, ist unbekannt
+                return null;
             }
         }
         if (set.Count > 0 && DateTime.UtcNow - newest < keepFor) return set;
@@ -781,7 +790,7 @@ public sealed partial class Repository
         var repack = new List<int>();
         for (int p = 0; p < packs.Count; p++)
         {
-            if (unfinished.Contains(packs[p].Name))
+            if (unfinished == null || unfinished.Contains(packs[p].Name))
             {
                 if (liveCount[p] == 0) result.PacksKeptForRetry++;
                 continue;

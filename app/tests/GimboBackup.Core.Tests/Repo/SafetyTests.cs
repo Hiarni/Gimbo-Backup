@@ -62,6 +62,28 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task UnreadableUnfinishedMarkerKeepsThePacksOfTheAbortedRun()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        await Kit.BackupAsync(repo, Distinct(4, 7));
+        using (var w = repo.BeginWrite())
+        {
+            foreach (var x in Distinct(6, 8, size: 70_000)) await w.PutAsync(x);
+            w.Abort();
+        }
+        string marker = Assert.Single(Directory.GetFiles(UnfinishedDir(tmp.Path), "*.run"));
+        var before = Names(Kit.PackFiles(tmp.Path));
+        using (new FileStream(marker, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var pr = await repo.PruneAsync(new PruneOptions { OrphanMinAge = TimeSpan.Zero });
+            Assert.Equal(0, pr.PacksDeleted);
+        }
+        Assert.Equal(before, Names(Kit.PackFiles(tmp.Path)));
+        Assert.True(File.Exists(marker));
+    }
+
+    [Fact]
     public async Task PacksOfAbortedRunSurvivePruneUntilNextSuccessfulBackup()
     {
         using var tmp = new TempDir();
