@@ -468,7 +468,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 else
                 {
                     foreach (var p in v.Problems.Take(50)) c.Log.Error(p.Message);
-                    if (Store.Affected(repo, v) is { } affected) c.Log.Error(affected);
+                    if (await Task.Run(() => Store.Affected(repo, v)) is { } affected) c.Log.Error(affected);
                     notes.Add(L.T($"Prüfung: {v.Problems.Count} Probleme", $"Verification: {v.Problems.Count} problems"));
                     outcome = Worse(outcome, RunOutcome.Warning);
                 }
@@ -542,12 +542,13 @@ internal static class Store
     public static string? Affected(Repository repo, VerifyResult v)
     {
         if (v.AffectedSnapshots.Count == 0) return null;
-        var dates = v.AffectedSnapshots.Select(id =>
-        {
-            try { return repo.LoadSnapshot(id).Created.ToString(L.German ? "d. MMM yyyy HH:mm" : "MMM d, yyyy HH:mm", L.Culture); }
-            catch (Exception ex) when (ex is RepoException or IOException) { return id[..Math.Min(8, id.Length)]; }
-        });
-        string list = string.Join(", ", dates);
+        // Zeiten aus der Liste (UTC) in Ortszeit; nicht lesbare Stände (gesperrt, beschädigt) mit ihrer Kennung
+        var created = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        try { foreach (var s in repo.ListSnapshots()) created[s.Id] = s.Created; }
+        catch (Exception ex) when (ex is RepoException or IOException or UnauthorizedAccessException) { }
+        string list = string.Join(", ", v.AffectedSnapshots.Select(id => created.TryGetValue(id, out var t)
+            ? t.ToLocalTime().ToString(L.German ? "d. MMM yyyy HH:mm" : "MMM d, yyyy HH:mm", L.Culture)
+            : id[..Math.Min(8, id.Length)]));
         return L.T($"Betroffene Sicherungsstände: {list}", $"Affected backups: {list}");
     }
 
@@ -705,10 +706,12 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         using var repo = await OpenAsync(job, true);
         if (repo == null) return RunResult.Failed(L.T("Sicherung nicht erreichbar.", "Backup not reachable."));
         var v = await repo.VerifyAsync(full ? VerifyLevel.Full : VerifyLevel.Quick, progress, ct, onlySnapshotId: snapshotId);
+        // liest die Stände aus dem Speicher: nicht im UI-Thread, in dem dieser Aufruf weiterläuft
+        string? affected = v.Ok ? null : await Task.Run(() => Store.Affected(repo, v));
         return v.Ok
             ? new RunResult(RunOutcome.Success, L.T($"Alle Blöcke lesbar und unverändert ({Fmt.Bytes(v.BytesRead)} geprüft)", $"All blocks readable and unchanged ({Fmt.Bytes(v.BytesRead)} checked)")) { BytesTotal = v.BytesRead }
             : new RunResult(RunOutcome.Failed, L.T($"{v.Problems.Count} Probleme: ", $"{v.Problems.Count} problems: ") + string.Join(" · ", v.Problems.Take(3).Select(p => p.Message))
-                + (Store.Affected(repo, v) is { } affected ? " · " + affected : ""));
+                + (affected != null ? " · " + affected : ""));
     }
 
     // SpaceNeeded ist nur geschätzt und die Ansicht liegt meist auf C:: ein volles Systemlaufwerk legt Windows lahm
