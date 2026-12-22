@@ -123,6 +123,41 @@ public class PruneTests
         Assert.True(v.Ok, string.Join("\n", v.Problems));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LostReplyAfterIndexRenameLeavesNoIndexWithoutPacks(bool indexStays)
+    {
+        // NAS: die neue Indexdatei steht schon, die Antwort ging verloren; die umgepackten Packs dürfen nicht ohne sie verschwinden
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 128 * 1024);
+        var shared = Enumerable.Range(0, 4).Select(i => Kit.RandomBytes(10_000, i)).ToList();
+        var big = shared.Concat(Enumerable.Range(0, 40).Select(i => Kit.RandomBytes(10_000, 100 + i))).ToList();
+        var a = await Kit.BackupAsync(repo, big.OrderBy(x => x[0]).ToList(), parallel: 1);
+        var b = await Kit.BackupAsync(repo, shared);
+        await repo.DeleteSnapshotsAsync([a]);
+        bool repacked = false;
+        repo.BeforeReadBack = _ => repacked = true;
+        FileStream? hold = null;
+        bool failed = false;
+        repo.AfterIndexWritten = path =>
+        {
+            if (!repacked || failed) return;
+            failed = true;
+            // zweiter Fall: die Datei lässt sich auch nicht mehr zurücknehmen
+            if (indexStays) hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            throw new IOException("Der angegebene Netzwerkname ist nicht mehr verfügbar.");
+        };
+        await Assert.ThrowsAsync<IOException>(() => repo.PruneAsync());
+        hold?.Dispose();
+        Assert.True(failed);
+        using var fresh = Kit.Open(tmp.Path);
+        Assert.All(fresh.Index.GetPacks(), p => Assert.True(File.Exists(RepoFormat.PackPath(tmp.Path, p.Name)), p.Name));
+        await Kit.AssertRestoresAsync(fresh, b, shared);
+        var v = await fresh.VerifyAsync(VerifyLevel.Full);
+        Assert.True(v.Ok, string.Join("\n", v.Problems));
+    }
+
     [Fact]
     public async Task RepackMovesLiveChunksAndDeletesOldPacks()
     {

@@ -110,7 +110,8 @@ public sealed partial class Repository
     }
 
     /// <summary>Neue Indexdateien dauerhaft schreiben, dann die alten löschen. true nur, wenn alle alten weg sind: erst dann dürfen Packs verschwinden, die nur dort standen.</summary>
-    private bool RewriteIndex(IEnumerable<IndexPack> packs, IEnumerable<string> oldFiles, ref int filesWritten)
+    /// <param name="newPacks">Eben geschriebene Packs, die bei einem Fehler wieder weg sollen.</param>
+    private bool RewriteIndex(IEnumerable<IndexPack> packs, IEnumerable<string> oldFiles, ref int filesWritten, IReadOnlyCollection<IndexPack>? newPacks = null)
     {
         var written = new List<string>();
         try
@@ -119,14 +120,20 @@ public sealed partial class Repository
             {
                 string name = RepoFormat.NewName();
                 string path = RepoFormat.IndexPath(Folder, name);
-                Durable.WriteAtomic(path, IndexFile.Build(g, Keys), overwrite: false);
+                // vorher merken: geht nur die Antwort auf das Umbenennen verloren (NAS), steht die Datei trotzdem da
                 written.Add(path);
+                Durable.WriteAtomic(path, IndexFile.Build(g, Keys), overwrite: false);
+                AfterIndexWritten?.Invoke(path);
             }
         }
         catch
         {
             // Die alten Dateien sind noch da und vollständig: die neuen (Doppel) wieder weg.
-            foreach (var w in written) Durable.TryDelete(w);
+            bool takenBack = true;
+            foreach (var w in written) takenBack &= Durable.TryDelete(w);
+            // bleibt eine neue Indexdatei liegen, zeigt sie auf die neuen Packs: dann bleiben auch die
+            if (takenBack)
+                foreach (var np in newPacks ?? []) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
             throw;
         }
         filesWritten += written.Count;
@@ -938,17 +945,7 @@ public sealed partial class Repository
                     var keep = Enumerable.Range(0, packs.Count).Where(p => !deleteSet.Contains(p) && !doneSet.Contains(p))
                         .Select(p => new IndexPack(packs[p].Name, packs[p].Length, perPack[p]))
                         .Concat(newPacks);
-                    bool gone;
-                    try
-                    {
-                        gone = RewriteIndex(keep, currentIdxFiles, ref filesWritten);
-                    }
-                    catch
-                    {
-                        foreach (var np in newPacks) Durable.TryDelete(RepoFormat.PackPath(Folder, np.Name));
-                        throw;
-                    }
-                    if (gone)
+                    if (RewriteIndex(keep, currentIdxFiles, ref filesWritten, newPacks))
                     {
                         lk.EnsureHeld();
                         foreach (int p in done)
