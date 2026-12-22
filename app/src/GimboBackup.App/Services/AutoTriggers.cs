@@ -222,7 +222,6 @@ public sealed class AutoTriggers : IDisposable
 
         private readonly DispatcherTimer _quiet;
         private readonly object _lock = new();
-        private HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Filter der Aufgabe: Änderungen an ausgeschlossenen Dateien (Protokolle, Zwischenspeicher) lösen nichts aus.</summary>
         private readonly GimboBackup.Core.Sync.SyncFilter _filter;
@@ -237,11 +236,8 @@ public sealed class AutoTriggers : IDisposable
         /// <summary>Versionsordner der Aufgabe und Gimbos eigener Ordner (vollständige Pfade); Änderungen darin lösen nichts aus.</summary>
         private readonly List<string> _ignoredRoots = new();
 
-        /// <summary>Puffer übergelaufen oder Beobachter neu: alles vergleichen statt nur der gemeldeten Pfade.</summary>
-        private bool _full = true;
-
-        /// <summary>Ab so vielen Pfaden gleich alles vergleichen (die Menge wüchse sonst ohne Grenze).</summary>
-        private const int MaxChanged = 5000;
+        /// <summary>Etwas hat sich geändert (oder Beobachter neu, Puffer übergelaufen): der Abgleich vergleicht ohnehin immer alles.</summary>
+        private bool _dirty = true;
 
         /// <summary>Änderungen kamen, während die Aufgabe lief: danach noch einmal.</summary>
         private bool _pending;
@@ -344,7 +340,7 @@ public sealed class AutoTriggers : IDisposable
                     w.Error += (_, _) =>
                     {
                         // Puffer übergelaufen oder Ordner weg (Laufwerk abgezogen, Netzwerk getrennt): neu verbinden, alles vergleichen
-                        lock (_lock) _full = true;
+                        lock (_lock) _dirty = true;
                         _quiet.Dispatcher.BeginInvoke(() =>
                         {
                             if (_disposed || !_watchers.TryGetValue(root, out var cur) || cur != w) return;
@@ -366,7 +362,7 @@ public sealed class AutoTriggers : IDisposable
             _connecting = false;
             if (reconnected && !initial && !_disposed)
             {
-                lock (_lock) _full = true;
+                lock (_lock) _dirty = true;
                 Kick();
             }
         }
@@ -425,21 +421,13 @@ public sealed class AutoTriggers : IDisposable
         private void Add(string root, string path)
         {
             if (Ignored(root, path)) return;
-            lock (_lock)
-            {
-                if (_changed.Count < MaxChanged) _changed.Add(path);
-                else _full = true;
-            }
+            lock (_lock) _dirty = true;
         }
 
         private void OnChange(string root, string path)
         {
             if (Ignored(root, path)) return;
-            lock (_lock)
-            {
-                if (_changed.Count < MaxChanged) _changed.Add(path);
-                else _full = true;
-            }
+            lock (_lock) _dirty = true;
             Kick();
         }
 
@@ -488,18 +476,15 @@ public sealed class AutoTriggers : IDisposable
                 _firstPending = null;
                 return;
             }
-            HashSet<string> paths;
-            bool full;
+            bool dirty;
             lock (_lock)
             {
-                paths = _changed;
-                full = _full || paths.Count > MaxChanged;
-                _changed = new(StringComparer.OrdinalIgnoreCase);
-                _full = false;
+                dirty = _dirty;
+                _dirty = false;
             }
             _firstPending = null;
             _retryAt = default;
-            if (!full && paths.Count == 0 && !_pending) return;
+            if (!dirty && !_pending) return;
             _pending = false;
             _ = RunAsync(job);
         }
@@ -528,7 +513,7 @@ public sealed class AutoTriggers : IDisposable
             if (result == null || !result.Outcome.IsOk())
             {
                 // nicht gelungen: beim nächsten Mal alles vergleichen, sonst gingen die Änderungen verloren; nach einem Fehler frühestens in fünf Minuten
-                lock (_lock) _full = true;
+                lock (_lock) _dirty = true;
                 if (result is { Outcome: RunOutcome.Failed }) RetryLater();
                 else if (result == null) _pending = true;
                 return;
@@ -537,14 +522,14 @@ public sealed class AutoTriggers : IDisposable
             {
                 // einzelne Dateien gesperrt: später noch einmal alles vergleichen, sonst bliebe deren letzte Fassung liegen
                 _warnRetries++;
-                lock (_lock) _full = true;
+                lock (_lock) _dirty = true;
                 RetryLater();
                 return;
             }
             if (result.Outcome != RunOutcome.Warning) _warnRetries = 0;
             // während des Laufs eingegangene Änderungen gleich hinterher
             bool more;
-            lock (_lock) more = _changed.Count > 0 || _full;
+            lock (_lock) more = _dirty;
             if (more) Kick();
         }
 
