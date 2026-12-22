@@ -643,15 +643,24 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
                 throw new RepoException(L.T("Die Sicherung ist verschlüsselt. Ohne Kennwort lässt sie sich nicht öffnen.", "The backup is encrypted. It cannot be opened without the password."));
             }
         }
+        Repository repo;
         try
         {
-            return await Task.Run(() => Store.Open(folder, pw));
+            repo = await Task.Run(() => Store.Open(folder, pw));
         }
         catch (RepoException) when (pw != null)
         {
             passwords.Forget(job);
             throw;
         }
+        // ein unverschlüsselter Speicher nimmt jedes Kennwort an: liegt er am Ziel einer verschlüsselten Aufgabe, könnte ihn jemand untergeschoben haben
+        if (pw != null && !repo.Encrypted)
+        {
+            repo.Dispose();
+            throw new RepoException(L.T("Die Sicherungen am Ziel sind nicht verschlüsselt, obwohl diese Aufgabe verschlüsselt sichert. Sie stammen vielleicht nicht von ihr und werden darum nicht geöffnet.",
+                                        "The backups at the target are not encrypted although this task encrypts its backups. They may not come from it and are therefore not opened."));
+        }
+        return repo;
     }
 
     public async Task<StoreStats> StatsAsync(BackupJob job, CancellationToken ct = default)
