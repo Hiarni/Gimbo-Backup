@@ -206,8 +206,14 @@ public static partial class RescueBootEntry
         foreach (var f in folders)
         {
             // nur zurückstellen, wenn niemand die Wartezeit inzwischen selbst geändert hat
-            if (RememberedTimeout(f) is { } restore && await MenuTimeoutAsync(ct).ConfigureAwait(false) == MenuSeconds)
-                await SystemTools.RunAsync("bcdedit.exe", restore, Timeout, ct).ConfigureAwait(false);
+            if (RememberedTimeout(f) is { } restore && await MenuTimeoutAsync(ct).ConfigureAwait(false) == MenuSeconds
+                && !(await SystemTools.RunAsync("bcdedit.exe", restore, Timeout, ct).ConfigureAwait(false)).Ok)
+            {
+                // die gemerkte Wartezeit geht mit dem Ordner weg: wenigstens sagen, wie sie von Hand zurückkommt
+                string manual = "bcdedit " + string.Join(' ', restore);
+                log.Warn(L.T($"Die Wartezeit des Startmenüs ließ sich nicht zurückstellen. Von Hand in einer Eingabeaufforderung als Administrator: {manual}",
+                             $"The boot menu timeout could not be restored. By hand in an administrator command prompt: {manual}"));
+            }
             RescueImageBuilder.TryDeleteDir(f);
         }
         if (listed) log.Info(L.T("Starteintrag entfernt.", "Boot entry removed."));
