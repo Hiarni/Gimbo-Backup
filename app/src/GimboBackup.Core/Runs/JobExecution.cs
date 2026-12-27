@@ -46,6 +46,9 @@ public sealed class RunContext
 
     /// <summary>Probleme, die nicht als Fehler zählen (Ausnahmen aus den Einstellungen).</summary>
     public ProblemKinds IgnoredProblems { get; init; }
+
+    /// <summary>Für alle Aufgaben ausgelassene Ordner aus den Einstellungen.</summary>
+    public IReadOnlyList<string> ExcludedFolders { get; init; } = [];
 }
 
 /// <summary>Echte oder Demo-Ausführung (für Vorschauen und Screenshots).</summary>

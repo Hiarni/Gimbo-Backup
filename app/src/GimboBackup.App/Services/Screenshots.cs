@@ -50,7 +50,7 @@ internal static class Screenshots
             await Task.Delay(900);
             App.Save(win, F("aufgaben.png"));
 
-            var editor = new JobEditorViewModel(null, null, vm.Machine, vm.Jobs.Select(j => j.Job).ToList());
+            var editor = new JobEditorViewModel(null, null, vm.Machine, vm.Jobs.Select(j => j.Job).ToList(), settings.ExcludedFolders);
             var ew = Offscreen(new Views.JobEditorWindow(editor));
             await Task.Delay(800);
             App.Save(ew, F("editor-art.png"));
@@ -60,6 +60,8 @@ internal static class Screenshots
             editor.AddPairCommand.Execute(null);
             editor.Pairs[1].Source = @"C:\Users\Alex\Pictures";
             editor.Pairs[1].Target = @"E:\Sicherung\Bilder";
+            editor.ExcludedFolders.Add(@"C:\Users\Alex\Documents\Archiv");
+            editor.ExcludedFolders.Add(@"C:\Users\Alex\Pictures\Screenshots");
             await Task.Delay(600);
             App.Save(ew, F("editor-ordner.png"));
             editor.Step = 2;

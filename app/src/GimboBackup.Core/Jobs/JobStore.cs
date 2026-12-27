@@ -265,6 +265,7 @@ public static class JobStore
         j.Sync.Filter ??= new FilterSet();
         j.Sync.Filter.Include ??= new();
         j.Sync.Filter.Exclude ??= new();
+        j.Sync.Filter.ExcludeFolders = GimboBackup.Core.Sync.FolderExclusions.Clean(j.Sync.Filter.ExcludeFolders);
         j.Sync.VersionFolder ??= "";
         if (!Enum.IsDefined(j.Sync.Mode))
         {

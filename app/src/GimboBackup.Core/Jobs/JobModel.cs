@@ -67,6 +67,9 @@ public sealed class FilterSet
 
     public List<string> Exclude { get; set; } = new();
 
+    /// <summary>Ausgelassene Ordner als vollständige Pfade, samt Unterordnern (siehe <see cref="Sync.FolderExclusions"/>).</summary>
+    public List<string> ExcludeFolders { get; set; } = new();
+
     /// <summary>In Bytes, 0 = ohne Grenze (auch MaxSize).</summary>
     public long MinSize { get; set; }
 

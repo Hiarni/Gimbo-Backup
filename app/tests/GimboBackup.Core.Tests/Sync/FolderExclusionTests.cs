@@ -1,0 +1,81 @@
+using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Runs;
+using GimboBackup.Core.Sync;
+
+namespace GimboBackup.Core.Tests.Sync;
+
+public class FolderExclusionTests : SyncTestBase
+{
+    private static List<string> For(string folder, bool twoWay = false, string stored = @"E:\Fotos", string now = @"E:\Fotos") =>
+        FolderExclusions.For([folder], twoWay, new FolderPair { Source = stored, Target = @"D:\Ziel" }, now, @"D:\Ziel");
+
+    [Fact]
+    public void OnlyFoldersInsideTheSourceCount()
+    {
+        Assert.Equal([@"2024\Roh"], For(@"e:\fotos\2024\Roh\"));
+        Assert.Empty(For(@"E:\Fotos"));        // die Quelle selbst nennt die Aufgabe ausdrücklich
+        Assert.Empty(For(@"E:\"));             // Quelle liegt darin
+        Assert.Empty(For(@"E:\Fotos alt\x"));  // nur gleicher Anfang
+        Assert.Equal(["Fotos"], For(@"E:\Fotos", stored: @"E:\", now: @"E:\"));
+        // Einweg: ein Ordner im Ziel nähme sonst still den gleichnamigen der Quelle heraus
+        Assert.Empty(For(@"D:\Ziel\x"));
+        Assert.Equal(["x"], For(@"D:\Ziel\x", twoWay: true));
+    }
+
+    [Fact]
+    public void AUsbDriveWithANewLetterKeepsItsExclusions()
+    {
+        Assert.Equal(["privat"], For(@"E:\Fotos\privat", now: @"F:\Fotos"));
+        Assert.Equal(["privat"], For(@"F:\Fotos\privat", now: @"F:\Fotos"));
+    }
+
+    [Fact]
+    public void CleanDropsWhatIsNoFullPath() =>
+        Assert.Equal([@"C:\a", @"C:\", @"\\nas\x\y"], FolderExclusions.Clean([@"C:\a\", null, " ", "relativ", @"c:\A", @"C:\", @"\\nas\x\y"]));
+
+    [Theory]
+    [InlineData(SyncMode.Mirror, false)]
+    [InlineData(SyncMode.Mirror, true)]
+    [InlineData(SyncMode.TwoWay, false)]
+    [InlineData(SyncMode.TwoWay, true)]
+    public async Task ExcludedFoldersAreNeitherCopiedNorDeleted(SyncMode mode, bool global)
+    {
+        Write(Src, @"Archiv\tief\neu.txt", "neu");
+        Write(Src, @"Projekt\Archiv\bleibt.txt", "gleicher Name woanders");
+        Write(Src, "a.txt", "a");
+        Write(Dst, @"Archiv\alt.txt", "liegt schon am Ziel");
+        var job = Job(mode, s => { if (!global) s.Filter.ExcludeFolders.Add(P(Src, "Archiv")); });
+        var engine = new SyncEngine(new SyncEngineOptions
+        {
+            StateFolder = StateDir, Recycler = new NoRecycler(), ExcludedFolders = global ? [P(Src, "Archiv")] : [],
+        });
+        for (int run = 0; run < 2; run++)
+        {
+            var r = await RunAsync(job, engine);
+            Assert.True(r.Outcome.IsOk(), r.Message);
+            Assert.Equal(["a.txt", @"Archiv\alt.txt", @"Projekt\Archiv\bleibt.txt"], Files(Dst));
+            Assert.Equal(["a.txt", @"Archiv\tief\neu.txt", @"Projekt\Archiv\bleibt.txt"], Files(Src));
+        }
+    }
+
+    [Fact]
+    public async Task ExcludingAFolderLaterKeepsItOnBothSides()
+    {
+        // Zwei-Wege merkt sich den Ordner; ausgelassen darf er nicht als gelöscht gelten
+        Write(Src, @"Archiv\x.txt", "x");
+        Write(Src, "a.txt", "a");
+        var job = Job(SyncMode.TwoWay);
+        await RunAsync(job);
+        job.Sync.Filter.ExcludeFolders.Add(P(Src, "Archiv"));
+        Write(Src, "b.txt", "b");
+        await RunAsync(job);
+        Assert.True(Exists(Src, @"Archiv\x.txt"));
+        Assert.True(Exists(Dst, @"Archiv\x.txt"));
+        Assert.True(Exists(Dst, "b.txt"));
+        // wieder dabei: beide Seiten sind gleich, nichts zu tun, nichts gelöscht
+        job.Sync.Filter.ExcludeFolders.Clear();
+        await RunAsync(job);
+        Assert.True(Exists(Src, @"Archiv\x.txt"));
+        Assert.True(Exists(Dst, @"Archiv\x.txt"));
+    }
+}

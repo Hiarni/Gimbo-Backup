@@ -238,6 +238,17 @@
                             </ItemsControl>
                             <ui:Button Margin="0,2,0,0" Command="{Binding AddPairCommand}" Content="{l:T 'Weiteres Ordnerpaar', 'Another folder pair'}" Icon="{ui:SymbolIcon Add24}" />
 
+                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ausnahmen', 'Exceptions'}" />
+                            <c:SettingGroup>
+                                <c:SettingCard Description="{l:T 'Samt allen Unterordnern. Was davon schon am Ziel liegt, bleibt dort.', 'Including all subfolders. What is already in the target stays there.'}" Header="{l:T 'Ordner auslassen', 'Skip folders'}" Icon="FolderProhibited24">
+                                    <ui:Button Command="{Binding AddExcludedFolderCommand}" Content="{l:T 'Ordner wählen …', 'Choose folder …'}" Icon="{ui:SymbolIcon Add24}" />
+                                </c:SettingCard>
+                                <c:SettingCard Sub="True" Visibility="{Binding ExcludedFolders.Count, Converter={StaticResource Vis}}" Wide="True">
+                                    <c:FolderList Items="{Binding ExcludedFolders}" RemoveCommand="{Binding RemoveExcludedFolderCommand}" />
+                                </c:SettingCard>
+                            </c:SettingGroup>
+                            <TextBlock Margin="4,6,0,0" Style="{StaticResource Faint}" Text="{Binding GlobalExcludedText}" ToolTip="{Binding GlobalExcludedList}" Visibility="{Binding GlobalExcludedText, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
+
                             <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Richtung', 'Direction'}" />
                             <RadioButton GroupName="mode" IsChecked="{Binding ModeIndex, Converter={StaticResource Eq}, ConverterParameter=0}" Style="{StaticResource UiChoiceCard}">
                                 <DockPanel>

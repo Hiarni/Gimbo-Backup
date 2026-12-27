@@ -25,6 +25,9 @@ public sealed class SyncEngineOptions
 
     /// <summary>Probleme, die nicht als Fehler zählen (Ausnahmen des Nutzers).</summary>
     public ProblemKinds IgnoredProblems { get; init; }
+
+    /// <summary>Ausgelassene Ordner aus den Einstellungen, zusätzlich zu denen der Aufgabe.</summary>
+    public IReadOnlyList<string> ExcludedFolders { get; init; } = [];
 }
 
 public sealed class SyncRunOptions
@@ -157,6 +160,10 @@ public sealed class SyncEngine
         var excluded = new List<string>();
         if (dstInSrc && dstRelInSrc.Length > 0) excluded.Add(dstRelInSrc);
         if (srcInDst && srcRelInDst.Length > 0) excluded.Add(srcRelInDst);
+        // vom Benutzer ausgelassen: auf beiden Seiten, damit Spiegeln nicht löscht, was davon schon am Ziel liegt
+        var skipped = FolderExclusions.For(s.Filter.ExcludeFolders.Concat(_o.ExcludedFolders), twoWay, pair, src, dst);
+        foreach (var rel in skipped) log.Info(L.T($"Ausgelassener Ordner: {rel}", $"Skipped folder: {rel}"));
+        excluded.AddRange(skipped);
         var exSrc = new List<string>(excluded);
         var exDst = new List<string>(excluded);
         int pairCount = s.Pairs.Count;

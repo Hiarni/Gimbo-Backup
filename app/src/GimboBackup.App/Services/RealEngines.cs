@@ -292,6 +292,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
             Snapshots = s.UseShadowCopy ? new VssSnapshots() : null,
             MachineName = Environment.MachineName,
             IgnoredProblems = c.IgnoredProblems,
+            ExcludedFolders = c.ExcludedFolders,
             IsRotational = DiskCatalog.IsRotational,
         });
 

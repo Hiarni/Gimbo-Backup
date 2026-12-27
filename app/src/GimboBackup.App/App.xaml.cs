@@ -376,7 +376,7 @@ public partial class App
     /// <summary>Einstellungen lesen (Screenshots: feste Werte) und die Sprache setzen; --lang hat Vorrang.</summary>
     private void LoadSettings(string? lang)
     {
-        _settings = ScreenshotFolder != null ? new AppSettings() : AppSettings.Load();
+        _settings = ScreenshotFolder != null ? new AppSettings { ExcludedFolders = [@"C:\Users\Alex\Downloads"] } : AppSettings.Load();
         L.Set(lang switch { "de" => UiLanguage.German, "en" => UiLanguage.English, _ => _settings.Language });
         CultureInfo.DefaultThreadCurrentCulture = L.Culture;
         CultureInfo.DefaultThreadCurrentUICulture = L.Culture;
@@ -424,7 +424,7 @@ public partial class App
     {
         if (_vm == null) return null;
         string? savedPassword = job?.Image.ProtectedPassword;
-        var model = new JobEditorViewModel(job, preset, _vm.Machine, _vm.Jobs.Select(j => j.Job).ToList());
+        var model = new JobEditorViewModel(job, preset, _vm.Machine, _vm.Jobs.Select(j => j.Job).ToList(), _vm.Settings.ExcludedFolders);
         var w = new Views.JobEditorWindow(model);
         if (_win is { IsVisible: true }) w.Owner = _win;
         else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;

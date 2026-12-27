@@ -121,6 +121,16 @@
                             </c:SettingCard>
                         </c:SettingGroup>
 
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Ausgelassene Ordner', 'Skipped folders'}" />
+                        <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Samt allen Unterordnern, in jeder Ordner-Aufgabe. Was davon schon am Ziel liegt, bleibt dort.', 'Including all subfolders, in every folder task. What is already in the target stays there.'}" Header="{l:T 'Diese Ordner nie abgleichen', 'Never sync these folders'}" Help="{l:T 'Einzelne Ordner nur für eine Aufgabe lässt du im Aufgaben-Editor aus. Hat eine Aufgabe genau so einen Ordner (oder einen darin) als Quelle, gleicht sie ihn trotzdem ab. Abbilder sichern immer ganze Laufwerke und sind nicht betroffen.', 'To skip folders for a single task only, use the task editor. If a task has exactly such a folder (or one inside it) as its source, it is still synced. Images always back up whole drives and are not affected.'}" Icon="FolderProhibited24">
+                                <ui:Button Command="{Binding AddExcludedFolderCommand}" Content="{l:T 'Ordner wählen …', 'Choose folders …'}" Icon="{ui:SymbolIcon Add24}" />
+                            </c:SettingCard>
+                            <c:SettingCard Sub="True" Visibility="{Binding ExcludedFolders.Count, Converter={StaticResource Vis}}" Wide="True">
+                                <c:FolderList Items="{Binding ExcludedFolders}" RemoveCommand="{Binding RemoveExcludedFolderCommand}" />
+                            </c:SettingCard>
+                        </c:SettingGroup>
+
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Berichte', 'Reports'}" />
                         <c:SettingGroup>
                             <c:SettingCard Description="{l:T 'Was neu, ersetzt, verschoben und gelöscht wurde, und wohin. Abrufbar unter „Berichte“.', 'What was new, replaced, moved and deleted, and where to. Available under “Reports”.'}" Header="{l:T 'Nach jedem Lauf einen Bericht speichern', 'Save a report after every run'}" Help="{l:T 'Der Bericht ist eine HTML-Seite zum Ansehen, Drucken oder Weitergeben. Echtzeit-Läufe bekommen nur bei Problemen einen Bericht, weil sie sehr oft laufen.', 'The report is an HTML page to view, print or share. Real-time runs only get a report when there are problems because they run very often.'}" Icon="DocumentBulletList24">

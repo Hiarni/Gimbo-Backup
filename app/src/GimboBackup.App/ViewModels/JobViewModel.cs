@@ -232,6 +232,8 @@ public sealed partial class JobViewModel : ObservableObject
                 });
                 if (s.DetectMoves) list.Add(L.T("Erkennt verschobene Dateien", "Detects moved files"));
                 if (s.UseShadowCopy) list.Add(L.T("Auch geöffnete Dateien (Schattenkopie)", "Open files too (shadow copy)"));
+                if (s.Filter.ExcludeFolders.Count is > 0 and var n)
+                    list.Add(n == 1 ? L.T("1 Ordner ausgelassen", "1 folder skipped") : L.T($"{n} Ordner ausgelassen", $"{n} folders skipped"));
                 if (s.MaxDeletePercent > 0) list.Add(L.T($"Löschbremse ab {s.MaxDeletePercent} %", $"Deletion brake from {s.MaxDeletePercent} %"));
             }
             return list;

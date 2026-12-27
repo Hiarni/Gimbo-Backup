@@ -55,6 +55,31 @@ public sealed partial class MainViewModel
         }
     }
 
+    private System.Collections.ObjectModel.ObservableCollection<string>? _excludedFolders;
+
+    /// <summary>Für alle Ordner-Aufgaben ausgelassene Ordner.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<string> ExcludedFolders => _excludedFolders ??= new(Settings.ExcludedFolders);
+
+    [RelayCommand]
+    private void AddExcludedFolder()
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = L.T("Ordner auslassen", "Skip folder"), Multiselect = true };
+        if (dlg.ShowDialog() == true) SetExcludedFolders(Settings.ExcludedFolders.Concat(dlg.FolderNames));
+    }
+
+    [RelayCommand]
+    private void RemoveExcludedFolder(string? folder) => SetExcludedFolders(Settings.ExcludedFolders.Where(f => f != folder));
+
+    private void SetExcludedFolders(IEnumerable<string> folders)
+    {
+        Settings.ExcludedFolders = GimboBackup.Core.Sync.FolderExclusions.Clean(folders);
+        Settings.Save();
+        ExcludedFolders.Clear();
+        foreach (var f in Settings.ExcludedFolders) ExcludedFolders.Add(f);
+        // die Echtzeit-Beobachter kennen noch die alte Liste
+        foreach (var j in Jobs.Where(j => j.Job.Schedule.Kind == GimboBackup.Core.Jobs.TriggerKind.RealTime)) Triggers?.Reset(j.Job);
+    }
+
     /// <summary>Benachrichtigen: 0 nach jedem Lauf, 1 nur bei Problemen. Fehler und Warnungen kommen immer.</summary>
     public int NotifyIndex
     {

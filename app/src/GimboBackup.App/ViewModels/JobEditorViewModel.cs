@@ -59,8 +59,9 @@ public sealed partial class JobEditorViewModel : ObservableObject
     private readonly IMachine _machine;
     private readonly BackupJob _job;
 
-    public JobEditorViewModel(BackupJob? job, string? preset, IMachine machine, IReadOnlyList<BackupJob> jobs)
+    public JobEditorViewModel(BackupJob? job, string? preset, IMachine machine, IReadOnlyList<BackupJob> jobs, IReadOnlyList<string>? globalExcluded = null)
     {
+        _globalExcluded = globalExcluded ?? [];
         _machine = machine;
         IsNew = job == null;
         _job = job ?? new BackupJob();
@@ -396,6 +397,54 @@ public sealed partial class JobEditorViewModel : ObservableObject
         if (p != null && await PickFolderAsync(p.Target) is { } f) (p.Target, p.TargetPicked) = (f, true);
     }
 
+    /// <summary>Ausgelassene Ordner dieser Aufgabe (vollständige Pfade).</summary>
+    public ObservableCollection<string> ExcludedFolders { get; } = new();
+
+    private readonly IReadOnlyList<string> _globalExcluded;
+
+    /// <summary>Hinweis auf die Ordner aus den Einstellungen, leer ohne.</summary>
+    public string GlobalExcludedText => _globalExcluded.Count switch
+    {
+        0 => "",
+        1 => L.T("Dazu 1 Ordner aus den Einstellungen, gilt für alle Aufgaben", "Plus 1 folder from the settings, applies to all tasks"),
+        var n => L.T($"Dazu {n} Ordner aus den Einstellungen, gelten für alle Aufgaben", $"Plus {n} folders from the settings, apply to all tasks"),
+    };
+
+    public string GlobalExcludedList => string.Join(Environment.NewLine, _globalExcluded);
+
+    [RelayCommand]
+    private async Task AddExcludedFolderAsync()
+    {
+        string start = Pairs.FirstOrDefault(p => p.Source.Trim().Length > 0)?.Source.Trim() ?? "";
+        if (start.Length == 0)
+        {
+            Error = L.T("Bitte zuerst den Quellordner wählen.", "Please choose the source folder first.");
+            return;
+        }
+        if (await PickFolderAsync(start) is not { } folder) return;
+        Error = ExclusionProblem(folder) ?? "";
+        if (Error.Length == 0 && !ExcludedFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) ExcludedFolders.Add(folder);
+    }
+
+    [RelayCommand]
+    private void RemoveExcludedFolder(string? folder)
+    {
+        if (folder != null) ExcludedFolders.Remove(folder);
+        Error = "";
+    }
+
+    /// <summary>Ein Ordner, der in keiner Quelle liegt, würde still nichts bewirken.</summary>
+    private string? ExclusionProblem(string folder)
+    {
+        var pairs = Pairs.Where(p => IsValidPath(p.Source)).Select(p => (Source: Full(p.Source), Target: IsValidPath(p.Target) ? Full(p.Target) : "")).ToList();
+        if (pairs.Any(p => GimboBackup.Core.Sync.FolderExclusions.For([folder], IsTwoWay, new FolderPair { Source = p.Source, Target = p.Target }, p.Source, p.Target).Count > 0)) return null;
+        if (pairs.Any(p => p.Source.TrimEnd('\\').Equals(folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+            return L.T($"„{folder}“ ist der Quellordner selbst. Auslassen geht nur mit einem Ordner darin.", $"“{folder}” is the source folder itself. Only a folder inside it can be skipped.");
+        return IsTwoWay
+            ? L.T($"„{folder}“ liegt in keinem Ordner dieser Aufgabe und kann nicht ausgelassen werden.", $"“{folder}” is not inside any folder of this task and cannot be skipped.")
+            : L.T($"„{folder}“ liegt in keiner Quelle dieser Aufgabe und kann nicht ausgelassen werden.", $"“{folder}” is not inside any source of this task and cannot be skipped.");
+    }
+
     [RelayCommand]
     private async Task BrowseImageTargetAsync()
     {
@@ -529,6 +578,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
         BandwidthMb = (int)(s.BandwidthLimit / (1 << 20));
         ExcludeText = string.Join(Environment.NewLine, s.Filter.Exclude);
         IncludeText = string.Join(Environment.NewLine, s.Filter.Include);
+        foreach (var f in s.Filter.ExcludeFolders) ExcludedFolders.Add(f);
         SkipHidden = s.Filter.SkipHidden;
         SkipSystem = s.Filter.SkipSystem;
         SkipJunk = s.Filter.SkipJunk;
@@ -618,6 +668,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     foreach (var (i, w) in all)
                         if (all.Any(o => o.Item1 != i && o.Item2.StartsWith(w.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
                             return L.T("Die Ordner der Paare dürfen nicht ineinander liegen.", "The folders of the pairs must not be inside each other.");
+                    if (ExcludedFolders.Select(ExclusionProblem).FirstOrDefault(e => e != null) is { } skip) return skip;
                     return Clash([.. written, _job.Sync.VersionFolder]);
                 }
             case 2:
@@ -798,6 +849,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
             s.BandwidthLimit = Math.Max(0, BandwidthMb) * (1L << 20);
             s.Filter.Exclude = Lines(ExcludeText);
             s.Filter.Include = Lines(IncludeText);
+            s.Filter.ExcludeFolders = ExcludedFolders.ToList();
             s.Filter.SkipHidden = SkipHidden;
             s.Filter.SkipSystem = SkipSystem;
             s.Filter.SkipJunk = SkipJunk;

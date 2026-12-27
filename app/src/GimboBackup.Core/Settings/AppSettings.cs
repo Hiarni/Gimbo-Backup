@@ -99,6 +99,9 @@ public sealed class AppSettings
         | (IgnoreUnreadable ? Runs.ProblemKinds.Unreadable : 0)
         | (IgnoreShadowCopy ? Runs.ProblemKinds.ShadowCopy : 0);
 
+    /// <summary>Ordner, die kein Ordner-Abgleich anfasst (vollständige Pfade, samt Unterordnern).</summary>
+    public List<string> ExcludedFolders { get; set; } = new();
+
     public bool UpdateCheck { get; set; } = true;
 
     public bool AutoUpdate { get; set; }
@@ -138,6 +141,7 @@ public sealed class AppSettings
         if (!Enum.IsDefined(Theme)) Theme = ThemeChoice.System;
         if (!Enum.IsDefined(After)) After = AfterRunAction.Nothing;
         PushUrl ??= "";
+        ExcludedFolders = Sync.FolderExclusions.Clean(ExcludedFolders);
     }
 
     internal static readonly JsonSerializerOptions Json = new()

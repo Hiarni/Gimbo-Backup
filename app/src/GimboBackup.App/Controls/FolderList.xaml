@@ -1,0 +1,20 @@
+<UserControl
+    x:Class="GimboBackup.App.Controls.FolderList"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:l="clr-namespace:GimboBackup.App"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    x:Name="Root"
+    Focusable="False">
+    <ItemsControl Focusable="False" ItemsSource="{Binding Items, ElementName=Root}">
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <DockPanel Margin="0,2">
+                    <ui:Button Width="34" Height="32" Margin="8,0,0,0" Padding="0" Appearance="Transparent" AutomationProperties.Name="{l:T 'Ordner aus der Liste nehmen', 'Remove folder from the list'}" Command="{Binding RemoveCommand, ElementName=Root}" CommandParameter="{Binding}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="{l:T 'Nicht mehr auslassen', 'Stop skipping'}" />
+                    <ui:SymbolIcon Margin="0,0,10,0" DockPanel.Dock="Left" FontSize="18" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Symbol="Folder24" />
+                    <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Mode=OneWay}" />
+                </DockPanel>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>
