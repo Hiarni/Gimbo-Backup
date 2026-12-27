@@ -12,14 +12,10 @@ public static class Tones
         {
             foreach (var name in new[] { nameof(Accent), nameof(Purple), nameof(Amber), nameof(Green), nameof(Teal), nameof(Neutral) })
                 StaticPropertyChanged?.Invoke(null, new PropertyChangedEventArgs(name));
-            Changed?.Invoke();
         };
     }
 
     public static event EventHandler<PropertyChangedEventArgs>? StaticPropertyChanged;
-
-    /// <summary>Für Steuerelemente, die ihre Formen selbst zeichnen und beim Designwechsel neu aufbauen.</summary>
-    public static event Action? Changed;
 
     /// <summary>Hauptfarbe für Balken und Diagramme (Blau), als Fläche/Symbol mindestens 3:1.</summary>
     public static SolidColorBrush Accent => ThemeBrushes.Series[0];

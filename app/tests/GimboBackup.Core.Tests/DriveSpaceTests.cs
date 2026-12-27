@@ -17,6 +17,19 @@ public class DriveSpaceTests
     }
 
     [Fact]
+    public void Tightest_FolgtDerVolumeId_NichtDemBuchstaben()
+    {
+        // die Sicherungsplatte war E: und ist jetzt F:, unter E: steckt ein fremder, fast voller Stick
+        (long, long)? Space(string r) => r == @"E:\" ? (1, 1000) : (900, 1000);
+        string Resolve(string p, string? id) => id == "platte" ? @"F:\" + p[3..] : p;
+        bool Expected(string p, string? id) => id == null || id == "platte" && p[0] == 'F';
+
+        Assert.Equal((@"F:\", 900L, 1000L), DriveSpace.Tightest([(@"E:\Gimbo", "platte")], Resolve, Expected, Space));
+        Assert.Null(DriveSpace.Tightest([(@"E:\Gimbo", "abgezogen")], Resolve, Expected, Space));
+        Assert.Equal((@"E:\", 1L, 1000L), DriveSpace.Tightest([(@"E:\Gimbo", (string?)null)], Resolve, Expected, Space));
+    }
+
+    [Fact]
     public void Tightest_OhneBereitesLaufwerk_Null()
     {
         Assert.Null(DriveSpace.Tightest([], _ => (1, 2)));

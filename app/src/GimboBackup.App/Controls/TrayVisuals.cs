@@ -91,7 +91,10 @@ internal static class TrayUi
             b.Click += (_, _) => click();
             row.Children.Add(b);
         }
-        return row;
+        // Klicks auf gesperrte Knöpfe hier abfangen: sie gälten sonst der Karte und öffneten das Programm
+        var area = new Border { Background = Brushes.Transparent, Child = row };
+        area.MouseLeftButtonUp += (_, e) => e.Handled = true;
+        return area;
     }
 
     /// <summary>Das Symbol aus dem Infobereich in der passenden Größe aus der ICO-Datei (kein verkleinertes großes Bild, das wirkt unscharf).</summary>
@@ -147,7 +150,7 @@ internal static class TrayUi
         texts.Children.Add(heading);
         if (sub.Length > 0)
         {
-            var s = Text(sub, 12.5, "Text2");
+            var s = Text(sub, 12.5, "Text2", wrap: true);
             s.Margin = new Thickness(0, 2, 0, 0);
             texts.Children.Add(s);
         }
@@ -243,7 +246,13 @@ internal static class TrayCard
             sum.Children.Add(ring);
             sum.Children.Add(TrayUi.At(lines, 1));
             root.Children.Add(sum);
-            foreach (var slot in s.Slots) root.Children.Add(SlotRow(slot));
+            foreach (var slot in s.Slots.Take(MostSlots)) root.Children.Add(SlotRow(slot));
+            if (s.Slots.Count > MostSlots)
+            {
+                var more = TrayUi.Text(L.T($"und {s.Slots.Count - MostSlots} weitere", $"and {s.Slots.Count - MostSlots} more"), 12.5, "Text2");
+                more.Margin = new Thickness(0, 12, 0, 0);
+                root.Children.Add(more);
+            }
         }
         else
         {
@@ -278,6 +287,9 @@ internal static class TrayCard
         ]));
         return TrayUi.Surface(root);
     }
+
+    // mehr passen bei 150 % Skalierung nicht über die Taskleiste
+    private const int MostSlots = 4;
 
     internal static UiTone Tone(TrayPhase phase) => phase switch
     {

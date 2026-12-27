@@ -142,5 +142,8 @@ internal sealed class NoticeWindow : FlyoutWindow
     {
         ShowAt(null, corner: true);
         _timer.Start();
+        // die Karte bekommt nie den Fokus: Bildschirmlesern eigens ansagen
+        System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(this)?.RaiseNotificationEvent(
+            System.Windows.Automation.AutomationNotificationKind.Other, System.Windows.Automation.AutomationNotificationProcessing.All, Notice.Title + ". " + Notice.Text, "GimboNotice");
     }
 }

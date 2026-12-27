@@ -63,10 +63,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedJobChanged(JobViewModel? value)
     {
         if (value != null) Settings.LastJob = value.Id;
-        OnPropertyChanged(nameof(HasSelection));
     }
-
-    public bool HasSelection => SelectedJob != null;
 
     public bool HasJobs => Jobs.Count > 0;
 
@@ -194,7 +191,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (SelectedJob == j) SelectedJob = Jobs.Count == 0 ? null : Jobs[Math.Clamp(i, 0, Jobs.Count - 1)];
         OnPropertyChanged(nameof(HasJobs));
-        RefreshOverview();
+        _ = LoadFreeAsync(); // frischt auch die Übersicht auf
     }
 
     /// <summary>Zwei-Wege-Stände („id-….state“ samt .bak) und Protokollordner der gelöschten Aufgabe entfernen (blieben sonst für immer).</summary>
@@ -925,8 +922,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Freien Platz der Ziellaufwerke im Hintergrund lesen; Netzpfade ohne Laufwerksbuchstaben zählen nicht mit.</summary>
     public async Task LoadFreeAsync()
     {
-        var roots = Jobs.Where(j => j.Enabled).SelectMany(j => j.IsImage ? [j.Job.Image.Target] : j.Job.Sync.Pairs.Select(p => p.Target)).ToList();
-        var found = Demo ? ("E:\\", 1_540_000_000_000L, 4_000_000_000_000L) : await Task.Run(() => DriveSpace.Tightest(roots));
+        List<(string Path, string? VolumeId)> targets = [.. Jobs.Where(j => j.Enabled).SelectMany(j => j.IsImage ? [(j.Job.Image.Target, j.Job.Image.TargetVolumeId)] : j.Job.Sync.Pairs.Select(p => (p.Target, p.TargetVolumeId)))];
+        var found = Demo ? ("E:\\", 1_540_000_000_000L, 4_000_000_000_000L) : await Task.Run(() => DriveSpace.Tightest(targets, JobPaths.Resolve, JobPaths.OnExpectedVolume));
         if (found is var (root, free, total) && total > 0)
         {
             FreeText = Fmt.Bytes(free);

@@ -70,6 +70,7 @@ public sealed partial class JobViewModel : ObservableObject
             Pause.Resume();
         }
         OnPropertyChanged(nameof(StateText));
+        OnPropertyChanged(nameof(HealthLabel));
     }
 
     [ObservableProperty]
