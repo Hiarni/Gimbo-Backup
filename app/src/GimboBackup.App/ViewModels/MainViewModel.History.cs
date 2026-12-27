@@ -107,9 +107,12 @@ public sealed partial class MainViewModel
 
     public void LoadHistory() => ShowHistory(Demo ? _demoHistory ??= Services.Demo.History() : RunHistory.Load(), full: true);
 
+    private DateTime _historyDay = DateTime.Today;
+
     private void ShowHistory(List<RunRecord> runs, bool full)
     {
         _allRuns = runs;
+        _historyDay = DateTime.Today;
         RecentRuns.Clear();
         foreach (var r in _allRuns.Take(6)) RecentRuns.Add(new HistoryRow(r));
         if (!full) return;

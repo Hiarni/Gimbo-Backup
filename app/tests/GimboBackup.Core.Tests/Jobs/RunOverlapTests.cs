@@ -4,6 +4,25 @@ namespace GimboBackup.Core.Tests.Jobs;
 
 public class RunOverlapTests
 {
+    private static BackupJob? Clash(bool image, string[] written, IEnumerable<BackupJob> others) =>
+        RunOverlap.Clash(image, written.Select(p => (p, (string?)null)), others);
+
+    [Fact]
+    public void ClashFollowsTheDriveNotTheLetter()
+    {
+        const string a = @"\\?\Volume{aaaaaaaa-0000-0000-0000-000000000000}\", b = @"\\?\Volume{bbbbbbbb-0000-0000-0000-000000000000}\";
+        var other = new BackupJob { Name = "Spiegel", Sync = { Pairs = [new FolderPair { Source = @"C:\Daten", Target = @"E:\Sicherung", TargetVolumeId = a }] } };
+        // andere Wechselplatte am selben Buchstaben: stört nicht
+        Assert.Null(RunOverlap.Clash(false, [(@"E:\Sicherung", b)], [other]));
+        // dieselbe Platte unter neuem Buchstaben: gleicher Ordner, darin, darüber
+        Assert.Same(other, RunOverlap.Clash(false, [(@"F:\sicherung", a.TrimEnd('\\'))], [other]));
+        Assert.Same(other, RunOverlap.Clash(false, [(@"F:\Sicherung\Neu", a)], [other]));
+        Assert.Same(other, RunOverlap.Clash(false, [(@"F:\", a)], [other]));
+        Assert.Null(RunOverlap.Clash(false, [(@"F:\Sicherung2", a)], [other]));
+        // Kennung unbekannt: der Buchstabe zählt
+        Assert.Same(other, RunOverlap.Clash(false, [(@"E:\Sicherung", null)], [other]));
+    }
+
     [Fact]
     public void WrittenFolderMustNotTouchTheOtherRunsFolders()
     {
@@ -29,26 +48,26 @@ public class RunOverlapTests
         BackupJob[] others = [mirror, image, twoWay];
 
         // in denselben Ordner, darüber oder darin schreiben: Überschneidung
-        Assert.Same(mirror, RunOverlap.Clash(false, [@"d:\backup\"], others));
-        Assert.Same(mirror, RunOverlap.Clash(true, [@"D:\Backup\Fotos"], others));
-        Assert.Same(mirror, RunOverlap.Clash(false, [@"D:\"], others));
-        Assert.Same(image, RunOverlap.Clash(false, [@"E:\Gimbo"], others));
-        Assert.Same(twoWay, RunOverlap.Clash(false, [@"F:\Team\Neu"], others)); // Zwei-Wege schreibt auch in die Quelle
+        Assert.Same(mirror, Clash(false, [@"d:\backup\"], others));
+        Assert.Same(mirror, Clash(true, [@"D:\Backup\Fotos"], others));
+        Assert.Same(mirror, Clash(false, [@"D:\"], others));
+        Assert.Same(image, Clash(false, [@"E:\Gimbo"], others));
+        Assert.Same(twoWay, Clash(false, [@"F:\Team\Neu"], others)); // Zwei-Wege schreibt auch in die Quelle
         // Kette: eine Quelle der anderen beschreiben oder deren Ziel als eigene Quelle lesen (diese Aufgabe schreibt nach X:)
-        Assert.Null(RunOverlap.Clash(false, [@"C:\Daten"], others));
-        Assert.Null(RunOverlap.Clash(false, [@"X:\Kopie"], others));
+        Assert.Null(Clash(false, [@"C:\Daten"], others));
+        Assert.Null(Clash(false, [@"X:\Kopie"], others));
         // zwei Abbilder ins selbe Ziel: jedes hat dort seinen eigenen Ordner
-        Assert.Null(RunOverlap.Clash(true, [@"E:\Gimbo"], others));
+        Assert.Null(Clash(true, [@"E:\Gimbo"], others));
     }
 
     [Fact]
     public void ImageWritesOnlyIntoItsStoreFolderNotTheWholeTarget()
     {
         BackupJob[] image = [new BackupJob { Name = "System", Kind = JobKind.Image, Image = { Target = @"E:\" } }];
-        Assert.Null(RunOverlap.Clash(false, [@"E:\Dateien"], image));
-        Assert.Same(image[0], RunOverlap.Clash(false, [@"E:\System"], image));
-        Assert.Same(image[0], RunOverlap.Clash(false, [@"E:\System\Unterordner"], image));
-        Assert.Same(image[0], RunOverlap.Clash(false, [@"E:\"], image)); // Spiegel aufs ganze Laufwerk löschte den Speicher
+        Assert.Null(Clash(false, [@"E:\Dateien"], image));
+        Assert.Same(image[0], Clash(false, [@"E:\System"], image));
+        Assert.Same(image[0], Clash(false, [@"E:\System\Unterordner"], image));
+        Assert.Same(image[0], Clash(false, [@"E:\"], image)); // Spiegel aufs ganze Laufwerk löschte den Speicher
         // ohne Ziel kein Ordner (nicht der Name relativ zum aktuellen Ordner)
         Assert.Equal("", RunOverlap.ImageFolder("", "System"));
     }

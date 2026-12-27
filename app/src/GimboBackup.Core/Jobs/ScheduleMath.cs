@@ -108,22 +108,30 @@ public static class ScheduleMath
         }
     }
 
-    /// <summary>Fällig, wenn seit dem letzten Termin keiner lief: holt Verpasstes nach, startet aber nicht doppelt. early: Vorlauf, weil die Windows-Aufgabe manchmal Sekunden zu früh startet; neverRan: ohne Spielraum (eine um 19:55 angelegte Aufgabe „täglich 20:00“ läuft heute).</summary>
-    public static bool IsDue(JobSchedule s, DateTime now, DateTime lastRun, TimeSpan early = default, bool neverRan = false)
+    /// <summary>Fällig, wenn seit dem letzten Termin keiner lief: holt Verpasstes nach, startet aber nicht doppelt. early: Vorlauf, weil die Windows-Aufgabe manchmal Sekunden zu früh startet; neverRan: ohne Spielraum (eine um 19:55 angelegte Aufgabe „täglich 20:00“ läuft heute); failed: fast ohne (ein um 19:52 gescheiterter Lauf ersetzt den um 20:00 nicht).</summary>
+    public static bool IsDue(JobSchedule s, DateTime now, DateTime lastRun, TimeSpan early = default, bool neverRan = false, bool failed = false)
     {
         if (!IsTimed(s)) return false;
         if (lastRun > now + ClockBack) return true; // Uhr wurde zurückgestellt
         var last = Last(s, now + early);
         if (last == null) return false;
-        if (lastRun >= last.Value - (neverRan ? TimeSpan.Zero : Slack)) return false;
+        if (lastRun >= last.Value - (neverRan ? TimeSpan.Zero : failed ? TimeSpan.FromMinutes(1) : Slack)) return false;
         // ohne Nachholen nur, wenn der Termin gerade erst war
         return s.CatchUp || now - last.Value <= TimeSpan.FromMinutes(30);
     }
 
+    /// <summary><see cref="IsDue(JobSchedule, DateTime, DateTime, TimeSpan, bool, bool)"/> mit dem letzten Lauf der Aufgabe; vor dem ersten Lauf zählt das Anlegen.</summary>
+    public static bool IsDue(BackupJob j, DateTime now, TimeSpan early = default) =>
+        IsDue(j.Schedule, now, j.LastRun > j.Created ? j.LastRun : j.Created, early, neverRan: j.LastRun <= j.Created,
+              failed: j.LastOutcome is Runs.RunOutcome.Failed or Runs.RunOutcome.Cancelled);
+
+    /// <summary>Mindestabstand bei „Ziel angeschlossen“: ein gescheiterter Lauf (Kontakt verloren) zählt nicht, neu Anstecken versucht es wieder. Eine Schleife droht nicht, der Merker entsteht nur beim Anstecken.</summary>
+    public static bool DriveGapPassed(BackupJob j, DateTime now) =>
+        MinGapPassed(j.Schedule, now, j.LastOutcome == Runs.RunOutcome.Failed ? j.LastSuccess : j.LastRun);
+
     /// <summary>Wartet eine Aufgabe „nicht im Akkubetrieb“ noch auf ihren Termin? Ohne Nachholen nur bis 30 Minuten danach wie <see cref="IsDue"/>.</summary>
     public static bool BatteryWaitPending(IEnumerable<BackupJob> jobs, DateTime now) =>
-        jobs.Any(j => j.Enabled && j.Schedule.NotOnBattery
-                      && IsDue(j.Schedule, now, j.LastRun > j.Created ? j.LastRun : j.Created, neverRan: j.LastRun <= j.Created));
+        jobs.Any(j => j.Enabled && j.Schedule.NotOnBattery && IsDue(j, now));
 
     public static bool MinGapPassed(JobSchedule s, DateTime now, DateTime lastRun) =>
         lastRun > now + ClockBack || now - lastRun >= TimeSpan.FromHours(Math.Max(0, s.MinHoursBetween));

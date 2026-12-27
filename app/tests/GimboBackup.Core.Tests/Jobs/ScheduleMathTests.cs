@@ -43,6 +43,39 @@ public class ScheduleMathTests
     }
 
     [Fact]
+    public void FailedRunShortlyBeforeTheTimeDoesNotReplaceIt()
+    {
+        var job = new BackupJob
+        {
+            Schedule = new JobSchedule { Kind = TriggerKind.Daily, Time = "20:00", CatchUp = true }, Created = At(1, 8), LastRun = At(7, 19, 52), LastOutcome = Runs.RunOutcome.Success,
+        };
+        Assert.False(ScheduleMath.IsDue(job, At(7, 20, 1)));
+        foreach (var bad in new[] { Runs.RunOutcome.Failed, Runs.RunOutcome.Cancelled })
+        {
+            job.LastOutcome = bad;
+            Assert.True(ScheduleMath.IsDue(job, At(7, 20, 1)));
+        }
+        // Windows startete Sekunden zu früh: dieser Lauf war der Termin, auch wenn er scheiterte
+        job.LastRun = At(7, 20).AddSeconds(-20);
+        job.LastOutcome = Runs.RunOutcome.Failed;
+        Assert.False(ScheduleMath.IsDue(job, At(7, 20, 1)));
+    }
+
+    [Fact]
+    public void FailedRunDoesNotUseUpTheGapAfterReplugging()
+    {
+        var job = new BackupJob
+        {
+            Schedule = new JobSchedule { Kind = TriggerKind.DriveConnected, MinHoursBetween = 12 }, LastRun = At(7, 10), LastSuccess = At(4, 10), LastOutcome = Runs.RunOutcome.Failed,
+        };
+        Assert.True(ScheduleMath.DriveGapPassed(job, At(7, 10, 10)));
+        job.LastOutcome = Runs.RunOutcome.Cancelled; // selbst angehalten: nicht gleich wieder
+        Assert.False(ScheduleMath.DriveGapPassed(job, At(7, 10, 10)));
+        job.LastOutcome = Runs.RunOutcome.Success;
+        Assert.False(ScheduleMath.DriveGapPassed(job, At(7, 10, 10)));
+    }
+
+    [Fact]
     public void AppDoesNotStartBeforeTheTimeButTheWindowsTaskMay()
     {
         var s = new JobSchedule { Kind = TriggerKind.Daily, Time = "20:00", CatchUp = true };

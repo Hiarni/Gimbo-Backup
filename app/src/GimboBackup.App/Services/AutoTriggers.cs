@@ -70,7 +70,7 @@ public sealed class AutoTriggers : IDisposable
 
     // während einer Wiederherstellung oder dem Löschen eines Stands startet RunJobAsync nichts; der Merker muss bis danach stehen bleiben
     private bool CanDriveRun(JobViewModel j) => j.Job.Enabled && !j.IsBusy && !_vm.RestoreWriting && !_vm.IsDeletingSnapshot(j) && j.Job.Schedule.Kind == TriggerKind.DriveConnected
-        && ScheduleMath.MinGapPassed(j.Job.Schedule, DateTime.Now, j.Job.LastRun);
+        && ScheduleMath.DriveGapPassed(j.Job, DateTime.Now);
 
     private async Task RunDriveAsync(JobViewModel j)
     {
@@ -85,6 +85,8 @@ public sealed class AutoTriggers : IDisposable
         if (_vm.ShuttingDown) return;
         await RefreshSharesAsync();
         if (_vm.ShuttingDown) return;
+        // .NET merkt sich die Zeitzone: nach einer Reise liefe sonst alles nach der alten Ortszeit
+        TimeZoneInfo.ClearCachedData();
         var now = DateTime.Now;
         if (now - _pruned > TimeSpan.FromDays(1))
         {
@@ -96,13 +98,12 @@ public sealed class AutoTriggers : IDisposable
             var job = j.Job;
             if (!job.Enabled || j.IsBusy) continue;
             var s = job.Schedule;
-            var last = job.LastRun > job.Created ? job.LastRun : job.Created;
             if (ScheduleMath.IsTimed(s))
             {
                 // der Windows-Aufgabe nach dem Programmstart eine Minute Vorrang lassen (sie meldet sich über die Befehlszeile)
                 if (now - _started < TimeSpan.FromMinutes(1)) continue;
                 if (s.NotOnBattery && _onBattery()) continue;
-                if (ScheduleMath.IsDue(s, now, last, neverRan: job.LastRun <= job.Created)) _ = _vm.RunJobAsync(j, "schedule");
+                if (ScheduleMath.IsDue(job, now)) _ = _vm.RunJobAsync(j, "schedule");
             }
             else if (s.Kind == TriggerKind.Idle)
             {
@@ -414,7 +415,7 @@ public sealed class AutoTriggers : IDisposable
                 if (_own.Count == 0 || (!_ownRunning && DateTime.UtcNow > _ownUntil)) return false;
                 if (!_own.Contains(path.TrimEnd('\\'))) return false;
                 // nach dem Lauf prüfen: hat der Benutzer dieselbe Datei inzwischen selbst geändert?
-                if (_ownRunning && _ownHits.Count < 20000) _ownHits.Add(path.TrimEnd('\\'));
+                if (_ownHits.Count < 20000) _ownHits.Add(path.TrimEnd('\\'));
                 return true;
             }
         }
@@ -480,7 +481,7 @@ public sealed class AutoTriggers : IDisposable
         {
             if (_disposed) return;
             Connect(initial: false);
-            if (_pending) Fire();
+            if (_pending && DateTime.UtcNow >= _retryAt) Fire(); // nach einem Fehlschlag die fünf Minuten abwarten
         }
 
         private void Fire()
@@ -546,6 +547,7 @@ public sealed class AutoTriggers : IDisposable
                 _ownHits.Clear();
             }
             if (hits.Length > 0 && await Task.Run(() => ChangedSince(hits, started))) lock (_lock) _dirty = true;
+            _ = CheckLateHitsAsync(started);
             if (_disposed) return;
             if (result == null || !result.Outcome.IsOk())
             {
@@ -568,6 +570,22 @@ public sealed class AutoTriggers : IDisposable
             bool more;
             lock (_lock) more = _dirty;
             if (more) Kick();
+        }
+
+        /// <summary>Meldungen zu eigenen Dateien kommen bis drei Sekunden nach dem Lauf nach und werden so lange übergangen: danach nachsehen, ob eine davon doch vom Benutzer stammt.</summary>
+        private async Task CheckLateHitsAsync(DateTime started)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3.5));
+            string[] hits;
+            lock (_lock)
+            {
+                if (_disposed || _ownRunning) return; // der nächste Lauf nimmt ohnehin alles mit
+                hits = [.. _ownHits];
+                _ownHits.Clear();
+            }
+            if (hits.Length == 0 || !await Task.Run(() => ChangedSince(hits, started))) return;
+            lock (_lock) _dirty = true;
+            Kick();
         }
 
         private void RetryLater()

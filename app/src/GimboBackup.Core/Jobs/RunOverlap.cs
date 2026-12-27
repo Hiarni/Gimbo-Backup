@@ -16,11 +16,27 @@ public static class RunOverlap
     }
 
     /// <summary>Gelesene Ordner zählen nicht: eine Kette (Ziel der einen ist Quelle der nächsten) ist erlaubt, zwei Abbilder ins selbe Ziel auch (je eigener Speicherordner).</summary>
-    public static BackupJob? Clash(bool image, IEnumerable<string> written, IEnumerable<BackupJob> others)
+    public static BackupJob? Clash(bool image, IEnumerable<(string Path, string? VolumeId)> written, IEnumerable<BackupJob> others)
     {
-        var mine = written.ToList();
-        return others.FirstOrDefault(o => !(image && o.Kind == JobKind.Image) && Touches(mine, Written(o)));
+        var mine = written.Where(w => w.Path.Length > 0).ToList();
+        return others.FirstOrDefault(o => !(image && o.Kind == JobKind.Image) && Written(o).Any(t => t.Path.Length > 0 && mine.Any(w => SamePlace(w, t))));
     }
+
+    /// <summary>Wie <see cref="Touches"/>, aber mit den gemerkten Laufwerken: zwei Wechselplatten am selben Buchstaben stören sich nicht, dieselbe Platte unter neuem Buchstaben schon. Das Systemlaufwerk wechselt nie, dort können andere Laufwerke in Ordnern hängen.</summary>
+    private static bool SamePlace((string Path, string? VolumeId) a, (string Path, string? VolumeId) b)
+    {
+        string pa = Norm(a.Path), pb = Norm(b.Path);
+        if (Swappable(pa) && Swappable(pb) && a.VolumeId is { Length: > 0 } va && b.VolumeId is { Length: > 0 } vb)
+        {
+            if (!va.TrimEnd('\\').Equals(vb.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return false;
+            pa = pa[2..];
+            pb = pb[2..];
+        }
+        return Inside(pa, pb) || Inside(pb, pa);
+    }
+
+    private static bool Swappable(string p) => p.Length >= 2 && p[1] == ':' && char.IsAsciiLetter(p[0])
+        && char.ToUpperInvariant(p[0]) != char.ToUpperInvariant(Environment.SystemDirectory[0]);
 
     /// <summary>Speicherordner „Ziel\Name“, nicht das ganze Ziel: ein Spiegel nach „E:\Dateien“ neben einem Abbild nach „E:\“ stört nicht.</summary>
     // shortcut: bei Namensgleichheit legt die App „Name (id)“ an, das wird hier nicht nachgebildet; bei Fehlalarmen den echten Ordner übergeben
@@ -158,10 +174,10 @@ public static class RunOverlap
         VolumeOf(target) is { } tv && img.Sources.Any(s => tv.Equals(s.Kind == ImageSourceKind.System
             ? VolumeOf(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) : s.Id, StringComparison.OrdinalIgnoreCase));
 
-    private static List<string> Written(BackupJob j) => j.Kind == JobKind.Image
-        ? [ImageFolder(j.Image.Target, j.Name)]
-        : [.. j.Sync.Pairs.Select(p => p.Target), Path.IsPathFullyQualified(j.Sync.VersionFolder) ? j.Sync.VersionFolder : "",
-           .. j.Sync.Mode == SyncMode.TwoWay ? j.Sync.Pairs.Select(p => p.Source) : []];
+    private static List<(string Path, string? VolumeId)> Written(BackupJob j) => j.Kind == JobKind.Image
+        ? [(ImageFolder(j.Image.Target, j.Name), j.Image.TargetVolumeId)]
+        : [.. j.Sync.Pairs.Select(p => (p.Target, p.TargetVolumeId)), (Path.IsPathFullyQualified(j.Sync.VersionFolder) ? j.Sync.VersionFolder : "", null),
+           .. j.Sync.Mode == SyncMode.TwoWay ? j.Sync.Pairs.Select(p => (p.Source, p.SourceVolumeId)) : []];
 
     private static bool Inside(string inner, string outer) =>
         inner.Equals(outer, StringComparison.OrdinalIgnoreCase) || inner.StartsWith(outer + "\\", StringComparison.OrdinalIgnoreCase);

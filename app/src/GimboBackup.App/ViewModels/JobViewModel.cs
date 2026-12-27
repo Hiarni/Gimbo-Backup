@@ -226,6 +226,9 @@ public sealed partial class JobViewModel : ObservableObject
                 list.Add(s.Compare == CompareMethod.Content ? L.T("Vergleich nach Inhalt", "Compare by content") : L.T("Vergleich nach Zeit und Größe", "Compare by time and size"));
                 list.Add(s.Deletion switch
                 {
+                    DeletionHandling.Versioning when s.VersionKeepDays <= 0 => s.VersionKeepCount > 0
+                        ? L.T($"Je Datei die letzten {s.VersionKeepCount} Fassungen aufheben", $"Keep the last {s.VersionKeepCount} versions of each file")
+                        : L.T("Alte Fassungen unbegrenzt aufheben", "Keep old versions forever"),
                     DeletionHandling.Versioning => L.T($"Alte Fassungen {s.VersionKeepDays} Tage aufheben", $"Keep old versions for {s.VersionKeepDays} days"),
                     DeletionHandling.RecycleBin => L.T("Gelöschtes in den Papierkorb", "Deleted items to the recycle bin"),
                     _ => L.T("Endgültig löschen", "Delete permanently"),
@@ -244,6 +247,7 @@ public sealed partial class JobViewModel : ObservableObject
     {
         if (r.KeepLast + r.KeepDaily + r.KeepWeekly + r.KeepMonthly + r.KeepYearly == 0) return L.T("Alle Stände behalten", "Keep all backups");
         var parts = new List<string>();
+        if (r.KeepLast > 0) parts.Add(L.T($"letzte {r.KeepLast}", $"last {r.KeepLast}"));
         if (r.KeepDaily > 0) parts.Add(L.T($"{r.KeepDaily} Tage", $"{r.KeepDaily} days"));
         if (r.KeepWeekly > 0) parts.Add(L.T($"{r.KeepWeekly} Wochen", $"{r.KeepWeekly} weeks"));
         if (r.KeepMonthly > 0) parts.Add(L.T($"{r.KeepMonthly} Monate", $"{r.KeepMonthly} months"));

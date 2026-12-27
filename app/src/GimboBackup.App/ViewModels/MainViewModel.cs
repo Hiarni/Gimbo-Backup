@@ -345,6 +345,7 @@ public sealed partial class MainViewModel : ObservableObject
         j.State = JobState.Queued;
         j.Progress = 0;
         j.PhaseText = L.T("Wartet …", "Waiting …");
+        j.ClearRun();
         RunsChanged();
         try
         {
@@ -376,7 +377,8 @@ public sealed partial class MainViewModel : ObservableObject
             if (ct.IsCancellationRequested)
             {
                 // wartender automatischer Lauf abgebrochen: als Lauf vermerken, sonst reiht ihn der Zeitplan nach einer halben Minute wieder ein
-                if (automatic)
+                // (beim Beenden und Herunterfahren nicht: dann holt ihn der nächste Start nach)
+                if (automatic && !ShuttingDown)
                 {
                     var cur = j.Job;
                     cur.LastRun = DateTime.Now;
@@ -419,12 +421,7 @@ public sealed partial class MainViewModel : ObservableObject
         j.KeepRunning = false;
         j.Pause.Resume();
         j.PhaseText = L.T("Startet …", "Starting …");
-        j.CurrentItem = "";
-        j.SpeedText = "";
-        j.RemainingText = "";
-        j.RemainingSeconds = 0;
-        j.AmountText = "";
-        j.ResetLive();
+        j.ClearRun();
         RunsChanged();
 
         using var log = Demo ? null : new RunLogFile(job, start);
@@ -528,7 +525,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var record = new RunRecord
             {
-                JobId = job.Id, JobName = job.Name, Kind = job.Kind, Start = start, Duration = DateTime.Now - start, Outcome = result.Outcome,
+                JobId = job.Id, JobName = job.Name, Kind = job.Kind, Start = start, Duration = since.Elapsed, Outcome = result.Outcome,
                 Trigger = trigger, BytesTotal = result.BytesTotal, BytesWritten = result.BytesWritten, Files = result.Files,
                 Summary = result.Summary, Problems = problems, LogFile = log?.Path, SnapshotId = result.SnapshotId,
             };
@@ -554,7 +551,7 @@ public sealed partial class MainViewModel : ObservableObject
         j.State = JobState.Idle;
         j.Progress = 0;
         j.Refresh();
-        Report(j, result, start, problems, reportFile);
+        Report(j, result, since.Elapsed, problems, reportFile);
         RunCompleted?.Invoke(new RunFinished(j, result, trigger, start, !Jobs.Any(o => o != j && o.IsBusy)));
         if (j.IsImage) _ = LoadStatsAsync(j);
         return result;
@@ -669,7 +666,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private readonly Dictionary<Guid, string> _realtimeNoticed = [];
 
-    private void Report(JobViewModel j, RunResult r, DateTime start, List<string> problems, string? reportFile = null)
+    private void Report(JobViewModel j, RunResult r, TimeSpan duration, List<string> problems, string? reportFile = null)
     {
         if (r.Outcome == RunOutcome.Cancelled && j.Trigger is "manual" or "tray") return;
         var kind = r.Outcome switch
@@ -697,9 +694,10 @@ public sealed partial class MainViewModel : ObservableObject
             RunOutcome.Success => L.T($"{j.Name}: fertig", $"{j.Name}: done"),
             RunOutcome.Warning => L.T($"{j.Name}: fertig mit Hinweisen", $"{j.Name}: done with warnings"),
             RunOutcome.Failed => L.T($"{j.Name}: fehlgeschlagen", $"{j.Name}: failed"),
+            RunOutcome.Skipped => L.T($"{j.Name}: alles aktuell", $"{j.Name}: up to date"),
             _ => L.T($"{j.Name}: abgebrochen", $"{j.Name}: cancelled"),
         };
-        string summary = $"{r.Summary} · {Fmt.Duration(DateTime.Now - start)}";
+        string summary = $"{r.Summary} · {Fmt.Duration(duration)}";
         string text = summary + (problems.Count > 0 ? "\n" + problems[0] : "");
         // ein Wiederholungsversuch alle fünf Minuten ersetzt die Meldung, statt sie zu stapeln
         if (!quiet && !repeat) Raise(new Notice(kind, title, text) { Folder = j.IsSync ? j.Job.Sync.Pairs.FirstOrDefault()?.Target ?? "" : j.Job.Image.Target, Report = reportFile ?? "",
@@ -938,6 +936,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void Tick()
     {
         foreach (var j in Jobs.Where(j => !j.IsBusy)) j.Refresh();
+        if (_historyDay != DateTime.Today) ShowHistory(_allRuns, full: Page == "history"); // „heute“ und „gestern“ stimmen sonst nicht mehr
         RefreshOverview();
     }
 

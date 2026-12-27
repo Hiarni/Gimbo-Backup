@@ -168,10 +168,26 @@ public sealed partial class JobEditorViewModel : ObservableObject
                  "An image of everything Windows needs to boot. After a disk failure or total loss, the PC is back to how it was in minutes."),
         1 => L.T("Ein Abbild ausgewählter Laufwerke, mit allen Dateien, Rechten und Freigaben. Jede weitere Sicherung speichert nur, was sich geändert hat.",
                  "An image of selected drives, with all files, permissions and shares. Each further backup stores only what has changed."),
-        2 => L.T("Das Ziel wird eine genaue Kopie der Quelle. Gelöschte und überschriebene Dateien landen vorher im Versionsordner.",
-                 "The target becomes an exact copy of the source. Deleted and overwritten files go to the versions folder first."),
-        _ => L.T("Neue und geänderte Dateien kommen ins Ziel, ältere Fassungen bleiben erhalten. Im Ziel wird nie etwas gelöscht.",
-                 "New and changed files go to the target, older versions are kept. Nothing is ever deleted in the target."),
+        // nach der gewählten Richtung, nicht nach der Karte: sonst verspräche der Hinweis nach dem Umstellen das Falsche
+        _ => (SyncMode)ModeIndex switch
+        {
+            SyncMode.Mirror => L.T("Das Ziel wird eine genaue Kopie der Quelle. ", "The target becomes an exact copy of the source. ") + OldFilesHint,
+            SyncMode.TwoWay => L.T("Beide Ordner werden auf denselben Stand gebracht, Änderungen gehen in beide Richtungen. ", "Both folders are brought to the same state, changes go both ways. ") + OldFilesHint,
+            _ when DeletionIndex == (int)DeletionHandling.Versioning =>
+                L.T("Neue und geänderte Dateien kommen ins Ziel, ältere Fassungen bleiben erhalten. Im Ziel wird nie etwas gelöscht.",
+                    "New and changed files go to the target, older versions are kept. Nothing is ever deleted in the target."),
+            _ => L.T("Neue und geänderte Dateien kommen ins Ziel. Im Ziel wird nie etwas gelöscht, ", "New and changed files go to the target. Nothing is ever deleted in the target, ")
+                 + (DeletionIndex == (int)DeletionHandling.RecycleBin
+                     ? L.T("überschriebene Fassungen landen im Papierkorb.", "overwritten versions go to the recycle bin.")
+                     : L.T("überschriebene Fassungen sind endgültig weg.", "overwritten versions are gone for good.")),
+        },
+    };
+
+    private string OldFilesHint => (DeletionHandling)DeletionIndex switch
+    {
+        DeletionHandling.Versioning => L.T("Gelöschte und überschriebene Dateien landen vorher im Versionsordner.", "Deleted and overwritten files go to the versions folder first."),
+        DeletionHandling.RecycleBin => L.T("Gelöschte und überschriebene Dateien landen vorher im Papierkorb.", "Deleted and overwritten files go to the recycle bin first."),
+        _ => L.T("Gelöschte und überschriebene Dateien sind endgültig weg.", "Deleted and overwritten files are gone for good."),
     };
 
     [RelayCommand]
@@ -349,14 +365,14 @@ public sealed partial class JobEditorViewModel : ObservableObject
     public ObservableCollection<PairRow> Pairs { get; } = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsTwoWay))]
+    [NotifyPropertyChangedFor(nameof(IsTwoWay), nameof(KindHint))]
     private int _modeIndex;
 
     public bool IsTwoWay => ModeIndex == (int)SyncMode.TwoWay;
     [ObservableProperty] private int _compareIndex;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(UsesVersions))]
+    [NotifyPropertyChangedFor(nameof(UsesVersions), nameof(KindHint))]
     private int _deletionIndex = (int)DeletionHandling.Versioning;
 
     public bool UsesVersions => DeletionIndex == (int)DeletionHandling.Versioning;
@@ -642,7 +658,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     string? targetVolume = RunOverlap.VolumeOf(ImageTarget);
                     if (sources.Any(v => targetRoot != null && v.Root.Equals(targetRoot, StringComparison.OrdinalIgnoreCase) || v.Id.Equals(targetVolume, StringComparison.OrdinalIgnoreCase)))
                         return L.T("Das Ziel darf nicht auf einem Laufwerk liegen, das gesichert wird. Nimm am besten eine zweite oder externe Platte.", "The target must not be on a drive that is being backed up. Ideally use a second or external drive.");
-                    return Clash([RunOverlap.ImageFolder(Full(ImageTarget), Name)]);
+                    return Clash([(RunOverlap.ImageFolder(Full(ImageTarget), Name), ImageTargetVolume(Volumes))]);
                 }
                 else
                 {
@@ -670,7 +686,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
                         if (all.Any(o => o.Item1 != i && o.Item2.StartsWith(w.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
                             return L.T("Die Ordner der Paare dürfen nicht ineinander liegen.", "The folders of the pairs must not be inside each other.");
                     if (ExcludedFolders.Select(ExclusionProblem).FirstOrDefault(e => e != null) is { } skip) return skip;
-                    return Clash([.. written, _job.Sync.VersionFolder]);
+                    return Clash([.. pairs.Select(p => (Full(p.Target), TargetVolume(p, Volumes))), .. IsTwoWay ? pairs.Select(p => (Full(p.Source), SourceVolume(p, Volumes))) : [],
+                                  (_job.Sync.VersionFolder, null)]);
                 }
             case 2:
                 if (Trigger == TriggerKind.Weekly && !Days.Any(d => d.IsChecked)) return L.T("Bitte mindestens einen Wochentag wählen.", "Please choose at least one weekday.");
@@ -700,15 +717,25 @@ public sealed partial class JobEditorViewModel : ObservableObject
         string? error = Validate(step);
         if (error != null || step != 3 || !IsImage) return error;
         string target = ImageTarget, name = Name.Trim(), password = Password;
+        string? volume = ImageTargetVolume(Volumes);
         bool encrypt = Encrypt;
+        // An Verschlüsselung und Kennwort nichts geändert: speichern geht auch ohne erreichbares Ziel, der Lauf prüft am Speicher selbst
+        bool unchanged = !IsNew && encrypt == _job.Image.Encrypt && password.Length == 0;
         try
         {
-            return await Task.Run(() => StoreProblem(target, name, encrypt, password)).WaitAsync(TimeSpan.FromSeconds(10));
+            return await Task.Run(() =>
+            {
+                string at = JobPaths.Resolve(Full(target), volume);
+                // Platte abgezogen: „kein Speicher gefunden“ hieße sonst „nichts zu prüfen“, und das gespeicherte Kennwort ginge still verloren
+                if (!IsNew && !unchanged && !(JobPaths.OnExpectedVolume(at, volume) && Directory.Exists(Root(at))))
+                    return L.T("Das Ziel ist gerade nicht erreichbar. Verschlüsselung und Kennwort lassen sich nur ändern, wenn das Laufwerk angeschlossen bzw. der Netzwerkordner da ist.",
+                               "The target cannot be reached right now. Encryption and password can only be changed while the drive is connected or the network folder is available.");
+                return StoreProblem(at, name, encrypt, password);
+            }).WaitAsync(TimeSpan.FromSeconds(10));
         }
         catch (TimeoutException)
         {
-            // Ziel unterwegs nicht erreichbar, aber an Verschlüsselung und Kennwort nichts geändert: speichern geht, der Lauf prüft am Speicher selbst
-            if (!IsNew && encrypt == _job.Image.Encrypt && password.Length == 0) return null;
+            if (unchanged) return null;
             return L.T("Das Ziel antwortet nicht (Netzwerkspeicher im Ruhezustand?). Bitte gleich noch einmal versuchen.",
                        "The target does not respond (network storage asleep?). Please try again in a moment.");
         }
@@ -748,10 +775,19 @@ public sealed partial class JobEditorViewModel : ObservableObject
     }
 
     /// <summary>Schreibt diese Aufgabe in Ordner, die eine andere beschreibt? Dann löschte die eine beim Spiegeln, was die andere ablegt.</summary>
-    private string? Clash(IEnumerable<string> written) => RunOverlap.Clash(IsImage, written.Where(Path.IsPathFullyQualified), _others) is { } o
+    private string? Clash(IEnumerable<(string Path, string? VolumeId)> written) => RunOverlap.Clash(IsImage, written.Where(w => Path.IsPathFullyQualified(w.Path)), _others) is { } o
         ? L.T($"Die Aufgabe „{o.Name}“ schreibt schon in diese Ordner (oder darüber bzw. darin). Bitte für jede Aufgabe ein eigenes Ziel wählen.",
               $"The task “{o.Name}” already writes to these folders (or above or inside them). Please choose a separate target for each task.")
         : null;
+
+    private string? ImageTargetVolume(IReadOnlyList<VolumeChoice> now) =>
+        RunOverlap.KeepVolumeId(_job.Image.Target, _job.Image.TargetVolumeId, Full(ImageTarget), VolumeIdFor(Full(ImageTarget), now), _imageTargetPicked);
+
+    private string? TargetVolume(PairRow p, IReadOnlyList<VolumeChoice> now) =>
+        RunOverlap.KeepVolumeId(p.Loaded?.Target, p.Loaded?.TargetVolumeId, Full(p.Target), VolumeIdFor(Full(p.Target), now), p.TargetPicked);
+
+    private string? SourceVolume(PairRow p, IReadOnlyList<VolumeChoice> now) =>
+        RunOverlap.KeepVolumeId(p.Loaded?.Source, p.Loaded?.SourceVolumeId, Full(p.Source), VolumeIdFor(Full(p.Source), now), p.SourcePicked);
 
     /// <summary>Vorhandener Sicherungsspeicher dieser Aufgabe am gewählten Ziel (ohne etwas umzubenennen), sonst null.</summary>
     private string? ExistingStore(string imageTarget, string name)
@@ -805,9 +841,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
             i.Sources = IsSystem
                 ? [new ImageSource { Kind = ImageSourceKind.System, Label = Volumes.FirstOrDefault(v => v.IsSystem)?.Display ?? "Windows" }]
                 : ImageSources.Where(s => s.IsChecked).Select(s => new ImageSource { Kind = ImageSourceKind.Volume, Id = s.Volume.Id, Label = s.Volume.Display }).ToList();
-            string oldTarget = i.Target;
+            i.TargetVolumeId = ImageTargetVolume(now); // braucht noch das alte Ziel
             i.Target = Full(ImageTarget);
-            i.TargetVolumeId = RunOverlap.KeepVolumeId(oldTarget, i.TargetVolumeId, i.Target, VolumeIdFor(i.Target, now), _imageTargetPicked);
             i.Compression = Math.Clamp(CompressionIndex, 0, 2);
             i.Encrypt = Encrypt;
             if (!Encrypt) i.ProtectedPassword = null;
@@ -832,8 +867,8 @@ public sealed partial class JobEditorViewModel : ObservableObject
                 return new FolderPair
                 {
                     Source = source, Target = target,
-                    TargetVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Target, p.Loaded?.TargetVolumeId, target, VolumeIdFor(target, now), p.TargetPicked),
-                    SourceVolumeId = RunOverlap.KeepVolumeId(p.Loaded?.Source, p.Loaded?.SourceVolumeId, source, VolumeIdFor(source, now), p.SourcePicked),
+                    TargetVolumeId = TargetVolume(p, now),
+                    SourceVolumeId = SourceVolume(p, now),
                 };
             }).ToList();
             s.Mode = (SyncMode)Math.Clamp(ModeIndex, 0, 2);

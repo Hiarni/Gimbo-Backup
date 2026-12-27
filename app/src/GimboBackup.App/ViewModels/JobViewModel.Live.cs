@@ -59,7 +59,18 @@ public sealed partial class JobViewModel
     private int _stepReached;
     private RunTally? _lastTally;
 
-    internal void ResetLive()
+    /// <summary>Anzeige des letzten Laufs leeren: beim Einreihen und beim Start.</summary>
+    internal void ClearRun()
+    {
+        CurrentItem = "";
+        SpeedText = "";
+        RemainingText = "";
+        RemainingSeconds = 0;
+        AmountText = "";
+        ResetLive();
+    }
+
+    private void ResetLive()
     {
         _stepReached = 0;
         _lastTally = null;
@@ -150,17 +161,21 @@ public sealed partial class JobViewModel
             CurrentTarget = "";
         }
 
-        if (p.Tally is { } tally && tally != _lastTally)
+        if (p.Tally is { } tally)
         {
-            _lastTally = tally;
-            Tally = Chips(tally);
+            if (tally != _lastTally)
+            {
+                _lastTally = tally;
+                Tally = Chips(tally);
+            }
+            // die Restmenge sinkt auch, während eine einzige große Datei läuft
             long left = tally.Total - tally.Done;
             long bytesLeft = Math.Max(0, p.Total - p.Done);
             RemainingItemsText = left <= 0 ? ""
                 : L.T($"noch {Fmt.Number(left)} {(left == 1 ? "Änderung" : "Änderungen")}", $"{Fmt.Number(left)} {(left == 1 ? "change" : "changes")} left")
                   + (bytesLeft > 0 ? " · " + Fmt.Bytes(bytesLeft) : "");
         }
-        else if (p.Tally == null && IsImage)
+        else if (IsImage)
         {
             long bytesLeft = p.Phase == RunPhase.Backup ? Math.Max(0, p.Total - p.Done) : 0;
             RemainingItemsText = bytesLeft > 0 ? L.T($"noch {Fmt.Bytes(bytesLeft)} zu lesen", $"{Fmt.Bytes(bytesLeft)} left to read") : "";
