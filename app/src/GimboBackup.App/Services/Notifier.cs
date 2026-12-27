@@ -26,6 +26,9 @@ public sealed record Notice(NoticeKind Kind, string Title, string Text)
     public string ReplaceKey { get; init; } = "";
 
     public const string ReplaceUpdate = "update";
+
+    /// <summary>Warnung oder Fehler: macht einer neuen Karte zuletzt Platz.</summary>
+    public bool Important => Kind is NoticeKind.Warning or NoticeKind.Error;
 }
 
 /// <summary>Hinweise als eigene Karten unten rechts, höchstens drei übereinander; Knöpfe und Klicks kommen als Aktion zurück.</summary>
@@ -57,11 +60,14 @@ public sealed class Notifier : IDisposable
         }
         if (_disposed || App.ScreenshotFolder is not null) return;
         // Vollbild (Film, Spiel, Präsentation): erst danach zeigen, in der Reihenfolge, in der sie kamen
-        NoticeRules.Displaced(_waiting, w => w.ReplaceKey, n.ReplaceKey).ForEach(w => _waiting.Remove(w));
+        NoticeRules.Displaced(_waiting, w => w.ReplaceKey, n.ReplaceKey, w => w.Important).ForEach(w => _waiting.Remove(w));
         _waiting.Add(n);
         _retry.Start();
         ShowWaiting();
     }
+
+    /// <summary>Noch nicht gesehene Hinweise: mit dem Beenden warten, sonst gingen sie verloren (siehe <see cref="NoticeRules.Holds"/>).</summary>
+    public bool Holds(TimeSpan? atMost) => NoticeRules.Holds(_open.Select(w => w.Notice).Concat(_waiting).Select(n => n.Time), DateTime.Now, atMost);
 
     private void ShowWaiting()
     {
@@ -96,7 +102,7 @@ public sealed class Notifier : IDisposable
     {
         try
         {
-            foreach (var old in NoticeRules.Displaced(_open, w => w.Notice.ReplaceKey, n.ReplaceKey)) old.Close();
+            foreach (var old in NoticeRules.Displaced(_open, w => w.Notice.ReplaceKey, n.ReplaceKey, w => w.Notice.Important)) old.Close();
             NoticeWindow? w = null;
             w = new NoticeWindow(n, action => { w!.Close(); _activated(action, n.Report); });
             w.Closed += (_, _) => { _open.Remove(w); Stack(); };

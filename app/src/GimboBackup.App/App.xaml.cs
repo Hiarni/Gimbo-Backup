@@ -51,6 +51,12 @@ public partial class App
     /// <summary>Von der Aufgabenplanung gestartet und fertig, aber ein anderer Lauf lief noch: nach dem letzten Lauf beenden.</summary>
     private bool _exitWhenIdle;
 
+    /// <summary>„--exit“: auf Hinweise nur kurz warten, ein Skript wartet auf das Ende.</summary>
+    private bool _exitSoon;
+
+    /// <summary>„Danach: Programm beenden“, sobald der Hinweis zum Lauf gesehen ist.</summary>
+    private bool _closeAfterNotices;
+
     private Engines? _engines;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -752,6 +758,7 @@ public partial class App
 
     private void OnNoticeActivated(string action, string path)
     {
+        _closeAfterNotices = false; // der Nutzer will jetzt damit arbeiten
         switch (action)
         {
             case Notifier.ActionHistory:
@@ -853,7 +860,8 @@ public partial class App
         if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows))
         {
             // läuft noch ein anderer Lauf (Echtzeit, weitergereichter Auftrag), bliebe Gimbo sonst für immer unsichtbar offen
-            if (_vm.AnyRunning || onBatteryLater || AnyWindowVisible) _exitWhenIdle = true;
+            _exitSoon = cmd.Exit;
+            if (_vm.AnyRunning || onBatteryLater || AnyWindowVisible || NoticesHold) _exitWhenIdle = true;
             else ExitApp();
         }
         return code;
@@ -897,7 +905,9 @@ public partial class App
                 // hinten anstellen: dieses Ereignis kommt vor dem Ende von RunJobAsync, sofort beendet gingen Antwort und Exitcode von --run verloren
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (_vm is { AnyRunning: false }) ExitApp();
+                    if (_vm is not { AnyRunning: false }) return;
+                    if (NoticesHold) _closeAfterNotices = true;
+                    else ExitApp();
                 }, DispatcherPriority.Background);
                 return;
             case AfterRunAction.Sleep:
@@ -916,13 +926,23 @@ public partial class App
         Dispatcher.BeginInvoke(ExitIfIdle, DispatcherPriority.Background); // wie oben: erst der Exitcode
     }
 
-    /// <summary>Ein Fenster ist zu sehen (etwa ein Bericht aus einer Benachrichtigung): dann nicht still beenden.</summary>
-    private bool AnyWindowVisible => Windows.OfType<Window>().Any(w => w.IsVisible);
+    /// <summary>Ein Fenster ist zu sehen (etwa ein Bericht aus einer Benachrichtigung): dann nicht still beenden. Hinweiskarten zählen über <see cref="NoticesHold"/>.</summary>
+    private bool AnyWindowVisible => Windows.OfType<Window>().Any(w => w.IsVisible && w is not NoticeWindow);
+
+    /// <summary>Ein Hinweis ist noch offen oder wartet auf das Ende eines Vollbilds; ist niemand am PC, bleibt er bis zur Rückkehr.</summary>
+    private bool NoticesHold => _notifier?.Holds(_exitSoon ? TimeSpan.FromSeconds(15) : null) == true;
 
     /// <summary>Nur zum Lauf gestartet: beenden, sobald nichts mehr läuft und kein wegen Akku verschobener Termin wartet; auch vom 2-s-Takt, sonst bliebe Gimbo unsichtbar offen.</summary>
     private void ExitIfIdle()
     {
-        if (_exitWhenIdle && !_windowShown && !AnyWindowVisible && !_exiting && _vm is { AnyRunning: false }
+        if (_exiting || _installingUpdate || _vm is not { AnyRunning: false } || NoticesHold) return;
+        if (_closeAfterNotices)
+        {
+            _closeAfterNotices = false;
+            if (OwnWork() == null) ExitApp();
+            return;
+        }
+        if (_exitWhenIdle && !_windowShown && !AnyWindowVisible
             && !ScheduleMath.BatteryWaitPending(_vm.Jobs.Select(j => j.Job), DateTime.Now))
             ExitApp();
     }

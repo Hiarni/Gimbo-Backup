@@ -239,17 +239,3 @@ internal sealed class TrayIconKeeper
         if (Added != before) AddedChanged?.Invoke(Added);
     }
 }
-
-public static class NoticeRules
-{
-    public const int Most = 3;
-
-    /// <summary>Welche offenen Karten einer neuen Platz machen: die mit demselben Schlüssel, danach die ältesten, bis höchstens <see cref="Most"/> übrig sind.</summary>
-    public static List<T> Displaced<T>(IReadOnlyList<T> open, Func<T, string> key, string newKey) where T : class
-    {
-        var gone = open.Where(x => newKey.Length > 0 && key(x) == newKey).ToList();
-        var rest = open.Except(gone).ToList();
-        gone.AddRange(rest.Take(rest.Count - (Most - 1)));
-        return gone;
-    }
-}
