@@ -658,6 +658,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                             return L.T("Quelle und Ziel dürfen nicht ineinander liegen.", "Source and target must not be inside each other.");
                         if (ModeIndex != (int)SyncMode.Update && (RunOverlap.ProtectedTarget(b) ?? (IsTwoWay ? RunOverlap.ProtectedTarget(a) : null)) is { } blocked)
                             return blocked;
+                        if (GimboBackup.Core.Sync.FolderExclusions.WriteProblem(_globalExcluded, IsTwoWay, a, b) is { } forbidden) return forbidden;
                     }
                     // zwei Paare in denselben Ordner: Spiegeln des einen löschte, was das andere dort ablegt (bei Zwei-Wege jede Seite)
                     var written = pairs.SelectMany(p => IsTwoWay ? new[] { Full(p.Source), Full(p.Target) } : new[] { Full(p.Target) }).ToList();

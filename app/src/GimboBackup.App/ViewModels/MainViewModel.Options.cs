@@ -67,7 +67,19 @@ public sealed partial class MainViewModel
         if (dlg.ShowDialog() != true) return;
         // Kennung nur für Wechseldatenträger, wie bei den Ordnern einer Aufgabe
         var volumes = Machine.Volumes();
-        Settings.AddExcludedFolders(dlg.FolderNames, f => volumes.FirstOrDefault(v => v.IsRemovable && v.Root.Equals(Path.GetPathRoot(f), StringComparison.OrdinalIgnoreCase)
+        var refused = new List<string>();
+        var ok = dlg.FolderNames.Where(f =>
+        {
+            // sonst schlüge die Aufgabe ab jetzt bei jedem Lauf fehl
+            var hit = Jobs.Where(j => !j.IsImage).FirstOrDefault(j => j.Job.Sync.Pairs.Any(p => GimboBackup.Core.Sync.FolderExclusions.WritesInto([f], j.Job.Sync.Mode == GimboBackup.Core.Jobs.SyncMode.TwoWay,
+                JobPaths.Resolve(p.Source, p.SourceVolumeId), JobPaths.Resolve(p.Target, p.TargetVolumeId)) != null));
+            if (hit != null) refused.Add(L.T($"„{f}“: Die Aufgabe „{hit.Name}“ schreibt dorthin.", $"“{f}”: the task “{hit.Name}” writes there."));
+            return hit == null;
+        }).ToList();
+        if (refused.Count > 0)
+            Dialog.Info(L.T("Nicht eingetragen, weil eine Aufgabe den Ordner braucht:", "Not added because a task needs the folder:") + "\n\n" + string.Join("\n", refused) + "\n\n"
+                + L.T("Willst du ihn nur in einer anderen Aufgabe auslassen, geht das dort im Aufgaben-Editor.", "To skip it only in another task, use the task editor there."), DialogKind.Warning);
+        Settings.AddExcludedFolders(ok, f => volumes.FirstOrDefault(v => v.IsRemovable && v.Root.Equals(Path.GetPathRoot(f), StringComparison.OrdinalIgnoreCase)
             && v.Id.StartsWith(@"\\?\Volume", StringComparison.OrdinalIgnoreCase))?.Id);
         ExcludedFoldersChanged();
     }

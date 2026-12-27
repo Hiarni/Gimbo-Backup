@@ -155,6 +155,10 @@ public sealed class SyncEngine
         if (twoWay && (srcInDst || dstInSrc))
             return Invalid(pairIndex, s.Mode, src, dst, L.T("Bei Zwei-Wege dürfen die Ordner nicht ineinander liegen.", "For two-way sync the folders must not be inside each other."));
 
+        // „nie abgleichen“ geht vor: sonst löschte Spiegeln in einem Ordner, den der Benutzer ausdrücklich schützt
+        if (FolderExclusions.WriteProblem(_o.ExcludedFolders, twoWay, src, dst, resolve: true) is { } forbidden)
+            return Invalid(pairIndex, s.Mode, src, dst, forbidden);
+
         // Ausnahmen: verschachteltes Ziel/Quelle für beide Seiten; Versionsordner und Ordner anderer Paare nur auf der Seite,
         // in der sie liegen – sonst fehlte ein gleichnamiger Ordner der Gegenseite still im Abgleich
         var excluded = new List<string>();

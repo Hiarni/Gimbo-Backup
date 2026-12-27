@@ -47,6 +47,42 @@ public class FolderExclusionTests : SyncTestBase
     }
 
     [Fact]
+    public void TwoSticksWithTheSamePathStayExcluded()
+    {
+        var s = new Settings.AppSettings();
+        s.AddExcludedFolders([@"E:\x"], _ => "a");
+        s.AddExcludedFolders([@"e:\X"], _ => "b");
+        Assert.Equal([@"E:\x"], s.ExcludedFolders);
+        Assert.Equal([@"F:\x", @"E:\x"], s.ExcludedFoldersNow((p, id) => id == "a" ? "F" + p[1..] : p));
+    }
+
+    [Fact]
+    public void WritingIntoAProtectedFolderIsFound()
+    {
+        Assert.NotNull(FolderExclusions.WritesInto([@"D:\Fotos\"], false, @"C:\Q", @"d:\fotos"));
+        Assert.NotNull(FolderExclusions.WritesInto([@"D:\Fotos"], false, @"C:\Q", @"D:\Fotos\Sicherung"));
+        Assert.Null(FolderExclusions.WritesInto([@"D:\Fotos\Alt"], false, @"C:\Q", @"D:\Fotos"));  // nur ein Teil des Ziels: wird ausgelassen
+        Assert.Null(FolderExclusions.WritesInto([@"D:\Fotos"], false, @"D:\Fotos", @"E:\Z"));       // Quelle wird nur gelesen
+        Assert.NotNull(FolderExclusions.WritesInto([@"D:\Fotos"], true, @"D:\Fotos", @"E:\Z"));
+        Assert.Null(FolderExclusions.WritesInto([@"D:\Fotos"], false, @"C:\Q", @"D:\Fotos neu"));
+    }
+
+    [Theory]
+    [InlineData(SyncMode.Mirror)]
+    [InlineData(SyncMode.TwoWay)]
+    public async Task AProtectedTargetIsRefusedAndStaysAsItIs(SyncMode mode)
+    {
+        Write(Src, "neu.txt", "neu");
+        Write(Dst, "nur hier.txt", "Original");
+        var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler(), ExcludedFolders = [Dst] });
+        var r = await RunAsync(Job(mode), engine);
+        Assert.False(r.Outcome.IsOk());
+        Assert.Contains(Dst, r.Message);
+        Assert.Equal(["nur hier.txt"], Files(Dst));
+        Assert.Equal(["neu.txt"], Files(Src));
+    }
+
+    [Fact]
     public void AnUnreachableNetworkFolderDoesNotHoldUpALocalPair()
     {
         var pair = new FolderPair { Source = Src, Target = Dst };

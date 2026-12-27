@@ -20,9 +20,7 @@ public static class FolderExclusions
                 if (root.Length > 0 && SyncPaths.TryGetRelative(root, folder, out string rel) && rel.Length > 0
                     && !result.Contains(rel, StringComparer.OrdinalIgnoreCase))
                     result.Add(rel);
-            // Netzordner nur auflösen, wenn das Paar selbst im Netz liegt: ein ausgeschaltetes NAS hielte sonst jeden lokalen Lauf auf
-            string local = resolve ? RunOverlap.LocalForm(folder) : folder;
-            if (resolve && SyncPaths.IsNetwork(local) && !current.Any(r => r.Length > 0 && SyncPaths.IsNetwork(SyncPaths.FinalPath(r) ?? r))) continue;
+            if (!resolve || Reachable(folder, current) is not { } local) continue;
             foreach (var root in current)
                 if (root.Length > 0 && SyncPaths.TryGetRelativeResolved(root, local, out string rel) && rel.Length > 0
                     && !result.Contains(rel, StringComparer.OrdinalIgnoreCase))
@@ -36,6 +34,35 @@ public static class FolderExclusions
     public static List<string> ForPair(IEnumerable<string> ofJob, IEnumerable<string> global, bool twoWay, FolderPair pair, string source, string target, bool resolve = false) =>
         For(ofJob, twoWay, pair, source, target, resolve)
             .Union(For(global, true, pair, source, target, resolve), StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Netzordner nur auflösen, wenn das Paar selbst im Netz liegt: ein ausgeschaltetes NAS hielte sonst jeden lokalen Lauf auf. null: nicht auflösen.</summary>
+    private static string? Reachable(string folder, IEnumerable<string> roots)
+    {
+        string local = RunOverlap.LocalForm(folder);
+        return SyncPaths.IsNetwork(local) && !roots.Any(r => r.Length > 0 && SyncPaths.IsNetwork(SyncPaths.FinalPath(r) ?? r)) ? null : local;
+    }
+
+    /// <summary>Schreibt das Paar in einen „nie abgleichen“-Ordner (das Ziel ist er selbst oder liegt darin, bei Zwei-Wege jede Seite)? Dann der Eintrag und der beschriebene Ordner, sonst null.
+    /// Eine Einweg-Quelle wird nur gelesen und zählt nicht.</summary>
+    public static (string Folder, string Written)? WritesInto(IEnumerable<string> global, bool twoWay, string source, string target, bool resolve = false)
+    {
+        string[] written = twoWay ? [target, source] : [target];
+        foreach (var entry in global)
+        {
+            if (string.IsNullOrWhiteSpace(entry)) continue;
+            string folder = Path.TrimEndingDirectorySeparator(entry);
+            string? local = resolve ? Reachable(folder, written) : null;
+            foreach (var w in written)
+                if (w.Length > 0 && (SyncPaths.TryGetRelative(folder, w, out _) || (local != null && SyncPaths.TryGetRelativeResolved(local, w, out _))))
+                    return (folder, w);
+        }
+        return null;
+    }
+
+    public static string? WriteProblem(IEnumerable<string> global, bool twoWay, string source, string target, bool resolve = false) =>
+        WritesInto(global, twoWay, source, target, resolve) is not { } hit ? null
+        : Util.L.T($"In „{hit.Written}“ darf nichts geschrieben werden: „{hit.Folder}“ steht in den Einstellungen unter „Diese Ordner nie abgleichen“. Bitte einen anderen Ordner wählen oder den Eintrag dort entfernen.",
+                   $"Nothing may be written to “{hit.Written}”: “{hit.Folder}” is listed under “Never sync these folders” in the settings. Please choose another folder or remove the entry there.");
 
     /// <summary>Leere, ungültige und doppelte Einträge entfernen (Datei kann von Hand geändert sein), Schreibweise vereinheitlichen.</summary>
     public static List<string> Clean(IEnumerable<string?>? folders)

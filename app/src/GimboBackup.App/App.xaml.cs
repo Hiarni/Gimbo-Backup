@@ -424,7 +424,7 @@ public partial class App
     {
         if (_vm == null) return null;
         string? savedPassword = job?.Image.ProtectedPassword;
-        var model = new JobEditorViewModel(job, preset, _vm.Machine, _vm.Jobs.Select(j => j.Job).ToList(), _vm.Settings.ExcludedFolders);
+        var model = new JobEditorViewModel(job, preset, _vm.Machine, _vm.Jobs.Select(j => j.Job).ToList(), _vm.Settings.ExcludedFoldersNow(JobPaths.Resolve));
         var w = new Views.JobEditorWindow(model);
         if (_win is { IsVisible: true }) w.Owner = _win;
         else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
