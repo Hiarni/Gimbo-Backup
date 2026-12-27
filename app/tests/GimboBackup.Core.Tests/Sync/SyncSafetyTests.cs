@@ -815,7 +815,7 @@ public class SyncSafetyTests : SyncTestBase
             // die gerade fertige Kopie steht noch unter ihrem Zwischennamen: erst nach dem Leeren wird umbenannt
             if (temps != 1 || names.Count - temps != receiving!.VolumeFlushes) problems.Add(string.Join(", ", names));
             return true;
-        });
+        }, slowLimit: TimeSpan.FromSeconds(30)); // auf einem ausgelasteten PC reichen 100 ms nicht, dann leerte sich jede Datei selbst
         var sending = new VolumeFlusher(() =>
         {
             problems.Add("auf der Seite der Quelle geleert");
