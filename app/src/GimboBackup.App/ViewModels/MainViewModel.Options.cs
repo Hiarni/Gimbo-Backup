@@ -64,15 +64,23 @@ public sealed partial class MainViewModel
     private void AddExcludedFolder()
     {
         var dlg = new Microsoft.Win32.OpenFolderDialog { Title = L.T("Ordner auslassen", "Skip folder"), Multiselect = true };
-        if (dlg.ShowDialog() == true) SetExcludedFolders(Settings.ExcludedFolders.Concat(dlg.FolderNames));
+        if (dlg.ShowDialog() != true) return;
+        // Kennung nur für Wechseldatenträger, wie bei den Ordnern einer Aufgabe
+        var volumes = Machine.Volumes();
+        Settings.AddExcludedFolders(dlg.FolderNames, f => volumes.FirstOrDefault(v => v.IsRemovable && v.Root.Equals(Path.GetPathRoot(f), StringComparison.OrdinalIgnoreCase)
+            && v.Id.StartsWith(@"\\?\Volume", StringComparison.OrdinalIgnoreCase))?.Id);
+        ExcludedFoldersChanged();
     }
 
     [RelayCommand]
-    private void RemoveExcludedFolder(string? folder) => SetExcludedFolders(Settings.ExcludedFolders.Where(f => f != folder));
-
-    private void SetExcludedFolders(IEnumerable<string> folders)
+    private void RemoveExcludedFolder(string? folder)
     {
-        Settings.ExcludedFolders = GimboBackup.Core.Sync.FolderExclusions.Clean(folders);
+        Settings.RemoveExcludedFolder(folder);
+        ExcludedFoldersChanged();
+    }
+
+    private void ExcludedFoldersChanged()
+    {
         Settings.Save();
         ExcludedFolders.Clear();
         foreach (var f in Settings.ExcludedFolders) ExcludedFolders.Add(f);

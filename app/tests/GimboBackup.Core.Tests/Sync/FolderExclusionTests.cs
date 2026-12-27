@@ -30,6 +30,32 @@ public class FolderExclusionTests : SyncTestBase
     }
 
     [Fact]
+    public void GlobalExclusionFollowsAUsbDrive()
+    {
+        // als F: gewählt, beim Lauf heißt die Platte wieder E: wie in der Aufgabe
+        var s = new Settings.AppSettings();
+        s.AddExcludedFolders([@"F:\Backup\Alt\", @"C:\fest"], f => f.StartsWith('F') ? "vol" : null);
+        s = System.Text.Json.JsonSerializer.Deserialize<Settings.AppSettings>(System.Text.Json.JsonSerializer.Serialize(s, Settings.AppSettings.Json), Settings.AppSettings.Json)!;
+        s.Normalize();
+        var now = s.ExcludedFoldersNow((p, id) => id == "vol" ? "E" + p[1..] : p);
+        Assert.Equal([@"E:\Backup\Alt", @"C:\fest"], now);
+        var pair = new FolderPair { Source = @"C:\Daten", Target = @"E:\Backup" };
+        Assert.Equal(["Alt"], FolderExclusions.ForPair([], now, false, pair, pair.Source, pair.Target));
+        s.RemoveExcludedFolder(@"F:\Backup\Alt");
+        Assert.Equal([@"C:\fest"], s.ExcludedFolders);
+        Assert.Empty(s.ExcludedFolderVolumes);
+    }
+
+    [Fact]
+    public void AnUnreachableNetworkFolderDoesNotHoldUpALocalPair()
+    {
+        var pair = new FolderPair { Source = Src, Target = Dst };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Empty(FolderExclusions.ForPair([], [@"\\192.0.2.78\share\a\b"], false, pair, Src, Dst, resolve: true));
+        Assert.True(sw.Elapsed.TotalSeconds < 2, "gewartet: " + sw.Elapsed);
+    }
+
+    [Fact]
     public void CleanDropsWhatIsNoFullPath() =>
         Assert.Equal([@"C:\a", @"C:\", @"\\nas\x\y"], FolderExclusions.Clean([@"C:\a\", null, " ", "relativ", @"c:\A", @"C:\", @"\\nas\x\y"]));
 

@@ -273,12 +273,13 @@ public sealed class AutoTriggers : IDisposable
             _ignoredRoots.Add(AppSettings.Folder.TrimEnd('\\'));
             // Quellen beobachten, bei Zwei-Wege auch die Ziele; gewechselte Laufwerksbuchstaben (USB) über die Volume-ID auflösen
             bool twoWay = job.Sync.Mode == SyncMode.TwoWay;
+            var skipped = owner._vm.Settings.ExcludedFoldersNow(JobPaths.Resolve);
             for (int i = 0; i < job.Sync.Pairs.Count; i++)
             {
                 var p = job.Sync.Pairs[i];
                 string src = JobPaths.Resolve(p.Source, p.SourceVolumeId), dst = JobPaths.Resolve(p.Target, p.TargetVolumeId);
                 // ausgelassene Ordner: was sich dort ändert, gleicht kein Lauf ab
-                foreach (var rel in GimboBackup.Core.Sync.FolderExclusions.ForPair(job.Sync.Filter.ExcludeFolders, owner._vm.Settings.ExcludedFolders, twoWay, p, src, dst))
+                foreach (var rel in GimboBackup.Core.Sync.FolderExclusions.ForPair(job.Sync.Filter.ExcludeFolders, skipped, twoWay, p, src, dst))
                 {
                     _ignoredRoots.Add(Path.Combine(src, rel));
                     if (twoWay) _ignoredRoots.Add(Path.Combine(dst, rel));

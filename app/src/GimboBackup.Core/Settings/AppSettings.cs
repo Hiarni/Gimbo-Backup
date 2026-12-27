@@ -102,6 +102,38 @@ public sealed class AppSettings
     /// <summary>Ordner, die kein Ordner-Abgleich anfasst (vollständige Pfade, samt Unterordnern).</summary>
     public List<string> ExcludedFolders { get; set; } = new();
 
+    /// <summary>Volume-ID je ausgelassenem Ordner auf einem Wechseldatenträger: sein Buchstabe kann sich ändern.</summary>
+    public Dictionary<string, string> ExcludedFolderVolumes { get; set; } = new();
+
+    public void AddExcludedFolders(IEnumerable<string> folders, Func<string, string?> volumeId)
+    {
+        foreach (var f in Sync.FolderExclusions.Clean(folders))
+        {
+            ExcludedFolders.Add(f);
+            // neu gewählt: es zählt das Laufwerk, das jetzt steckt
+            foreach (var old in ExcludedFolderVolumes.Keys.Where(k => k.Equals(f, StringComparison.OrdinalIgnoreCase)).ToList()) ExcludedFolderVolumes.Remove(old);
+            if (volumeId(f) is { Length: > 0 } id) ExcludedFolderVolumes[f] = id;
+        }
+        CleanExcludedFolders();
+    }
+
+    public void RemoveExcludedFolder(string? folder)
+    {
+        ExcludedFolders.RemoveAll(f => f == folder);
+        CleanExcludedFolders();
+    }
+
+    /// <summary>Ausgelassene Ordner am jetzigen Ort; <paramref name="resolve"/> rechnet Pfad und Volume-ID auf den jetzigen Buchstaben um.</summary>
+    public List<string> ExcludedFoldersNow(Func<string, string?, string> resolve) =>
+        ExcludedFolders.Select(f => ExcludedFolderVolumes.FirstOrDefault(v => v.Key.Equals(f, StringComparison.OrdinalIgnoreCase)).Value is { } id ? resolve(f, id) : f).ToList();
+
+    private void CleanExcludedFolders()
+    {
+        ExcludedFolders = Sync.FolderExclusions.Clean(ExcludedFolders);
+        ExcludedFolderVolumes = (ExcludedFolderVolumes ?? []).Where(v => !string.IsNullOrEmpty(v.Value) && ExcludedFolders.Contains(v.Key, StringComparer.OrdinalIgnoreCase))
+            .ToDictionary(v => v.Key, v => v.Value);
+    }
+
     public bool UpdateCheck { get; set; } = true;
 
     public bool AutoUpdate { get; set; }
@@ -141,7 +173,7 @@ public sealed class AppSettings
         if (!Enum.IsDefined(Theme)) Theme = ThemeChoice.System;
         if (!Enum.IsDefined(After)) After = AfterRunAction.Nothing;
         PushUrl ??= "";
-        ExcludedFolders = Sync.FolderExclusions.Clean(ExcludedFolders);
+        CleanExcludedFolders();
     }
 
     internal static readonly JsonSerializerOptions Json = new()

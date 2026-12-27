@@ -461,7 +461,7 @@ public sealed partial class MainViewModel : ObservableObject
             OwnWrite = ownWrite,
             Journal = journal,
             IgnoredProblems = Settings.IgnoredProblems,
-            ExcludedFolders = Settings.ExcludedFolders.ToList(),
+            ExcludedFolders = Settings.ExcludedFoldersNow(Services.JobPaths.Resolve),
         };
 
         RunResult result;
