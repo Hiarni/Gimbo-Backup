@@ -42,8 +42,8 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Zurückholen** | Stand als Laufwerk einbinden, Dateien einzeln kopieren, Partition oder Platte zurückschreiben, als VHDX ausgeben |
 | **Rettung** | Stick oder Starteintrag mit der Wiederherstellungsumgebung von Windows; findet Sicherungen auf allen Platten und im Netzwerk, schreibt auch auf eine neue Platte; der Stick entsteht nie auf einer Platte mit Sicherungen |
 | **Automatik** | Zeitplan, Anmelden, Leerlauf, Echtzeit oder beim Anschließen des Ziels; holt Verpasstes nach, weckt auf Wunsch den PC; pausiert bei Akku, Vollbild oder Arbeit am PC |
-| **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, Lauf-Feld während des Laufs, Verlauf, Windows-Benachrichtigungen, auf Wunsch aufs Handy |
-| **Mehr** | Infobereich, Updates mit Changelog in der App, Einstellungen in einer Datei sichern, Befehle davor und danach, Befehlszeile (`--run "Name"`, `--run-all`, `--list`) |
+| **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, Lauf-Feld während des Laufs, Verlauf, Hinweise unten rechts am Bildschirm, auf Wunsch auch aufs Handy |
+| **Mehr** | Infobereich mit Kurzübersicht, Seitenleiste mit Namen oder nur Symbolen, Updates mit Changelog in der App, Einstellungen in einer Datei sichern, Befehle davor und danach, Befehlszeile (`--run "Name"`, `--run-all`, `--list`) |
 
 ## Was geht und was nicht
 

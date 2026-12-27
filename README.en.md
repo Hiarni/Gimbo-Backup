@@ -42,8 +42,8 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Restore** | Mount a snapshot as a drive, copy single files, write back a partition or disk, export as VHDX |
 | **Rescue** | Stick or boot entry with the Windows recovery environment; finds backups on all disks and on the network, also restores to a new disk; the stick is never made on a disk holding backups |
 | **Automation** | Schedule, sign-in, idle, real time or when the target is connected; catches up on missed runs, wakes the PC if wanted; pauses on battery, full screen or while you work |
-| **Reports and alerts** | A page with every change after each run, run panel while it runs, history, Windows notifications, optionally to your phone |
-| **More** | Tray, updates with changelog in the app, settings backup in one file, commands before and after, command line (`--run "Name"`, `--run-all`, `--list`) |
+| **Reports and alerts** | A page with every change after each run, run panel while it runs, history, notices at the bottom right of the screen, optionally to your phone too |
+| **More** | Tray with quick view, sidebar with names or icons only, updates with changelog in the app, settings backup in one file, commands before and after, command line (`--run "Name"`, `--run-all`, `--list`) |
 
 ## What works and what doesn't
 
