@@ -201,7 +201,7 @@ jobs:
           if (($left -join ',') -ne 'Notizen.txt') { throw "Im alten Ordner liegt: $($left -join ', ')" }
           foreach ($t in $tasks) {
             $exe = (Get-ScheduledTask -TaskPath '\Gimbo Backup\' -TaskName $t).Actions[0].Execute.Trim('"')
-            if ($exe -ne "$new\Gimbo Backup.exe") { throw "„$t“ in der Aufgabenplanung startet noch $exe" }
+            if ($exe -ne "$new\Gimbo Backup.exe") { throw "Die Aufgabe $t startet noch $exe" }
           }
           # ein eigener Ordner unter "Programme" ist geschuetzt und bleibt
           $own = Join-Path $env:ProgramFiles 'Eigener Ordner'
