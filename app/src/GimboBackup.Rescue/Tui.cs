@@ -4,7 +4,7 @@ using GimboBackup.Core.Util;
 
 namespace GimboBackup.Rescue;
 
-/// <summary>Konsolen-Vollbild nur mit den 16 Farben und Zeichen jeder Konsolenschrift, damit es in der Rettungsumgebung gleich aussieht; Menüs über Tasten, die auf jeder Belegung gleich liegen, Texteingaben hängen an der Belegung, darum stellt <see cref="PeEnvironment.Prepare"/> die des PCs ein.</summary>
+/// <summary>Konsolen-Vollbild nur mit den 16 Farben (Töne wie in der App, siehe <see cref="SetColors"/>) und Zeichen jeder Konsolenschrift, damit es in der Rettungsumgebung gleich aussieht; Menüs über Tasten, die auf jeder Belegung gleich liegen, Texteingaben hängen an der Belegung, darum stellt <see cref="PeEnvironment.Prepare"/> die des PCs ein.</summary>
 internal static partial class Tui
 {
     public const ConsoleColor Accent = ConsoleColor.Blue;
@@ -27,6 +27,7 @@ internal static partial class Tui
         catch { }
         try
         {
+            SetColors();
             Console.BackgroundColor = ConsoleColor.Black;
             Console.ForegroundColor = ConsoleColor.Gray;
         }
@@ -118,14 +119,14 @@ internal static partial class Tui
                 var it = items[i];
                 bool sel = i == selected;
                 string num = digits && i < 9 ? (i + 1) + " " : "  ";
-                // Zeilen gleich breit auffüllen: ohne Bildschirm-Löschen (Abschlussmenü) überschreibt so jede den blauen Balken der vorher gewählten
+                // Zeilen gleich breit auffüllen: ohne Bildschirm-Löschen (Abschlussmenü) überschreibt so jede den Balken der vorher gewählten
                 string text = Fit($" {num} {it.Text} ", Width - 6);
                 text = text.PadRight(Math.Min(Width - 6, Math.Max(text.Length, 40)));
                 if (sel)
                 {
                     var (f, b) = (Console.ForegroundColor, Console.BackgroundColor);
                     Console.Write("  ");
-                    Console.BackgroundColor = Accent;
+                    Console.BackgroundColor = AccentDark;
                     Console.ForegroundColor = ConsoleColor.White;
                     Console.Write(text);
                     Console.BackgroundColor = b;
@@ -312,6 +313,51 @@ internal static partial class Tui
     {
         try { return Console.CursorTop; } catch { return 0; }
     }
+
+    // Reihenfolge wie ConsoleColor, RRGGBB
+    private static readonly uint[] Palette =
+    [
+        0x07080C, 0x2A3142, 0x12723F, 0x0B7F8D, 0x6B2A33, 0x6D3FE0, 0xA96300, 0xAEB5C6,
+        0x7E879F, 0x4F8BEF, 0x3DD68C, 0xD5DAE4, 0xF0525F, 0x8B5CF6, 0xF5B83D, 0xF2F4F8,
+    ];
+
+    /// <summary>Die 16 Farben der Konsole auf die Töne der App stellen; kann die Konsole das nicht, bleiben ihre eigenen.</summary>
+    private static unsafe void SetColors()
+    {
+        nint h = GetStdHandle(-11); // STD_OUTPUT_HANDLE
+        var info = new BufferInfo { Size = (uint)sizeof(BufferInfo) };
+        if (!GetConsoleScreenBufferInfoEx(h, ref info)) return;
+        for (int i = 0; i < Palette.Length; i++)
+            info.Colors[i] = (Palette[i] & 0xFF) << 16 | Palette[i] & 0xFF00 | Palette[i] >> 16;
+        // Windows gibt den Rand einschließlich zurück, erwartet ihn aber ausschließlich: sonst schrumpft das Fenster um eine Zeile und Spalte
+        info.Right++;
+        info.Bottom++;
+        SetConsoleScreenBufferInfoEx(h, ref info);
+    }
+
+    /// <summary>CONSOLE_SCREEN_BUFFER_INFOEX</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct BufferInfo
+    {
+        public uint Size;
+        public short BufferX, BufferY, CursorX, CursorY;
+        public ushort Attributes;
+        public short Left, Top, Right, Bottom, MaxX, MaxY;
+        public ushort PopupAttributes;
+        public int FullscreenSupported;
+        public fixed uint Colors[16];
+    }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetStdHandle(int id);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetConsoleScreenBufferInfoEx(nint handle, ref BufferInfo info);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetConsoleScreenBufferInfoEx(nint handle, ref BufferInfo info);
 
     [LibraryImport("kernel32.dll")]
     private static partial nint GetConsoleWindow();
