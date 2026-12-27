@@ -296,11 +296,15 @@ public sealed partial class MainViewModel
     private void DeleteReport(ReportRow? row)
     {
         if (row == null) return;
+        // ohne Papierkorb (NAS) löschte Windows sonst ohne ein Wort endgültig
+        bool bin = new GimboBackup.Core.Sync.ShellRecycler().CanRecycle(row.File.Path);
+        if (!bin && !Dialog.Ask(L.T("Diesen Bericht endgültig löschen? Am Speicherort der Berichte gibt es keinen Papierkorb.", "Permanently delete this report? There is no recycle bin where the reports are stored."),
+                                DialogKind.Warning, defaultNo: true, action: L.T("Löschen", "Delete"))) return;
         try
         {
             if (File.Exists(row.File.Path))
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(row.File.Path,
-                    Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(row.File.Path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                    bin ? Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin : Microsoft.VisualBasic.FileIO.RecycleOption.DeletePermanently);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)

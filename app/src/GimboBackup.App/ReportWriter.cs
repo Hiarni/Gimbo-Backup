@@ -79,16 +79,19 @@ public static class ReportWriter
         for (int n = 1; ; n++)
         {
             string file = n == 1 ? stem + ".html" : $"{stem} ({n}).html";
+            FileStream fs;
+            try { fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write); }
+            catch (IOException) when (File.Exists(file) && n < 100) { continue; } // belegt: nächste Nummer
             try
             {
-                using var fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
-                using var w = new StreamWriter(fs, new UTF8Encoding(false));
-                w.Write(html);
+                using (var w = new StreamWriter(fs, new UTF8Encoding(false))) w.Write(html);
                 return file;
             }
-            catch (IOException) when (File.Exists(file) && n < 100)
+            catch
             {
-                // belegt: nächste Nummer
+                // Laufwerk voll: keinen halben Bericht liegen lassen
+                try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                throw;
             }
         }
     }

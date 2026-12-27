@@ -396,7 +396,7 @@ public partial class ReportWindow : FluentWindow
     {
         var mods = Keyboard.Modifiers;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        bool ctrl = (mods & ModifierKeys.Control) != 0;
+        bool ctrl = (mods & (ModifierKeys.Control | ModifierKeys.Alt)) == ModifierKeys.Control; // AltGr ist Strg+Alt: damit tippt man „~“ und „}“
         if (ctrl && key == Key.F)
         {
             Search.Focus();

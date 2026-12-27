@@ -144,7 +144,12 @@ public sealed partial class RestoreTargetModel : ObservableObject
             SystemHint = L.T("Windows selbst lässt sich nicht im laufenden Betrieb zurückschreiben. Dafür vom Rettungsstick oder über den Starteintrag „Gimbo Backup Rettung“ starten (Seite Rettung).",
                 "Windows itself cannot be restored while it is running. For that, boot from the rescue stick or via the boot entry “Gimbo Backup Rescue” (Rescue page).");
 
-        foreach (var r in VolumeTargets.Concat(DiskTargets)) r.PropertyChanged += (_, _) => Changed();
+        foreach (var r in VolumeTargets.Concat(DiskTargets))
+            r.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(TargetRow.IsChecked)) Confirmed = false; // bestätigt wurde ein anderes Ziel
+                Changed();
+            };
     }
 
     public SymbolRegular WhatSymbol { get; }

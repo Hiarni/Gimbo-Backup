@@ -58,7 +58,11 @@
                 <StackPanel>
                     <c:PanelHeader Symbol="ArrowSync24" Title="{l:T 'Läuft gerade', 'Running now'}" Tone="{Binding Path=(c:Tones.Accent)}">
                         <StackPanel Orientation="Horizontal">
-                            <ui:Button Margin="0,0,8,0" Command="{Binding PauseAllCommand}" Content="{Binding PauseAllText}" Icon="{ui:SymbolIcon Pause24}" />
+                            <ui:Button Margin="0,0,8,0" Command="{Binding PauseAllCommand}" Content="{Binding PauseAllText}">
+                                <ui:Button.Icon>
+                                    <ui:SymbolIcon Symbol="{Binding PauseAllSymbol}" />
+                                </ui:Button.Icon>
+                            </ui:Button>
                             <ui:Button Command="{Binding StopAllCommand}" Content="{l:T 'Alle anhalten', 'Stop all'}" Icon="{ui:SymbolIcon Stop24}" />
                         </StackPanel>
                     </c:PanelHeader>
@@ -86,7 +90,11 @@
                                             <c:RunDetails Margin="0,10,0,0" Compact="True" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Margin="14,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
-                                            <ui:Button Margin="0,0,6,0" Padding="8" Command="{Binding TogglePauseCommand}" Icon="{ui:SymbolIcon Pause24}" ToolTip="{Binding PauseText}" />
+                                            <ui:Button Margin="0,0,6,0" Padding="8" Command="{Binding TogglePauseCommand}" ToolTip="{Binding PauseText}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}">
+                                                <ui:Button.Icon>
+                                                    <ui:SymbolIcon Symbol="{Binding PauseSymbol}" />
+                                                </ui:Button.Icon>
+                                            </ui:Button>
                                             <ui:Button Padding="8" Command="{Binding StopCommand}" Icon="{ui:SymbolIcon Stop24}" ToolTip="{l:T 'Anhalten', 'Stop'}" />
                                         </StackPanel>
                                     </Grid>

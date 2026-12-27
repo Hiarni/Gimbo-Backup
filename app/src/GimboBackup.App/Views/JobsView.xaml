@@ -75,7 +75,11 @@
                             </StackPanel>
                             <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
                                 <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding RunCommand}" Content="{l:T 'Jetzt starten', 'Start now'}" Icon="{ui:SymbolIcon Play24}" Visibility="{Binding IsBusy, Converter={StaticResource NotVis}}" />
-                                <ui:Button Margin="0,0,8,0" Command="{Binding TogglePauseCommand}" Content="{Binding PauseText}" Icon="{ui:SymbolIcon Pause24}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}" />
+                                <ui:Button Margin="0,0,8,0" Command="{Binding TogglePauseCommand}" Content="{Binding PauseText}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}">
+                                    <ui:Button.Icon>
+                                        <ui:SymbolIcon Symbol="{Binding PauseSymbol}" />
+                                    </ui:Button.Icon>
+                                </ui:Button>
                                 <ui:Button Margin="0,0,8,0" Command="{Binding StopCommand}" Content="{l:T 'Anhalten', 'Stop'}" Icon="{ui:SymbolIcon Stop24}" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}" />
                                 <ui:Button Margin="0,0,8,0" Command="{Binding EditCommand}" Content="{l:T 'Bearbeiten', 'Edit'}" Icon="{ui:SymbolIcon Edit24}" />
                                 <ui:Button x:Name="MoreButton" Padding="8" Click="OnMore" Icon="{ui:SymbolIcon MoreHorizontal24}" ToolTip="{l:T 'Weitere Aktionen', 'More actions'}">

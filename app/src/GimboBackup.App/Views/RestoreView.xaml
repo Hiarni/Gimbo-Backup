@@ -117,8 +117,9 @@
                         </StackPanel>
                     </Border>
 
-                    <StackPanel Visibility="{Binding HasSnapshot, Converter={StaticResource Vis}}">
-                        <Border Style="{StaticResource Panel}">
+                    <!-- Fortschritt und Abbrechen liegen außerhalb von HasSnapshot: erreichbar, auch wenn inzwischen eine Aufgabe ohne Stände gewählt ist -->
+                    <StackPanel>
+                        <Border Style="{StaticResource Panel}" Visibility="{Binding HasSnapshot, Converter={StaticResource Vis}}">
                             <StackPanel>
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -146,6 +147,8 @@
                                 <TextBlock Style="{StaticResource Faint}" Text="{Binding RestoreProgressText}" />
                             </StackPanel>
                         </Border>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding HasSnapshot, Converter={StaticResource Vis}}">
                         <c:UiInfoBar Margin="0,0,0,12" Symbol="Info24" Text="{Binding RestoreStatus}" Tone="Info" Visibility="{Binding RestoreBusy, Converter={StaticResource NotVis}}" />
 
                         <Border Style="{StaticResource Panel}">
