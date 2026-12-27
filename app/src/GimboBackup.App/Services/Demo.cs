@@ -10,6 +10,24 @@ public static class Demo
 {
     private static readonly DateTime Now = DateTime.Now;
 
+    /// <summary>Tempo-Verlauf einer Minute mit Schüben und Lücken, wie ihn eine SSD beim Schreiben zeigt.</summary>
+    public static SpeedStats SampleSpeed(bool image)
+    {
+        double[] shape = [1.5, 1.6, 1.55, 1.6, 1.4, 0.7, 0.45, 0.42, 0.44, 0.43, 0.6, 1.1, 1.3, 1.25, 1.3, 1.5, 1.65, 1.6, 1.2, 0.8];
+        double bytes = image ? 1.42e9 : 182e6, items = image ? 1350 : 36;
+        string phase = image ? RunPhase.Backup : RunPhase.Copy;
+        var s = new SpeedStats();
+        double done = 0, n = 0;
+        for (int i = 0; i <= SpeedStats.HistoryLength; i++)
+        {
+            s.Sample(TimeSpan.FromSeconds(i), new RunProgress(phase, (long)done, long.MaxValue, (long)n), paused: false);
+            double f = shape[i % shape.Length] * (1 + i * 7 % 5 / 40.0) / 1.15;
+            done += bytes * f;
+            n += items * f;
+        }
+        return s;
+    }
+
     public static Guid SystemJob { get; } = Guid.Parse("6b1f0c2e-7a51-4c1e-9a7e-0b5d1c3e5a01");
     public static Guid DataJob { get; } = Guid.Parse("6b1f0c2e-7a51-4c1e-9a7e-0b5d1c3e5a02");
     public static Guid ProjectsJob { get; } = Guid.Parse("6b1f0c2e-7a51-4c1e-9a7e-0b5d1c3e5a03");

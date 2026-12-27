@@ -429,13 +429,25 @@ public sealed partial class MainViewModel : ObservableObject
 
         using var log = Demo ? null : new RunLogFile(job, start);
         IRunLog runLog = log != null ? log : new MemoryRunLog();
-        var rate = new RateMeter();
         bool showFile = Settings.ShowCurrentFile;
+        RunProgress? last = null;
         var progress = new Progress<RunProgress>(p =>
         {
-            ApplyProgress(j, p, rate);
+            last = p;
+            ApplyProgress(j, p);
             j.ApplyLive(p, showFile);
         });
+        // Tempo im eigenen Takt: steht die Platte, meldet der Lauf nichts, und die Anzeige soll genau das zeigen
+        var speed = Demo ? Services.Demo.SampleSpeed(j.IsImage) : new SpeedStats();
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        var speedTick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        speedTick.Tick += (_, _) =>
+        {
+            if (last == null) return;
+            if (!Demo) speed.Sample(since.Elapsed, last, j.Pause.IsPaused);
+            j.ApplySpeed(speed, last, Demo ? since.Elapsed + TimeSpan.FromSeconds(84) : since.Elapsed);
+        };
+        speedTick.Start();
         // Bericht danach: das Journal schreibt jede Änderung mit (nur wenn Berichte eingeschaltet sind)
         var journal = Settings.ReportAfterRun ? new RunJournal() : null;
         var context = new RunContext
@@ -476,6 +488,7 @@ public sealed partial class MainViewModel : ObservableObject
             runLog.Error(ex.ToString());
             result = RunResult.Failed(GimboBackup.Core.Runs.Problems.Explain(ex));
         }
+        speedTick.Stop();
         // der Befehl danach läuft auch nach Fehler oder Abbruch, sobald der davor gelang (startet etwa einen angehaltenen Dienst wieder)
         if (beforeRan && !string.IsNullOrWhiteSpace(job.AfterCommand))
         {
@@ -625,16 +638,12 @@ public sealed partial class MainViewModel : ObservableObject
         return err;
     }
 
-    private static void ApplyProgress(JobViewModel j, RunProgress p, RateMeter rate)
+    private static void ApplyProgress(JobViewModel j, RunProgress p)
     {
         j.PhaseText = PhaseName(p.Phase);
         j.Indeterminate = p.Total <= 0;
         if (p.Total > 0) j.Progress = p.Fraction;
         j.CurrentItem = p.Current ?? "";
-        double speed = p.Speed > 0 ? p.Speed : rate.Add(p.Done);
-        j.SpeedText = speed > 0 && p.Total > 0 ? Fmt.Speed(speed) : "";
-        j.RemainingSeconds = speed > 0 && p.Total > p.Done ? (p.Total - p.Done) / speed : 0;
-        j.RemainingText = j.RemainingSeconds >= 1 ? L.T("noch ", "") + Fmt.Time(j.RemainingSeconds) + L.T("", " left") : "";
         j.AmountText = p.Total > 0
             ? p.ItemsTotal > 0
                 ? L.T($"{Fmt.Number(p.Items)} von {Fmt.Number(p.ItemsTotal)} Dateien · {Fmt.Bytes(p.Done)} von {Fmt.Bytes(p.Total)}", $"{Fmt.Number(p.Items)} of {Fmt.Number(p.ItemsTotal)} files · {Fmt.Bytes(p.Done)} of {Fmt.Bytes(p.Total)}")
@@ -657,22 +666,6 @@ public sealed partial class MainViewModel : ObservableObject
         RunPhase.Done => L.T("Fertig", "Done"),
         _ => phase,
     };
-
-    /// <summary>Geschwindigkeit aus dem Fortschritt (gleitend über die letzten Sekunden), falls der Lauf keine meldet.</summary>
-    private sealed class RateMeter
-    {
-        private readonly Queue<(DateTime T, long Done)> _q = new();
-
-        public double Add(long done)
-        {
-            var now = DateTime.UtcNow;
-            _q.Enqueue((now, done));
-            while (_q.Count > 2 && now - _q.Peek().T > TimeSpan.FromSeconds(5)) _q.Dequeue();
-            var first = _q.Peek();
-            double s = (now - first.T).TotalSeconds;
-            return s < 0.5 ? 0 : Math.Max(0, (done - first.Done) / s);
-        }
-    }
 
     private readonly Dictionary<Guid, string> _realtimeNoticed = [];
 

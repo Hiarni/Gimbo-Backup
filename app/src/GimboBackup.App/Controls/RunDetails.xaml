@@ -60,6 +60,33 @@
 
         <ProgressBar x:Name="Bar" Height="8" Margin="0,0,0,10" IsIndeterminate="{Binding Indeterminate}" Maximum="1" Value="{Binding Progress}" />
 
+        <StackPanel Margin="0,0,0,10" Visibility="{Binding HasSpeed, Converter={StaticResource Vis}}">
+            <ItemsControl Focusable="False" ItemsSource="{Binding SpeedMetrics}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:SpeedMetric}">
+                        <Border x:Name="Cell" MinWidth="104" Margin="0,0,0,8" Padding="14,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0" ToolTip="{Binding ToolTip}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Faint}" Text="{Binding Label}" />
+                                <TextBlock Margin="0,1,0,0" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Value}" />
+                            </StackPanel>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding First}" Value="True">
+                                <Setter TargetName="Cell" Property="Padding" Value="0,0,14,0" />
+                                <Setter TargetName="Cell" Property="BorderThickness" Value="0" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <c:Sparkline x:Name="Curve" Height="44" ToolTip="{l:T 'Tempo der letzten 60 Sekunden, neueste rechts. Lücken sind oft die Platte selbst: ist ihr schneller Schreibpuffer voll, schreibt sie eine Weile langsamer.', 'Speed over the last 60 seconds, newest on the right. Gaps are often the drive itself: once its fast write buffer is full, it writes more slowly for a while.'}" Values="{Binding SpeedHistory}" />
+        </StackPanel>
+
         <WrapPanel>
             <ItemsControl Focusable="False" ItemsSource="{Binding Tally}">
                 <ItemsControl.ItemsPanel>
@@ -80,9 +107,6 @@
                 <TextBlock Style="{StaticResource MetricValue}" Text="{Binding AmountText}" />
             </Border>
             <StackPanel x:Name="FullOnly" Orientation="Horizontal">
-                <Border Style="{StaticResource MetricPill}" Visibility="{Binding SpeedText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
-                    <TextBlock Style="{StaticResource MetricValue}" Text="{Binding SpeedText}" />
-                </Border>
                 <Border Style="{StaticResource MetricPill}" Visibility="{Binding RemainingText, Converter={x:Static c:UiConverters.NotEmptyVisible}}">
                     <TextBlock Style="{StaticResource MetricValue}" Text="{Binding RemainingText}" />
                 </Border>

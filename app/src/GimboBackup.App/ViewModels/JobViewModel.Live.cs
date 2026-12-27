@@ -20,6 +20,9 @@ public sealed record RunStepItem(int Number, string Name, int State, bool Last)
 /// <summary>Farbiger Zähler im Lauf-Feld, z. B. „12 von 340 neu“.</summary>
 public sealed record TallyChip(string Text, UiTone Tone, SymbolRegular Symbol, string ToolTip);
 
+/// <summary>Eine Kennzahl zum Tempo; First ohne Trennstrich davor.</summary>
+public sealed record SpeedMetric(string Label, string Value, string ToolTip, bool First = false);
+
 /// <summary>Was ein laufender Lauf gerade tut: Schritt, Aktivität, Datei, Ziel, Zähler je Art und was noch bleibt.</summary>
 public sealed partial class JobViewModel
 {
@@ -40,6 +43,15 @@ public sealed partial class JobViewModel
     [ObservableProperty] private IReadOnlyList<RunStepItem> _steps = [];
     [ObservableProperty] private IReadOnlyList<TallyChip> _tally = [];
 
+    /// <summary>Kennzahlen zum Tempo, einmal je Sekunde neu (siehe <see cref="ApplySpeed"/>).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSpeed))]
+    private IReadOnlyList<SpeedMetric> _speedMetrics = [];
+
+    [ObservableProperty] private IReadOnlyList<double> _speedHistory = [];
+
+    public bool HasSpeed => SpeedMetrics.Count > 0;
+
     public bool HasActivity => ActivityText.Length > 0;
 
     public bool HasTarget => CurrentTarget.Length > 0;
@@ -58,6 +70,8 @@ public sealed partial class JobViewModel
         CurrentSize = "";
         RemainingItemsText = "";
         PercentText = "";
+        SpeedMetrics = [];
+        SpeedHistory = [];
         Tally = [];
         Steps = BuildSteps(0);
     }
@@ -151,6 +165,30 @@ public sealed partial class JobViewModel
             long bytesLeft = p.Phase == RunPhase.Backup ? Math.Max(0, p.Total - p.Done) : 0;
             RemainingItemsText = bytesLeft > 0 ? L.T($"noch {Fmt.Bytes(bytesLeft)} zu lesen", $"{Fmt.Bytes(bytesLeft)} left to read") : "";
         }
+    }
+
+    internal void ApplySpeed(SpeedStats s, RunProgress p, TimeSpan elapsed)
+    {
+        if (!s.HasData) return;
+        bool paused = Pause.IsPaused, moving = SpeedStats.Counts(p.Phase) && p.Total > p.Done;
+        SpeedText = !paused && moving && s.Current > 0 ? Fmt.Speed(s.Current) : "";
+        RemainingSeconds = !paused && moving && s.Steady > 0 ? (p.Total - p.Done) / s.Steady : 0;
+        RemainingText = RemainingSeconds >= 1 ? L.T("noch ", "") + Fmt.Time(RemainingSeconds) + L.T("", " left") : "";
+        SpeedHistory = s.History;
+        const string none = "–";
+        string PerSecond(double n) => (n >= 10 || n == 0 ? n.ToString("N0", L.Culture) : n.ToString("0.0", L.Culture)) + L.T(" pro s", " per s");
+        var now = DateTime.Now;
+        SpeedMetrics =
+        [
+            new(L.T("Tempo jetzt", "Speed now"), paused || !moving ? none : Fmt.Speed(s.Current), L.T("Mittel der letzten 3 Sekunden", "Average of the last 3 seconds"), true),
+            new(L.T("Durchschnitt", "Average"), Fmt.Speed(s.Average), L.T("Seit Beginn der Übertragung, ohne Pausen", "Since the transfer started, without pauses")),
+            new(L.T("Spitze", "Peak"), Fmt.Speed(s.Peak), L.T("Schnellste Sekunde dieses Laufs", "Fastest second of this run")),
+            new(IsImage ? L.T("Blöcke", "Blocks") : L.T("Dateien", "Files"), paused || !moving ? none : PerSecond(s.ItemsPerSecond),
+                L.T("Mittel der letzten 5 Sekunden. Bei einer sehr großen Datei steht hier 0, bis sie fertig ist.", "Average of the last 5 seconds. With one very large file this shows 0 until it is done.")),
+            new(L.T("Vergangen", "Elapsed"), Fmt.Time(elapsed.TotalSeconds), L.T("Seit dem Start des Laufs", "Since the run started")),
+            new(L.T("Fertig gegen", "Done around"), RemainingSeconds >= 1 ? Fmt.EndAt(now, now.AddSeconds(Math.Min(RemainingSeconds, 3e8))) : none,
+                L.T("Geschätzt aus dem Tempo der letzten Minute", "Estimated from the speed of the last minute")),
+        ];
     }
 
     public static (string Text, UiTone Tone, SymbolRegular Symbol) Describe(RunActivity a) => a switch

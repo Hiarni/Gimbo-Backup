@@ -6,7 +6,7 @@ using GimboBackup.App.ViewModels;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Lauf-Feld für Übersicht und Aufgaben (DataContext <see cref="JobViewModel"/>); Compact ohne Geschwindigkeit und Restzeit, die stehen in der Übersicht schon im Kopf.</summary>
+/// <summary>Lauf-Feld für Übersicht und Aufgaben (DataContext <see cref="JobViewModel"/>); Compact ohne Restzeit, die steht in der Übersicht schon im Kopf.</summary>
 public partial class RunDetails : UserControl
 {
     public static readonly DependencyProperty CompactProperty = DependencyProperty.Register(nameof(Compact), typeof(bool), typeof(RunDetails),
@@ -37,6 +37,7 @@ public partial class RunDetails : UserControl
     {
         FullOnly.Visibility = Compact ? Visibility.Collapsed : Visibility.Visible;
         Bar.Height = Compact ? 6 : 8;
+        Curve.Height = Compact ? 32 : 44;
         ActivityBadge.Size = Compact ? 30 : 36;
     }
 

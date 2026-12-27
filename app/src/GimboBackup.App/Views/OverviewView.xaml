@@ -76,8 +76,6 @@
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <DockPanel>
                                                 <TextBlock DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                                                    <Run Text="{Binding SpeedText, Mode=OneWay}" />
-                                                    <Run Text="  " />
                                                     <Run Text="{Binding RemainingText, Mode=OneWay}" />
                                                 </TextBlock>
                                                 <TextBlock Style="{StaticResource H2}">
