@@ -119,8 +119,13 @@ jobs:
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) {
             # feste Version: ein neues Inno Setup kann das Skript anders bauen
-            choco install innosetup --version 6.7.1 -y --no-progress | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw "Inno Setup liess sich nicht installieren (Exit-Code $LASTEXITCODE)" }
+            $inno = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.1.exe'
+            Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe' -OutFile $inno
+            # Pruefsumme laut Release-Seite des Herstellers
+            $hash = (Get-FileHash $inno -Algorithm SHA256).Hash
+            if ($hash -ne '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0') { throw "Inno Setup hat eine falsche Pruefsumme: $hash" }
+            $setup = Start-Process $inno '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS' -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Inno Setup liess sich nicht installieren (Exit-Code $($setup.ExitCode))" }
           }
           if (-not (Test-Path $iscc)) { throw "ISCC.exe fehlt: $iscc" }
           & $iscc /Qp "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$PWD\publish" "/DOutputDir=$PWD" 'app\installer\GimboBackup.iss'
@@ -164,6 +169,41 @@ jobs:
           $got = @(Get-ChildItem $shots -File).Count
           if ($got -ne $want) { throw "$got statt $want Bilder (nur EXE)" }
           Get-ChildItem $dir | Format-Table Name, Length
+
+      # frueher durfte der Ordner frei gewaehlt werden; das Setup zieht so eine Installation nach "Programme" um, ohne die alte EXE zu starten
+      - name: Setup zieht eine alte Installation aus einem ungeschuetzten Ordner um
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $old = 'C:\Gimbo-Alt'
+          $new = Join-Path $env:ProgramFiles 'Gimbo Backup'
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{580A5BD9-9243-4696-B1CD-395281A04487}_is1'
+          New-Item -ItemType Directory $old | Out-Null
+          # keine echte EXE: ein Startversuch fiele auf
+          foreach ($f in 'Gimbo Backup.exe', 'LICENSE.txt', 'unins000.exe', 'unins000.dat', 'Notizen.txt') { Set-Content (Join-Path $old $f) 'alt' }
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key InstallLocation "$old\"
+          $action = New-ScheduledTaskAction -Execute "`"$old\Gimbo Backup.exe`"" -Argument '--tray' -WorkingDirectory $old
+          Register-ScheduledTask -TaskPath '\Gimbo Backup\' -TaskName 'Umzugstest' -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn) | Out-Null
+          function Install-Gimbo($name) {
+            $log = Join-Path $env:RUNNER_TEMP "$name.log"
+            $p = Start-Process "$PWD\Gimbo-Backup-Setup.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`"" -PassThru
+            if (-not $p.WaitForExit(180000)) { $p.Kill($true); Get-Content $log -Tail 40; throw "Setup haengt ($name)" }
+            if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Setup: Exit-Code $($p.ExitCode) ($name)" }
+          }
+          Install-Gimbo 'umzug'
+          if (-not (Test-Path "$new\Gimbo Backup.exe")) { throw 'Nicht nach "Programme" installiert' }
+          $where = (Get-ItemProperty $key).InstallLocation
+          if ($where.TrimEnd('\') -ne $new) { throw "Unter Apps steht noch $where" }
+          $left = @(Get-ChildItem $old -Recurse -File | ForEach-Object Name)
+          if (($left -join ',') -ne 'Notizen.txt') { throw "Im alten Ordner liegt: $($left -join ', ')" }
+          $exe = (Get-ScheduledTask -TaskPath '\Gimbo Backup\' -TaskName 'Umzugstest').Actions[0].Execute.Trim('"')
+          if ($exe -ne "$new\Gimbo Backup.exe") { throw "Die Aufgabenplanung startet noch $exe" }
+          # ein eigener Ordner unter "Programme" ist geschuetzt und bleibt
+          $own = Join-Path $env:ProgramFiles 'Eigener Ordner'
+          Set-ItemProperty $key InstallLocation "$own\"
+          Install-Gimbo 'bleibt'
+          if (-not (Test-Path "$own\Gimbo Backup.exe")) { throw 'Geschuetzter eigener Ordner wurde nicht beibehalten' }
 
       # nur für ein Release muss das Hochladen gelingen
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -94,6 +94,33 @@ public static class WindowsTasks
             $"-NoProfile -NonInteractive -Command \"$s = New-Object -ComObject Schedule.Service; $s.Connect(); $s.GetFolder('\\').DeleteFolder('{Folder.Trim('\\')}', 0)\"", 20000);
     }
 
+    /// <summary>Nach dem Umzug durch das Setup: Einträge aller Benutzer, die die alte EXE starten, auf die neue umstellen. Die eigenen schreibt jedes Konto beim nächsten Start ohnehin neu, bis dahin liefen sie sonst ins Leere.
+    /// Was sich nicht umstellen lässt, wird entfernt: am alten Ort könnte jedes Konto wieder eine EXE ablegen, und der Eintrag startete sie mit vollen Rechten.</summary>
+    public static void MoveAll(string oldExe, string newExe)
+    {
+        bool safe = UnsafeExe(newExe) == null;
+        foreach (var tn in TasksInFolder())
+        {
+            var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{tn}\" /XML", 15000);
+            if (code != 0 || !string.Equals(ActionCommand(xml), oldExe, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!safe || Moved(xml, newExe) is not { } moved || Create(tn, moved) != null) Delete(tn);
+        }
+    }
+
+    /// <summary>Dieselbe Aufgabe mit der neuen EXE; null, wenn die XML unerwartet aussieht.</summary>
+    internal static string? Moved(string xml, string newExe)
+    {
+        string? With(string x, string tag, string value)
+        {
+            int a = x.IndexOf($"<{tag}>", StringComparison.Ordinal), b = x.IndexOf($"</{tag}>", StringComparison.Ordinal);
+            return a < 0 || b < a ? null : x[..(a + tag.Length + 2)] + SecurityElement.Escape(value) + x[b..];
+        }
+        if (With(xml, "Command", $"\"{newExe}\"") is not { } command) return null;
+        string moved = With(command, "WorkingDirectory", Path.GetDirectoryName(newExe) ?? "") ?? command;
+        // schtasks schreibt oft Leerzeilen davor, die Deklaration muss aber ganz vorn stehen
+        return moved.TrimStart('\uFEFF', '\r', '\n', ' ');
+    }
+
     /// <summary>Namen aller Einträge in „\Gimbo Backup\“ (aller Benutzer).</summary>
     private static List<string> TasksInFolder()
     {

@@ -71,6 +71,17 @@ public partial class App
             Shutdown(AskRunningToQuit() ? 0 : 1);
             return;
         }
+        if (Has(args, AppInstall.MovedArg))
+        {
+            // vom Installer nach dem Umzug gestartet: Aufgabenplanung aller Konten umstellen, alten Ordner leeren
+            if (Array.FindIndex(args, a => a.Equals(AppInstall.MovedArg, StringComparison.OrdinalIgnoreCase)) is var at && at + 1 < args.Length && AppInstall.IsInstalled(ExePath))
+            {
+                try { WindowsTasks.MoveAll(args[at + 1], ExePath); } catch { }
+                try { AppInstall.RemoveMovedFrom(args[at + 1], ExePath); } catch { }
+            }
+            Shutdown(0);
+            return;
+        }
         bool demo = Has(args, "--demo");
         // von einer Windows-Benachrichtigung gestartet: still im Infobereich, die Aktion des Knopfs kommt über den Notifier
         bool tray = Has(args, "--tray") || Notifier.StartedByToast(args);

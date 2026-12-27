@@ -38,7 +38,10 @@ VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
 VersionInfoCompany=Hiarni
 PrivilegesRequired=admin
-DefaultDirName={autopf}\{#AppName}
+; ältere Fassungen ließen den Ordner frei wählen: liegt Gimbo außerhalb von „Programme“, zieht es hierher um
+DefaultDirName={code:InstallDir}
+UsePreviousAppDir=no
+DirExistsWarning=no
 ; kein eigener Ordner: etwa C:\Gimbo Backup erbte die Rechte von C:\ (jedes Konto darf dort ändern), die EXE startet aber erhöht
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -83,8 +86,11 @@ de.GimboBusy=Gimbo Backup stellt gerade eine Sicherung wieder her oder richtet e
 en.GimboBusy=Gimbo Backup is restoring a backup or setting up a rescue stick and cannot be closed right now. Please wait until it has finished, then run the installer again.
 de.GimboOtherSession=Gimbo Backup läuft noch in einer anderen angemeldeten Benutzersitzung (dort kann gerade eine Wiederherstellung laufen). Bitte dort beenden und dann „Wiederholen“ wählen.
 en.GimboOtherSession=Gimbo Backup is still running in another signed-in user session (a restore may be in progress there). Please close it there, then choose "Retry".
+de.GimboMove=Gimbo Backup liegt in „%1“. Dort können auch Konten ohne Administratorrechte Dateien ändern, darum zieht es jetzt nach „Programme“ um. Bitte Gimbo Backup dafür selbst beenden (Rechtsklick auf das Symbol im Infobereich, „Beenden“, auch in anderen angemeldeten Benutzersitzungen) und dann „Wiederholen“ wählen. Aufgaben, Einstellungen und Sicherungen bleiben.
+en.GimboMove=Gimbo Backup is located in "%1". Accounts without administrator rights can change files there, so it is now moved to "Program Files". Please exit Gimbo Backup yourself for this (right-click the icon in the notification area, "Exit", in other signed-in user sessions too), then choose "Retry". Tasks, settings and backups are kept.
 
 [Run]
+Filename: "{app}\{#ExeName}"; Parameters: "--umgezogen ""{code:MovedExe}"""; Flags: runhidden waituntilterminated; Check: HasMoved
 ; mit den Rechten des Setups starten, als ursprünglicher Benutzer schlüge der Start fehl
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runascurrentuser; Check: not GimboWasRunning
 ; lief Gimbo vor dem Update, wieder still im Infobereich starten
@@ -118,7 +124,47 @@ Type: filesandordirs; Name: "{app}\toast"
 
 [Code]
 var
-  WasRunning: Boolean;
+  WasRunning, PreviousRead: Boolean;
+  Previous: String;
+
+// Ordner der vorhandenen Installation mit \ am Ende, sonst leer; einmal gelesen, denn am Ende steht dort schon der neue
+function PreviousDir: String;
+begin
+  if not PreviousRead then
+  begin
+    PreviousRead := True;
+    if RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{580A5BD9-9243-4696-B1CD-395281A04487}_is1', 'InstallLocation', Previous)
+      and (Trim(Previous) <> '') then
+      Previous := AddBackslash(ExpandFileName(Trim(Previous)))
+    else
+      Previous := '';
+  end;
+  Result := Previous;
+end;
+
+function IsBelow(Dir, Root: String): Boolean;
+begin
+  Result := Pos(Uppercase(AddBackslash(Root)), Uppercase(Dir)) = 1;
+end;
+
+function HasMoved: Boolean;
+begin
+  Result := (PreviousDir <> '') and not IsBelow(PreviousDir, ExpandConstant('{commonpf64}'))
+    and not IsBelow(PreviousDir, ExpandConstant('{commonpf32}'));
+end;
+
+function InstallDir(Param: String): String;
+begin
+  if (PreviousDir <> '') and not HasMoved then
+    Result := RemoveBackslashUnlessRoot(PreviousDir)
+  else
+    Result := ExpandConstant('{autopf}\{#AppName}');
+end;
+
+function MovedExe(Param: String): String;
+begin
+  Result := PreviousDir + '{#ExeName}';
+end;
 
 function GimboWasRunning: Boolean;
 begin
@@ -151,6 +197,18 @@ var
   Code, I: Integer;
 begin
   Result := '';
+  if HasMoved then
+  begin
+    // die alte EXE nicht starten, auch nicht zum Beenden: jedes Konto könnte sie ausgetauscht haben
+    WasRunning := CheckForMutexes(InstanceMutexes);
+    while CheckForMutexes(InstanceMutexes + ',Global\GimboBackup.Laeuft') do
+      if SuppressibleMsgBox(FmtMessage(CustomMessage('GimboMove'), [RemoveBackslashUnlessRoot(PreviousDir)]), mbInformation, MB_RETRYCANCEL, IDCANCEL) = IDCANCEL then
+      begin
+        Result := FmtMessage(CustomMessage('GimboMove'), [RemoveBackslashUnlessRoot(PreviousDir)]);
+        exit;
+      end;
+    exit;
+  end;
   Exe := ExpandConstant('{app}\{#ExeName}');
   if not FileExists(Exe) then
     exit;

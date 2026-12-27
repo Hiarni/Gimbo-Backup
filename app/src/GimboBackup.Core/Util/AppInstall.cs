@@ -16,6 +16,51 @@ public static class AppInstall
     /// <summary>Vom Installer vor einem Update: laufendes Gimbo beenden; Exitcode 0, wenn danach keins mehr läuft, sonst bricht der Installer ab.</summary>
     public const string UpdateQuitArg = "--fuer-update-beenden";
 
+    /// <summary>Vom Installer nach dem Umzug aus einem ungeschützten Ordner, danach der Pfad der alten EXE. Läuft aus der neuen, geschützten EXE; die alte wird nie gestartet, jeder könnte sie ausgetauscht haben.</summary>
+    public const string MovedArg = "--umgezogen";
+
+    // was Installer und Updater je in den Programmordner gelegt haben; Fremdes bleibt
+    private static readonly string[] OwnFiles = ["Gimbo Backup.exe", "Gimbo Backup.exe.*", ".gimbo-update-*"];
+    private static readonly string[] SharedFiles =
+    [
+        "LICENSE.txt", "LICENSE.txt.*", "THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES.txt.*", "wpfgfx_cor3.dll*", "PresentationNative_cor3.dll*", "D3DCompiler_47_cor3.dll*",
+        "vcruntime140_cor3.dll*", "PenImc_cor3.dll*", "WebView2Loader.dll*", "unins000.exe", "unins000.dat", "unins000.msg",
+    ];
+
+    /// <summary>Alten Programmordner nach dem Umzug leeren: nur eigene Dateien, nie durch eine Verknüpfung hindurch. Liegt dort noch ein anderes Programm, bleibt alles, was auch ihm gehören könnte. Zuletzt den Ordner, falls leer.</summary>
+    public static void RemoveMovedFrom(string oldExe, string newExe)
+    {
+        string? dir = Path.GetDirectoryName(oldExe);
+        if (string.IsNullOrEmpty(dir) || !Path.IsPathFullyQualified(oldExe) || SameFolder(dir, Path.GetDirectoryName(newExe))) return;
+        if (RedirectionGuard.FinalDirectory(dir) is not { } real || SameFolder(real.Replace(@"\\?\", ""), Path.GetDirectoryName(newExe))) return;
+        Remove(dir, real, OwnFiles);
+        if (Files(dir, "*.exe").Any(f => !Path.GetFileName(f).Equals("unins000.exe", StringComparison.OrdinalIgnoreCase))) return;
+        Remove(dir, real, SharedFiles);
+        foreach (var (sub, patterns) in new[] { ("toast", new[] { "*.png", "*.ico" }), (@"runtimes\win-x64\native", ["WebView2Loader.dll*"]) })
+        {
+            string path = Path.Combine(dir, sub);
+            // ein umgelenkter Unterordner gehört nicht uns
+            if (RedirectionGuard.FinalDirectory(path) is { } realSub && realSub.Equals(Path.Combine(real, sub), StringComparison.OrdinalIgnoreCase)) Remove(path, realSub, patterns);
+            for (string? d = path; d != null && d.Length > dir.Length; d = Path.GetDirectoryName(d)) RemoveIfEmpty(d);
+        }
+        RemoveIfEmpty(dir);
+
+        static void Remove(string folder, string real, string[] patterns)
+        {
+            foreach (var f in patterns.SelectMany(p => Files(folder, p))) Automation.ReportFiles.DeleteInside(real, f);
+        }
+        static string[] Files(string folder, string pattern)
+        {
+            try { return Directory.GetFiles(folder, pattern); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+        }
+        static void RemoveIfEmpty(string folder)
+        {
+            try { Directory.Delete(folder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + AppId + "_is1";
 
     private static RegistryKey? OpenKey(bool writable)
