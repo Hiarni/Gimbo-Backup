@@ -631,6 +631,19 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
+    public async Task OnlineOnlyFileReplacedByFolder_StaysInTheVersionsEvenWhenDeletingPermanently()
+    {
+        Write(Dst, "Foo", "einzige Kopie", T0);
+        Write(Src, @"Foo\alt", "einzige Kopie", T0);
+        File.SetAttributes(P(Src, @"Foo\alt"), FileAttributes.Offline);
+        Write(Dst, "weg.txt", "darf weg", T0);
+        await RunAsync(Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.Permanent), confirm: true);
+        Assert.True(DirExists(Dst, "Foo"));
+        Assert.Equal("einzige Kopie", Read(P(Dst, SyncPaths.VersionFolderName), Assert.Single(VersionFiles(Dst))));
+        Assert.False(Exists(Dst, "weg.txt"));
+    }
+
+    [Fact]
     public async Task InvalidTimestamp_DoesNotStopTheRun()
     {
         Write(Src, "kaputt.txt", "x");

@@ -182,7 +182,8 @@ internal static class Program
             }
             Console.WriteLine();
             log.Info(r.Summary);
-            return r.Outcome is RunOutcome.Success or RunOutcome.Warning ? 0 : 1; // Warnung: gelungen, mit Hinweis (BitLocker)
+            // Warnung bei einer Partition: gelungen, mit Hinweis (BitLocker); bei der ganzen Platte: Windows-Start nicht eingerichtet
+            return r.Outcome == RunOutcome.Success || (partNo != null && r.Outcome == RunOutcome.Warning) ? 0 : 1;
         }
         catch (RestoreRefusedException ex)
         {

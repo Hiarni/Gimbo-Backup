@@ -305,6 +305,19 @@ public class SyncPlannerTests
     }
 
     [Fact]
+    public void OnlineOnlyFileRenamedAndOldNameReused_GoesToTheVersions()
+    {
+        var dst = Tree("D:", F("y.docx", 1000), F("Foo", 2000), F("weg.docx", 77));
+        var src = Tree("S:", ScanItem.File("x.docx", 1000, T, Recall), F("y.docx", 300, T.AddDays(1)), D("Foo"), ScanItem.File(@"Foo\alt", 2000, T, Recall));
+        var plan = SyncPlanner.Plan(src, dst, S(c: s => s.Deletion = DeletionHandling.Permanent));
+        bool Kept(SyncActionKind kind, long size) => plan.Actions.Any(a => a.Kind == kind && dst[a.To].Size == size && (a.Flags & SyncActionFlags.KeepVersion) != 0);
+        Assert.True(Kept(SyncActionKind.Update, 1000)); // die neue Datei wird gesichert, die alte Fassung bleibt als Version
+        Assert.True(Kept(SyncActionKind.Delete, 2000));
+        Assert.False(Kept(SyncActionKind.Delete, 77));
+        Assert.Contains(plan.Warnings, w => w.Contains("y.docx") || w.Contains("Foo"));
+    }
+
+    [Fact]
     public void RenamedOnlineOnlyFile_TwoWay_StateKeepsIt()
     {
         var st = State((@"Alt\a.jpg", 1000, T, T));

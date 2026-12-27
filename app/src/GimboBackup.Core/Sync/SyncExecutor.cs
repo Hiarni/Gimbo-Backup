@@ -709,12 +709,13 @@ public static class SyncExecutor
                     continue;
                 }
                 Own(full);
-                if (Handling(side, full) == DeletionHandling.RecycleBin)
+                var handling = (a.Flags & SyncActionFlags.KeepVersion) != 0 ? DeletionHandling.Versioning : Handling(side, full);
+                if (handling == DeletionHandling.RecycleBin)
                 {
                     recycle.Add((i, full));
                     continue;
                 }
-                Guarded(i, k => DeleteOne(k, full, Handling(side, full)));
+                Guarded(i, k => DeleteOne(k, full, handling));
             }
 
             for (int start = 0; start < recycle.Count; start += 200)

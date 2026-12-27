@@ -871,20 +871,29 @@ public static class SyncPlanner
                 if (!online.TryGetValue((dir, size), out var list)) online[(dir, size)] = list = new List<int>(1);
                 list.Add(from);
             }
-            int kept = 0;
-            string first = "";
+            int kept = 0, versioned = 0;
+            string first = "", firstVersioned = "";
             var folders = new HashSet<(SyncDirection, int)>();
             for (int i = 0; i < _actions.Count; i++)
             {
                 var a = _actions[i];
-                // an die Stelle der Datei tritt ein Ordner: sie kann nicht stehen bleiben
-                if (a.Kind != SyncActionKind.Delete || (a.Flags & (SyncActionFlags.Dropped | SyncActionFlags.ReplacedByFolder)) != 0) continue;
+                if (a.Kind is not (SyncActionKind.Delete or SyncActionKind.Update) || (a.Flags & SyncActionFlags.Dropped) != 0) continue;
                 var to = ToTree(a.Direction);
                 if (!online.TryGetValue((a.Direction, to[a.To].Size), out var list) || !AnyLooksLike(a, list)) continue;
+                if (a.Kind == SyncActionKind.Update || (a.Flags & SyncActionFlags.ReplacedByFolder) != 0)
+                {
+                    // der alte Name ist neu belegt (Datei oder Ordner): sie kann nicht stehen bleiben, kommt aber auch bei „endgültig“ in die Versionen
+                    _actions[i] = a with { Flags = a.Flags | SyncActionFlags.KeepVersion };
+                    if (versioned++ == 0) firstVersioned = Path.Combine(to.Root, to.RelativePath(a.To));
+                    continue;
+                }
                 Drop(i);
                 if (kept++ == 0) first = Path.Combine(to.Root, to.RelativePath(a.To));
                 for (int p = to[a.To].Parent; p >= 0 && folders.Add((a.Direction, p)); p = to[p].Parent) { }
             }
+            if (versioned > 0 && _settings.Deletion != DeletionHandling.Versioning)
+                _plan.Warn(L.T($"{versioned} Dateien kommen in den Versionsordner, weil sie auf der anderen Seite umbenannt wurden und dort nur online liegen (z. B. OneDrive): {firstVersioned}",
+                               $"{versioned} files go to the versions folder because they were renamed on the other side and are online-only there (e.g. OneDrive): {firstVersioned}"));
             if (kept == 0) return;
             for (int i = 0; i < _actions.Count; i++)
                 if (_actions[i].Kind == SyncActionKind.DeleteDir && folders.Contains((_actions[i].Direction, _actions[i].To))) Drop(i);

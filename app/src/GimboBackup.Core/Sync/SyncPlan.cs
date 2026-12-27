@@ -41,7 +41,7 @@ public enum SyncActionFlags : byte
     Dropped = 4,
     /// <summary>Datei ersetzt einen Ordner gleichen Namens: erst nach dessen Entfernen kopieren, nie als Verschiebung.</summary>
     ReplacesFolder = 8,
-    /// <summary>Überschriebene Fassung immer in den Versionsordner, egal welche Löschregel gilt (Zwei-Wege ohne Stand).</summary>
+    /// <summary>Überschriebene oder gelöschte Fassung immer in den Versionsordner, egal welche Löschregel gilt (Zwei-Wege ohne Stand, umbenannte „nur online“-Dateien).</summary>
     KeepVersion = 16,
     /// <summary>Löschung einer Datei, an deren Stelle ein gleichnamiger Ordner tritt: nie für eine Verschiebung verwenden.</summary>
     ReplacedByFolder = 32,
