@@ -62,7 +62,7 @@ public static partial class RescueBootEntry
         var candidates = catalog.Volumes
             .Where(v => v.Letter != null && v.FileSystem.Equals("NTFS", StringComparison.OrdinalIgnoreCase) && !v.SpansDisks)
             .Select(v => (v, loc: catalog.Locate(v)))
-            .Where(x => x.loc is { } l && !l.Disk.IsRemovable && !l.Disk.IsVirtual && l.Disk.Bus is not ("USB" or "VHD" or "Virtual" or "Spaces"))
+            .Where(x => x.loc is { } l && !l.Disk.IsRemovable && l.Disk.Bus is not ("USB" or "VHD" or "Virtual" or "Spaces"))
             .OrderByDescending(x => x.v.IsWindows).ThenByDescending(x => x.v.Free);
         foreach (var (v, loc) in candidates)
         {
@@ -174,12 +174,51 @@ public static partial class RescueBootEntry
         }
     }
 
+    private static IEnumerable<string> FixedRoots()
+    {
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            bool isFixed = false;
+            try { isFixed = d.DriveType == DriveType.Fixed; } catch { }
+            if (isFixed) yield return d.RootDirectory.FullName;
+        }
+    }
+
+    /// <summary>Abbild-Ordner auf diesen Laufwerken. Liegt auf einem anderen Laufwerk ein eigenes Windows, gehört der Ordner zu dessen Starteintrag und bleibt.</summary>
+    internal static List<string> LeftoverFolders(IEnumerable<string> roots, string systemRoot)
+    {
+        var list = new List<string>();
+        foreach (var root in roots)
+        {
+            string f = Path.Combine(root, RescueNames.BootFolder);
+            if (!Directory.Exists(f)) continue;
+            if (!root.Equals(systemRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(root, @"Windows\System32\config\SYSTEM"))) continue;
+            list.Add(f);
+        }
+        return list;
+    }
+
+    /// <summary>Warnung, wenn das Abbild des Eintrags fehlt; null = vorhanden.</summary>
+    public static string? MissingImage(string hostLetter) =>
+        File.Exists($"{hostLetter}\\{RescueNames.BootFolder}\\boot.wim") ? null
+            : L.T($"Das Abbild für den Starteintrag fehlt auf Laufwerk {hostLetter}, die Rettung startet so nicht. Bitte den Starteintrag aus- und wieder einschalten.",
+                  $"The image for the boot entry is missing on drive {hostLetter}, so the rescue does not start. Please switch the boot entry off and on again.");
+
     /// <summary>Entfernt Eintrag, Abbild-Ordner und stellt die alte Wartezeit des Startmenüs wieder her. Ohne Eintrag passiert nichts.</summary>
     public static async Task RemoveAsync(IRunLog? log, CancellationToken ct)
     {
         string? folder = null;
         var en = await EnumEntryAsync(ct).ConfigureAwait(false);
         bool listed = Listed(en);
+        // Ordner auch ohne Eintrag aufräumen (etwa nach einem abgebrochenen Anlegen)
+        var folders = LeftoverFolders(FixedRoots(), Path.GetPathRoot(Environment.SystemDirectory)!);
+        if (!listed && folders.Count > 0)
+        {
+            // Antwortet bcdedit gerade nicht, sieht das aus wie „kein Eintrag“: erst sichergehen (wirft, wenn das Startmenü nicht lesbar ist), sonst zeigt der Eintrag ins Leere
+            await MenuTimeoutAsync(ct).ConfigureAwait(false);
+            en = await EnumEntryAsync(ct).ConfigureAwait(false);
+            listed = Listed(en);
+        }
         if (listed && HostLetter(en.Output) is { } host) folder = host + "\\" + RescueNames.BootFolder;
         if (listed)
         {
@@ -190,19 +229,7 @@ public static partial class RescueBootEntry
         }
         await SystemTools.RunAsync("bcdedit.exe", ["/delete", RescueNames.RamdiskOptionsId], Timeout, ct).ConfigureAwait(false);
 
-        // Ordner auch ohne Eintrag aufräumen (etwa nach einem abgebrochenen Anlegen)
-        var folders = new List<string>();
-        if (folder != null) folders.Add(folder);
-        foreach (var d in DriveInfo.GetDrives())
-        {
-            try
-            {
-                if (d.DriveType != DriveType.Fixed) continue;
-                string f = Path.Combine(d.RootDirectory.FullName, RescueNames.BootFolder);
-                if (Directory.Exists(f) && !folders.Contains(f, StringComparer.OrdinalIgnoreCase)) folders.Add(f);
-            }
-            catch { }
-        }
+        if (folder != null && !folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) folders.Insert(0, folder);
         foreach (var f in folders)
         {
             // nur zurückstellen, wenn niemand die Wartezeit inzwischen selbst geändert hat

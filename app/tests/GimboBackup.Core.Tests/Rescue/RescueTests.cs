@@ -1,6 +1,7 @@
 using GimboBackup.Core.Disks;
 using GimboBackup.Core.Repo;
 using GimboBackup.Core.Rescue;
+using GimboBackup.Core.Tests.Imaging;
 
 namespace GimboBackup.Core.Tests.Rescue;
 
@@ -377,5 +378,50 @@ public class RescueTests
         data.Free = 100L << 20;
         Assert.Null(RescueBootEntry.ChooseHost(catalog, 1L << 30, out string why));
         Assert.NotEmpty(why);
+        // Systemplatte einer VM („Msft Virtual Disk“) ist eine normale Platte, eine eingebundene VHD nicht
+        win.Free = 50L << 30;
+        catalog.Disks[0].Bus = "SAS";
+        catalog.Disks[0].IsVirtual = true;
+        Assert.Same(win, RescueBootEntry.ChooseHost(catalog, 1L << 30, out _));
+        catalog.Disks[0].Bus = "VHD";
+        Assert.Null(RescueBootEntry.ChooseHost(catalog, 1L << 30, out _));
+    }
+
+    [Fact]
+    public void LeftoverFoldersSpareAnotherWindows()
+    {
+        using var tmp = new TempDir();
+        string Root(string name, bool folder, bool windows)
+        {
+            string r = Path.Combine(tmp.Path, name) + "\\";
+            Directory.CreateDirectory(r);
+            if (folder) Directory.CreateDirectory(Path.Combine(r, RescueNames.BootFolder));
+            if (windows)
+            {
+                Directory.CreateDirectory(Path.Combine(r, @"Windows\System32\config"));
+                File.WriteAllText(Path.Combine(r, @"Windows\System32\config\SYSTEM"), "");
+            }
+            return r;
+        }
+        string own = Root("c", true, true), other = Root("d", true, true), data = Root("e", true, false), empty = Root("f", false, false);
+        Assert.Equal([Path.Combine(own, RescueNames.BootFolder), Path.Combine(data, RescueNames.BootFolder)],
+            RescueBootEntry.LeftoverFolders([own, other, data, empty], own.ToUpperInvariant()));
+    }
+
+    [Fact]
+    public void StickTakesTheBootManagerThisWindowsStartedFrom()
+    {
+        VolumeInfo Efi(bool boot) => new() { GuidPath = @"\\?\Volume{" + Guid.NewGuid() + @"}\", FileSystem = "FAT32", IsBoot = boot };
+        DiskInfo Disk(int n, bool system, params VolumeInfo[] vols)
+        {
+            var d = new DiskInfo { Number = n, IsSystem = system };
+            foreach (var v in vols) d.Partitions.Add(new PartitionInfo { Role = PartitionRole.Efi, Volume = v });
+            return d;
+        }
+        var used = Efi(true);
+        var old = Efi(false);
+        var foreign = Efi(false);
+        var catalog = new DiskCatalogSnapshot { Disks = [Disk(0, false, used), Disk(1, true, old), Disk(2, false, foreign)] };
+        Assert.Equal([used, old], RescueStick.EfiVolumes(catalog));
     }
 }

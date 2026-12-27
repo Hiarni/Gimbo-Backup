@@ -259,26 +259,28 @@ public static class RescueStick
     /// <summary>Startmanager, mit dem dieser PC gerade startet (passt sicher zu seinem Secure Boot), sonst der aus Windows\Boot\EFI.</summary>
     private static EfiSource? EfiBootSource(DiskCatalogSnapshot catalog)
     {
-        foreach (var d in catalog.Disks.Where(d => d.IsSystem))
+        foreach (var v in EfiVolumes(catalog))
         {
-            foreach (var p in d.Partitions.Where(p => p.Role == PartitionRole.Efi && p.Volume != null))
+            try
             {
-                try
-                {
-                    string folder = Path.Combine(p.Volume!.GuidPath, @"EFI\Microsoft\Boot");
-                    string mgr = Path.Combine(folder, "bootmgfw.efi");
-                    if (File.Exists(mgr)) return new EfiSource(folder, mgr, true);
-                }
-                catch
-                {
-                    // EFI-Partition nicht lesbar: auf Windows\Boot ausweichen
-                }
+                string folder = Path.Combine(v.GuidPath, @"EFI\Microsoft\Boot");
+                string mgr = Path.Combine(folder, "bootmgfw.efi");
+                if (File.Exists(mgr)) return new EfiSource(folder, mgr, true);
+            }
+            catch
+            {
+                // EFI-Partition nicht lesbar: auf Windows\Boot ausweichen
             }
         }
         string win = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Boot\EFI");
         string m = Path.Combine(win, "bootmgfw.efi");
         return File.Exists(m) ? new EfiSource(win, m, false) : null;
     }
+
+    /// <summary>EFI-Partitionen, die in Frage kommen: zuerst die, von der dieses Windows gestartet ist (sie kann auf einer anderen Platte liegen), dann die der Systemplatte.</summary>
+    internal static List<VolumeInfo> EfiVolumes(DiskCatalogSnapshot catalog) =>
+        catalog.Disks.SelectMany(d => d.Partitions.Where(p => p.Role == PartitionRole.Efi && p.Volume != null && (d.IsSystem || p.Volume.IsBoot)))
+            .Select(p => p.Volume!).OrderByDescending(v => v.IsBoot).ToList();
 
     private static void CopyTree(string from, string to, Func<string, bool> include)
     {

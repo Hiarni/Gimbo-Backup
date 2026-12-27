@@ -52,10 +52,51 @@ internal static partial class PeEnvironment
     public static string? ConnectShare(string unc, string? user, string? password)
     {
         if (IsPe) Run(Sys("wpeutil.exe"), "InitializeNetwork", 120_000);
-        var res = new NETRESOURCE { dwType = 1, lpRemoteName = unc.TrimEnd('\\') };
-        int rc = WNetAddConnection2(ref res, string.IsNullOrEmpty(password) ? null : password, string.IsNullOrEmpty(user) ? null : user, 0);
-        if (rc is 0 or 1219) return null; // 1219: schon mit anderen Anmeldedaten verbunden, Zugriff klappt trotzdem
+        string share = unc.TrimEnd('\\');
+        int rc = Connect(share, user, password);
+        // 1219: mit diesem Server schon unter anderen Anmeldedaten verbunden. Reicht deren Zugriff nicht, die alten Verbindungen trennen und neu anmelden.
+        if (rc == 1219)
+        {
+            if (CanList(share)) return null;
+            string server = Server(share);
+            foreach (var old in Connected.Where(c => Server(c).Equals(server, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                WNetCancelConnection2(old, 0, true);
+                Connected.Remove(old);
+            }
+            WNetCancelConnection2($@"\\{server}\IPC$", 0, true);
+            rc = Connect(share, user, password);
+        }
+        if (rc == 0)
+        {
+            Connected.Add(share);
+            return null;
+        }
         return new System.ComponentModel.Win32Exception(rc).Message + $" ({rc})";
+    }
+
+    /// <summary>In dieser Sitzung verbundene Netzwerkordner.</summary>
+    private static readonly List<string> Connected = new();
+
+    private static int Connect(string share, string? user, string? password)
+    {
+        var res = new NETRESOURCE { dwType = 1, lpRemoteName = share };
+        return WNetAddConnection2(ref res, string.IsNullOrEmpty(password) ? null : password, string.IsNullOrEmpty(user) ? null : user, 0);
+    }
+
+    private static string Server(string unc) => unc.TrimStart('\\').Split('\\')[0];
+
+    private static bool CanList(string folder)
+    {
+        try
+        {
+            _ = Directory.EnumerateFileSystemEntries(folder).Any();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>BitLocker-Laufwerk mit dem 48-stelligen Wiederherstellungsschlüssel entsperren. null = entsperrt, sonst Fehlertext.</summary>
@@ -115,6 +156,9 @@ internal static partial class PeEnvironment
 
     [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
     private static extern int WNetAddConnection2(ref NETRESOURCE res, string? password, string? user, int flags);
+
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+    private static extern int WNetCancelConnection2(string name, int flags, [MarshalAs(UnmanagedType.Bool)] bool force);
 }
 
 /// <summary>Protokoll des Rettungswerkzeugs: Datei im Temp-Ordner, Warnungen und Fehler auch für die Abschlussanzeige.</summary>

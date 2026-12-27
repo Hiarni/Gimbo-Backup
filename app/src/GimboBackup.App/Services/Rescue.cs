@@ -117,7 +117,7 @@ public sealed class RealRescue : IRescueBuilder
         string? warning = null;
         if (host != null)
         {
-            try { warning = await Task.Run(() => RescueBootEntry.HostWarning(DiskCatalog.Read(), host)); }
+            try { warning = await Task.Run(() => RescueBootEntry.MissingImage(host) ?? RescueBootEntry.HostWarning(DiskCatalog.Read(), host)); }
             catch { }
         }
         return new RescueState(entry, winre.Found, winre.Note) { Source = source, Tool = tool, Unsupported = RescuePlatform.Unsupported(), BootWarning = warning };
