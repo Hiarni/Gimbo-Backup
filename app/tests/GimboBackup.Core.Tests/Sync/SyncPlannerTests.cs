@@ -268,6 +268,40 @@ public class SyncPlannerTests
         Assert.Equal(SyncActionKind.Copy, acts[0].Kind);
     }
 
+    private const FileAttributes Recall = (FileAttributes)0x400000;
+
+    [Fact]
+    public void RenamedOnlineOnlyFolder_KeepsTheOnlyCopyInTheTarget()
+    {
+        // „Speicher freigeben“ und dann umbenannt: am neuen Ort nicht lesbar, die Kopie unter dem alten Namen ist die einzige gesicherte Fassung
+        var src = Tree("S:", D("Urlaub"), ScanItem.File(@"Urlaub\a.jpg", 1000, T, Recall), ScanItem.File(@"Urlaub\b.jpg", 2000, T, Recall), F("rest.txt"));
+        var dst = Tree("D:", D("Fotos"), D(@"Fotos\leer"), F(@"Fotos\a.jpg", 1000), F(@"Fotos\b.jpg", 2000), F(@"Fotos\weg.jpg", 3000), F("rest.txt"));
+        foreach (bool moves in new[] { true, false })
+        {
+            var plan = SyncPlanner.Plan(src, dst, S(c: s => s.DetectMoves = moves));
+            var gone = plan.Describe().Where(a => a.Kind is SyncActionKind.Delete or SyncActionKind.DeleteDir).Select(a => a.Path).Order().ToList();
+            Assert.Equal([@"Fotos\leer", @"Fotos\weg.jpg"], gone); // wirklich Gelöschtes geht weiter weg, der Ordner bleibt
+            Assert.Equal(1, plan.Totals.Deletes);
+            Assert.Contains(plan.Warnings, w => w.Contains("Fotos"));
+        }
+    }
+
+    [Fact]
+    public void RenamedOnlineOnlyFile_TwoWay_StateKeepsIt()
+    {
+        var st = State((@"Alt\a.jpg", 1000, T, T));
+        var l = Tree("L:", D("Neu"), ScanItem.File(@"Neu\a.jpg", 1000, T, Recall));
+        var r = Tree("R:", D("Alt"), F(@"Alt\a.jpg", 1000));
+        var plan = SyncPlanner.Plan(l, r, S(SyncMode.TwoWay), new SyncPlanInput { State = st });
+        Assert.DoesNotContain(plan.Describe(), a => a.Kind is SyncActionKind.Delete or SyncActionKind.DeleteDir);
+        // stünde sie nicht mehr im Stand, kopierte der nächste Lauf sie als neu zurück nach links
+        var rec = Assert.Single(plan.StateRecords!, x => x.Name == "a.jpg");
+        Assert.True(rec.NewExists);
+        Assert.Equal(1000, rec.NewSize);
+        Assert.Equal(-1, rec.Action);
+        Assert.True(Assert.Single(plan.StateRecords!, x => x.Name == "Alt").NewExists);
+    }
+
     private static SyncState State(params (string Path, long Size, DateTime Left, DateTime Right)[] files)
     {
         var tree = ScanTree.FromEntries("", files.Select(f => new ScanItem(f.Path, false, f.Size, f.Left)));

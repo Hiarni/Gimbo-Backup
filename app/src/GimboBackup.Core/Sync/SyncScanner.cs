@@ -161,8 +161,21 @@ public static class SyncScanner
             Name = e.FileName.ToString();
             Attributes = e.Attributes;
             Size = e.IsDirectory ? 0 : e.Length;
-            Write = e.LastWriteTimeUtc.UtcTicks;
-            Create = e.CreationTimeUtc.UtcTicks;
+            Write = Create = 0;
+            try
+            {
+                Write = e.LastWriteTimeUtc.UtcTicks;
+                Create = e.CreationTimeUtc.UtcTicks;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // unsinniger Zeitstempel (jenseits des Jahres 9999): roh nehmen, sonst bräche eine einzige Datei den ganzen Lauf ab
+                if (SyncNative.TryStat(SyncPaths.Long(e.ToFullPath()), out var raw, out _))
+                {
+                    Write = SyncNative.TicksFromFileTime(raw.LastWrite);
+                    Create = SyncNative.TicksFromFileTime(raw.Creation);
+                }
+            }
         }
     }
 

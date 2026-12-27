@@ -4,6 +4,16 @@ namespace GimboBackup.Core.Tests;
 
 public class ProblemsTests
 {
+    [Theory]
+    [InlineData(59, true)]   // Netzwerkfehler
+    [InlineData(64, true)]   // Netzwerkname nicht mehr verfügbar
+    [InlineData(121, true)]  // Zeitüberschreitung
+    [InlineData(1167, true)] // Gerät nicht angeschlossen
+    [InlineData(32, false)]  // gesperrt
+    [InlineData(5, false)]
+    [InlineData(112, false)] // voll
+    public void OnlyLostDevicesAndNetworksAskWhetherTheSideIsGone(int code, bool expected) => Assert.Equal(expected, Problems.DeviceMayBeGone(code));
+
     [Fact]
     public void Win32CodeComesFromHResultOfPlainIOException()
     {

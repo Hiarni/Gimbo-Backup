@@ -80,6 +80,7 @@ public static class SyncPlanner
         if (settings.Mode == SyncMode.TwoWay) run.WalkTwoWay();
         else run.WalkOneWay(targetMissing);
         if (settings.DetectMoves && settings.Mode != SyncMode.Update) run.DetectMoves();
+        run.KeepCopiesOfOnlineOnly();
         run.Finish();
         return plan;
     }
@@ -151,6 +152,8 @@ public static class SyncPlanner
         // Dateien je Seite, die der Abgleich wirklich behandelt (Bezug der Sicherheitsbremse)
         private long _srcFiles, _dstFiles;
         private int _onlineOnly;
+        // „nur online“ und nur auf dieser Seite vorhanden: womöglich eine umbenannte Datei, deren Kopie drüben noch unter dem alten Namen liegt
+        private readonly List<(SyncDirection Dir, int From)> _onlineOnlyNew = new();
         private bool _storeNoted;
 
         public Run(SyncPlan plan, SyncSettings settings, SyncPlanInput input)
@@ -652,14 +655,32 @@ public static class SyncPlanner
                 _plan.Warn(L.T($"Ordner auf einer Seite nicht lesbar – dort wird nichts geändert: {p}",
                                $"Folder not readable on one side – nothing is changed there: {p}"));
             }
+            else if (hasA && hasB && LinkMeetsReal(a[ai], b![bi]))
+            {
+                // sonst meldete der Lauf Erfolg, obwohl dieser Ordner nie gesichert wird
+                _plan.Totals.Skipped++;
+                string p = a.RelativePath(ai);
+                _plan.Warn(L.T($"Auf einer Seite eine Verknüpfung, auf der anderen echte Daten – übersprungen, wird nicht gesichert: {p}",
+                               $"A link on one side, real data on the other – skipped, not backed up: {p}"));
+            }
             if (excluded || unreadable || dup) return true;
             // Nur online: nicht lesen (lädt herunter), und wie unlesbar behandeln – die Kopie der Gegenseite bleibt
             if ((hasA && OnlineOnly(a[ai])) || (_settings.Mode == SyncMode.TwoWay && hasB && OnlineOnly(b![bi])))
             {
                 _onlineOnly++;
+                if (hasA != hasB) _onlineOnlyNew.Add(hasA ? (SyncDirection.LeftToRight, ai) : (SyncDirection.RightToLeft, bi));
                 return true;
             }
             return false;
+        }
+
+        /// <summary>Echte Datei bzw. echter Ordner gegenüber einem Link (Zielordner per Junction ausgelagert)? Links der Quelle werden beim Einweg-Abgleich planmäßig ausgelassen.</summary>
+        private bool LinkMeetsReal(in ScanEntry a, in ScanEntry b)
+        {
+            bool la = a.Has(ScanFlags.Link), lb = b.Has(ScanFlags.Link);
+            if (la == lb || (la && _settings.Mode != SyncMode.TwoWay)) return false;
+            ref readonly var real = ref la ? ref b : ref a;
+            return !real.Has(ScanFlags.Pruned) && _input.Filter?.ExcludedByFlags(real) != true;
         }
 
         /// <summary>Liegt der Eintrag in einem fremden Gimbo-Speicher (oder ist er einer)? Hat die Gegenseite dort denselben Speicher, wird er gespiegelt wie jeder Ordner.</summary>
@@ -830,6 +851,70 @@ public static class SyncPlanner
                 if (_records != null && del.StateRecord >= 0)
                     System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records)[del.StateRecord].Action = i;
             }
+        }
+
+        /// <summary>
+        /// Umbenannte oder verschobene Dateien, die nur noch online liegen, kommen am neuen Ort nicht an (Lesen lüde sie herunter).
+        /// Ihre Kopie unter dem alten Namen bleibt darum stehen, sonst löschte der Abgleich die einzige gesicherte Fassung.
+        /// </summary>
+        public void KeepCopiesOfOnlineOnly()
+        {
+            if (_onlineOnlyNew.Count == 0) return;
+            var online = new Dictionary<(SyncDirection, long), List<int>>();
+            foreach (var (dir, from) in _onlineOnlyNew)
+            {
+                long size = FromTree(dir)[from].Size;
+                if (size <= 0) continue;
+                if (!online.TryGetValue((dir, size), out var list)) online[(dir, size)] = list = new List<int>(1);
+                list.Add(from);
+            }
+            int kept = 0;
+            string first = "";
+            var folders = new HashSet<(SyncDirection, int)>();
+            for (int i = 0; i < _actions.Count; i++)
+            {
+                var a = _actions[i];
+                // an die Stelle der Datei tritt ein Ordner: sie kann nicht stehen bleiben
+                if (a.Kind != SyncActionKind.Delete || (a.Flags & (SyncActionFlags.Dropped | SyncActionFlags.ReplacedByFolder)) != 0) continue;
+                var to = ToTree(a.Direction);
+                if (!online.TryGetValue((a.Direction, to[a.To].Size), out var list) || !AnyLooksLike(a, list)) continue;
+                Drop(i);
+                if (kept++ == 0) first = Path.Combine(to.Root, to.RelativePath(a.To));
+                for (int p = to[a.To].Parent; p >= 0 && folders.Add((a.Direction, p)); p = to[p].Parent) { }
+            }
+            if (kept == 0) return;
+            for (int i = 0; i < _actions.Count; i++)
+                if (_actions[i].Kind == SyncActionKind.DeleteDir && folders.Contains((_actions[i].Direction, _actions[i].To))) Drop(i);
+            _plan.Totals.Skipped += kept;
+            _plan.Warn(L.T($"{kept} Dateien bleiben unter ihrem alten Namen erhalten, weil sie auf der anderen Seite umbenannt wurden und dort nur online liegen (z. B. OneDrive): {first}",
+                           $"{kept} files are kept under their old name because they were renamed on the other side and are online-only there (e.g. OneDrive): {first}"));
+        }
+
+        private bool AnyLooksLike(in SyncAction del, List<int> candidates)
+        {
+            ref readonly var old = ref ToTree(del.Direction)[del.To];
+            var from = FromTree(del.Direction);
+            foreach (int c in candidates)
+            {
+                ref readonly var e = ref from[c];
+                if (SyncPlanner.TimesEqual(old.WriteTicks, e.WriteTicks, _hourLR)
+                    && string.Equals(Path.GetExtension(old.Name), Path.GetExtension(e.Name), StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Löschung verwerfen; der Stand behält den Eintrag, sonst hielte der nächste Lauf ihn für neu und kopierte ihn zurück.</summary>
+        private void Drop(int i)
+        {
+            var a = _actions[i];
+            _actions[i] = a with { Flags = a.Flags | SyncActionFlags.Dropped };
+            if (_records == null || a.StateRecord < 0) return;
+            ref var r = ref System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_records)[a.StateRecord];
+            r.Action = -1;
+            r.NewExists = r.OldExists;
+            r.NewSize = r.OldSize;
+            r.NewLeft = r.OldLeft;
+            r.NewRight = r.OldRight;
         }
 
         public void Finish()

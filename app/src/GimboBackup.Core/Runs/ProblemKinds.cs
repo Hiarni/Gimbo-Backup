@@ -37,6 +37,12 @@ public static class Problems
         _ => 0,
     };
 
+    /// <summary>Fehler, die auf ein abgezogenes Laufwerk oder ein getrenntes NAS hindeuten.</summary>
+    internal static bool DeviceMayBeGone(int code) => code is
+        2 or 3          // nicht gefunden: so meldet sich ein abgezogenes USB-Laufwerk
+        or 21 or 55 or 433 or 1006 or 1117 or 1167            // nicht bereit, Gerät fehlt oder antwortet nicht
+        or 51 or 53 or 54 or 59 or 64 or 65 or 67 or 121 or 1231 or 1232 or 1236; // Netz oder Freigabe weg
+
     /// <summary>Anhang an Meldungen zu <see cref="RedirectionGuard.ERROR_UNTRUSTED_MOUNT_POINT"/> (Junction eines normalen Kontos).</summary>
     public static string UntrustedMountHint => L.T(
         " – führt über eine Verknüpfung (Junction, symbolischer Link), die nicht von einem Administrator angelegt wurde: bitte den echten Ordner angeben oder die Verknüpfung in einer Eingabeaufforderung als Administrator neu anlegen",

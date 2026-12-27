@@ -181,7 +181,12 @@ public sealed class SyncEngine
             if (SyncPaths.TryGetRelative(src, ovr, out string os) && os.Length > 0) exSrc.Add(os);
             if (SyncPaths.TryGetRelative(dst, ovr, out string od) && od.Length > 0) exDst.Add(od);
         }
-        foreach (var vr in versionRoots)
+        // bei mehreren Paaren liegt je Paar ein Unterordner im angegebenen Ordner: was sonst darin steht (ältere Versionen aus der Zeit
+        // mit nur einem Paar), gehört ebenso nicht zum Abgleich, sonst löschte Spiegeln es als überzählig
+        var ownRoots = new List<string>(versionRoots);
+        if (Path.IsPathFullyQualified(s.VersionFolder ?? "") && SyncPaths.NormalizeRoot(s.VersionFolder!) is var configured && !ownRoots.Contains(configured, StringComparer.OrdinalIgnoreCase))
+            ownRoots.Add(configured);
+        foreach (var vr in ownRoots)
         {
             if (SyncPaths.TryGetRelative(src, vr, out string r1) && r1.Length > 0) exSrc.Add(r1);
             if (SyncPaths.TryGetRelative(dst, vr, out string r2) && r2.Length > 0) exDst.Add(r2);
@@ -193,7 +198,7 @@ public sealed class SyncEngine
                 string twin = Path.Combine(other, rel);
                 // dort liegt der gleichnamige Versionsordner eines anderen Paars: oben schon ausgenommen
                 if (otherVersionRoots.Contains(twin.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase)) continue;
-                if (!versionRoots.Contains(twin, StringComparer.OrdinalIgnoreCase) && Directory.Exists(twin))
+                if (!ownRoots.Contains(twin, StringComparer.OrdinalIgnoreCase) && Directory.Exists(twin))
                     return Invalid(pairIndex, s.Mode, src, dst, L.T($"Der Versionsordner „{rel}“ heißt wie ein Ordner in {other}. Bitte den Versionsordner anders benennen.",
                                                                     $"The version folder “{rel}” has the same name as a folder in {other}. Please give the version folder another name."));
             }

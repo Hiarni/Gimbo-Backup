@@ -12,6 +12,39 @@ public sealed class FatDriveCollection;
 [Collection("FAT-Laufwerk")]
 public class FatDriveTests : SyncTestBase
 {
+    [Fact(Timeout = 600_000)]
+    public async Task FileTooLargeForFat32_FailsAloneAndTheRestIsCopied()
+    {
+        if (!Environment.IsPrivilegedProcess) return; // virtuelle Platten anhängen geht nur erhöht
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        string vhd = P(Base, "gross.vhdx");
+        var used = Environment.GetLogicalDrives().Select(d => char.ToUpperInvariant(d[0])).ToHashSet();
+        char letter = Enumerable.Range('G', 20).Select(c => (char)c).First(c => !used.Contains(c));
+        string root = letter + @":\";
+        try
+        {
+            await DiskPart(cts.Token, $"create vdisk file=\"{vhd}\" maximum=6000 type=expandable", $"select vdisk file=\"{vhd}\"", "attach vdisk",
+                "convert mbr", "create partition primary", $"format fs=FAT32 quick label=GBG", $"assign letter={letter}");
+            for (int i = 0; i < 100 && !Directory.Exists(root); i++) await Task.Delay(100, cts.Token);
+            Write(Src, "vorher.txt", "v");
+            string big = P(Src, "gross.vhd");
+            // dünn belegt: 4 GiB groß, ohne 4 GiB zu schreiben
+            using (var f = new FileStream(big, FileMode.CreateNew)) { }
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("fsutil.exe", $"sparse setflag \"{big}\"") { CreateNoWindow = true, UseShellExecute = false })!) await p.WaitForExitAsync(cts.Token);
+            using (var f = new FileStream(big, FileMode.Open)) f.SetLength(1L << 32);
+            Write(Src, "zuletzt.txt", "z");
+            var r = await RunAsync(Job(SyncMode.Mirror, s => s.Pairs[0].Target = root), ct: cts.Token);
+            Assert.Equal(RunOutcome.Warning, r.Outcome);
+            Assert.Equal("v", Read(root, "vorher.txt"));
+            Assert.Equal("z", Read(root, "zuletzt.txt"));
+            Assert.False(Exists(root, "gross.vhd"));
+        }
+        finally
+        {
+            if (File.Exists(vhd)) await DiskPart(CancellationToken.None, $"select vdisk file=\"{vhd}\"", "detach vdisk");
+        }
+    }
+
     [Theory(Timeout = 600_000)]
     [InlineData("FAT32")]
     [InlineData("exFAT")]

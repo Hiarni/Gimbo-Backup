@@ -277,6 +277,22 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public async Task Conflict_KeepBoth_LongName()
+    {
+        string name = new string('n', 226) + ".txt";
+        var job = TwoWay();
+        Write(Src, name, "alt");
+        await RunAsync(job, confirm: true);
+        Write(Src, name, "links", T0.AddHours(3));
+        Write(Dst, name, "rechts!", T0.AddHours(5));
+        var r = await RunAsync(job, confirm: true);
+        Assert.Equal((1, 0), (r.Conflicts, r.Failed));
+        Assert.Equal(2, Files(Src).Count);
+        Assert.Equal(Files(Src), Files(Dst));
+        Assert.All(Files(Src), f => Assert.EndsWith(".txt", f));
+    }
+
+    [Fact]
     public async Task Conflict_KeepBoth_FailedCopy_LosesNeitherVersion()
     {
         // gleiche Größe und Zeit, anderer Inhalt: laut Stand auf keiner Seite geändert

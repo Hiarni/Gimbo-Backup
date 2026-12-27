@@ -631,6 +631,68 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
+    public async Task InvalidTimestamp_DoesNotStopTheRun()
+    {
+        Write(Src, "kaputt.txt", "x");
+        Write(Src, "gut.txt", "y");
+        using (var h = File.OpenHandle(P(Src, "kaputt.txt"), FileMode.Open, FileAccess.ReadWrite))
+        {
+            long bad = 0x7FFF_FFFF_FFFF_FF00;
+            if (!SetFileTime(h, ref bad, ref bad, ref bad)) return; // Dateisystem nimmt solche Zeiten nicht an
+        }
+        Assert.ThrowsAny<ArgumentOutOfRangeException>(() => File.GetLastWriteTimeUtc(P(Src, "kaputt.txt")));
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.True(r.Outcome.IsOk(), string.Join("\n", Log.Lines.Select(l => l.Text)));
+        Assert.Equal("y", Read(Dst, "gut.txt"));
+        Assert.Equal("x", Read(Dst, "kaputt.txt"));
+        Assert.Equal(RunOutcome.Skipped, (await RunAsync(Job(SyncMode.Mirror))).Outcome); // beim zweiten Mal gleich
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool DefineDosDevice(int flags, string device, string? target);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileTime(Microsoft.Win32.SafeHandles.SafeFileHandle h, ref long creation, ref long access, ref long write);
+
+    [Fact]
+    public async Task RealFolderAgainstLinkInTarget_IsReported()
+    {
+        Write(Src, @"Daten\wichtig.txt", "x");
+        Write(Base, @"anderswo\y.txt", "y");
+        Directory.CreateDirectory(Dst);
+        if (!Tests.Rescue.RescueSafetyTests.MakeJunction(P(Dst, "Daten"), P(Base, "anderswo"))) return;
+        var r = await RunAsync(Job(SyncMode.Mirror));
+        Assert.Equal(RunOutcome.Warning, r.Outcome); // sonst glaubte man, „Daten“ sei gesichert
+        Assert.Contains(Log.Lines, l => l.Text.Contains("Daten") && (l.Text.Contains("Verknüpfung") || l.Text.Contains("link")));
+        Assert.False(Exists(Base, @"anderswo\wichtig.txt"));
+    }
+
+    [Fact]
+    public async Task SecondPairWithAbsoluteVersionFolder_KeepsOlderVersions()
+    {
+        // Versionen aus der Zeit mit einem Paar liegen direkt im Ordner, danach nutzt jedes Paar einen Unterordner
+        Write(Dst, @"Alt\bericht.2024-01-01_100000.txt", "alte Fassung");
+        Write(Src, "a.txt", "a");
+        Write(Base, @"zwei\b.txt", "b");
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionFolder = P(Dst, "Alt"); s.VersionKeepDays = 0; s.VersionKeepCount = 0; });
+        job.Sync!.Pairs.Add(new FolderPair { Source = P(Base, "zwei"), Target = P(Base, "zwei-ziel") });
+        var r = await RunAsync(job, confirm: true);
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal("alte Fassung", Read(Dst, @"Alt\bericht.2024-01-01_100000.txt"));
+    }
+
+    [Fact]
+    public void Fat32TakesNoFileFrom4GiB()
+    {
+        Assert.True(SyncPaths.TooLargeFor("FAT32", 1L << 32));
+        Assert.False(SyncPaths.TooLargeFor("FAT32", (1L << 32) - 1));
+        Assert.True(SyncPaths.TooLargeFor("FAT", 5L << 30));
+        Assert.False(SyncPaths.TooLargeFor("exFAT", 5L << 30));
+        Assert.False(SyncPaths.TooLargeFor("NTFS", 5L << 30));
+        Assert.False(SyncPaths.TooLargeFor(null, 5L << 30));
+    }
+
+    [Fact]
     public async Task SourceInsideTargetViaJunction_IsExcluded()
     {
         // Quelle ist eine Verknüpfung auf einen Unterordner des Ziels: nach dem Pfadtext nicht verschachtelt
@@ -776,6 +838,94 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     /// <summary>Legt in den Papierkorb und gibt danach der fertigen Zwischendatei einen zweiten Namen (fester Link).</summary>
+    [Theory]
+    [InlineData(DeletionHandling.Versioning)]
+    [InlineData(DeletionHandling.RecycleBin)]
+    public async Task LockedTarget_LeavesNoFakeVersionAndKeepsTheRealOnes(DeletionHandling handling)
+    {
+        var job = Job(SyncMode.Mirror, s => { s.Deletion = handling; s.VersionKeepCount = 2; s.VersionKeepDays = 0; });
+        for (int i = 0; i < 3; i++)
+        {
+            Write(Src, "a.txt", "Fassung " + i, T0.AddHours(3 * i));
+            await RunAsync(job);
+        }
+        var before = VersionFiles(Dst);
+        Assert.Equal(2, before.Count);
+        Write(Src, "a.txt", "neu", T0.AddHours(20));
+        using (new FileStream(P(Dst, "a.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var r = await RunAsync(job);
+                Assert.Equal(1, r.Failed);
+            }
+        }
+        Assert.Equal(before, VersionFiles(Dst));
+        Assert.Equal(["a.txt"], Files(Dst));
+        Assert.Equal("Fassung 2", Read(Dst, "a.txt"));
+    }
+
+    [Fact]
+    public async Task DriveLostWhileRecycling_ForgetsNothing()
+    {
+        for (int i = 0; i < 4; i++) Write(Src, $"{i}.txt", "x" + i);
+        // Laufwerksbuchstabe, der mitten im Lauf verschwindet (umbenennen geht nicht, der Lauf hält die Dateien fest)
+        var used = Environment.GetLogicalDrives().Select(d => char.ToUpperInvariant(d[0])).ToHashSet();
+        string stick = Enumerable.Range(0, 20).Select(i => (char)('Z' - i)).First(c => !used.Contains(c)) + ":";
+        Directory.CreateDirectory(P(Dst, "ziel"));
+        Assert.True(DefineDosDevice(0, stick, Dst));
+        try
+        {
+            var job = Job(SyncMode.TwoWay, s => { s.Deletion = DeletionHandling.RecycleBin; s.Pairs[0].Target = stick + @"\ziel"; });
+            await RunAsync(job, confirm: true);
+            Assert.True(Exists(Dst, @"ziel\1.txt"), string.Join("\n", Log.Lines.Select(l => l.Text)));
+            File.Delete(P(Src, "1.txt"));
+            bool pulled = false;
+            var lost = await RunAsync(job, Engine(new CallbackRecycler(_ => pulled = DefineDosDevice(2, stick, null))), confirm: true);
+            Assert.True(pulled);
+            Assert.Equal(RunOutcome.Failed, lost.Outcome);
+            Assert.Equal(0, lost.Deleted);
+            Assert.True(DefineDosDevice(0, stick, Dst));
+            var again = await RunAsync(job, Engine(new FakeRecycler(P(Base, "korb"))), confirm: true);
+            Assert.Equal(RunOutcome.Success, again.Outcome);
+        }
+        finally { DefineDosDevice(2, stick, null); }
+        Assert.False(Exists(Src, "1.txt")); // die Löschung gilt weiter, die Datei kommt nicht zurück
+        Assert.False(Exists(Dst, @"ziel\1.txt"));
+    }
+
+    [Fact]
+    public async Task FileChangedWhileEarlierOnesAreRecycled_IsSkipped()
+    {
+        for (int i = 0; i < 201; i++) Write(Dst, $"{i:000}.txt", "alt");
+        Write(Src, "bleibt.txt", "x");
+        string? late = null;
+        var bin = new FakeRecycler(P(Base, "korb"));
+        var r = await RunAsync(Job(SyncMode.Mirror, s => s.Deletion = DeletionHandling.RecycleBin), Engine(new CallbackRecycler(paths =>
+        {
+            if (late == null)
+            {
+                late = Files(Dst).First(f => !paths.Any(p => p.EndsWith(f, StringComparison.OrdinalIgnoreCase)) && f != "bleibt.txt");
+                Write(Dst, late, "eben gespeichert", T0.AddHours(9));
+            }
+            bin.Recycle(paths);
+        })), confirm: true);
+        Assert.Equal(1, r.Skipped);
+        Assert.Equal("eben gespeichert", Read(Dst, late!));
+        Assert.Equal(200, r.Deleted);
+    }
+
+    private sealed class CallbackRecycler(Action<IReadOnlyList<string>> act) : IRecycler
+    {
+        public bool CanRecycle(string fullPath) => true;
+
+        public bool[] Recycle(IReadOnlyList<string> fullPaths)
+        {
+            act(fullPaths);
+            return fullPaths.Select(_ => true).ToArray();
+        }
+    }
+
     private sealed class LinkingRecycler(string bin, string secondName) : IRecycler
     {
         public bool Linked { get; private set; }

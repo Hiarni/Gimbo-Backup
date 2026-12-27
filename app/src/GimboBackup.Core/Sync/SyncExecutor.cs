@@ -325,8 +325,8 @@ public static class SyncExecutor
             if (ex is FatalException) throw ex;
             string msg = ex.Message;
             var kind = Problems.Classify(ex);
-            // „nicht gefunden“, weil das ganze Laufwerk weg ist, ist keine einzelne verschwundene Datei
-            if (kind == ProblemKinds.Vanished && LostSide() is { } lost) throw RootLost(lost);
+            // ist das ganze Laufwerk oder NAS weg, anhalten statt jede restliche Datei einzeln scheitern zu lassen
+            if (Problems.DeviceMayBeGone(Problems.CodeOf(ex)) && LostSide() is { } lost) throw RootLost(lost);
             if (kind != ProblemKinds.None && Ignored(kind))
             {
                 Excepted(i, path, kind, msg);
@@ -742,11 +742,21 @@ public static class SyncExecutor
                 {
                     if (PinIfThere(chunk[k].Full) is { } pin)
                     {
-                        pins.Add(pin);
-                        continue;
+                        // erneut prüfen: während früherer Blöcke kann jemand die Datei gespeichert haben
+                        var a = _plan.Actions[i];
+                        if (CheckTarget(chunk[k].Full, Tree(ToSide(a))[a.To], out _) != TargetState.Changed)
+                        {
+                            pins.Add(pin);
+                            continue;
+                        }
+                        pin.Dispose();
+                        Skip(i, Victim(i).Rel, ChangedReason());
                     }
-                    if (LostSide() is { } lost) throw RootLost(lost);
-                    Ok(i); // schon weg: Ziel erreicht
+                    else
+                    {
+                        if (LostSide() is { } lost) throw RootLost(lost);
+                        Ok(i); // schon weg: Ziel erreicht
+                    }
                 }
                 catch (RedirectedException ex)
                 {
@@ -770,6 +780,8 @@ public static class SyncExecutor
                 _log.Warn(L.T($"Papierkorb nicht nutzbar ({ex.Message}) – Versionsordner wird verwendet.", $"Recycle bin not usable ({ex.Message}) – using the version folder."));
                 done = new bool[chunk.Count];
             }
+            // Laufwerk dabei abgezogen: „weg“ heißt dann nicht gelöscht, der Stand darf nichts vergessen
+            if (LostSide() is { } gone) throw RootLost(gone);
             for (int k = 0; k < chunk.Count; k++)
             {
                 var (i, full) = chunk[k];
@@ -1247,12 +1259,14 @@ public static class SyncExecutor
             string machine = _c.MachineName ?? Environment.MachineName;
             string ext = Path.GetExtension(name);
             string b = Path.GetFileNameWithoutExtension(name);
-            if (b.Length == 0) { b = name; ext = ""; }
+            if (b.Length == 0 || ext.Length > 64) { b = name; ext = ""; }
             string stamp = _stamp.ToString("yyyy-MM-dd HHmm", System.Globalization.CultureInfo.InvariantCulture);
             string word = L.T("Konflikt", "conflict");
             for (int n = 1; ; n++)
             {
-                string cand = n == 1 ? $"{b} ({word} {machine} {stamp}){ext}" : $"{b} ({word} {machine} {stamp} {n}){ext}";
+                string tail = n == 1 ? $" ({word} {machine} {stamp}){ext}" : $" ({word} {machine} {stamp} {n}){ext}";
+                int keep = Math.Max(1, 255 - tail.Length); // längere Namen lehnt Windows ab, der Konflikt löste sich nie
+                string cand = (b.Length <= keep ? b : b[..(char.IsHighSurrogate(b[keep - 1]) ? keep - 1 : keep)]) + tail;
                 string rel = relDir.Length == 0 ? cand : relDir + "\\" + cand;
                 if (!SyncNative.TryStat(SyncPaths.Long(SyncPaths.Combine(left.Root, rel)), out _, out _) &&
                     !SyncNative.TryStat(SyncPaths.Long(SyncPaths.Combine(right.Root, rel)), out _, out _)) return cand;
@@ -1289,6 +1303,9 @@ public static class SyncExecutor
                     return null;
             }
 
+            if (sd.Size > uint.MaxValue && SyncPaths.TooLargeFor(SyncPaths.FileSystemName(toFull), sd.Size))
+                throw new IOException(L.T($"zu groß für das Ziel ({Fmt.Bytes(sd.Size)}): FAT32 fasst höchstens 4 GB je Datei. Abhilfe: das Laufwerk mit exFAT oder NTFS formatieren.",
+                                          $"too large for the target ({Fmt.Bytes(sd.Size)}): FAT32 holds at most 4 GB per file. To fix this, format the drive with exFAT or NTFS."));
             string dir = ParentOf(toFull);
             using var dirPin = HoldDir(dir); // bis nach dem Einsetzen offen: so lange lässt sich der Ordner nicht gegen eine Verknüpfung tauschen
             Own(toFull);

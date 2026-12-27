@@ -4,6 +4,9 @@ namespace GimboBackup.Core.Sync;
 
 public static class SyncPaths
 {
+    /// <summary>Fest eingebautes Laufwerk (nur dort gibt es einen Papierkorb)?</summary>
+    public static bool OnFixedDrive(string path) => Plain(path) is var p && !p.StartsWith('\\') && DriveType(p) == SyncNative.DRIVE_FIXED;
+
     /// <summary>Name des Standard-Versionsordners im Ziel (versteckt; wird beim Abgleich immer ausgelassen).</summary>
     public const string VersionFolderName = ".gimbo-versionen";
 
@@ -92,6 +95,10 @@ public static class SyncPaths
         try { return SyncNative.GetVolumeInformation(root, null, 0, null, null, null, name, 64) ? new string(name) : null; }
         catch { return null; }
     }
+
+    /// <summary>FAT und FAT32 fassen je Datei höchstens 4 GiB − 1 Byte; Windows meldet Größeres als „Laufwerk voll“.</summary>
+    internal static bool TooLargeFor(string? fileSystem, long size) =>
+        size > uint.MaxValue && fileSystem != null && fileSystem.StartsWith("FAT", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>FAT/exFAT speichern Ortszeit: nach der Zeitumstellung wirken alle Dateien um genau 1 h verschoben.</summary>
     internal static bool HasLocalTimes(string fullPath) =>
