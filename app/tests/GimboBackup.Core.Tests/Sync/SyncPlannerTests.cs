@@ -287,6 +287,24 @@ public class SyncPlannerTests
     }
 
     [Fact]
+    public void OnlineOnlyFileRenamedOntoAnExistingName_KeepsItsCopy()
+    {
+        // „x“ gelöscht, „y“ (nur online) in „x“ umbenannt: drüben ist „y“ die einzige Kopie des Inhalts
+        var dst = Tree("D:", F("x.docx", 500), F("y.docx", 1000), F("z.docx", 1000));
+        var src = Tree("S:", ScanItem.File("x.docx", 1000, T, Recall), F("z.docx", 1000));
+        Assert.DoesNotContain(SyncPlanner.Plan(src, dst, S()).Describe(), a => a.Kind == SyncActionKind.Delete);
+
+        // unverändert und nur online: schützt keine fremde Datei, die zufällig gleich groß und gleich alt ist
+        src = Tree("S:", ScanItem.File("z.docx", 1000, T, Recall));
+        Assert.Equal(2, SyncPlanner.Plan(src, dst, S()).Describe().Count(a => a.Kind == SyncActionKind.Delete));
+
+        // zwei Wege, rechts nur online
+        var st = State(("x.docx", 500, T, T), ("y.docx", 1000, T, T));
+        var plan = SyncPlanner.Plan(Tree("L:", F("x.docx", 500), F("y.docx", 1000)), Tree("R:", ScanItem.File("x.docx", 1000, T, Recall)), S(SyncMode.TwoWay), new SyncPlanInput { State = st });
+        Assert.DoesNotContain(plan.Describe(), a => a.Kind == SyncActionKind.Delete);
+    }
+
+    [Fact]
     public void RenamedOnlineOnlyFile_TwoWay_StateKeepsIt()
     {
         var st = State((@"Alt\a.jpg", 1000, T, T));

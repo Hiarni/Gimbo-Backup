@@ -38,6 +38,16 @@ public class FatDriveTests : SyncTestBase
             Assert.Equal("v", Read(root, "vorher.txt"));
             Assert.Equal("z", Read(root, "zuletzt.txt"));
             Assert.False(Exists(root, "gross.vhd"));
+
+            // dasselbe mit dem Versionsordner auf FAT32: die alte große Fassung bleibt stehen, der Rest läuft
+            Directory.CreateDirectory(Dst);
+            File.Move(big, P(Dst, "gross.vhd"));
+            Write(Dst, "weg.txt", "w");
+            r = await RunAsync(Job(SyncMode.Mirror, s => { s.Deletion = DeletionHandling.Versioning; s.VersionFolder = root + "alt"; }), confirm: true, ct: cts.Token);
+            Assert.Equal(RunOutcome.Warning, r.Outcome);
+            Assert.True(Exists(Dst, "gross.vhd"));
+            Assert.False(Exists(Dst, "weg.txt"));
+            Assert.True(Exists(Dst, "vorher.txt"));
         }
         finally
         {

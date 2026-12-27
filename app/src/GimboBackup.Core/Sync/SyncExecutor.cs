@@ -919,6 +919,10 @@ public static class SyncExecutor
             throw Win32(err, L.T("In den Versionsordner verschieben", "Move to version folder"));
         }
 
+        private static IOException TooLarge(long size) => new(L.T(
+            $"zu groß für das Ziel ({Fmt.Bytes(size)}): FAT32 fasst höchstens 4 GB je Datei. Abhilfe: das Laufwerk mit exFAT oder NTFS formatieren.",
+            $"too large for the target ({Fmt.Bytes(size)}): FAT32 holds at most 4 GB per file. To fix this, format the drive with exFAT or NTFS."));
+
         /// <summary>
         /// MoveFileEx meldet über Laufwerksgrenzen auch Erfolg, wenn sich das Original nicht löschen ließ, das dann beim nächsten Lauf wiederkäme: darum die Kopie zurücknehmen und wie „in Benutzung“ scheitern.
         /// Auf demselben Laufwerk nur umbenennen: legt danach ein anderes Programm „from“ neu an, ist das kein Rest des Kopierens, und die verschobene alte Fassung bleibt.
@@ -929,6 +933,8 @@ public static class SyncExecutor
             if (SyncNative.MoveFileEx(from, to, flags & ~SyncNative.MOVEFILE_COPY_ALLOWED)) return true;
             err = SyncPaths.LastError();
             if (err != SyncNative.ERROR_NOT_SAME_DEVICE || (flags & SyncNative.MOVEFILE_COPY_ALLOWED) == 0) return false;
+            // Versionsordner auf FAT32: sonst „Laufwerk voll“, und der ganze Lauf bräche ab
+            if (SyncNative.TryStat(from, out var big, out _) && big.Size > uint.MaxValue && SyncPaths.TooLargeFor(SyncPaths.FileSystemName(to), big.Size)) throw TooLarge(big.Size);
             if (!SyncNative.MoveFileEx(from, to, flags))
             {
                 err = SyncPaths.LastError();
@@ -1304,8 +1310,7 @@ public static class SyncExecutor
             }
 
             if (sd.Size > uint.MaxValue && SyncPaths.TooLargeFor(SyncPaths.FileSystemName(toFull), sd.Size))
-                throw new IOException(L.T($"zu groß für das Ziel ({Fmt.Bytes(sd.Size)}): FAT32 fasst höchstens 4 GB je Datei. Abhilfe: das Laufwerk mit exFAT oder NTFS formatieren.",
-                                          $"too large for the target ({Fmt.Bytes(sd.Size)}): FAT32 holds at most 4 GB per file. To fix this, format the drive with exFAT or NTFS."));
+                throw TooLarge(sd.Size);
             string dir = ParentOf(toFull);
             using var dirPin = HoldDir(dir); // bis nach dem Einsetzen offen: so lange lässt sich der Ordner nicht gegen eine Verknüpfung tauschen
             Own(toFull);

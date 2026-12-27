@@ -152,7 +152,7 @@ public static class SyncPlanner
         // Dateien je Seite, die der Abgleich wirklich behandelt (Bezug der Sicherheitsbremse)
         private long _srcFiles, _dstFiles;
         private int _onlineOnly;
-        // „nur online“ und nur auf dieser Seite vorhanden: womöglich eine umbenannte Datei, deren Kopie drüben noch unter dem alten Namen liegt
+        // „nur online“ und auf der anderen Seite nicht (oder anders) vorhanden: womöglich eine umbenannte Datei, deren Kopie drüben noch unter dem alten Namen liegt
         private readonly List<(SyncDirection Dir, int From)> _onlineOnlyNew = new();
         private bool _storeNoted;
 
@@ -668,7 +668,10 @@ public static class SyncPlanner
             if ((hasA && OnlineOnly(a[ai])) || (_settings.Mode == SyncMode.TwoWay && hasB && OnlineOnly(b![bi])))
             {
                 _onlineOnly++;
-                if (hasA != hasB) _onlineOnlyNew.Add(hasA ? (SyncDirection.LeftToRight, ai) : (SyncDirection.RightToLeft, bi));
+                // neu, oder auf einen schon vergebenen Namen umbenannt („y“ löste „x“ ab: die Kopie steckt drüben noch unter „y“)
+                bool fresh = hasA != hasB || a[ai].Size != b![bi].Size || !SyncPlanner.TimesEqual(a[ai].WriteTicks, b[bi].WriteTicks, _hourLR);
+                if (fresh && hasA && OnlineOnly(a[ai])) _onlineOnlyNew.Add((SyncDirection.LeftToRight, ai));
+                if (fresh && _settings.Mode == SyncMode.TwoWay && hasB && OnlineOnly(b![bi])) _onlineOnlyNew.Add((SyncDirection.RightToLeft, bi));
                 return true;
             }
             return false;
