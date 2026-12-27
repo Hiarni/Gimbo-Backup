@@ -169,7 +169,12 @@ public sealed partial class JobViewModel
 
     internal void ApplySpeed(SpeedStats s, RunProgress p, TimeSpan elapsed)
     {
-        if (!s.HasData) return;
+        if (!s.HasData)
+        {
+            // gleich nach einem Phasenwechsel angehalten: die Werte der alten Phase blieben sonst die ganze Pause stehen
+            if (Pause.IsPaused) (SpeedText, RemainingText, RemainingSeconds, SpeedMetrics) = ("", "", 0, []);
+            return;
+        }
         bool paused = Pause.IsPaused, moving = SpeedStats.Counts(p.Phase) && p.Total > p.Done;
         SpeedText = !paused && moving && s.Current > 0 ? Fmt.Speed(s.Current) : "";
         RemainingSeconds = !paused && moving && s.Steady > 0 ? (p.Total - p.Done) / s.Steady : 0;
