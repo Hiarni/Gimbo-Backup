@@ -436,7 +436,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 c.Log.Info(L.T($"{ret.ForeignKept} Stände anderer PCs bleiben unberührt; bei Bedarf in der Speicherliste löschen.",
                     $"{ret.ForeignKept} backups of other PCs are left untouched; delete them in the backup list if needed."));
             if (journal != null) journal.RetentionRemoved = ret.Deleted.Count;
-            // auch ein wegen Lesern verschobenes Aufräumen nachholen und einen beschädigten Index reparieren
+            // auch ein wegen Lesern oder Platzmangel verschobenes Aufräumen nachholen und einen beschädigten Index reparieren
             if (ret.Deleted.Count > 0 || job.LastOutcome == RunOutcome.Failed || repo.PrunePending || repo.IndexProblems.Count > 0)
             {
                 var pr = await PruneWithRepairAsync(repo, c);

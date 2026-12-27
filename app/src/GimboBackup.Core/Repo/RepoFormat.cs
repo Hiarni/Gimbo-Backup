@@ -20,7 +20,7 @@ namespace GimboBackup.Core.Repo;
 //   verified.json              Welche Packs die letzte vollständige Prüfung schon gelesen hat.
 //   unfinished\<name>.run      Packs (ein Name je Zeile) einer abgebrochenen Sicherung mit Index: das Aufräumen lässt sie für
 //                              den nächsten Versuch stehen (bis zum nächsten erfolgreichen Stand, höchstens einige Tage).
-//   prune.pending              Ein Aufräumen wurde wegen Lesern verschoben: beim nächsten Lauf nachholen.
+//   prune.pending              Ein Aufräumen wurde wegen Lesern oder Platzmangel verschoben: beim nächsten Lauf nachholen.
 //   index-rebuilt              Zeitpunkt des letzten automatischen Index-Neuaufbaus (nicht ständig wiederholen).
 //   Ältere Versionen kennen die letzten drei nicht und lassen sie in Ruhe.
 // Alle Zahlen little-endian, ChunkIds big-endian (wie ChunkId.Write).

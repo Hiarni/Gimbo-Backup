@@ -578,7 +578,7 @@ public sealed partial class Repository
     /// <summary>Für Tests: die Sperre des laufenden Aufräumens bzw. Neuaufbaus (sonst null).</summary>
     internal RepoLock? MaintenanceLock { get; private set; }
 
-    /// <summary>Ein Aufräumen wurde wegen Lesern verschoben und ist noch nicht nachgeholt.</summary>
+    /// <summary>Ein Aufräumen wurde wegen Lesern oder Platzmangel verschoben und ist noch nicht nachgeholt.</summary>
     public bool PrunePending => File.Exists(Path.Combine(Folder, RepoFormat.PrunePendingFile));
 
     private void MarkPrunePending()
@@ -1011,8 +1011,9 @@ public sealed partial class Repository
             }
 
             result.IndexFilesWritten = filesWritten;
-            // Verschobenes Aufräumen ist nachgeholt
-            if (!result.SkippedForReaders) Durable.TryDelete(Path.Combine(Folder, RepoFormat.PrunePendingFile));
+            // Verschobenes Aufräumen ist nachgeholt; was mangels Platz liegen blieb, holt der nächste Lauf nach
+            if (result.PacksWithoutSpace > 0) MarkPrunePending();
+            else if (!result.SkippedForReaders) Durable.TryDelete(Path.Combine(Folder, RepoFormat.PrunePendingFile));
         }
         finally
         {

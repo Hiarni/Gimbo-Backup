@@ -177,6 +177,7 @@ public class PruneTests
         Assert.Equal(0, none.PacksRepacked);
         Assert.Contains(none.Problems, p => p.Contains("Zu wenig Platz") || p.Contains("Not enough space"));
         Assert.Equal(4, none.PacksWithoutSpace);
+        Assert.True(repo.PrunePending, "der nächste Lauf holt es nach, auch wenn kein Stand wegfällt");
         await Kit.AssertRestoresAsync(repo, b, shared);
 
         // immer nur Platz für einen Block, und das zuerst gewählte Pack ist beschädigt: die anderen drei kommen trotzdem dran
