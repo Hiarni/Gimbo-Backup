@@ -349,8 +349,6 @@ public sealed class PhysicalPartitionTarget : IRestorePartitionTarget
             if (i > 0) Thread.Sleep(250);
             LockOverlapping(log);
         }
-        // Alten Startsektor löschen: bricht es ab, hängt Windows kein halb altes, halb neues Dateisystem ein
-        RestoreRegions.ClearStarts(Device, [(Offset, Length)]);
     }
 
     private void LockOverlapping(IRunLog? log)

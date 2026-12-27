@@ -59,24 +59,26 @@ internal static partial class PeEnvironment
         {
             if (CanList(share)) return null;
             string server = Server(share);
-            foreach (var old in Connected.Where(c => Server(c).Equals(server, StringComparison.OrdinalIgnoreCase)).ToList())
-            {
-                WNetCancelConnection2(old, 0, true);
-                Connected.Remove(old);
-            }
+            var before = Connected.Where(c => Server(c.Share).Equals(server, StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (var old in before) WNetCancelConnection2(old.Share, 0, true);
             WNetCancelConnection2($@"\\{server}\IPC$", 0, true);
             rc = Connect(share, user, password);
+            // neue Anmeldung gescheitert (vertippt): die alten wiederherstellen, dort kann die schon gefundene Sicherung liegen
+            if (rc != 0)
+                foreach (var old in before) Connect(old.Share, old.User, old.Password);
+            else
+                Connected.RemoveAll(before.Contains);
         }
         if (rc == 0)
         {
-            Connected.Add(share);
+            Connected.Add((share, user, password));
             return null;
         }
         return new System.ComponentModel.Win32Exception(rc).Message + $" ({rc})";
     }
 
-    /// <summary>In dieser Sitzung verbundene Netzwerkordner.</summary>
-    private static readonly List<string> Connected = new();
+    /// <summary>In dieser Sitzung verbundene Netzwerkordner mit ihrer Anmeldung (nur im Speicher).</summary>
+    private static readonly List<(string Share, string? User, string? Password)> Connected = new();
 
     private static int Connect(string share, string? user, string? password)
     {

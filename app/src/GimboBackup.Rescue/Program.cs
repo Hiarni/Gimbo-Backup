@@ -182,7 +182,7 @@ internal static class Program
             }
             Console.WriteLine();
             log.Info(r.Summary);
-            return r.Outcome == RunOutcome.Success ? 0 : 1;
+            return r.Outcome is RunOutcome.Success or RunOutcome.Warning ? 0 : 1; // Warnung: gelungen, mit Hinweis (BitLocker)
         }
         catch (RestoreRefusedException ex)
         {

@@ -468,29 +468,85 @@ public class RoundTripTests
         Assert.Equal(orig, head);
     }
 
-    private sealed class FailingPrepare(DeviceRegionTarget inner) : IRestorePartitionTarget
+    private sealed class HookedPartition(DeviceRegionTarget inner, IBlockDevice device, Action prepare) : IRestorePartitionTarget
     {
         public string Name => inner.Name;
-        public IBlockDevice Device => inner.Device;
+        public IBlockDevice Device => device;
         public long Offset => inner.Offset;
         public long Length => inner.Length;
-        public void Prepare(IRunLog? log) => throw new IOException("Gerät nicht bereit");
+        public void Prepare(IRunLog? log) => prepare();
         public void Complete(IRunLog? log) => inner.Complete(log);
         public void Dispose() => inner.Dispose();
     }
 
     [Fact]
-    public async Task PartitionPrepareFailureSaysTheTargetIsPartlyWritten()
+    public async Task PartitionFailureSaysWhetherTheTargetWasTouched()
     {
-        // Prepare nullt schon den Anfang der Zielpartition: ein Fehler darin heißt nicht „nichts verändert“
         using var tmp = new TempDir();
         using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
         var (r, store) = await Backup(disk);
         var di = r.Manifest.Disks[0];
         using var target = FileBlockDevice.Create(tmp.File("dst.img"), 64 * MiB, 512);
-        var t = new FailingPrepare(new DeviceRegionTarget(target, 10 * MiB, 30 * MiB));
-        var ex = await Assert.ThrowsAsync<IOException>(() => new ImageRestoreEngine(store).RestorePartitionAsync(di, di.Partitions[2], t));
-        Assert.True(ex.Message.Contains("teilweise") || ex.Message.Contains("partly"), ex.Message);
+        var region = new DeviceRegionTarget(target, 10 * MiB, 30 * MiB);
+        Task<IOException> Fail(IBlockDevice device, Action prepare) => Assert.ThrowsAsync<IOException>(() =>
+            new ImageRestoreEngine(store).RestorePartitionAsync(di, di.Partitions[2], new HookedPartition(region, device, prepare)));
+        static bool Partly(Exception ex) => ex.Message.Contains("teilweise") || ex.Message.Contains("partly");
+
+        // Sperren scheitert (Laufwerk in Benutzung): das Ziel ist unversehrt, die Meldung darf nichts anderes behaupten
+        var busy = await Fail(target, () => throw new IOException("Laufwerk wird noch benutzt"));
+        Assert.False(Partly(busy), busy.Message);
+        // schon das erste Schreiben scheitert: ab da gilt es als beschrieben
+        var broken = await Fail(new ReadOnlyDevice(target), () => { });
+        Assert.True(Partly(broken), broken.Message);
+    }
+
+    private sealed class ReadOnlyDevice(IBlockDevice inner) : IBlockDevice
+    {
+        public string Name => inner.Name;
+        public long Length => inner.Length;
+        public int SectorSize => inner.SectorSize;
+        public bool CanWrite => true;
+        public void Read(long offset, Span<byte> dest) => inner.Read(offset, dest);
+        public void Write(long offset, ReadOnlySpan<byte> data) => throw new IOException("Gerät nicht bereit");
+        public void Flush() { }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task CancelWhileLockingLeavesTheTargetUntouched()
+    {
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
+        var (r, store) = await Backup(disk);
+        var di = r.Manifest.Disks[0];
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 64 * MiB, 512);
+        var before = new byte[64 * MiB];
+        Array.Fill(before, (byte)0xAB);
+        target.Write(0, before);
+
+        using var a = new CancellationTokenSource();
+        await Assert.ThrowsAsync<RestoreUntouchedException>(() => new ImageRestoreEngine(store).RestorePartitionAsync(di, di.Partitions[2],
+            new HookedPartition(new DeviceRegionTarget(target, 10 * MiB, 30 * MiB), target, a.Cancel), ct: a.Token));
+        using var b = new CancellationTokenSource();
+        var whole = new HookedDisk(target, b.Cancel);
+        await Assert.ThrowsAsync<RestoreUntouchedException>(() => new ImageRestoreEngine(store).RestoreDiskAsync(r.Manifest, di, whole, ct: b.Token));
+        Assert.False(whole.LayoutWritten);
+
+        var now = new byte[64 * MiB];
+        target.Read(0, now);
+        Assert.True(before.AsSpan().SequenceEqual(now));
+    }
+
+    private sealed class HookedDisk(IBlockDevice device, Action prepare) : IRestoreDiskTarget
+    {
+        public bool LayoutWritten { get; private set; }
+        public string Name => device.Name;
+        public IBlockDevice Device => device;
+        public bool AllowPartial => false;
+        public void Prepare(IRunLog? log) => prepare();
+        public void ApplyLayout(DiskLayout layout, IRunLog? log) => LayoutWritten = true;
+        public void Complete(IRunLog? log) { }
+        public void Dispose() { }
     }
 
     [Fact]

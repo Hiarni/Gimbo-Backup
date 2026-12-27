@@ -136,7 +136,9 @@ public sealed class ImageRestoreEngine
             catch (FormatException) { log.Warn(L.T("MBR-Bootcode im Sicherungsstand unlesbar, er wird nicht geschrieben.", "MBR boot code in the snapshot unreadable, not written.")); }
         }
 
+        StopUntouched(ct);
         target.Prepare(log);
+        StopUntouched(ct); // das Sperren kann viele Sekunden dauern: wer dabei abbricht, behält seine Partitionen
         target.ApplyLayout(wanted, log);
         log.Info(L.T($"Partitionstabelle geschrieben ({wanted.Style}, {wanted.Partitions.Count} Partitionen).",
                      $"Partition table written ({wanted.Style}, {wanted.Partitions.Count} partitions)."));
@@ -196,9 +198,13 @@ public sealed class ImageRestoreEngine
         var deferred = new List<WriteItem>();
         AddItems(part, await LoadBlocks(part, ct).ConfigureAwait(false), target.Offset, items, deferred);
         items.AddRange(deferred);
+        StopUntouched(ct);
+        target.Prepare(log);
+        StopUntouched(ct);
         try
         {
-            target.Prepare(log); // nullt schon den Anfang der Partition: ein Fehler ab hier heißt „teilweise beschrieben“
+            // Alten Startsektor löschen: bricht es ab, hängt Windows kein halb altes, halb neues Dateisystem ein. Ein Fehler ab hier heißt „teilweise beschrieben“.
+            RestoreRegions.ClearStarts(target.Device, [(target.Offset, target.Length)]);
             var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
             target.Complete(log);
             return Result(written, verified, verifyErrors, sw.Elapsed);
@@ -207,6 +213,11 @@ public sealed class ImageRestoreEngine
         {
             throw PartlyWritten(ex, target.Name);
         }
+    }
+
+    private static void StopUntouched(CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) throw new RestoreUntouchedException();
     }
 
     /// <summary>Ab dem ersten Schreiben ist das Ziel verändert: jeder Fehler muss das sagen, sonst hält man es für unberührt.</summary>

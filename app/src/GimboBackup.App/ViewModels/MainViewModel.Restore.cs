@@ -78,9 +78,10 @@ public sealed partial class MainViewModel
 {
     public IEnumerable<JobViewModel> ImageJobs => Jobs.Where(j => j.IsImage);
 
-    // „In den Papierkorb“ weicht auf Netz- und Wechsellaufwerken in den Versionsordner aus
+    // „In den Papierkorb“ weicht auf Netz- und Wechsellaufwerken in den Versionsordner aus, bei zwei Wegen auf beiden Seiten
     public IEnumerable<JobViewModel> VersionJobs => Jobs.Where(j => j.IsSync && (j.Job.Sync.Deletion == DeletionHandling.Versioning
-        || (j.Job.Sync.Deletion == DeletionHandling.RecycleBin && j.Job.Sync.Pairs.Any(p => !GimboBackup.Core.Sync.SyncPaths.OnFixedDrive(p.Target)))));
+        || (j.Job.Sync.Deletion == DeletionHandling.RecycleBin && j.Job.Sync.Pairs.Any(p => !GimboBackup.Core.Sync.SyncPaths.OnFixedDrive(p.Target)
+            || (j.Job.Sync.Mode == SyncMode.TwoWay && !GimboBackup.Core.Sync.SyncPaths.OnFixedDrive(p.Source))))));
 
     public ObservableCollection<SnapshotRow> Snapshots { get; } = new();
 

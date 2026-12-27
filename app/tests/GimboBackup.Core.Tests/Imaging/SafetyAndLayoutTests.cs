@@ -364,6 +364,11 @@ public class RestoreSafetyTests
         Assert.False(DiskCatalog.PlacementUnknown(@"\\nas\sicherung", cat));
         Assert.True(DiskCatalog.PlacementUnknown(Path.GetTempPath(), new DiskCatalogSnapshot()));
         Assert.False(DiskCatalog.PlacementUnknown("", cat));
+
+        // und so kommt es beim Wiederherstellen auch an
+        var src = new SnapshotManifestRef(new SnapshotManifest { Disks = [img] }, img);
+        Assert.Contains(WindowsRestore.Check(src, disk.Identity, null, keepIds: false, [Path.GetTempPath()], cat), i => i.Code == "repository-unknown");
+        Assert.DoesNotContain(WindowsRestore.Check(src, disk.Identity, null, keepIds: false, [@"\\nas\sicherung"], cat), i => i.Code == "repository-unknown");
     }
 
     [Fact]
