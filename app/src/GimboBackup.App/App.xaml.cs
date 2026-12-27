@@ -820,7 +820,7 @@ public partial class App
                     jobs.Add(j);
                 }
                 // Termin schon nachgeholt: nicht doppelt sichern (die Windows-Aufgabe startet manchmal Sekunden vor dem Termin, der zählt dann schon)
-                if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job.Schedule, DateTime.Now, Last(j.Job), ScheduleMath.Slack, neverRan: j.Job.LastRun <= j.Job.Created)).ToList();
+                if (cmd.Trigger == "schedule") jobs = jobs.Where(j => ScheduleMath.IsDue(j.Job, DateTime.Now, ScheduleMath.Slack)).ToList();
                 // Windows holt einen wegen Akku ausgelassenen Start nie nach: die Aufgabe startet immer, und AutoTriggers holt ihn am Netzstrom nach
                 if (cmd.Trigger == "schedule" && OnBattery())
                 {
@@ -844,8 +844,6 @@ public partial class App
         }
         return code;
     }
-
-    private static DateTime Last(BackupJob j) => j.LastRun > j.Created ? j.LastRun : j.Created;
 
     private JobViewModel? Find(string key)
     {
@@ -986,7 +984,7 @@ public partial class App
             _vm.UpdateStatus = L.T($"Neue Version {_release.VersionText} verfügbar.", $"New version {_release.VersionText} available.");
             bool canWrite = AppUpdate.CanWrite(ExePath);
             // Auto-Update nur ohne laufende Sicherung, Wiederherstellung oder offenen Dialog (sonst halber Lauf oder verlorene Eingaben); sonst nur anbieten
-            if (_settings.AutoUpdate && canWrite && !manual && !BusyForAutoUpdate(_vm))
+            if (_settings.AutoUpdate && canWrite && !manual && !BusyForAutoUpdate(_vm) && !AppUpdate.UsedInOtherSession(ExePath))
             {
                 await InstallUpdateAsync(auto: true);
                 return;
@@ -1027,8 +1025,8 @@ public partial class App
         if (_release == null) await CheckUpdateCoreAsync(true);
         var release = _release;
         if (release == null) return;
-        if (!ConfirmStopForUpdate(release)) return;
         var exe = ExePath;
+        if (UsedInOtherSession(exe, auto) || !ConfirmStopForUpdate(release)) return;
         try
         {
             vm.UpdateAvailable = false;
@@ -1037,7 +1035,7 @@ public partial class App
             var progress = new Progress<double>(p => vm.UpdateStatus = L.T($"Lade Version {release.VersionText} … {p:P0}", $"Downloading version {release.VersionText} … {p:P0}"));
             var files = await AppUpdate.PrepareAsync(http, release, exe, progress);
             // Während des Downloads kann ein Lauf gestartet sein: Auto-Update tauscht dann nicht, sondern bietet nur wieder an
-            if (_exiting || (auto && BusyForAutoUpdate(vm) && !_stopConfirmed) || !ConfirmStopForUpdate(release))
+            if (_exiting || (auto && BusyForAutoUpdate(vm) && !_stopConfirmed) || UsedInOtherSession(exe, auto) || !ConfirmStopForUpdate(release))
             {
                 AppUpdate.Discard(files);
                 OfferUpdateAgain(vm, release);
@@ -1058,6 +1056,14 @@ public partial class App
             vm.UpdateStatus = L.T("Update fehlgeschlagen: ", "Update failed: ") + AppUpdate.Describe(ex);
             ShowNotice(new Notice(NoticeKind.Error, L.T("Update fehlgeschlagen", "Update failed"), AppUpdate.Describe(ex)));
         }
+    }
+
+    private static bool UsedInOtherSession(string exe, bool auto)
+    {
+        if (!AppUpdate.UsedInOtherSession(exe)) return false;
+        if (!auto) Dialog.Info(L.T("Gimbo Backup läuft noch in einer anderen angemeldeten Benutzersitzung. Bitte dort beenden (Symbol im Infobereich, „Beenden“) und das Update dann erneut starten.",
+                                   "Gimbo Backup is still running in another signed-in user session. Please exit it there (icon in the notification area, “Exit”), then start the update again."));
+        return true;
     }
 
     /// <summary>Laufende Sicherungen: erst fragen, ob sie für das Update abgebrochen werden dürfen.</summary>

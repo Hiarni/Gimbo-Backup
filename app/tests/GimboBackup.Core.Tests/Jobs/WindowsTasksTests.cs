@@ -2,11 +2,24 @@ using System.Globalization;
 using System.Xml.Linq;
 using GimboBackup.Core.Automation;
 using GimboBackup.Core.Jobs;
+using GimboBackup.Core.Tests.Imaging;
 
 namespace GimboBackup.Core.Tests.Jobs;
 
 public class WindowsTasksTests
 {
+    [Fact]
+    public void StoredReadsNamesOutsideTheConsoleCodePage()
+    {
+        using var tmp = new TempDir();
+        const string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task><Actions><Exec><Command>\"D:\\Apps\\Miloš\\GimboBackup.exe\"</Command></Exec></Actions></Task>";
+        File.WriteAllText(Path.Combine(tmp.Path, "Autostart Miloš"), xml, System.Text.Encoding.Unicode);
+        var (name, text) = Assert.Single(WindowsTasks.Stored(tmp.Path));
+        Assert.EndsWith("Autostart Miloš", name);
+        Assert.Equal(@"D:\Apps\Miloš\GimboBackup.exe", WindowsTasks.ActionCommand(text));
+        Assert.Empty(WindowsTasks.Stored(Path.Combine(tmp.Path, "fehlt")));
+    }
+
     [Fact]
     public void PrincipalUserIsReadFromThePrincipalNotTheTrigger()
     {

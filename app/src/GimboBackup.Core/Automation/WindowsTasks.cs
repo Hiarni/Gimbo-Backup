@@ -76,19 +76,16 @@ public static class WindowsTasks
     public static void RemoveOrphans(IEnumerable<Guid> existing)
     {
         var keep = existing.Select(OwnTaskName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var tn in TasksInFolder())
+        foreach (var (tn, _) in Stored(Store))
             if (tn.StartsWith(JobPrefix, StringComparison.OrdinalIgnoreCase) && !keep.Contains(tn) && OwnedByMe(tn)) Delete(tn);
     }
 
     /// <summary>Beim Deinstallieren: Einträge aller Benutzer, die diese EXE starten, danach den leeren Ordner; die einer tragbaren Kopie bleiben.</summary>
     public static void RemoveAllFor(string exePath)
     {
-        foreach (var tn in TasksInFolder())
-        {
-            var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{tn}\" /XML", 15000);
-            if (code == 0 && ActionCommand(xml) is { } cmd && string.Equals(cmd, exePath, StringComparison.OrdinalIgnoreCase)) Delete(tn);
-        }
-        if (TasksInFolder().Count > 0) return;
+        foreach (var (tn, xml) in Stored(Store))
+            if (string.Equals(ActionCommand(xml), exePath, StringComparison.OrdinalIgnoreCase)) Delete(tn);
+        if (Stored(Store).Count > 0) return;
         // leeren Ordner in der Aufgabenplanung wegräumen (schtasks kann keine Ordner löschen); scheitert das, bleibt er leer stehen
         ConsoleTool.Run(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             $"-NoProfile -NonInteractive -Command \"$s = New-Object -ComObject Schedule.Service; $s.Connect(); $s.GetFolder('\\').DeleteFolder('{Folder.Trim('\\')}', 0)\"", 20000);
@@ -99,11 +96,13 @@ public static class WindowsTasks
     public static void MoveAll(string oldExe, string newExe)
     {
         bool safe = UnsafeExe(newExe) == null;
-        foreach (var tn in TasksInFolder())
+        foreach (var (tn, xml) in Stored(Store))
         {
-            var (code, xml) = ConsoleTool.Run("schtasks.exe", $"/Query /TN \"{tn}\" /XML", 15000);
-            if (code != 0 || !string.Equals(ActionCommand(xml), oldExe, StringComparison.OrdinalIgnoreCase)) continue;
-            if (!safe || Moved(xml, newExe) is not { } moved || Create(tn, moved) != null) Delete(tn);
+            if (!string.Equals(ActionCommand(xml), oldExe, StringComparison.OrdinalIgnoreCase)) continue;
+            bool done = false;
+            try { done = safe && Moved(xml, newExe) is { } moved && Create(tn, moved) == null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (!done) Delete(tn);
         }
     }
 
@@ -121,16 +120,21 @@ public static class WindowsTasks
         return moved.TrimStart('\uFEFF', '\r', '\n', ' ');
     }
 
-    /// <summary>Namen aller Einträge in „\Gimbo Backup\“ (aller Benutzer).</summary>
-    private static List<string> TasksInFolder()
+    private static string Store => Path.Combine(Environment.SystemDirectory, "Tasks", Folder.Trim('\\'));
+
+    /// <summary>Alle Einträge in „\Gimbo Backup\“ (aller Benutzer) mit ihrer XML, direkt aus dem Ablageordner von Windows: die Ausgabe von schtasks verliert Zeichen, die nicht in die OEM-Codepage passen (aus „Autostart Miloš“ wird „Milos“).</summary>
+    internal static List<(string Name, string Xml)> Stored(string folder)
     {
-        var list = new List<string>();
-        var (code, output) = ConsoleTool.Run("schtasks.exe", "/Query /FO CSV /NH", 20000);
-        if (code != 0) return list;
-        foreach (var line in output.Split('\n'))
+        var list = new List<(string, string)>();
+        string[] files;
+        try { files = Directory.GetFiles(folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return list; }
+        foreach (var f in files)
         {
-            string tn = line.Split("\",\"")[0].Trim().Trim('"');
-            if (tn.StartsWith(Folder, StringComparison.OrdinalIgnoreCase) && !list.Contains(tn, StringComparer.OrdinalIgnoreCase)) list.Add(tn);
+            string xml = "";
+            try { xml = File.ReadAllText(f); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            list.Add((Folder + Path.GetFileName(f), xml));
         }
         return list;
     }

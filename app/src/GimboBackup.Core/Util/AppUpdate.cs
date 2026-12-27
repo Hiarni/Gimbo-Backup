@@ -459,6 +459,18 @@ public static partial class AppUpdate
     [GeneratedRegex(@"\.old\.[0-9a-f]{6}$", RegexOptions.IgnoreCase)]
     private static partial Regex LeftoverRx();
 
+    /// <summary>Läuft dieselbe EXE in einer anderen angemeldeten Sitzung? Dann nicht tauschen: sie lädt Programmteile später unter ihrem Pfad nach und bekäme die der neuen Fassung.</summary>
+    public static bool UsedInOtherSession(string exe)
+    {
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        bool used = false;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+            using (p)
+                try { used |= p.SessionId != me.SessionId && string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase); }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { } // eben beendet
+        return used;
+    }
+
     public static bool CanWrite(string exePath)
     {
         try

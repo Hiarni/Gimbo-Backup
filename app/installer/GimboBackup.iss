@@ -235,3 +235,11 @@ begin
       exit;
     end;
 end;
+
+// Läuft Gimbo nur in einer anderen Sitzung, bliebe seine EXE gesperrt liegen und eine Wiederherstellung dort verlöre ihre Dateien. Die eigene Sitzung beendet [UninstallRun].
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  while Result and not CheckForMutexes(InstanceMutexes) and CheckForMutexes('Global\GimboBackup.Laeuft') do
+    Result := SuppressibleMsgBox(CustomMessage('GimboOtherSession'), mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;

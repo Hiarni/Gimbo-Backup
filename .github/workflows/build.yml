@@ -184,7 +184,9 @@ jobs:
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key InstallLocation "$old\"
           $action = New-ScheduledTaskAction -Execute "`"$old\Gimbo Backup.exe`"" -Argument '--tray' -WorkingDirectory $old
-          Register-ScheduledTask -TaskPath '\Gimbo Backup\' -TaskName 'Umzugstest' -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn) | Out-Null
+          # das „š“ fehlt in der Konsolen-Codepage: über schtasks gelesen hieße die Aufgabe „Milos“ und bliebe am alten Ort
+          $tasks = 'Umzugstest', 'Autostart Miloš'
+          foreach ($t in $tasks) { Register-ScheduledTask -TaskPath '\Gimbo Backup\' -TaskName $t -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn) | Out-Null }
           function Install-Gimbo($name) {
             $log = Join-Path $env:RUNNER_TEMP "$name.log"
             $p = Start-Process "$PWD\Gimbo-Backup-Setup.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`"" -PassThru
@@ -197,13 +199,25 @@ jobs:
           if ($where.TrimEnd('\') -ne $new) { throw "Unter Apps steht noch $where" }
           $left = @(Get-ChildItem $old -Recurse -File | ForEach-Object Name)
           if (($left -join ',') -ne 'Notizen.txt') { throw "Im alten Ordner liegt: $($left -join ', ')" }
-          $exe = (Get-ScheduledTask -TaskPath '\Gimbo Backup\' -TaskName 'Umzugstest').Actions[0].Execute.Trim('"')
-          if ($exe -ne "$new\Gimbo Backup.exe") { throw "Die Aufgabenplanung startet noch $exe" }
+          foreach ($t in $tasks) {
+            $exe = (Get-ScheduledTask -TaskPath '\Gimbo Backup\' -TaskName $t).Actions[0].Execute.Trim('"')
+            if ($exe -ne "$new\Gimbo Backup.exe") { throw "„$t“ in der Aufgabenplanung startet noch $exe" }
+          }
           # ein eigener Ordner unter "Programme" ist geschuetzt und bleibt
           $own = Join-Path $env:ProgramFiles 'Eigener Ordner'
           Set-ItemProperty $key InstallLocation "$own\"
           Install-Gimbo 'bleibt'
           if (-not (Test-Path "$own\Gimbo Backup.exe")) { throw 'Geschuetzter eigener Ordner wurde nicht beibehalten' }
+          # Deinstallieren, während Gimbo in einer anderen Sitzung läuft (deren Merker): nichts entfernen; danach ganz normal
+          $un = @{ FilePath = "$own\unins000.exe"; ArgumentList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' }
+          $busy = [Threading.Mutex]::new($false, 'Global\GimboBackup.Laeuft')
+          Start-Process @un
+          Start-Sleep 20
+          if (-not (Test-Path "$own\Gimbo Backup.exe")) { throw 'Deinstalliert, obwohl Gimbo in einer anderen Sitzung laeuft' }
+          $busy.Dispose()
+          Start-Process @un
+          for ($i = 0; $i -lt 60 -and (Test-Path "$own\Gimbo Backup.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$own\Gimbo Backup.exe") { throw 'Deinstallation hat die EXE liegen gelassen' }
 
       # nur für ein Release muss das Hochladen gelingen
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
