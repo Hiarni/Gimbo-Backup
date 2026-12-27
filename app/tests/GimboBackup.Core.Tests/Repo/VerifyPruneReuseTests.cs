@@ -64,6 +64,27 @@ public class VerifyPruneReuseTests
     }
 
     [Fact]
+    public async Task OnlyNewVerifyHealsDamagedBlockListOfOldPack()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path);
+        var blocks = Distinct(20, 41);
+        var a = await Kit.BackupAsync(repo, blocks);
+        Assert.True((await repo.VerifyAsync(VerifyLevel.Full)).Ok); // Pack gilt als geprüft
+        var part = repo.LoadSnapshot(a).Disks[0].Partitions[0].BlockList[0];
+        FlipByte(tmp.Path, repo, part.Id);
+
+        // gleicher Inhalt: der neue Stand verweist auf dieselbe, inzwischen beschädigte Liste
+        var b = await Kit.BackupAsync(repo, blocks);
+        var v = await repo.VerifyAsync(VerifyLevel.Full, onlySnapshotId: b, onlyNewSinceLastFullVerify: true);
+        Assert.False(v.Ok);
+        Assert.False(repo.Index.Contains(part.Id), "sonst entdoppelt jede weitere Sicherung gegen die kaputte Liste");
+        var c = await Kit.BackupAsync(repo, blocks);
+        foreach (var id in new[] { a, b, c }) await Kit.AssertRestoresAsync(repo, id, blocks);
+        Assert.True((await repo.VerifyAsync(VerifyLevel.Full)).Ok);
+    }
+
+    [Fact]
     public async Task OnlyNewVerifyRemembersPackOnlyAfterReadingAllOfIt()
     {
         using var tmp = new TempDir();

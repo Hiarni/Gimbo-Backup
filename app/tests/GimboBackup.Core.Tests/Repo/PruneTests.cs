@@ -326,6 +326,45 @@ public class PruneTests
     }
 
     [Fact]
+    public async Task FailedOrCancelledPruneIsPendingUntilOneSucceeds()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 64 * 1024);
+        await Kit.BackupAsync(repo, Kit.MixedBlocks(10, 1));
+        await repo.PruneAsync();
+        Assert.False(repo.PrunePending);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repo.PruneAsync(ct: cts.Token));
+        Assert.True(repo.PrunePending);
+        await repo.PruneAsync();
+        Assert.False(repo.PrunePending);
+
+        string snaps = Path.Combine(tmp.Path, "snapshots");
+        Directory.Move(snaps, snaps + "-weg");
+        await Assert.ThrowsAnyAsync<IOException>(() => repo.PruneAsync());
+        Directory.Move(snaps + "-weg", snaps);
+        Assert.True(repo.PrunePending);
+        await repo.PruneAsync();
+        Assert.False(repo.PrunePending);
+        await repo.PruneAsync(new PruneOptions { DryRun = true });
+        Assert.False(repo.PrunePending);
+    }
+
+    [Fact]
+    public void RebuildStampFromTheFutureCountsAsUnknown()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path);
+        string file = Path.Combine(tmp.Path, RepoFormat.RebuildStateFile);
+        File.WriteAllText(file, DateTime.UtcNow.AddYears(1).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(Core.Util.Fmt.InFuture(repo.LastAutoRebuild!.Value)); // Uhr stand vor: gilt als „lange her“, sonst ein Jahr lang kein Neuaufbau
+        File.WriteAllText(file, DateTime.UtcNow.AddHours(-1).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.False(Core.Util.Fmt.InFuture(repo.LastAutoRebuild!.Value));
+    }
+
+    [Fact]
     public async Task PruneAbortsWhenSnapshotsFolderIsUnreachable()
     {
         using var tmp = new TempDir();

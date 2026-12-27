@@ -183,7 +183,7 @@ public sealed partial class Repository
     /// <summary>Nachweislich beschädigte Einträge unter der Sperre aus dem Index nehmen, sonst entdoppelte jede Sicherung dagegen; die nächste speichert sie neu. Lesefehler zählen nicht; geht es gerade nicht, bei der nächsten Prüfung.</summary>
     private void ForgetCorrupt(VerifyResult result)
     {
-        if (result.Corrupt.Count == 0) return;
+        if (result.Corrupt.Count == 0 && result.ShortPacks.Count == 0) return;
         try
         {
             using var lk = RepoLock.Acquire(Folder, L.T("Prüfen", "verify"), takeOverForeign: false);
@@ -198,14 +198,23 @@ public sealed partial class Repository
                 if (drop.Contains((packs[loc.Pack].Name, loc.Offset))) removed++;
                 else lists[loc.Pack].Add(new IndexEntry(id, loc.Offset, loc.StoredLength, loc.RawLength));
             });
-            if (removed == 0) return;
+            // abgeschnittene Packs mit ihrer wirklichen Länge führen: sonst meldete jede weitere Prüfung sie als zu kurz, obwohl nichts mehr fehlt
+            int shortened = 0;
+            var lengths = packs.Select((p, i) =>
+            {
+                if (!result.ShortPacks.TryGetValue(p.Name, out long real) || real >= p.Length || lists[i].Any(e => e.Offset + (long)RepoFormat.EntryHeaderSize + e.StoredLength > real)) return p.Length;
+                shortened++;
+                return real;
+            }).ToArray();
+            if (removed == 0 && shortened == 0) return;
             lk.EnsureHeld();
             int written = 0;
-            bool gone = RewriteIndex(packs.Select((p, i) => new IndexPack(p.Name, p.Length, lists[i])), cur.Files, ref written);
+            // kürzer als der Kopf: so ein Pack ist leer, und eine Indexdatei damit gälte als beschädigt
+            bool gone = RewriteIndex(packs.Select((p, i) => new IndexPack(p.Name, lengths[i], lists[i])).Where(p => p.Length >= RepoFormat.PackHeaderSize).ToList(), cur.Files, ref written);
             var fresh = LoadIndexFromDisk();
             SetIndex(fresh.Index, fresh.Problems, fresh.Files, fresh.Signature);
             // Nicht als verloren merken: ob es den Block wirklich nirgends mehr gibt, zeigt erst ein vollständiger Neuaufbau beim Aufräumen
-            if (gone)
+            if (gone && removed > 0)
                 result.Problems.Add(new VerifyProblem(L.T($"{removed} beschädigte Blöcke aus dem Index genommen: die nächste Sicherung speichert sie neu.",
                 $"{removed} damaged blocks removed from the index: the next backup stores them again.")));
         }
@@ -240,6 +249,7 @@ public sealed partial class Repository
         var live = new HashSet<ChunkId>();
         var bad = new HashSet<ChunkId>();
         var expanded = new HashSet<ChunkId>();
+        var suspect = new HashSet<ChunkId>(); // Teile unlesbarer Blocklisten
         // Je Stand Blocklisten lesen und jeden Verweis nachsehen; schon gelesene Teile nicht erneut (ein späterer fehlerhafter fällt im zweiten Durchgang auf).
         int mi = 0;
         foreach (var (id, m, _) in manifests)
@@ -274,8 +284,7 @@ public sealed partial class Repository
                     result.Problems.Add(new VerifyProblem(ex.Message, id));
                     affected.Add(id);
                     // Full liest die Teile unten einzeln: ein beschädigter kommt dann aus dem Index (ForgetCorrupt)
-                    if (level != VerifyLevel.Full)
-                        foreach (var r in part.BlockList) bad.Add(r.Id);
+                    foreach (var r in part.BlockList) (level == VerifyLevel.Full ? suspect : bad).Add(r.Id);
                     continue;
                 }
                 foreach (var b in blocks)
@@ -329,7 +338,7 @@ public sealed partial class Repository
                 result.Problems.Add(new VerifyProblem(L.T("Pack-Datei ist kürzer als erwartet", "Pack file is shorter than expected"), Pack: pack.Name));
                 // abgeschnitten: die Einträge dahinter gibt es nicht mehr, wie beschädigte aus dem Index nehmen (unten, auch nicht benötigte)
                 foreach (var c in list.Where(c => c.Loc.EntryEnd > fi.Length)) bad.Add(c.Id);
-                shortLen[pack.Name] = fi.Length;
+                shortLen[pack.Name] = result.ShortPacks[pack.Name] = fi.Length;
                 list.RemoveAll(c => c.Loc.EntryEnd > fi.Length);
                 shortPacks.Add(pno);
             }
@@ -356,7 +365,7 @@ public sealed partial class Repository
         }
 
         if (level == VerifyLevel.Full)
-            await VerifyChunksAsync(idx, reader, byPack, live, shortPacks, result, bad, progress, onlySnapshotId == null, onlyNewSinceLastFullVerify, ct).ConfigureAwait(false);
+            await VerifyChunksAsync(idx, reader, byPack, live, shortPacks, result, bad, suspect, progress, onlySnapshotId == null, onlyNewSinceLastFullVerify, ct).ConfigureAwait(false);
         else
             result.ChunksChecked = live.Count;
 
@@ -423,7 +432,7 @@ public sealed partial class Repository
     }
 
     private async Task VerifyChunksAsync(ChunkIndex idx, ChunkReader reader, Dictionary<int, List<(ChunkId Id, ChunkLocation Loc)>> byPack,
-        HashSet<ChunkId> live, HashSet<int> shortPacks, VerifyResult result, HashSet<ChunkId> bad, IProgress<RunProgress>? progress,
+        HashSet<ChunkId> live, HashSet<int> shortPacks, VerifyResult result, HashSet<ChunkId> bad, HashSet<ChunkId> suspect, IProgress<RunProgress>? progress,
         bool wholeRepo, bool onlyNew, CancellationToken ct)
     {
         var previous = LoadVerifyState();
@@ -435,7 +444,8 @@ public sealed partial class Repository
         long totalBytes = 0, skipped = 0;
         foreach (var (pno, list) in byPack)
         {
-            if (skip.Contains(idx.GetPack(pno).Name))
+            // auch ein früher geprüftes Pack lesen, wenn ein Teil einer unlesbaren Blockliste darin liegt: nur so kommt der beschädigte aus dem Index
+            if (skip.Contains(idx.GetPack(pno).Name) && !(suspect.Count > 0 && list.Any(c => suspect.Contains(c.Id))))
             {
                 skipped += list.Count;
                 continue;
@@ -578,7 +588,7 @@ public sealed partial class Repository
     /// <summary>Für Tests: die Sperre des laufenden Aufräumens bzw. Neuaufbaus (sonst null).</summary>
     internal RepoLock? MaintenanceLock { get; private set; }
 
-    /// <summary>Ein Aufräumen wurde wegen Lesern oder Platzmangel verschoben und ist noch nicht nachgeholt.</summary>
+    /// <summary>Ein Aufräumen wurde verschoben (Leser, Platzmangel) oder nicht fertig (Abbruch, Fehler) und ist noch nicht nachgeholt.</summary>
     public bool PrunePending => File.Exists(Path.Combine(Folder, RepoFormat.PrunePendingFile));
 
     private void MarkPrunePending()
@@ -708,6 +718,8 @@ public sealed partial class Repository
             if (_writer != null || _writerStarting)
                 throw new RepoLockedException(L.T("Während einer Sicherung kann nicht aufgeräumt werden.", "Cannot clean up while a backup is running."));
         }
+        // gelöschte Stände sind schon weg: scheitert das Aufräumen oder bricht es ab, holt es der nächste Lauf nach
+        if (!options.DryRun) MarkPrunePending();
         using var lk = RepoLock.Acquire(Folder, L.T("Aufräumen", "cleanup"), options.TakeOverForeignLock);
         MaintenanceLock = lk;
         try
@@ -771,7 +783,7 @@ public sealed partial class Repository
 
             string why = L.T("Aufräumen abgebrochen, damit nichts Benötigtes gelöscht wird: ", "Cleanup aborted so that nothing needed is deleted: ") + indexDamage;
             var last = LastAutoRebuild;
-            bool recentlyTried = result.IndexRebuild != null || (last != null && DateTime.UtcNow - last.Value < options.AutoRebuildEvery);
+            bool recentlyTried = result.IndexRebuild != null || (last != null && !Fmt.InFuture(last.Value) && DateTime.UtcNow - last.Value < options.AutoRebuildEvery);
             if (!options.RebuildDamagedIndex || options.DryRun || recentlyTried)
             {
                 if (recentlyTried)

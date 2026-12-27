@@ -536,6 +536,14 @@ public class RepositoryTests
         Assert.False(repo.Index.Contains(dead), "Block hinter dem Ende muss aus dem Index, sonst entdoppelt die nächste Sicherung dagegen");
         var again = await Kit.BackupAsync(repo, blocks, parallel: 1);
         await Kit.AssertRestoresAsync(repo, again, blocks);
+        // geheilt: die Prüfung meldet das kurze Pack nicht für immer weiter
+        foreach (var level in new[] { VerifyLevel.Quick, VerifyLevel.Full })
+        {
+            var v = await repo.VerifyAsync(level);
+            Assert.True(v.Ok, level + ": " + string.Join("\n", v.Problems));
+        }
+        using var fresh = Kit.Open(tmp.Path);
+        Assert.True((await fresh.VerifyAsync(VerifyLevel.Quick)).Ok);
     }
 
     [Fact]

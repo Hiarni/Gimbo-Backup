@@ -51,6 +51,9 @@ public sealed class VerifyResult
 
     /// <summary>Einträge (Pack, Offset), deren Inhalt gelesen und beschädigt war (nicht bloß unlesbar).</summary>
     internal List<(string Pack, uint Offset)> Corrupt { get; } = new();
+
+    /// <summary>Abgeschnittene Packs mit ihrer wirklichen Länge.</summary>
+    internal Dictionary<string, long> ShortPacks { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Entscheidung der Aufbewahrung für einen Stand.</summary>

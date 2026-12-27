@@ -2,6 +2,9 @@ namespace GimboBackup.Core.Util;
 
 public static class Fmt
 {
+    /// <summary>Gespeicherter Zeitpunkt (UTC) liegt in der Zukunft: die Uhr ging damals falsch, er gilt als unbekannt.</summary>
+    public static bool InFuture(DateTime utc) => utc > DateTime.UtcNow.AddHours(1);
+
     /// <summary>Ganze Zahl aus einem Eingabefeld: nur Ziffern (Vorzeichen, Leerraum außen). „1.5“ und „1.000“ sind ungültig statt still 15 und 1000.</summary>
     public static bool TryWhole(string? text, out int value) =>
         int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value);
