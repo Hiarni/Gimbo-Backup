@@ -5,6 +5,17 @@ namespace GimboBackup.Core.Tests;
 
 public class SmokeTests
 {
+    [Theory]
+    [InlineData("15", 15)]
+    [InlineData(" 7 ", 7)]
+    [InlineData("-1", -1)]
+    [InlineData("1.5", null)]
+    [InlineData("1,5", null)]
+    [InlineData("1.000", null)]
+    [InlineData("", null)]
+    [InlineData("99999999999", null)]
+    public void NumberFieldsTakeOnlyDigits(string text, int? want) => Assert.Equal(want, Util.Fmt.TryWhole(text, out int n) ? n : null);
+
     [Fact]
     public void CommandLineRoundTripsToRunningInstance()
     {

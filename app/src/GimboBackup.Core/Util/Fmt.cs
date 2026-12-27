@@ -2,6 +2,10 @@ namespace GimboBackup.Core.Util;
 
 public static class Fmt
 {
+    /// <summary>Ganze Zahl aus einem Eingabefeld: nur Ziffern (Vorzeichen, Leerraum außen). „1.5“ und „1.000“ sind ungültig statt still 15 und 1000.</summary>
+    public static bool TryWhole(string? text, out int value) =>
+        int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value);
+
     private static readonly string[] Units = ["B", "KB", "MB", "GB", "TB", "PB"];
 
     public static System.Globalization.CultureInfo De => L.Culture;

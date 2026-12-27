@@ -84,6 +84,16 @@ public static class UiConverters
 
 
 
+    /// <summary>Zahlenfelder: die Umwandlung von WPF nähme Tausenderpunkte an („1.5“ wird 15). Ungültiges markiert das Feld wie bisher.</summary>
+    public static IValueConverter Whole { get; } = new WholeNumber();
+
+    private sealed class WholeNumber : IValueConverter
+    {
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => System.Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Fmt.TryWhole(value as string, out int n) ? n : System.Windows.DependencyProperty.UnsetValue;
+    }
+
     private sealed class Fn(Func<object?, object?, object> convert) : IValueConverter
     {
         public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => convert(value, parameter);

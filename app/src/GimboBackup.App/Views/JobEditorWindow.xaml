@@ -332,19 +332,19 @@
                                 </ItemsControl>
                             </c:SettingCard>
                             <c:SettingCard Header="{l:T 'Tag im Monat', 'Day of month'}" Icon="CalendarMonth24" Visibility="{Binding ShowMonthDay, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding MonthDay, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource Num}" Text="{Binding MonthDay, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Ab der Uhrzeit oben, rund um die Uhr.', 'From the time above, around the clock.'}" Header="{l:T 'Alle … Stunden', 'Every … hours'}" Icon="Timer24" Visibility="{Binding ShowInterval, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding IntervalHours, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource Num}" Text="{Binding IntervalHours, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Header="{l:T 'Leerlauf ab (Minuten)', 'Idle from (minutes)'}" Icon="WeatherMoon24" Visibility="{Binding ShowIdle, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding IdleMinutes, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource Num}" Text="{Binding IdleMinutes, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Höchstens einmal in so vielen Stunden.', 'At most once in this many hours.'}" Header="{l:T 'Mindestabstand (Stunden)', 'Minimum gap (hours)'}" Icon="Timer24" Visibility="{Binding ShowGap, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding MinHoursBetween, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource Num}" Text="{Binding MinHoursBetween, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'So lange nach der letzten Änderung warten, damit beim Speichern großer Dateien nicht mehrfach kopiert wird.', 'Wait this long after the last change so large files being saved are not copied several times.'}" Header="{l:T 'Ruhepause (Sekunden)', 'Quiet period (seconds)'}" Icon="Flash24" Visibility="{Binding ShowRealTime, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding RealTimeDelaySeconds, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource Num}" Text="{Binding RealTimeDelaySeconds, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                         </c:SettingGroup>
 
@@ -400,11 +400,11 @@
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Ältere Stände werden ausgedünnt: von jedem Tag, jeder Woche, jedem Monat und Jahr bleibt der neueste. Angeheftete Stände bleiben immer.', 'Older backups are thinned out: the newest of each day, week, month and year is kept. Pinned backups are always kept.'}" Header="{l:T 'Stände aufheben', 'Keep backups'}" Icon="History24" Wide="True">
                                     <UniformGrid Columns="5">
-                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Letzte', 'Latest'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepLast, UpdateSourceTrigger=LostFocus}" /></StackPanel>
-                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Tage', 'Days'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepDaily, UpdateSourceTrigger=LostFocus}" /></StackPanel>
-                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Wochen', 'Weeks'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepWeekly, UpdateSourceTrigger=LostFocus}" /></StackPanel>
-                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Monate', 'Months'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepMonthly, UpdateSourceTrigger=LostFocus}" /></StackPanel>
-                                        <StackPanel><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Jahre', 'Years'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepYearly, UpdateSourceTrigger=LostFocus}" /></StackPanel>
+                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Letzte', 'Latest'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepLast, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" /></StackPanel>
+                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Tage', 'Days'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepDaily, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" /></StackPanel>
+                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Wochen', 'Weeks'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepWeekly, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" /></StackPanel>
+                                        <StackPanel Margin="0,0,8,0"><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Monate', 'Months'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepMonthly, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" /></StackPanel>
+                                        <StackPanel><TextBlock Style="{StaticResource Faint}" Text="{l:T 'Jahre', 'Years'}" /><TextBox Margin="0,4,0,0" Text="{Binding KeepYearly, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" /></StackPanel>
                                     </UniformGrid>
                                 </c:SettingCard>
                             </c:SettingGroup>
@@ -415,7 +415,7 @@
                                     <ui:ToggleSwitch IsChecked="{Binding VerifyAfterBackup}" />
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Liest regelmäßig alle gespeicherten Daten, um schleichende Plattenfehler früh zu erkennen (0 = nie).', 'Regularly reads all stored data to detect creeping disk errors early (0 = never).'}" Header="{l:T 'Vollständige Prüfung alle … Wochen', 'Full check every … weeks'}" Icon="ShieldCheckmark24">
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding DeepVerifyWeeks, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding DeepVerifyWeeks, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Auslagerungs- und Ruhezustandsdatei legt Windows selbst neu an. Spart oft viele GB.', 'Windows recreates the page and hibernation files itself. Often saves many GB.'}" Header="{l:T 'Auslagerungsdateien auslassen', 'Skip page files'}" Icon="DocumentDismiss24">
                                     <ui:ToggleSwitch IsChecked="{Binding SkipPageFiles}" />
@@ -456,14 +456,14 @@
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Wie lange und wie viele ältere Fassungen je Datei bleiben (0 = unbegrenzt).', 'How long and how many older versions per file are kept (0 = unlimited).'}" Header="{l:T 'Versionen aufheben', 'Keep versions'}" Sub="True" Visibility="{Binding UsesVersions, Converter={StaticResource Vis}}">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepDays, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepDays, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                         <TextBlock Margin="6,0,14,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Tage', 'days'}" />
-                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepCount, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepCount, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                         <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'je Datei', 'per file'}" />
                                     </StackPanel>
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Würde ein Lauf mehr als diesen Anteil der Zieldateien löschen, fragt Gimbo nach bzw. bricht automatische Läufe ab. Schützt vor einer leeren oder falschen Quelle (0 = aus).', 'If a run would delete more than this share of the target files, Gimbo asks or cancels automatic runs. Protects against an empty or wrong source (0 = off).'}" Header="{l:T 'Löschbremse (%)', 'Deletion brake (%)'}" Icon="ShieldError24">
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding MaxDeletePercent, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding MaxDeletePercent, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                 </c:SettingCard>
                             </c:SettingGroup>
 
@@ -479,7 +479,7 @@
                                     <ui:ToggleSwitch IsChecked="{Binding CopyPermissions}" />
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Z. B. für ein NAS im WLAN (0 = ohne Grenze).', 'E.g. for a NAS over Wi-Fi (0 = no limit).'}" Header="{l:T 'Höchstens MB/s', 'At most MB/s'}" Icon="TopSpeed24">
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding BandwidthMb, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding BandwidthMb, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                 </c:SettingCard>
                             </c:SettingGroup>
 
@@ -506,7 +506,7 @@
                         <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Erinnerung und Befehle', 'Reminder and commands'}" />
                         <c:SettingGroup>
                             <c:SettingCard Description="{l:T 'Hinweis, wenn so viele Tage keine erfolgreiche Sicherung lief (0 = aus).', 'Notice when no successful backup ran for this many days (0 = off).'}" Header="{l:T 'Überfällig nach … Tagen', 'Overdue after … days'}" Icon="Clock24">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding WarnAfterDays, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource Num}" Text="{Binding WarnAfterDays, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Wird vor dem Lauf ausgeführt, z. B. um einen Dienst anzuhalten. Endet er mit Fehler, startet der Lauf nicht.', 'Runs before the backup, e.g. to stop a service. If it fails, the run does not start.'}" Header="{l:T 'Befehl davor', 'Command before'}" Icon="WindowConsole20" Wide="True">
                                 <ui:TextBox FontFamily="Cascadia Mono, Consolas" Text="{Binding BeforeCommand, UpdateSourceTrigger=LostFocus}" />
