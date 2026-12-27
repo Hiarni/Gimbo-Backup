@@ -44,7 +44,21 @@ public sealed class RestoreResult
     public TimeSpan Duration { get; init; }
 
     public string Summary { get; init; } = "";
+
+    /// <summary>Dasselbe Ergebnis als Warnung mit angehängtem Hinweis.</summary>
+    internal RestoreResult WithWarning(string note) => new()
+    {
+        Outcome = RunOutcome.Warning,
+        BytesWritten = BytesWritten,
+        VerifiedBytes = VerifiedBytes,
+        VerifyErrors = VerifyErrors,
+        Duration = Duration,
+        Summary = Summary + note,
+    };
 }
+
+/// <summary>Abgebrochen, bevor am Ziel etwas verändert wurde.</summary>
+public sealed class RestoreUntouchedException() : OperationCanceledException(L.T("Abgebrochen. Am Ziel wurde nichts verändert.", "Cancelled. Nothing was changed on the target."));
 
 public sealed class RestoreRefusedException(IReadOnlyList<SafetyIssue> issues)
     : Exception(string.Join(Environment.NewLine, issues.Where(i => i.Severity == SafetySeverity.Blocker).Select(i => i.Text)))
@@ -222,7 +236,10 @@ public sealed class ImageRestoreEngine
     /// <summary>Blockliste laden und auf Plausibilität prüfen (aufsteigend, innerhalb der Partition, richtige Längen).</summary>
     private async Task<IReadOnlyList<BlockRef>> LoadBlocks(PartitionImage p, CancellationToken ct)
     {
-        var blocks = p.BlockList.Count > 0 ? await _source.ReadBlockListAsync(p.BlockList, ct).ConfigureAwait(false) : Array.Empty<BlockRef>();
+        IReadOnlyList<BlockRef> blocks = Array.Empty<BlockRef>();
+        // Die Blocklisten werden immer vor dem ersten Schreiben geladen
+        try { if (p.BlockList.Count > 0) blocks = await _source.ReadBlockListAsync(p.BlockList, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) { throw new RestoreUntouchedException(); }
         long count = BlockMath.BlockCount(p.Length, p.BlockSize);
         long prev = -1;
         foreach (var b in blocks)

@@ -285,6 +285,88 @@ public class RoundTripTests
     }
 
     [Fact]
+    public async Task LostDiskStopsTheOtherDisksToo()
+    {
+        using var tmp = new TempDir();
+        TestPartition[] parts = [new() { Offset = MiB, Length = 36 * MiB, ClusterSize = 4096, UsedFraction = 1.0 }];
+        using var a = new TestDisk(tmp.File("a.img"), 40 * MiB, 512, parts, seed: 1);
+        using var b = new TestDisk(tmp.File("b.img"), 40 * MiB, 512, [new() { Offset = MiB, Length = 36 * MiB, ClusterSize = 4096, UsedFraction = 1.0 }], seed: 2);
+        b.Info.Number = 8;
+        var o = new ImageBackupOptions { BlockSize = 64 * 1024 };
+        var plan = a.WholePlan();
+        plan.Disks.AddRange(b.WholePlan().Disks);
+
+        var count = new SlowDevice(b.Device, TimeSpan.Zero);
+        await Backup(b, o, provider: new TestSourceProvider(b, count));
+        int all = count.Reads;
+        Assert.True(all > 6, "Lesevorgänge: " + all);
+
+        var slow = new SlowDevice(b.Device, TimeSpan.FromMilliseconds(300));
+        var both = new TwoDisks(a.Info, new TestSourceProvider(a, new FaultyDevice(a.Device) { LoseAfterReads = 0 }), new TestSourceProvider(b, slow));
+        var ex = await Assert.ThrowsAsync<IOException>(() => Backup(a, o, provider: both, plan: plan));
+        Assert.Contains("1167", ex.Message + ex.InnerException?.Message);
+        Assert.True(slow.Reads <= 3, $"{slow.Reads} von {all} gelesen");
+    }
+
+    private sealed class TwoDisks(DiskInfo first, IImageSourceProvider a, IImageSourceProvider b) : IImageSourceProvider
+    {
+        public Task PrepareAsync(ImagePlan plan, ImageBackupOptions options, IRunLog? log, CancellationToken ct) => Task.CompletedTask;
+
+        public PartitionSource Open(PlannedPartition partition, ImageBackupOptions options, IRunLog? log) => (partition.Disk == first ? a : b).Open(partition, options, log);
+
+        public byte[]? ReadDiskHead(DiskInfo disk, int length) => (disk == first ? a : b).ReadDiskHead(disk, length);
+    }
+
+    private sealed class SlowDevice(IBlockDevice inner, TimeSpan delay) : IBlockDevice
+    {
+        private int _reads;
+
+        public int Reads => _reads;
+        public string Name => inner.Name;
+        public long Length => inner.Length;
+        public int SectorSize => inner.SectorSize;
+        public bool CanWrite => false;
+
+        public void Read(long offset, Span<byte> dest)
+        {
+            Interlocked.Increment(ref _reads);
+            Thread.Sleep(delay);
+            inner.Read(offset, dest);
+        }
+
+        public void Write(long offset, ReadOnlySpan<byte> data) => throw new NotSupportedException();
+        public void Flush() { }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task CancelBeforeWritingSaysNothingWasChanged()
+    {
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, SystemLike(512, 4096, 512));
+        var (r, store) = await Backup(disk);
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 40 * MiB, 512);
+        var before = new byte[MiB];
+        Array.Fill(before, (byte)0xAB);
+        target.Write(0, before);
+        await Assert.ThrowsAsync<RestoreUntouchedException>(() => new ImageRestoreEngine(new CancelledLists(store))
+            .RestoreDiskAsync(r.Manifest, r.Manifest.Disks[0], new FileDiskTarget(target)));
+        var now = new byte[MiB];
+        target.Read(0, now);
+        Assert.Equal(before, now);
+    }
+
+    /// <summary>Der Benutzer bricht ab, während die Blocklisten vom NAS geladen werden.</summary>
+    private sealed class CancelledLists(IChunkSource inner) : IChunkSource
+    {
+        public ValueTask ReadAsync(ChunkRef chunk, Memory<byte> dest, CancellationToken ct = default) => inner.ReadAsync(chunk, dest, ct);
+
+        public ValueTask<IReadOnlyList<BlockRef>> ReadBlockListAsync(IReadOnlyList<ChunkRef> parts, CancellationToken ct = default) => throw new OperationCanceledException();
+
+        public bool Has(ChunkId id) => inner.Has(id);
+    }
+
+    [Fact]
     public async Task DiskThatFailsEveryReadAbortsInsteadOfZeroFilling()
     {
         using var tmp = new TempDir();
@@ -362,8 +444,10 @@ public class RoundTripTests
         using var disk = new TestDisk(tmp.File("src.img"), 20 * MiB, 512, parts);
         // „hiberfil.sys“: Cluster 1024..2047 (4 MiB ab Byte 4 MiB), komplett belegt
         var provider = new TestSourceProvider(disk);
-        provider.Excluded.Add(new ClusterRange(1024, 1024));
-        provider.Forced.Add(1024L * 4096);
+        var skip = new PartitionSource(disk.Device, parts[0].Offset, parts[0].Length, parts[0].Allocation);
+        GimboBackup.Core.Disks.Vss.ShadowImageSourceProvider.Exclude(skip, parts[0].Allocation!, [new ClusterRange(1024, 1024)]); // wie Auslagerungsdatei und Schattenkopien
+        provider.Excluded.AddRange(skip.Excluded);
+        provider.Forced.AddRange(skip.ForcedOffsets);
         var (r, store) = await Backup(disk, provider: provider);
         var p = r.Manifest.Disks[0].Partitions[0];
         var blocks = await store.ReadBlockListAsync(p.BlockList);

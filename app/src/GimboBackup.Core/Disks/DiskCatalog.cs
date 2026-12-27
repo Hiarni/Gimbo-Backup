@@ -322,22 +322,28 @@ public static unsafe class DiskCatalog
     public static HashSet<int> DisksForPath(string path, DiskCatalogSnapshot snap) => ExtentsForPath(path, snap).Select(e => e.Disk).ToHashSet();
 
     /// <summary>Lage des Volumes, auf dem ein Pfad liegt (Platte, Offset, Länge); leer bei Netzwerkpfaden oder wenn unbekannt.</summary>
-    public static List<VolumeExtent> ExtentsForPath(string path, DiskCatalogSnapshot snap)
+    public static List<VolumeExtent> ExtentsForPath(string path, DiskCatalogSnapshot snap) => Locate(path, snap).Extents;
+
+    /// <summary>Liegt der Pfad auf diesem PC, ohne dass sich seine Platte bestimmen lässt (VeraCrypt-Container, RAM-Disk)? Dann kann er auf jeder Platte liegen.</summary>
+    public static bool PlacementUnknown(string path, DiskCatalogSnapshot snap) => Locate(path, snap) is { Local: true, Extents.Count: 0 };
+
+    private static (List<VolumeExtent> Extents, bool Local) Locate(string path, DiskCatalogSnapshot snap)
     {
-        if (string.IsNullOrWhiteSpace(path)) return [];
+        if (string.IsNullOrWhiteSpace(path)) return ([], false);
         // „\\localhost\E$\…“ liegt auf E: dieses PCs, nicht im Netzwerk: sonst schützte das Wiederherstellen die Platte des Speichers nicht
         path = Jobs.RunOverlap.LocalForm(path.Trim());
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)) return []; // Netzwerk
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)) return ([], false); // Netzwerk
         string? full;
         try { full = ResolveSubst(Path.GetFullPath(path), Native.DosDeviceTarget); }
-        catch { return []; }
-        if (full.StartsWith(@"\\", StringComparison.Ordinal) && !full.StartsWith(@"\\?\", StringComparison.Ordinal)) return []; // subst auf Netzwerk
+        catch { return ([], false); }
+        if (full.StartsWith(@"\\", StringComparison.Ordinal) && !full.StartsWith(@"\\?\", StringComparison.Ordinal)) return ([], false); // subst auf Netzwerk
+        if (Native.GetDriveType(Path.GetPathRoot(full) ?? "") == 4) return ([], false); // Netzlaufwerk (DRIVE_REMOTE)
         // Pfad muss nicht existieren: zum nächsten vorhandenen Elternordner gehen
         string? probe = full;
         while (probe != null && !Directory.Exists(probe) && !File.Exists(probe)) probe = Path.GetDirectoryName(probe);
         string? guid = Native.VolumeGuidForPath(probe ?? full);
         var v = guid != null ? snap.FindVolume(guid) : null;
-        return v != null ? WithHostDisks(v.Extents, snap, Native.VirtualDiskHostVolumes) : [];
+        return (v != null ? WithHostDisks(v.Extents, snap, Native.VirtualDiskHostVolumes) : [], true);
     }
 
     /// <summary>Liegt das Volume auf einer eingebundenen VHD(X), gehören die Volumes mit deren Datei (samt Eltern) dazu, sonst wäre deren Platte beim Wiederherstellen ungeschützt; Datei nicht zu finden: alle echten Platten gelten als belegt.</summary>

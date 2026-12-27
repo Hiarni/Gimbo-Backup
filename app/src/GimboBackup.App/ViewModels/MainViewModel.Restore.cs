@@ -78,7 +78,9 @@ public sealed partial class MainViewModel
 {
     public IEnumerable<JobViewModel> ImageJobs => Jobs.Where(j => j.IsImage);
 
-    public IEnumerable<JobViewModel> VersionJobs => Jobs.Where(j => j.IsSync && j.Job.Sync.Deletion == DeletionHandling.Versioning);
+    // „In den Papierkorb“ weicht auf Netz- und Wechsellaufwerken in den Versionsordner aus
+    public IEnumerable<JobViewModel> VersionJobs => Jobs.Where(j => j.IsSync && (j.Job.Sync.Deletion == DeletionHandling.Versioning
+        || (j.Job.Sync.Deletion == DeletionHandling.RecycleBin && j.Job.Sync.Pairs.Any(p => !GimboBackup.Core.Sync.SyncPaths.OnFixedDrive(p.Target)))));
 
     public ObservableCollection<SnapshotRow> Snapshots { get; } = new();
 
@@ -275,6 +277,11 @@ public sealed partial class MainViewModel
             var r = await action(progress, _restoreCts.Token);
             RestoreStatus = r.Summary;
             return r;
+        }
+        catch (GimboBackup.Core.Imaging.RestoreUntouchedException ex)
+        {
+            RestoreStatus = ex.Message;
+            return null;
         }
         catch (OperationCanceledException)
         {

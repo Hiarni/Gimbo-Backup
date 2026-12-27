@@ -11,7 +11,7 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
 {
     private readonly SafeFileHandle _handle;
     private readonly VolumeLockSet _locks = new();
-    private readonly DiskIdentity _identity;
+    private DiskIdentity _identity;
     private readonly bool _force;
     private bool _prepared;
     private bool _completed;
@@ -92,7 +92,12 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
             return "Modell nicht lesbar";
         }
         var layout = ReadLayout(h);
-        if (e.Style != DiskStyle.Raw)
+        if (e.Style == DiskStyle.Raw)
+        {
+            // leer gewählt: eine Platte mit Partitionen ist eine andere (baugleich, ohne eigene Seriennummer)
+            if (layout != null && layout.Style != DiskStyle.Raw) return "hat Partitionen, erwartet war eine leere Platte";
+        }
+        else
         {
             if (layout == null) return "Partitionstabelle nicht lesbar";
             if (layout.Style != e.Style) return $"Partitionsstil {layout.Style} statt {e.Style}";
@@ -112,9 +117,15 @@ public sealed unsafe class PhysicalDiskTarget : IRestoreDiskTarget
     {
         // Offline oder schreibgeschützt markiert: für diese Sitzung aufheben (nicht dauerhaft)
         _clearedAttributes = ClearReadOnlyOffline(_handle, Name, log);
+        // Gleiche ID wie eine andere Platte (Klon): Windows vergibt beim Online-Schalten eine neue. Das Handle zeigt weiter auf dieselbe, beim Öffnen geprüfte Platte.
+        if ((_clearedAttributes & 1) != 0) _identity = WithNewId(_identity, ReadLayout(_handle));
         _locks.LockDisk(_identity.Number, _force, log);
         _prepared = true;
     }
+
+    /// <summary>Übernimmt die Datenträger-ID aus der eben gelesenen Tabelle; der Partitionsstil muss derselbe sein, sonst bleibt die alte (und die Prüfung lehnt ab).</summary>
+    internal static DiskIdentity WithNewId(DiskIdentity id, DiskLayout? now) =>
+        now != null && now.Style == id.Style ? id with { DiskId = now.DiskId, Signature = now.Signature } : id;
 
     /// <summary>Hebt „offline“ und „schreibgeschützt“ nur für diese Sitzung auf; liefert die aufgehobenen Attribute für <see cref="RestoreAttributes"/> nach einem Fehler.</summary>
     internal static ulong ClearReadOnlyOffline(SafeFileHandle h, string name, IRunLog? log)
@@ -409,14 +420,18 @@ public static class WindowsRestore
         disk = catalog.Disk(target.Number);
         // anderer Datenträger unter derselben Nummer (oder umnummeriert): wie „nicht gefunden“ behandeln
         if (disk != null && !target.Describes(disk)) disk = null;
-        var repoExtents = repositoryPaths.SelectMany(p => DiskCatalog.ExtentsForPath(p, catalog)).ToList();
+        var paths = repositoryPaths.ToList();
+        var repoExtents = paths.SelectMany(p => DiskCatalog.ExtentsForPath(p, catalog)).ToList();
         var programExtents = ProgramPaths().SelectMany(p => DiskCatalog.ExtentsForPath(p, catalog)).ToList();
+        var part = targetPartitionOffset is long o ? disk?.Partitions.FirstOrDefault(p => p.Offset == o) : null;
         return new RestoreSafetyRequest
         {
             Image = src.Disk,
             Partition = src.Partition,
             TargetDisk = disk,
-            TargetPartition = targetPartitionOffset is long o ? disk?.Partitions.FirstOrDefault(p => p.Offset == o) : null,
+            TargetPartition = part,
+            TargetBitLocker = part != null && Rescue.RescueBootEntry.IsBitLocker(disk!.Number, part.Offset),
+            RepositoryPlacementUnknown = paths.Any(p => DiskCatalog.PlacementUnknown(p, catalog)),
             KeepIds = keepIds,
             MbrExtended = src.Snapshot.Meta.ContainsKey(ImageMeta.ExtendedKey(src.Disk.Number)),
             RepositoryDisks = repoExtents.Select(e => e.Disk).ToHashSet(),
@@ -468,7 +483,11 @@ public static class WindowsRestore
         if (!RestoreSafety.IsAllowed(issues)) throw new RestoreRefusedException(issues);
         var tp = req.TargetPartition!;
         using var t = PhysicalPartitionTarget.Open(target, tp.Offset, tp.Length, options.ForceDismount);
-        return await new ImageRestoreEngine(source, options).RestorePartitionAsync(src.Disk, src.Partition, t, progress, pause, log, ct).ConfigureAwait(false);
+        var result = await new ImageRestoreEngine(source, options).RestorePartitionAsync(src.Disk, src.Partition, t, progress, pause, log, ct).ConfigureAwait(false);
+        return req.TargetBitLocker && result.Outcome == RunOutcome.Success
+            ? result.WithWarning(L.T(" · Das Laufwerk war mit BitLocker verschlüsselt und ist jetzt unverschlüsselt. Zeigt Windows es als „nicht formatiert“ an: nicht formatieren, sondern den PC neu starten.",
+                                     " · The drive was encrypted with BitLocker and is now unencrypted. If Windows shows it as “not formatted”, do not format it, restart the PC."))
+            : result;
     }
 }
 

@@ -44,6 +44,12 @@ public sealed class RestoreSafetyRequest
     /// <summary>Lage der Volumes mit dem Repository (für Partitionen: Überschneidung mit dem Ziel).</summary>
     public IReadOnlyCollection<VolumeExtent> RepositoryExtents { get; init; } = Array.Empty<VolumeExtent>();
 
+    /// <summary>Die Sicherung liegt auf diesem PC, aber nicht feststellbar wo (VeraCrypt-Container, RAM-Disk): sie könnte auf dem Ziel liegen.</summary>
+    public bool RepositoryPlacementUnknown { get; init; }
+
+    /// <summary>Bei Partition: das Ziel ist mit BitLocker verschlüsselt.</summary>
+    public bool TargetBitLocker { get; init; }
+
     /// <summary>Lage der Volumes, auf denen Gimbo Backup selbst läuft bzw. seine Einstellungen und Arbeitsordner liegen.</summary>
     public IReadOnlyCollection<VolumeExtent> ProgramExtents { get; init; } = Array.Empty<VolumeExtent>();
 }
@@ -104,6 +110,10 @@ public static class RestoreSafety
         if (t.SectorSize != r.Image.SectorSize)
             Block("sector-size", $"Sektorgröße passt nicht: Sicherung {r.Image.SectorSize} Bytes, {name} {t.SectorSize} Bytes.",
                   $"Sector size mismatch: backup {r.Image.SectorSize} bytes, {nameEn} {t.SectorSize} bytes.");
+
+        if (r.RepositoryPlacementUnknown)
+            Block("repository-unknown", "Es lässt sich nicht feststellen, auf welcher Platte die Sicherung liegt (z. B. in einem VeraCrypt-Container). Sie könnte auf dem Ziel liegen und würde dann überschrieben. Bitte die Sicherung auf eine andere Platte oder ins Netzwerk kopieren und von dort wiederherstellen.",
+                  "It is not possible to tell which disk the backup is on (e.g. inside a VeraCrypt container). It could be on the target and would then be overwritten. Please copy the backup to another disk or to the network and restore from there.");
 
         if (r.Partition == null) CheckDisk(r, catalog, t, name, nameEn, list, Block, Warn, Info);
         else CheckPartition(r, t, name, nameEn, Block, Warn);
@@ -177,6 +187,9 @@ public static class RestoreSafety
         if (tp.Length < src.Length)
             Block("partition-too-small", $"Die Zielpartition ist zu klein: gebraucht {Fmt.Bytes(src.Length)} ({src.Length:N0} Bytes), vorhanden {Fmt.Bytes(tp.Length)} ({tp.Length:N0} Bytes).",
                   $"The target partition is too small: {Fmt.Bytes(src.Length)} ({src.Length:N0} bytes) needed, it has {Fmt.Bytes(tp.Length)} ({tp.Length:N0} bytes).");
+        if (r.TargetBitLocker)
+            Warn("target-bitlocker", "Die Zielpartition ist mit BitLocker verschlüsselt. Danach ist sie unverschlüsselt, und Windows muss neu gestartet werden, bevor sie wieder lesbar ist.",
+                 "The target partition is encrypted with BitLocker. Afterwards it is unencrypted, and Windows has to be restarted before it can be read again.");
         // Keine Prüfung auf doppelte IDs: die Partitionstabelle des Ziels bleibt unberührt, die Zielpartition behält ihre GUID.
         string what = tp.Volume != null ? (tp.Volume.Used > 0 ? $"{tp.Volume.Display} · {Fmt.Bytes(tp.Volume.Used)}" : tp.Volume.Display) : PartitionTypes.RoleText(tp.Role);
         Warn("data-loss", $"Die Partition {what} auf {name} wird überschrieben.", $"Partition {what} on {nameEn} will be overwritten.");

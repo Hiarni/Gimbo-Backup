@@ -339,9 +339,53 @@ public class RestoreSafetyTests
         Assert.True(id.Describes(twin));
         // die gewählte Platte unter neuer Nummer: passt nicht mehr zur alten Nummer
         Assert.False(id.Describes(Disk(2, tweak: d => { d.Serial = chosen.Serial; d.Model = chosen.Model; d.DiskId = chosen.DiskId; })));
-        // ohne bekannte Partitionstabelle zählen nur Nummer, Größe, Modell und Seriennummer
+        // leer gewählt: eine baugleiche Platte mit Partitionen ist eine andere
         var raw = id with { Style = DiskStyle.Raw };
+        Assert.False(raw.Describes(twin));
+        twin.Style = DiskStyle.Raw;
         Assert.True(raw.Describes(twin));
+    }
+
+    [Fact]
+    public void BackupInUnknownPlaceBlocksDiskAndPartition()
+    {
+        var disk = Disk(1);
+        var cat = Catalog(Disk(0), disk);
+        var img = Image();
+        SafetyIssue? Find(PartitionImage? part) => RestoreSafety.Check(new RestoreSafetyRequest
+        {
+            Image = img, Partition = part, TargetDisk = disk, TargetPartition = part == null ? null : disk.Partitions[0], RepositoryPlacementUnknown = true,
+        }, cat).FirstOrDefault(i => i.Code == "repository-unknown");
+        Assert.Equal(SafetySeverity.Blocker, Find(null)?.Severity);
+        Assert.Equal(SafetySeverity.Blocker, Find(img.Partitions[1])?.Severity);
+        Assert.DoesNotContain(Check(disk, cat), i => i.Code == "repository-unknown");
+
+        // Netzwerk ist kein unbekannter Ort; ein lokaler Pfad, den der Katalog keiner Platte zuordnet, schon
+        Assert.False(DiskCatalog.PlacementUnknown(@"\\nas\sicherung", cat));
+        Assert.True(DiskCatalog.PlacementUnknown(Path.GetTempPath(), new DiskCatalogSnapshot()));
+        Assert.False(DiskCatalog.PlacementUnknown("", cat));
+    }
+
+    [Fact]
+    public void BitLockerTargetIsAnnounced()
+    {
+        var disk = Disk(1);
+        var img = Image();
+        var issues = RestoreSafety.Check(new RestoreSafetyRequest
+        {
+            Image = img, Partition = img.Partitions[1], TargetDisk = disk, TargetPartition = disk.Partitions[0], TargetBitLocker = true,
+        }, Catalog(Disk(0), disk));
+        Assert.Contains(issues, i => i.Code == "target-bitlocker" && i.Severity == SafetySeverity.Warning);
+    }
+
+    [Fact]
+    public void DiskBroughtOnlineKeepsItsIdentityWithTheNewId()
+    {
+        var id = Disk(1).Identity;
+        var now = new DiskLayout { Style = DiskStyle.Gpt, DiskId = Guid.NewGuid() };
+        Assert.Equal(id with { DiskId = now.DiskId }, PhysicalDiskTarget.WithNewId(id, now));
+        Assert.Equal(id, PhysicalDiskTarget.WithNewId(id, null));
+        Assert.Equal(id, PhysicalDiskTarget.WithNewId(id, new DiskLayout { Style = DiskStyle.Mbr, Signature = 5 })); // anderer Stil: die Prüfung danach lehnt ab
     }
 
     [Fact]

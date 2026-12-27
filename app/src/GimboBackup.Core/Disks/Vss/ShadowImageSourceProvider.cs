@@ -98,12 +98,17 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             }
             if (ext == null || ext.Count == 0) continue;
             long clusters = ext.Sum(e => e.Count);
-            src.Excluded.AddRange(ext);
-            // erster Block der Datei wird trotzdem (genullt) gesichert: kein alter Ruhezustand nach dem Wiederherstellen
-            src.ForcedOffsets.Add(alloc.DataOffset + ext[0].Start * alloc.ClusterSize);
+            Exclude(src, alloc, ext);
             src.Notes.Add(L.T($"{p.Display}: {name} ausgelassen ({Fmt.Bytes(clusters * alloc.ClusterSize)}).",
                               $"{p.Display}: {name} skipped ({Fmt.Bytes(clusters * alloc.ClusterSize)})."));
         }
+    }
+
+    /// <summary>Datei auslassen. Ihr erster Block wird trotzdem (genullt) gesichert: sonst stünde nach dem Wiederherstellen dort, was vorher auf der Platte lag (alter Ruhezustand, alter Katalog der Schattenkopien).</summary>
+    internal static void Exclude(PartitionSource src, IVolumeAllocation alloc, List<ClusterRange> extents)
+    {
+        src.Excluded.AddRange(extents);
+        src.ForcedOffsets.Add(alloc.DataOffset + extents[0].Start * alloc.ClusterSize);
     }
 
     /// <summary>Speicherbereich der Schattenkopien („System Volume Information\…{3808876b-c176-4e48-b7ae-04046e6cc752}“) enthält die Wiederherstellungspunkte und „Vorherige Versionen“: weggelassen spart Platz, nach dem Wiederherstellen gibt es sie nicht mehr.</summary>
@@ -125,7 +130,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             {
                 if (FileExtents.Query(f) is { Count: > 0 } ext)
                 {
-                    src.Excluded.AddRange(ext);
+                    Exclude(src, alloc, ext);
                     clusters += ext.Sum(e => e.Count);
                 }
             }

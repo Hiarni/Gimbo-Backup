@@ -187,11 +187,10 @@ public sealed class PartitionInfo
 /// <summary>Merkmale, mit denen eine Platte vor dem Schreiben noch einmal wiedererkannt wird (Nummern können sich ändern).</summary>
 public sealed record DiskIdentity(int Number, long Size, string Model, string Serial, DiskStyle Style, Guid DiskId, uint Signature)
 {
-    /// <summary>Noch dieselbe Platte wie beim Auswählen? Nummer, Größe, Modell, Seriennummer, bei bekannter Tabelle auch Stil und GUID bzw. Signatur (wie die Prüfung beim Öffnen).</summary>
+    /// <summary>Noch dieselbe Platte wie beim Auswählen? Nummer, Größe, Modell, Seriennummer, auch Stil und GUID bzw. Signatur (wie die Prüfung beim Öffnen); eine leer gewählte Platte muss noch leer sein.</summary>
     public bool Describes(DiskInfo d)
     {
         if (d.Number != Number || d.Size != Size || d.Model != Model || d.Serial.Trim() != Serial.Trim()) return false;
-        if (Style == DiskStyle.Raw) return true;
         return d.Style == Style && Style switch
         {
             DiskStyle.Gpt => d.DiskId == DiskId,

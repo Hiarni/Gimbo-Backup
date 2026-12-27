@@ -541,7 +541,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
     private static bool DeepDue(Repository repo, int weeks)
     {
         var last = repo.LastFullVerify;
-        if (last != null) return DateTime.UtcNow - last.Value.ToUniversalTime() >= TimeSpan.FromDays(7 * weeks);
+        if (last != null && !Fmt.InFuture(last.Value.ToUniversalTime())) return DateTime.UtcNow - last.Value.ToUniversalTime() >= TimeSpan.FromDays(7 * weeks);
         // noch nie vollständig geprüft: ab dem ältesten Stand gerechnet (die neuen Blöcke werden ohnehin bei jeder Sicherung geprüft)
         var oldest = repo.ListSnapshots().Select(s => s.Created).DefaultIfEmpty(DateTime.Now).Min();
         return DateTime.Now - oldest >= TimeSpan.FromDays(7 * weeks);
@@ -891,6 +891,11 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
         {
             log.Error(ex.Message);
             return RunResult.Failed(ex.Message);
+        }
+        catch (RestoreUntouchedException ex)
+        {
+            log.Warn(ex.Message);
+            throw;
         }
         catch (OperationCanceledException)
         {

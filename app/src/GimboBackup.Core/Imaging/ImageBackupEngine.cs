@@ -311,6 +311,17 @@ public sealed class ImageBackupEngine
 
         var readerTasks = readers.Select(group => Task.Factory.StartNew(() =>
         {
+            // Fällt eine Platte aus, sofort alles anhalten: die übrigen läsen sonst erst stundenlang zu Ende
+            try { ReadGroup(group); }
+            catch
+            {
+                cts.Cancel();
+                throw;
+            }
+        }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToList();
+
+        void ReadGroup(IEnumerable<PartWork> group)
+        {
             var zero = new List<(int, int)>();
             foreach (var w in group)
             {
@@ -354,7 +365,7 @@ public sealed class ImageBackupEngine
                     }
                 }
             }
-        }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToList();
+        }
 
         var allRead = Task.WhenAll(readerTasks).ContinueWith(t =>
         {
