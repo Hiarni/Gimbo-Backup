@@ -161,7 +161,7 @@ public sealed class SyncEngine
         if (dstInSrc && dstRelInSrc.Length > 0) excluded.Add(dstRelInSrc);
         if (srcInDst && srcRelInDst.Length > 0) excluded.Add(srcRelInDst);
         // vom Benutzer ausgelassen: auf beiden Seiten, damit Spiegeln nicht löscht, was davon schon am Ziel liegt
-        var skipped = FolderExclusions.For(s.Filter.ExcludeFolders.Concat(_o.ExcludedFolders), twoWay, pair, src, dst);
+        var skipped = FolderExclusions.ForPair(s.Filter.ExcludeFolders, _o.ExcludedFolders, twoWay, pair, src, dst, resolve: true);
         foreach (var rel in skipped) log.Info(L.T($"Ausgelassener Ordner: {rel}", $"Skipped folder: {rel}"));
         excluded.AddRange(skipped);
         var exSrc = new List<string>(excluded);

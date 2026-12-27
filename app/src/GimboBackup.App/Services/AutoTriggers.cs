@@ -278,7 +278,7 @@ public sealed class AutoTriggers : IDisposable
                 var p = job.Sync.Pairs[i];
                 string src = JobPaths.Resolve(p.Source, p.SourceVolumeId), dst = JobPaths.Resolve(p.Target, p.TargetVolumeId);
                 // ausgelassene Ordner: was sich dort ändert, gleicht kein Lauf ab
-                foreach (var rel in GimboBackup.Core.Sync.FolderExclusions.For(job.Sync.Filter.ExcludeFolders.Concat(owner._vm.Settings.ExcludedFolders), twoWay, p, src, dst))
+                foreach (var rel in GimboBackup.Core.Sync.FolderExclusions.ForPair(job.Sync.Filter.ExcludeFolders, owner._vm.Settings.ExcludedFolders, twoWay, p, src, dst))
                 {
                     _ignoredRoots.Add(Path.Combine(src, rel));
                     if (twoWay) _ignoredRoots.Add(Path.Combine(dst, rel));

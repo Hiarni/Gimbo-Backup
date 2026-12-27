@@ -58,6 +58,44 @@ public class FolderExclusionTests : SyncTestBase
         }
     }
 
+    [Theory]
+    [InlineData(SyncMode.Mirror)]
+    [InlineData(SyncMode.Update)]
+    public async Task GlobalExclusionInsideTheTargetIsNeverTouched(SyncMode mode)
+    {
+        // „nie abgleichen“ gilt auch für einen Ordner, der im Ziel liegt: nichts löschen und nichts hineinschreiben
+        Write(Dst, @"Alt\nur hier.txt", "Original");
+        Write(Dst, @"Alt\beide.txt", "Original");
+        Write(Src, @"Alt\beide.txt", "anderer Inhalt");
+        File.SetLastWriteTimeUtc(P(Dst, @"Alt\beide.txt"), DateTime.UtcNow.AddDays(-2));
+        Write(Src, "a.txt", "a");
+        var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler(), ExcludedFolders = [P(Dst, "Alt")] });
+        var r = await RunAsync(Job(mode), engine);
+        Assert.True(r.Outcome.IsOk(), r.Message);
+        Assert.Equal(["a.txt", @"Alt\beide.txt", @"Alt\nur hier.txt"], Files(Dst));
+        Assert.Equal("Original", File.ReadAllText(P(Dst, @"Alt\beide.txt")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFolderPickedThroughAnotherPathIsSkippedToo(bool global)
+    {
+        Write(Src, @"Privat\x.txt", "x");
+        Write(Src, "a.txt", "a");
+        string link = Src + "-link";
+        if (!Tests.Rescue.RescueSafetyTests.MakeJunction(link, Src)) return; // ohne mklink nicht prüfbar
+        try
+        {
+            string picked = P(link, "Privat");
+            var job = Job(SyncMode.Mirror, s => { if (!global) s.Filter.ExcludeFolders.Add(picked); });
+            var engine = new SyncEngine(new SyncEngineOptions { StateFolder = StateDir, Recycler = new NoRecycler(), ExcludedFolders = global ? [picked] : [] });
+            await RunAsync(job, engine);
+            Assert.Equal(["a.txt"], Files(Dst));
+        }
+        finally { Directory.Delete(link); }
+    }
+
     [Fact]
     public async Task ExcludingAFolderLaterKeepsItOnBothSides()
     {
