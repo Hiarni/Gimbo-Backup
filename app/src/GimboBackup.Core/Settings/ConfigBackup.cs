@@ -23,6 +23,14 @@ public static class ConfigBackup
     /// <summary>Neben den Aufgaben im geschützten Ordner: was hier wartet, spielt der nächste Start samt Befehlen ein.</summary>
     public static string PendingPath => Path.Combine(Path.GetDirectoryName(JobStore.FilePath)!, "import-pending.zip");
 
+    /// <summary>Gewählte ZIP als <paramref name="copy"/> in den geschützten Ordner holen, ohne Schreibschutz (von CD, selbst geschützt): sonst ließe sie sich nach dem Einspielen nicht löschen und käme bei jedem Start wieder.</summary>
+    public static void TakeCopy(string zipFile, string copy)
+    {
+        if (File.Exists(copy)) File.SetAttributes(copy, FileAttributes.Normal);
+        File.Copy(zipFile, copy, true);
+        File.SetAttributes(copy, FileAttributes.Normal);
+    }
+
     public static void Export(string zipFile)
     {
         string tmp = zipFile + ".tmp";
@@ -153,7 +161,12 @@ public static class ConfigBackup
         {
             foreach (var path in todo)
                 try { File.Delete(path + ".tmp"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            try { File.Delete(pending); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            try
+            {
+                if (File.Exists(pending)) File.SetAttributes(pending, FileAttributes.Normal);
+                File.Delete(pending);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 

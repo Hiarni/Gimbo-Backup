@@ -45,6 +45,25 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
+    public void WriteProtectedZipIsAppliedOnlyOnce()
+    {
+        File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");
+        File.WriteAllText(JobStore.FilePath, """[{"Name":"A"}]""");
+        string zip = Path.Combine(_dir, "cd.zip"), copy = ConfigBackup.PendingPath + ".tmp";
+        ConfigBackup.Export(zip);
+        File.SetAttributes(zip, FileAttributes.ReadOnly);
+        ConfigBackup.TakeCopy(zip, copy);
+        ConfigBackup.TakeCopy(zip, copy); // auch über einen liegengebliebenen Rest
+        Assert.False(File.GetAttributes(copy).HasFlag(FileAttributes.ReadOnly));
+        File.Move(copy, ConfigBackup.PendingPath);
+        File.SetAttributes(ConfigBackup.PendingPath, FileAttributes.ReadOnly); // von einer älteren Version bereitgelegt
+        Assert.True(ConfigBackup.ApplyPending());
+        Assert.False(File.Exists(ConfigBackup.PendingPath));
+        Assert.Null(ConfigBackup.ApplyPending());
+        File.SetAttributes(zip, FileAttributes.Normal);
+    }
+
+    [Fact]
     public void ExportWorksAfterAnInterruptedOne()
     {
         File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");

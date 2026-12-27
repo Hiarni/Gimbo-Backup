@@ -292,7 +292,7 @@ public sealed partial class MainViewModel
         string copy = ConfigBackup.PendingPath + ".tmp";
         try
         {
-            File.Copy(dlg.FileName, copy, true);
+            ConfigBackup.TakeCopy(dlg.FileName, copy);
             var found = ConfigBackup.Read(copy);
             var commands = ConfigBackup.Commands(found);
             string list = commands.Count == 0 ? L.T("keine", "none") : "\n" + string.Join("\n", commands.Select(c => "• " + c));
