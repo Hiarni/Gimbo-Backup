@@ -87,7 +87,7 @@ public class FatDriveTests : SyncTestBase
             if (removeDevice)
             {
                 // wie „Hardware sicher entfernen“: Windows fragt erst alle, die das Gerät offen halten
-                var r = await SystemTools.RunAsync("powershell.exe", ["-NoProfile", "-Command",
+                var r = await SystemTools.RunAsync(SystemTools.Path(@"WindowsPowerShell\v1.0\powershell.exe"), ["-NoProfile", "-Command",
                     $"$p = (Get-Partition -DriveLetter {letter} | Get-Disk).Path; $id = $p.Substring(4, $p.LastIndexOf('#') - 4).Replace('#', '\\'); pnputil /remove-device $id; exit $LASTEXITCODE"],
                     TimeSpan.FromMinutes(2), cts.Token);
                 Assert.True(r.Ok, $"pnputil ({r.ExitCode}): {r.Output}");
