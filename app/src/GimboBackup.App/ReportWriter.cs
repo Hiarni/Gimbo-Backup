@@ -132,7 +132,7 @@ public static class ReportWriter
         long moved = j.Count(JournalKind.Moved) + j.Count(JournalKind.Renamed);
         Kpi(sb, L.T("Neu", "New"), N(j.Count(JournalKind.Copied)), Fmt.Bytes(j.Bytes(JournalKind.Copied)), "new");
         Kpi(sb, L.T("Ersetzt", "Replaced"), N(j.Count(JournalKind.Updated) + j.Count(JournalKind.Conflict)), Fmt.Bytes(j.Bytes(JournalKind.Updated) + j.Bytes(JournalKind.Conflict)), "upd");
-        Kpi(sb, L.T("Verschoben/umbenannt", "Moved/renamed"), N(moved), L.T("statt neu kopiert", "instead of copied"), "mov");
+        Kpi(sb, L.T("Verschoben", "Moved"), N(moved), L.T("oder umbenannt", "or renamed"), "mov");
         Kpi(sb, L.T("Gelöscht", "Deleted"), N(j.Count(JournalKind.Deleted)), DeletedHint(j), "del");
         Kpi(sb, L.T("Übersprungen", "Skipped"), N(j.Count(JournalKind.Skipped)), "", j.Count(JournalKind.Skipped) > 0 ? "warn" : "");
         Kpi(sb, L.T("Fehler", "Errors"), N(j.Count(JournalKind.Failed)), "", j.Count(JournalKind.Failed) > 0 ? "err" : "");
@@ -306,8 +306,8 @@ public static class ReportWriter
         sb.Append($"<div class=\"kpi {cls}\"><div class=\"l\">{E(label)}</div><div class=\"v\">{E(value)}</div><div class=\"h\">{E(hint)}</div></div>");
 
     // dunkle Farben: bei Windows dunkel (wenn nicht Hell gewählt) oder wenn Dunkel gewählt
-    private const string DarkVars = "color-scheme: dark; --bg:#202020; --card:#2b2b2b; --text:#f3f3f3; --muted:#b4b4b4; --line:#3a3a3a; --ok:#56d364; --warn:#e3b341; --err:#ff7b72; --accent:#6cb6ff; " +
-                                    "--new:#4fd1c5; --upd:#b392f0; --mov:#e3b341; --del:#ff7b72; --on-color:#1b1b1b;";
+    private const string DarkVars = "color-scheme: dark; --bg:#07080c; --card:#12151e; --inset:#0c0e14; --field:#1a1e2a; --text:#f2f4f8; --text2:#aeb5c6; --muted:#7e879f; --line:#1f2433; --line2:#2c3346; --dots:#ffffff0f; --thumb:#ffffff33; " +
+                                    "--ok:#3dd68c; --warn:#f5b83d; --err:#f0525f; --new:#4f8bef; --upd:#8b5cf6; --mov:#f2a93b; --del:#f0525f; --go:#e4e8f0; --go-text:#111520;";
 
     private static void Head(StringBuilder sb, ReportKind kind, string subject, string outcome, string summary, string kindText, string title, string sub, ThemeChoice theme)
     {
@@ -320,59 +320,53 @@ public static class ReportWriter
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Gimbo Backup – {{E(kindText)}}: {{E(title)}}</title>
             <style>
-            :root { color-scheme: light; --bg:#f3f3f3; --card:#fff; --text:#1b1b1b; --muted:#5f6368; --line:#e3e3e3; --ok:#116329; --warn:#7d4e00; --err:#b42318; --accent:#0b5cad;
-                    --new:#0b7a75; --upd:#6f42c1; --mov:#9a6700; --del:#b42318; --on-color:#fff; }
+            :root { color-scheme: light; --bg:#e8ebf0; --card:#fcfdfe; --inset:#f1f3f7; --field:#edf0f5; --text:#12161f; --text2:#414a5c; --muted:#5b6478; --line:#d3d9e3; --line2:#bfc7d5; --dots:#12161f12; --thumb:#12161f40;
+                    --ok:#12723f; --warn:#855600; --err:#bc2b39; --new:#2b68d8; --upd:#6d3fe0; --mov:#a96300; --del:#bc2b39; --go:#1c2232; --go-text:#f5f7fb; }
             :root[data-theme=dark] { {{DarkVars}} }
             @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { {{DarkVars}} } }
-            body { font-family: "Segoe UI Variable", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 32px; }
+            html { scrollbar-color: var(--thumb) transparent; scrollbar-width: thin; }
+            body { font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", sans-serif; background: var(--bg) radial-gradient(var(--dots) 1px, transparent 1px) 0 0 / 26px 26px; color: var(--text); margin: 0; padding: 36px 40px; }
             .wrap { max-width: 1100px; margin: 0 auto; }
-            header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+            .num, .kpi .v, .badge, .kind, .themes button { font-family: Bahnschrift, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+            header { display: flex; align-items: center; gap: 18px; margin-bottom: 24px; }
             header img { width: 56px; height: 56px; }
-            .themes { margin-left: auto; align-self: flex-start; display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card); }
-            .themes button { font: inherit; font-size: 12px; background: transparent; color: var(--muted); border: 0; padding: 5px 12px; cursor: pointer; }
+            .themes { margin-left: auto; align-self: flex-start; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 18px; background: var(--field); }
+            .themes button { font-size: 12.5px; background: transparent; color: var(--text2); border: 0; border-radius: 14px; padding: 5px 14px; cursor: pointer; }
             .themes button:hover { color: var(--text); }
-            .themes button.on { background: var(--accent); color: var(--on-color); font-weight: 600; }
-            .kind { color: var(--accent); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-            h1 { font-size: 26px; margin: 2px 0; font-weight: 600; } h2 { font-size: 16px; margin: 0 0 12px; font-weight: 600; }
-            .sub { color: var(--muted); font-size: 13px; }
-            .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 14px; }
-            .result { border-left: 5px solid var(--ok); } .result.warn { border-left-color: var(--warn); } .result.err { border-left-color: var(--err); }
-            .status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 15px; flex-wrap: wrap; }
-            .status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); } .result.warn .dot { background: var(--warn); } .result.err .dot { background: var(--err); }
-            .status .sum { color: var(--muted); }
+            .themes button.on { background: var(--go); color: var(--go-text); font-weight: 600; }
+            .kind { color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; }
+            h1 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 30px; line-height: 1.2; margin: 2px 0 4px; font-weight: 600; } h2 { font-size: 16px; margin: 0 0 12px; font-weight: 600; }
+            .sub { color: var(--text2); font-size: 13px; }
+            .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
+            .result, .ok { --c: var(--ok); } .warn { --c: var(--warn); } .err { --c: var(--err); }
+            .new { --c: var(--new); } .upd { --c: var(--upd); } .mov { --c: var(--mov); } .del { --c: var(--del); }
+            .status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 15px; font-weight: 600; flex-wrap: wrap; }
+            .status .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+            .status .sum { color: var(--text2); font-weight: 400; }
             .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-            .kpi { border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-            .kpi .l { color: var(--muted); font-size: 12px; } .kpi .v { font-size: 20px; font-weight: 600; } .kpi .h { color: var(--muted); font-size: 11px; min-height: 14px; }
-            .kpi.new { border-top-color: var(--new); } .kpi.new .v { color: var(--new); }
-            .kpi.upd { border-top-color: var(--upd); } .kpi.upd .v { color: var(--upd); }
-            .kpi.mov { border-top-color: var(--mov); } .kpi.mov .v { color: var(--mov); }
-            .kpi.del { border-top-color: var(--del); } .kpi.del .v { color: var(--del); }
-            .kpi.ok { border-top-color: var(--ok); } .kpi.ok .v { color: var(--ok); }
-            .kpi.warn { border-top-color: var(--warn); } .kpi.warn .v { color: var(--warn); }
-            .kpi.err { border-top-color: var(--err); } .kpi.err .v { color: var(--err); }
-            details.sec { border-left: 5px solid var(--line); padding-top: 12px; }
-            details.sec.new { border-left-color: var(--new); } details.sec.upd { border-left-color: var(--upd); } details.sec.mov { border-left-color: var(--mov); }
-            details.sec.del { border-left-color: var(--del); } details.sec.warn { border-left-color: var(--warn); } details.sec.err { border-left-color: var(--err); }
-            details.sec.exc { border-left-color: var(--muted); }
-            summary { cursor: pointer; font-size: 16px; font-weight: 600; margin-bottom: 10px; list-style-position: outside; }
-            .badge { display: inline-block; min-width: 22px; padding: 1px 8px; margin-right: 8px; border-radius: 10px; font-size: 12px; text-align: center; color: var(--on-color); background: var(--muted); }
-            .new .badge { background: var(--new); } .upd .badge { background: var(--upd); } .mov .badge { background: var(--mov); } .del .badge { background: var(--del); }
-            .warn .badge { background: var(--warn); } .err .badge { background: var(--err); }
+            .kpi { --c: var(--muted); background: var(--inset); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; }
+            .kpi.new { --c: var(--new); } .kpi.upd { --c: var(--upd); } .kpi.mov { --c: var(--mov); } .kpi.del { --c: var(--del); } .kpi.ok { --c: var(--ok); } .kpi.warn { --c: var(--warn); } .kpi.err { --c: var(--err); }
+            .kpi .l { color: var(--text2); font-size: 12px; } .kpi .l::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--c); vertical-align: 1px; }
+            .kpi .v { color: var(--text); font-size: 22px; font-weight: 600; margin: 3px 0 1px; } .kpi .h { color: var(--muted); font-size: 11.5px; min-height: 14px; }
+            details.sec { padding-top: 14px; }
+            details.sec.exc { --c: var(--muted); }
+            summary { cursor: pointer; font-size: 16px; font-weight: 600; margin-bottom: 10px; list-style-position: inside; } summary::marker { color: var(--muted); font-size: 13px; }
+            .badge { display: inline-block; min-width: 20px; padding: 1px 9px; margin: 0 9px 0 4px; border: 1px solid color-mix(in srgb, var(--c, var(--muted)) 40%, transparent); border-radius: 11px; font-size: 12.5px; text-align: center; color: var(--text); background: color-mix(in srgb, var(--c, var(--muted)) 22%, transparent); }
             table { width: 100%; border-collapse: collapse; font-size: 13px; }
-            th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); padding: 6px 8px; }
-            td { border-bottom: 1px solid var(--line); padding: 6px 8px; vertical-align: top; } td.r, th.r { text-align: right; white-space: nowrap; }
-            td.path, div.path { word-break: break-all; } td.arrow { color: var(--muted); width: 1%; } td.label { color: var(--muted); width: 180px; }
-            td.where { width: 1%; white-space: nowrap; color: var(--muted); }
-            .pair { display: inline-block; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-right: 4px; font-size: 11px; }
+            th { text-align: left; color: var(--muted); font-weight: 400; font-size: 12px; border-bottom: 1px solid var(--line); padding: 7px 8px; }
+            td { border-bottom: 1px solid var(--line); padding: 7px 8px; vertical-align: top; } tr:last-child td { border-bottom: 0; } td.r, th.r { text-align: right; white-space: nowrap; }
+            td.path, div.path { word-break: break-all; } td.arrow { color: var(--muted); width: 1%; } td.label { color: var(--text2); width: 180px; }
+            td.where { width: 1%; white-space: nowrap; color: var(--text2); }
+            .pair { display: inline-block; border: 1px solid var(--line2); border-radius: 9px; padding: 0 7px; margin-right: 4px; font-size: 11px; }
             .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
-            .tag { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; border: 1px solid; }
-            .tag.bin { color: var(--mov); } .tag.ver { color: var(--upd); } .tag.perm { color: var(--del); }
+            .tag { display: inline-block; border-radius: 9px; padding: 0 8px; font-size: 12px; border: 1px solid var(--line2); } .tag::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--c); vertical-align: 1px; }
+            .tag.bin { --c: var(--mov); } .tag.ver { --c: var(--upd); } .tag.perm { --c: var(--del); }
             .more { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
-            .problems { margin: 0; padding-left: 20px; font-size: 13px; } .problems li { margin: 3px 0; word-break: break-word; }
-            .ok { color: var(--ok); font-weight: 600; } .warn { color: var(--warn); } .err { color: var(--err); }
+            .problems { margin: 0; padding-left: 20px; font-size: 13px; } .problems li { margin: 4px 0; word-break: break-word; }
+            span.ok, p.ok, td.ok, li.ok { color: var(--ok); font-weight: 600; } span.warn, p.warn, td.warn, li.warn { color: var(--warn); } span.err, p.err, td.err, li.err { color: var(--err); }
             p.warn { font-weight: 600; margin: 0; } p.ok { margin: 0; }
             footer { color: var(--muted); font-size: 12px; margin-top: 18px; word-break: break-all; }
-            @media print { body { padding: 0; background: #fff; } .card { border-color: #ccc; break-inside: avoid; } details { display: block; } .themes { display: none; } }
+            @media print { body { padding: 0; background: #fff; } .card { border-color: #ccc; break-inside: avoid; } details { display: block; } .themes { display: none; } .dot, .badge, .kpi .l::before, .tag::before { print-color-adjust: exact; } }
             </style>
             <script>
             // Design: zuletzt im Bericht gewählt, sonst wie in der App (Auto = wie Windows)

@@ -22,13 +22,6 @@ public static class UiConverters
         _ => ThemeBrushes.TextPrimary,
     });
 
-    /// <summary>Getönter Grund zu einem UiTone (folgt dem Design beim nächsten Neuzeichnen der Bindung).</summary>
-    public static readonly IValueConverter ToneFill = new Fn((v, _) => v is UiTone t ? System.Windows.Application.Current.TryFindResource(UiTheme.FillKey(t)) ?? Binding.DoNothing : Binding.DoNothing);
-
-    public static readonly IValueConverter ToneStroke = new Fn((v, _) => v is UiTone t ? System.Windows.Application.Current.TryFindResource(UiTheme.StrokeKey(t)) ?? Binding.DoNothing : Binding.DoNothing);
-
-
-
     /// <summary>Sichtbar bei 0 (z. B. Hinweis „noch nichts da“ über einer leeren Liste), sonst ausgeblendet.</summary>
     public static readonly IValueConverter ZeroVisible = new Fn((v, _) => v is 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed);
 
@@ -53,21 +46,6 @@ public static class UiConverters
         JobState.Warning => UiTone.Warn,
         JobState.Failed => UiTone.Error,
         _ => UiTone.Neutral,
-    };
-
-    public static SymbolRegular SymbolOf(object? value) => value switch
-    {
-        JobState.Queued => SymbolRegular.Clock24,
-        JobState.Running => SymbolRegular.ArrowSync24,
-        JobState.Paused => SymbolRegular.Pause24,
-        JobState.Done => SymbolRegular.CheckmarkCircle24,
-        JobState.Warning => SymbolRegular.Warning24,
-        JobState.Failed => SymbolRegular.ErrorCircle24,
-        UiTone.Ok => SymbolRegular.CheckmarkCircle24,
-        UiTone.Warn => SymbolRegular.Warning24,
-        UiTone.Error => SymbolRegular.ErrorCircle24,
-        UiTone.Info => SymbolRegular.Info24,
-        _ => SymbolRegular.Circle24,
     };
 
     public static string TextOf(object? value) => value switch

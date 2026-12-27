@@ -48,15 +48,15 @@ public partial class SettingsView : UserControl
 
             var body = new StackPanel { Margin = new Thickness(26, 2, 0, current ? 0 : 8), Visibility = Visibility.Collapsed };
             foreach (var point in entry.Points)
-                body.Children.Add(Line("✓  " + point, 12.5, "TextFillColorPrimaryBrush", new Thickness(0, 2, 0, 2)));
+                body.Children.Add(Line("✓  " + point, 12.5, "Text1", new Thickness(0, 2, 0, 2)));
             if (entry.Fixes.Length > 0)
             {
                 var head = Line(L.T(entry.Fixes.Length == 1 ? "1 Fehlerbehebung" : $"{entry.Fixes.Length} Fehlerbehebungen",
-                                    entry.Fixes.Length == 1 ? "1 fix" : $"{entry.Fixes.Length} fixes"), 12, "TextFillColorSecondaryBrush", new Thickness(0, 8, 0, 2));
+                                    entry.Fixes.Length == 1 ? "1 fix" : $"{entry.Fixes.Length} fixes"), 12, "Text2", new Thickness(0, 8, 0, 2));
                 head.FontWeight = FontWeights.SemiBold;
                 body.Children.Add(head);
                 foreach (var fix in entry.Fixes)
-                    body.Children.Add(Line("•  " + fix, 12, "TextFillColorSecondaryBrush", new Thickness(0, 1, 0, 1)));
+                    body.Children.Add(Line("•  " + fix, 12, "Text2", new Thickness(0, 1, 0, 1)));
             }
 
             panel.Children.Add(Toggle(body,
@@ -69,7 +69,7 @@ public partial class SettingsView : UserControl
 
         int hidden = entries.Count - 1 - shownEarlier;
         string More() => hidden == 1 ? L.T("1 ältere Version anzeigen", "Show 1 older version") : L.T($"{hidden} ältere Versionen anzeigen", $"Show {hidden} older versions");
-        var label = Line(More(), 12.5, "AccentTextFillColorPrimaryBrush", new Thickness(22, 4, 0, 0));
+        var label = Line(More(), 12.5, "AccentHi", new Thickness(22, 4, 0, 0));
         label.FontWeight = FontWeights.SemiBold;
         label.TextWrapping = TextWrapping.NoWrap;
         var more = HeaderButton(label);
@@ -107,12 +107,12 @@ public partial class SettingsView : UserControl
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        arrow.SetResourceReference(Shape.StrokeProperty, "TextFillColorSecondaryBrush");
-        var title = Line(text, fontSize, "TextFillColorPrimaryBrush", default);
+        arrow.SetResourceReference(Shape.StrokeProperty, "Text2");
+        var title = Line(text, fontSize, "Text1", default);
         title.FontWeight = FontWeights.SemiBold;
         title.TextWrapping = TextWrapping.NoWrap;
         title.VerticalAlignment = VerticalAlignment.Center;
-        var teaser = Line(teaserText, 12.5, "TextFillColorSecondaryBrush", default);
+        var teaser = Line(teaserText, 12.5, "Text2", default);
         teaser.TextWrapping = TextWrapping.NoWrap;
         teaser.TextTrimming = TextTrimming.CharacterEllipsis;
         teaser.VerticalAlignment = VerticalAlignment.Center;

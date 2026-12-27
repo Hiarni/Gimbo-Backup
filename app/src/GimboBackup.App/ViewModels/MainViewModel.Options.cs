@@ -155,6 +155,19 @@ public sealed partial class MainViewModel
         }
     }
 
+    public bool SidebarLabels
+    {
+        get => Settings.SidebarLabels;
+        set
+        {
+            if (Settings.SidebarLabels == value) return;
+            Settings.SidebarLabels = value;
+            Settings.Save();
+            ApplySidebar?.Invoke();
+            OnPropertyChanged();
+        }
+    }
+
     public int LanguageIndex
     {
         get => (int)Settings.Language;

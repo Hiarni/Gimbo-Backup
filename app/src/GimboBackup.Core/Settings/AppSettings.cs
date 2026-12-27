@@ -30,6 +30,9 @@ public sealed class AppSettings
 
     public ThemeChoice Theme { get; set; } = ThemeChoice.System;
 
+    /// <summary>Seitenleiste mit Namen unter den Symbolen; aus: schmal, nur Symbole.</summary>
+    public bool SidebarLabels { get; set; } = true;
+
     /// <summary>Standard an: nur dann laufen Echtzeit-Abgleich und „Laufwerk angeschlossen“.</summary>
     public bool StartWithWindows { get; set; } = true;
 

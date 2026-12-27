@@ -12,13 +12,10 @@ public sealed record RunStepItem(int Number, string Name, int State, bool Last)
 {
     public bool IsCurrent => State == 1;
 
-    public UiTone Tone => State switch { 2 => UiTone.Ok, 1 => UiTone.Accent, _ => UiTone.Neutral };
-
-    public SymbolRegular Symbol => State switch { 2 => SymbolRegular.Checkmark24, 1 => SymbolRegular.ArrowSync24, _ => SymbolRegular.Circle24 };
 }
 
 /// <summary>Farbiger Zähler im Lauf-Feld, z. B. „12 von 340 neu“.</summary>
-public sealed record TallyChip(string Text, UiTone Tone, SymbolRegular Symbol, string ToolTip);
+public sealed record TallyChip(string Text, UiTone Tone, string ToolTip);
 
 /// <summary>Eine Kennzahl zum Tempo; First ohne Trennstrich davor.</summary>
 public sealed record SpeedMetric(string Label, string Value, string ToolTip, bool First = false);
@@ -31,7 +28,6 @@ public sealed partial class JobViewModel
     private string _activityText = "";
 
     [ObservableProperty] private UiTone _activityTone = UiTone.Accent;
-    [ObservableProperty] private SymbolRegular _activitySymbol = SymbolRegular.ArrowSync24;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTarget))]
@@ -76,7 +72,6 @@ public sealed partial class JobViewModel
         _lastTally = null;
         ActivityText = "";
         ActivityTone = UiTone.Accent;
-        ActivitySymbol = SymbolRegular.ArrowSync24;
         CurrentTarget = "";
         CurrentSize = "";
         RemainingItemsText = "";
@@ -151,7 +146,7 @@ public sealed partial class JobViewModel
         }
         else
         {
-            (ActivityText, ActivityTone, ActivitySymbol) = Describe(act);
+            (ActivityText, ActivityTone) = Describe(act);
             CurrentTarget = p.Target is { Length: > 0 } t ? "→ " + t : "";
             CurrentSize = p.CurrentBytes > 0 ? Fmt.Bytes(p.CurrentBytes) : "";
         }
@@ -211,32 +206,32 @@ public sealed partial class JobViewModel
         ];
     }
 
-    public static (string Text, UiTone Tone, SymbolRegular Symbol) Describe(RunActivity a) => a switch
+    public static (string Text, UiTone Tone) Describe(RunActivity a) => a switch
     {
-        RunActivity.Copy => (L.T("Kopiert", "Copying"), UiTone.Accent, SymbolRegular.DocumentAdd24),
-        RunActivity.Update => (L.T("Ersetzt", "Replacing"), UiTone.Purple, SymbolRegular.DocumentSync24),
-        RunActivity.Move => (L.T("Verschiebt", "Moving"), UiTone.Warn, SymbolRegular.ArrowMove24),
-        RunActivity.Rename => (L.T("Benennt um", "Renaming"), UiTone.Orange, SymbolRegular.Rename24),
-        RunActivity.Delete => (L.T("Löscht", "Deleting"), UiTone.Error, SymbolRegular.Delete24),
-        RunActivity.Folder => (L.T("Ordner", "Folder"), UiTone.Neutral, SymbolRegular.Folder24),
-        RunActivity.Conflict => (L.T("Konflikt", "Conflict"), UiTone.Orange, SymbolRegular.BranchFork24),
-        RunActivity.Read => (L.T("Sichert", "Backing up"), UiTone.Info, SymbolRegular.Storage24),
-        RunActivity.Verify => (L.T("Prüft", "Verifying"), UiTone.Ok, SymbolRegular.ShieldCheckmark24),
-        _ => ("", UiTone.Neutral, SymbolRegular.ArrowSync24),
+        RunActivity.Copy => (L.T("Kopiert", "Copying"), UiTone.Accent),
+        RunActivity.Update => (L.T("Ersetzt", "Replacing"), UiTone.Purple),
+        RunActivity.Move => (L.T("Verschiebt", "Moving"), UiTone.Warn),
+        RunActivity.Rename => (L.T("Benennt um", "Renaming"), UiTone.Orange),
+        RunActivity.Delete => (L.T("Löscht", "Deleting"), UiTone.Error),
+        RunActivity.Folder => (L.T("Ordner", "Folder"), UiTone.Neutral),
+        RunActivity.Conflict => (L.T("Konflikt", "Conflict"), UiTone.Orange),
+        RunActivity.Read => (L.T("Sichert", "Backing up"), UiTone.Info),
+        RunActivity.Verify => (L.T("Prüft", "Verifying"), UiTone.Ok),
+        _ => ("", UiTone.Neutral),
     };
 
     private static IReadOnlyList<TallyChip> Chips(RunTally t)
     {
         var list = new List<TallyChip>();
-        void Add(long done, long total, string word, string wordEn, UiTone tone, SymbolRegular symbol, string tip, string tipEn)
+        void Add(long done, long total, string word, string wordEn, UiTone tone, string tip, string tipEn)
         {
             if (total <= 0) return;
-            list.Add(new TallyChip(L.T($"{Fmt.Number(done)} von {Fmt.Number(total)} {word}", $"{Fmt.Number(done)} of {Fmt.Number(total)} {wordEn}"), tone, symbol, L.T(tip, tipEn)));
+            list.Add(new TallyChip(L.T($"{Fmt.Number(done)} von {Fmt.Number(total)} {word}", $"{Fmt.Number(done)} of {Fmt.Number(total)} {wordEn}"), tone, L.T(tip, tipEn)));
         }
-        Add(t.CopyDone, t.CopyTotal, "neu", "new", UiTone.Accent, SymbolRegular.DocumentAdd24, "Neue Dateien, die kopiert werden", "New files being copied");
-        Add(t.UpdateDone, t.UpdateTotal, "ersetzt", "replaced", UiTone.Purple, SymbolRegular.DocumentSync24, "Geänderte Dateien, die ersetzt werden", "Changed files being replaced");
-        Add(t.MoveDone, t.MoveTotal, "verschoben", "moved", UiTone.Warn, SymbolRegular.ArrowMove24, "Verschobene oder umbenannte Dateien (statt neu kopiert)", "Moved or renamed files (instead of copied again)");
-        Add(t.DeleteDone, t.DeleteTotal, "gelöscht", "deleted", UiTone.Error, SymbolRegular.Delete24, "Dateien, die im Ziel gelöscht werden", "Files being deleted in the target");
+        Add(t.CopyDone, t.CopyTotal, "neu", "new", UiTone.Accent, "Neue Dateien, die kopiert werden", "New files being copied");
+        Add(t.UpdateDone, t.UpdateTotal, "ersetzt", "replaced", UiTone.Purple, "Geänderte Dateien, die ersetzt werden", "Changed files being replaced");
+        Add(t.MoveDone, t.MoveTotal, "verschoben", "moved", UiTone.Warn, "Verschobene oder umbenannte Dateien (statt neu kopiert)", "Moved or renamed files (instead of copied again)");
+        Add(t.DeleteDone, t.DeleteTotal, "gelöscht", "deleted", UiTone.Error, "Dateien, die im Ziel gelöscht werden", "Files being deleted in the target");
         return list;
     }
 }

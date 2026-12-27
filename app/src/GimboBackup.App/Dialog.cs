@@ -1,8 +1,12 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using GimboBackup.App.Controls;
 using GimboBackup.Core.Util;
+using Wpf.Ui.Controls;
+using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace GimboBackup.App;
 
@@ -16,22 +20,19 @@ public enum DialogKind
 /// <summary>Statt MessageBox: deren Knöpfe folgen der Windows-Sprache und sie bleibt bei dunkler App hell; modal und synchron, Texte kommen übersetzt, die Knöpfe übersetzt der Dialog.</summary>
 internal static class Dialog
 {
-    /// <summary>Ja/Nein. <paramref name="defaultNo"/>: Enter wählt „Nein“ (für Löschen und Ähnliches). <paramref name="action"/>: Knopf sagt, was geschieht (dann daneben „Abbrechen“).</summary>
+    /// <summary>Ja/Nein. <paramref name="defaultNo"/>: für Löschen und Ähnliches, Enter wählt „Nein“ und der andere Knopf ist rot. <paramref name="action"/>: Knopf sagt, was geschieht (dann daneben „Abbrechen“).</summary>
     public static bool Ask(string text, DialogKind kind = DialogKind.Question, bool defaultNo = false, string? action = null) =>
-        Show(text, kind, action ?? L.T("Ja", "Yes"), action != null ? L.T("Abbrechen", "Cancel") : L.T("Nein", "No"), defaultNo);
+        Run(new DialogWindow(text, kind, action ?? L.T("Ja", "Yes"), action != null ? L.T("Abbrechen", "Cancel") : L.T("Nein", "No"), defaultNo));
 
-    public static void Info(string text, DialogKind kind = DialogKind.Info) => Show(text, kind, "OK", null, false);
+    public static void Info(string text, DialogKind kind = DialogKind.Info) => Run(new DialogWindow(text, kind, "OK", null, false));
 
     /// <summary>Kennwort erfragen (OK/Abbrechen). Rückgabe: Kennwort oder null.</summary>
     public static string? Password(string text)
     {
-        var box = new Wpf.Ui.Controls.PasswordBox { PlaceholderText = L.T("Kennwort", "Password"), Margin = new Thickness(0, 16, 0, 0) };
-        var window = new DialogWindow(text, DialogKind.Question, "OK", L.T("Abbrechen", "Cancel"), false, box);
+        var box = new Wpf.Ui.Controls.PasswordBox { PlaceholderText = L.T("Kennwort", "Password"), Margin = new Thickness(0, 14, 0, 0) };
+        var window = new DialogWindow(text, DialogKind.Question, "OK", L.T("Abbrechen", "Cancel"), false, box, SymbolRegular.LockClosed24);
         return Run(window) && box.Password.Length > 0 ? box.Password : null;
     }
-
-    private static bool Show(string text, DialogKind kind, string yes, string? no, bool defaultNo) =>
-        Run(new DialogWindow(text, kind, yes, no, defaultNo));
 
     private static bool Run(DialogWindow window)
     {
@@ -55,47 +56,36 @@ internal static class Dialog
 
 internal sealed class DialogWindow : Window
 {
-    private readonly System.Windows.Controls.Button _default;
+    private readonly Wpf.Ui.Controls.Button _default;
 
-    public DialogWindow(string text, DialogKind kind, string yes, string? no, bool defaultNo, FrameworkElement? extra = null)
+    public DialogWindow(string text, DialogKind kind, string yes, string? no, bool defaultNo, FrameworkElement? extra = null, SymbolRegular symbol = SymbolRegular.Empty)
     {
         Title = App.Title;
         Icon = Application.Current?.MainWindow?.Icon;
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
-        MinWidth = 420;
-        Controls.UiTheme.Ensure();
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
         UseLayoutRounding = true;
-        SetResourceReference(BackgroundProperty, "ApplicationBackgroundBrush");
-        SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
+        SetResourceReference(FontFamilyProperty, "UiFont");
+        SetResourceReference(ForegroundProperty, "Text1");
+        // Sprachausgabe: der Inhalt gehört zum Fensternamen, sonst liest sie nur „Gimbo Backup“
+        AutomationProperties.SetHelpText(this, text);
 
         var (heading, body) = Split(text, kind);
-        var badge = new Controls.UiIconBadge
+        var tone = defaultNo ? UiTone.Error : kind == DialogKind.Warning ? UiTone.Warn : UiTone.Info;
+        if (symbol == SymbolRegular.Empty)
+            symbol = kind == DialogKind.Warning || defaultNo ? SymbolRegular.Warning24 : kind == DialogKind.Question ? SymbolRegular.QuestionCircle24 : SymbolRegular.Info24;
+
+        var texts = new StackPanel();
+        if (body.Length > 0)
         {
-            Size = 44,
-            Margin = new Thickness(0, 0, 16, 0),
-            VerticalAlignment = VerticalAlignment.Top,
-            Filled = true,
-            Symbol = kind switch
-            {
-                DialogKind.Warning => Wpf.Ui.Controls.SymbolRegular.Warning24,
-                DialogKind.Question => Wpf.Ui.Controls.SymbolRegular.QuestionCircle24,
-                _ => Wpf.Ui.Controls.SymbolRegular.Info24,
-            },
-            Tone = kind switch
-            {
-                DialogKind.Warning => Controls.UiTone.Warn,
-                DialogKind.Question => Controls.UiTone.Accent,
-                _ => Controls.UiTone.Info,
-            },
-        };
-        var title = new TextBlock { Text = heading, TextWrapping = TextWrapping.Wrap, FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 0) };
-        title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        var message = new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20, Margin = new Thickness(0, 8, 0, 0) };
-        message.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        var texts = new StackPanel { MaxWidth = 480 };
-        texts.Children.Add(title);
-        if (body.Length > 0) texts.Children.Add(message);
+            var message = TrayUi.Text(body, 14, "Text2", wrap: true);
+            message.TextTrimming = TextTrimming.None;
+            message.LineHeight = 21;
+            texts.Children.Add(message);
+        }
         if (extra != null) texts.Children.Add(extra);
         // Lange Texte (z. B. die Ordnerliste beim Löschen) scrollen, statt über den Bildschirm hinauszuwachsen.
         var scroll = new ScrollViewer
@@ -105,15 +95,11 @@ internal sealed class DialogWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = Math.Max(200, SystemParameters.WorkArea.Height * 0.6),
             Focusable = false,
+            Visibility = texts.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed,
         };
-        var top = new DockPanel { Margin = new Thickness(24, 24, 28, 24) };
-        DockPanel.SetDock(badge, Dock.Left);
-        top.Children.Add(badge);
-        top.Children.Add(scroll);
 
         var yesButton = NewButton(yes, true);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(yesButton);
+        var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         if (no is null)
         {
             yesButton.IsCancel = true;
@@ -122,29 +108,21 @@ internal sealed class DialogWindow : Window
         else
         {
             var noButton = NewButton(no, false);
-            noButton.Margin = new Thickness(8, 0, 0, 0);
             noButton.IsCancel = true;
-            buttons.Children.Add(noButton);
+            row.Children.Add(noButton);
             _default = defaultNo ? noButton : yesButton;
         }
+        row.Children.Add(yesButton);
+        if (defaultNo && no != null) MakeRed(yesButton);
+        else yesButton.Appearance = ControlAppearance.Primary;
         _default.IsDefault = true;
-        if (_default is Wpf.Ui.Controls.Button primary) primary.Appearance = Wpf.Ui.Controls.ControlAppearance.Primary;
 
-        var footer = new Border { Padding = new Thickness(24, 16, 24, 16), BorderThickness = new Thickness(0, 1, 0, 0), Child = buttons };
-        footer.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
-        footer.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
-        var root = new DockPanel();
-        DockPanel.SetDock(footer, Dock.Bottom);
-        root.Children.Add(footer);
-        root.Children.Add(top);
-        Content = root;
-
-        SourceInitialized += (_, _) =>
-        {
-            // Titelleiste passend zum App-Design (Windows zeichnet sie sonst nach dem Windows-Design).
-            if (Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme() == Wpf.Ui.Appearance.ApplicationTheme.Dark)
-                Wpf.Ui.Appearance.WindowBackgroundManager.ApplyDarkThemeToWindow(this);
-        };
+        var content = new StackPanel();
+        content.Children.Add(scroll);
+        content.Children.Add(row);
+        var card = TrayUi.Pop(TrayUi.PopHead(tone, symbol, heading, App.Title), content, 480);
+        card.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        Content = TrayUi.Shadowed(card, 30);
         Loaded += (_, _) =>
         {
             if (extra != null) extra.Focus();
@@ -152,13 +130,14 @@ internal sealed class DialogWindow : Window
         };
     }
 
-    /// <summary>Ein kurzer erster Absatz mit weiterem Text wird zur Überschrift, sonst eine Überschrift passend zur Art.</summary>
+    /// <summary>Ein kurzer erster Absatz mit weiterem Text wird zur Überschrift, sonst eine Überschrift passend zur Art; eine einzelne kurze Frage steht ganz oben.</summary>
     internal static (string Heading, string Body) Split(string text, DialogKind kind)
     {
         text = text.Trim();
         var cut = text.IndexOf("\n\n", StringComparison.Ordinal);
         if (cut > 0 && cut <= 120 && text[..cut].IndexOf('\n') < 0)
             return (text[..cut], text[(cut + 2)..].Trim());
+        if (kind == DialogKind.Question && text.Length <= 80 && text.EndsWith('?') && text.IndexOf('\n') < 0) return (text, "");
         var heading = kind switch
         {
             DialogKind.Warning => L.T("Achtung", "Attention"),
@@ -168,10 +147,19 @@ internal sealed class DialogWindow : Window
         return (heading, text);
     }
 
-    private System.Windows.Controls.Button NewButton(string text, bool result)
+    private static void MakeRed(Wpf.Ui.Controls.Button b)
+    {
+        var red = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C));
+        red.Freeze();
+        b.Background = b.BorderBrush = b.MouseOverBackground = b.MouseOverBorderBrush = red;
+        b.Foreground = Brushes.White;
+        b.FontWeight = FontWeights.SemiBold;
+    }
+
+    private Wpf.Ui.Controls.Button NewButton(string text, bool result)
     {
         // Als TextBlock, damit ein Unterstrich im Text nicht als Zugriffstaste verschluckt wird.
-        var b = new Wpf.Ui.Controls.Button { Content = new TextBlock { Text = text }, MinWidth = 110, Padding = new Thickness(18, 7, 18, 7) };
+        var b = new Wpf.Ui.Controls.Button { Content = new TextBlock { Text = text }, MinWidth = 96, Margin = new Thickness(10, 8, 0, 0) };
         AutomationProperties.SetName(b, text);
         b.Click += (_, _) => DialogResult = result;
         return b;

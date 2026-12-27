@@ -10,9 +10,9 @@
         <ItemsControl.ItemTemplate>
             <DataTemplate>
                 <DockPanel Margin="0,2">
-                    <ui:Button Width="34" Height="32" Margin="8,0,0,0" Padding="0" Appearance="Transparent" AutomationProperties.Name="{l:T 'Ordner aus der Liste nehmen', 'Remove folder from the list'}" Command="{Binding RemoveCommand, ElementName=Root}" CommandParameter="{Binding}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="{l:T 'Nicht mehr auslassen', 'Stop skipping'}" />
-                    <ui:SymbolIcon Margin="0,0,10,0" DockPanel.Dock="Left" FontSize="18" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Symbol="Folder24" />
-                    <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Mode=OneWay}" />
+                    <ui:Button Margin="8,0,0,0" Appearance="Transparent" AutomationProperties.Name="{l:T 'Ordner aus der Liste nehmen', 'Remove folder from the list'}" Command="{Binding RemoveCommand, ElementName=Root}" CommandParameter="{Binding}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="{l:T 'Nicht mehr auslassen', 'Stop skipping'}" />
+                    <ui:SymbolIcon Margin="0,0,10,0" DockPanel.Dock="Left" FontSize="18" Foreground="{DynamicResource Text2}" Symbol="Folder24" />
+                    <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource Text1}" Text="{Binding Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Mode=OneWay}" />
                 </DockPanel>
             </DataTemplate>
         </ItemsControl.ItemTemplate>

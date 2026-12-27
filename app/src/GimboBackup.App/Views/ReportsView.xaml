@@ -10,10 +10,10 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <DockPanel MaxWidth="{StaticResource PageMedium}" Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde. Doppelklick öffnet den Bericht.', 'After every run: what was new, replaced, moved and deleted. Double-click opens the report.'}" Symbol="DocumentBulletList24" Title="{l:T 'Berichte', 'Reports'}" Tone="Accent">
-            <StackPanel Orientation="Horizontal">
-                <Border Margin="0,0,10,0" Padding="2" VerticalAlignment="Center" Style="{StaticResource Inset}">
+    <DockPanel MaxWidth="{StaticResource PageMedium}" Margin="40,8,40,32">
+        <c:UiPageHeader DockPanel.Dock="Top" Kicker="{l:T 'Läufe', 'Runs'}" Subtitle="{l:T 'Nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde. Doppelklick öffnet den Bericht.', 'After every run: what was new, replaced, moved and deleted. Double-click opens the report.'}" Title="{l:T 'Berichte', 'Reports'}">
+            <WrapPanel>
+                <Border Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource Segments}">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton Content="{l:T 'Alle', 'All'}" GroupName="rk" IsChecked="{Binding ReportFilterIndex, Converter={StaticResource Eq}, ConverterParameter=0}" Style="{StaticResource Segment}" />
                         <RadioButton Content="{l:T 'Abgleich', 'Sync'}" GroupName="rk" IsChecked="{Binding ReportFilterIndex, Converter={StaticResource Eq}, ConverterParameter=1}" Style="{StaticResource Segment}" />
@@ -22,8 +22,8 @@
                     </StackPanel>
                 </Border>
                 <ui:Button Command="{Binding OpenReportFolderCommand}" Content="{l:T 'Ordner öffnen', 'Open folder'}" Icon="{ui:SymbolIcon FolderOpen24}" />
-                <ui:Button Margin="8,0,0,0" Command="{Binding DeleteAllReportsCommand}" Content="{l:T 'Alle löschen', 'Delete all'}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'Alle gerade angezeigten Berichte in den Papierkorb', 'Move all reports shown to the recycle bin'}" Visibility="{Binding Reports.Count, Converter={StaticResource Vis}}" />
-            </StackPanel>
+                <ui:Button Margin="10,0,0,0" Appearance="Danger" Command="{Binding DeleteAllReportsCommand}" Content="{l:T 'Alle löschen', 'Delete all'}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'Alle gerade angezeigten Berichte in den Papierkorb', 'Move all reports shown to the recycle bin'}" Visibility="{Binding Reports.Count, Converter={StaticResource Vis}}" />
+            </WrapPanel>
         </c:UiPageHeader>
 
         <Grid>
@@ -38,7 +38,7 @@
                 <Border Padding="8" Style="{StaticResource Card}">
                     <Grid>
                         <StackPanel Margin="0,40" HorizontalAlignment="Center" VerticalAlignment="Top" Visibility="{Binding Reports.Count, Converter={x:Static c:UiConverters.ZeroVisible}}">
-                            <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="DocumentBulletList24" Tone="Accent" />
+                            <c:UiIcon HorizontalAlignment="Center" Size="34" Symbol="DocumentBulletList24" />
                             <TextBlock Margin="0,12,0,0" HorizontalAlignment="Center" Style="{StaticResource H2}" Text="{Binding ReportEmptyText}" />
                             <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Nach dem nächsten Lauf steht hier sein Bericht.', 'After the next run, its report appears here.'}" />
                         </StackPanel>
@@ -52,20 +52,20 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <c:UiIconBadge Size="34" Symbol="{Binding Symbol}" Tone="{Binding KindTone}" />
+                                        <c:UiIcon Margin="4,0,2,0" VerticalAlignment="Center" Size="20" Symbol="{Binding Symbol}" ToolTip="{Binding KindText}" />
                                         <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                                <c:UiChip Margin="10,0,0,0" Text="{Binding OutcomeText}" Tone="{Binding OutcomeTone}" />
-                                                <c:UiChip Margin="6,0,0,0" ShowDot="False" Text="{Binding KindText}" Tone="Neutral" />
+                                                <c:UiDot Margin="12,1,7,0" VerticalAlignment="Center" Tone="{Binding OutcomeTone}" />
+                                                <TextBlock VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{Binding OutcomeText}" />
                                             </StackPanel>
                                             <TextBlock Margin="0,2,0,0" Style="{StaticResource Muted}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}" />
                                         </StackPanel>
                                         <TextBlock Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center" Style="{StaticResource Faint}" Text="{Binding Meta}" />
                                         <StackPanel Grid.Column="3" Orientation="Horizontal">
-                                            <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.OpenReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Open24}" ToolTip="{l:T 'Bericht öffnen', 'Open report'}" />
-                                            <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.ShowReportInFolderCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="{l:T 'Im Ordner zeigen', 'Show in folder'}" />
-                                            <ui:Button Width="34" Height="32" Padding="0" Appearance="Transparent" Command="{Binding DataContext.DeleteReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'In den Papierkorb', 'Move to recycle bin'}" />
+                                            <ui:Button Appearance="Transparent" Command="{Binding DataContext.OpenReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Open24}" ToolTip="{l:T 'Bericht öffnen', 'Open report'}" />
+                                            <ui:Button Appearance="Transparent" Command="{Binding DataContext.ShowReportInFolderCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="{l:T 'Im Ordner zeigen', 'Show in folder'}" />
+                                            <ui:Button Appearance="Transparent" Command="{Binding DataContext.DeleteReportCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'In den Papierkorb', 'Move to recycle bin'}" />
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
@@ -75,65 +75,30 @@
                 </Border>
             </DockPanel>
 
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="2" Margin="0,0,-16,0" Padding="0,0,16,0" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <TextBlock Margin="2,0,0,8" Style="{StaticResource Muted}" Text="{l:T 'Optionen', 'Options'}" />
-                    <Border Margin="0,0,0,8" Style="{StaticResource Card}">
-                        <DockPanel>
-                            <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportAfterRun}" />
-                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="SaveSync20" Tone="Neutral" />
-                            <StackPanel Margin="12,0,0,0">
-                                <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Nach jedem Lauf speichern', 'Save after every run'}" TextWrapping="Wrap" />
-                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Auch für automatische Läufe. Echtzeit-Läufe nur bei Problemen.', 'Also for automatic runs. Real-time runs only when there are problems.'}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Margin="0,0,0,8" Style="{StaticResource Card}">
-                        <DockPanel IsEnabled="{Binding ReportAfterRun}">
-                            <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportOnlyChanges}" />
-                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Filter24" Tone="Neutral" />
-                            <StackPanel Margin="12,0,0,0">
-                                <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Nur bei Änderungen', 'Only when something changed'}" TextWrapping="Wrap" />
-                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Kein Bericht, wenn schon alles aktuell war.', 'No report when everything was already up to date.'}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Margin="0,0,0,8" Style="{StaticResource Card}">
-                        <DockPanel IsEnabled="{Binding ReportAfterRun}">
-                            <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportOpenManual}" />
-                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Open24" Tone="Neutral" />
-                            <StackPanel Margin="12,0,0,0">
-                                <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Gleich öffnen', 'Open right away'}" TextWrapping="Wrap" />
-                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Nach einem von Hand gestarteten Lauf.', 'After a run you started by hand.'}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Margin="0,0,0,8" Style="{StaticResource Card}">
-                        <DockPanel>
-                            <ui:ToggleSwitch Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" IsChecked="{Binding ReportInApp}" />
-                            <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="WindowText20" Tone="Neutral" />
-                            <StackPanel Margin="12,0,0,0">
-                                <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'In Gimbo Backup öffnen', 'Open in Gimbo Backup'}" TextWrapping="Wrap" />
-                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Eigenes Fenster mit Suche, Zoom, Drucken und PDF. Aus: im Browser.', 'Own window with search, zoom, print and PDF. Off: in the browser.'}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <DockPanel>
-                                <c:UiIconBadge VerticalAlignment="Top" DockPanel.Dock="Left" Size="32" Symbol="Folder24" Tone="Neutral" />
-                                <StackPanel Margin="12,0,0,0">
-                                    <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{l:T 'Speicherort', 'Location'}" />
-                                    <TextBlock Style="{StaticResource Muted}" Text="{Binding ReportFolderDisplay}" TextWrapping="Wrap" ToolTip="{Binding ReportFolder}" />
-                                </StackPanel>
-                            </DockPanel>
-                            <StackPanel Margin="44,10,0,0" Orientation="Horizontal">
-                                <ui:Button Command="{Binding ChooseReportFolderCommand}" Content="{l:T 'Ändern …', 'Change …'}" Icon="{ui:SymbolIcon FolderSwap24}" />
-                                <ui:Button Margin="8,0,0,0" Command="{Binding ResetReportFolderCommand}" Content="{l:T 'Standard', 'Default'}" Icon="{ui:SymbolIcon ArrowReset24}" Visibility="{Binding ReportFolderIsDefault, Converter={StaticResource NotVis}}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                    <TextBlock Margin="2,10,0,0" Style="{StaticResource Faint}" Text="{l:T 'Was nicht als Fehler zählen soll (z. B. Dateien in Benutzung), steht unter Optionen › Arbeitsweise › Ausnahmen.', 'What should not count as an error (e.g. files in use) is under Settings › Operation › Exceptions.'}" TextWrapping="Wrap" />
+                    <c:SettingGroup>
+                        <c:SettingCard Description="{l:T 'Auch für automatische Läufe. Echtzeit-Läufe nur bei Problemen.', 'Also for automatic runs. Real-time runs only when there are problems.'}" Header="{l:T 'Nach jedem Lauf speichern', 'Save after every run'}">
+                            <ui:ToggleSwitch IsChecked="{Binding ReportAfterRun}" />
+                        </c:SettingCard>
+                        <c:SettingCard Description="{l:T 'Kein Bericht, wenn schon alles aktuell war.', 'No report when everything was already up to date.'}" Header="{l:T 'Nur bei Änderungen', 'Only when something changed'}" IsEnabled="{Binding ReportAfterRun}">
+                            <ui:ToggleSwitch IsChecked="{Binding ReportOnlyChanges}" />
+                        </c:SettingCard>
+                        <c:SettingCard Description="{l:T 'Nach einem von Hand gestarteten Lauf.', 'After a run you started by hand.'}" Header="{l:T 'Gleich öffnen', 'Open right away'}" IsEnabled="{Binding ReportAfterRun}">
+                            <ui:ToggleSwitch IsChecked="{Binding ReportOpenManual}" />
+                        </c:SettingCard>
+                        <c:SettingCard Description="{l:T 'Eigenes Fenster mit Suche, Zoom, Drucken und PDF. Aus: im Browser.', 'Own window with search, zoom, print and PDF. Off: in the browser.'}" Header="{l:T 'In Gimbo Backup öffnen', 'Open in Gimbo Backup'}">
+                            <ui:ToggleSwitch IsChecked="{Binding ReportInApp}" />
+                        </c:SettingCard>
+                        <c:SettingCard Description="{Binding ReportFolderDisplay}" Header="{l:T 'Speicherort', 'Location'}" Wide="True">
+                            <WrapPanel>
+                                <ui:Button Margin="0,0,8,0" Command="{Binding ChooseReportFolderCommand}" Content="{l:T 'Ändern …', 'Change …'}" Icon="{ui:SymbolIcon FolderSwap24}" />
+                                <ui:Button Command="{Binding ResetReportFolderCommand}" Content="{l:T 'Standard', 'Default'}" Visibility="{Binding ReportFolderIsDefault, Converter={StaticResource NotVis}}" />
+                            </WrapPanel>
+                        </c:SettingCard>
+                    </c:SettingGroup>
+                    <TextBlock Margin="2,10,0,0" Style="{StaticResource Faint}" Text="{l:T 'Was nicht als Fehler zählen soll (z. B. Dateien in Benutzung), steht unter Einstellungen › Arbeitsweise › Ausnahmen.', 'What should not count as an error (e.g. files in use) is under Settings › Operation › Exceptions.'}" TextWrapping="Wrap" />
                 </StackPanel>
             </ScrollViewer>
         </Grid>

@@ -32,6 +32,8 @@ public sealed class SnapshotRow(SnapshotInfo info, bool newest)
     public bool Pinned => Info.Pinned;
 
     public string Note => Info.Note ?? "";
+
+    public UiTone DotTone => Note.Length > 0 ? UiTone.Warn : IsNewest ? UiTone.Ok : UiTone.Neutral;
 }
 
 public sealed class PartitionRow(DiskImage disk, PartitionImage p)
@@ -59,7 +61,6 @@ public sealed class PartitionRow(DiskImage disk, PartitionImage p)
         _ => SymbolRegular.Storage24,
     };
 
-    public UiTone Tone => Partition.Role is "Basic" || Partition.IsWindows ? UiTone.Accent : UiTone.Neutral;
 
     public bool CanBrowse => Partition.FileSystem is "NTFS" or "FAT32" or "exFAT" or "ReFS";
 }
@@ -90,6 +91,9 @@ public sealed partial class MainViewModel
 
     /// <summary>Gesicherte Platten des gewählten Stands; die Seite zeigt immer genau eine davon (<see cref="SourceDisk"/>).</summary>
     public ObservableCollection<SourceDiskRow> SourceDisks { get; } = new();
+
+    /// <summary>0: Sicherungsstände, 1: ältere Fassungen von Ordnern.</summary>
+    [ObservableProperty] private int _restoreTab;
 
     [ObservableProperty] private SourceDiskRow? _sourceDisk;
 

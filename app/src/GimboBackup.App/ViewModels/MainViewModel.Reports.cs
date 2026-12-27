@@ -23,13 +23,6 @@ public sealed record ReportRow(ReportFile File)
         _ => "HTML",
     };
 
-    public UiTone KindTone => File.Kind switch
-    {
-        ReportKind.Sync => UiTone.Accent,
-        ReportKind.Image => UiTone.Accent,
-        _ => UiTone.Neutral,
-    };
-
     public SymbolRegular Symbol => File.Kind switch
     {
         ReportKind.Sync => SymbolRegular.FolderSync24,
@@ -398,6 +391,9 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ReportFolderIsDefault));
         LoadReports();
     }
+
+    /// <summary>Jüngster der letzten Läufe mit gespeichertem Bericht.</summary>
+    public HistoryRow? LastReport => RecentRuns.FirstOrDefault(r => r.Record.ReportFile is { Length: > 0 });
 
     [RelayCommand]
     private void OpenRunReport(HistoryRow? row)

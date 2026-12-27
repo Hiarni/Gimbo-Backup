@@ -17,7 +17,7 @@
         <StaticResource x:Key="ColumnWidth" ResourceKey="PageNarrow" />
         <Style x:Key="Column" TargetType="StackPanel">
             <Setter Property="MaxWidth" Value="{StaticResource ColumnWidth}" />
-            <Setter Property="Margin" Value="0,4,12,24" />
+            <Setter Property="Margin" Value="0,0,12,40" />
         </Style>
         <Style x:Key="ChangelogHeaderButton" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
@@ -25,15 +25,15 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Padding="6,5" Background="Transparent" CornerRadius="6">
+                        <Border x:Name="Bd" Padding="6,5" Background="Transparent" CornerRadius="10">
                             <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -41,14 +41,14 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Grid Margin="0,0,0,12">
+    <Grid Margin="40,8,28,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <c:UiPageHeader MaxWidth="{StaticResource ColumnWidth}" Margin="0,0,12,8" Subtitle="{l:T 'Gelten für diesen PC und werden sofort gespeichert. Was nur eine Aufgabe betrifft, steht bei der Aufgabe.', 'Apply to this PC and are saved immediately. Settings for a single task are with that task.'}" Symbol="Settings24" Title="{l:T 'Einstellungen', 'Settings'}" Tone="Neutral" />
+        <c:UiPageHeader MaxWidth="{StaticResource ColumnWidth}" Margin="0,4,12,12" Kicker="GIMBO BACKUP" Subtitle="{l:T 'Gelten für diesen PC und werden sofort gespeichert. Was nur eine Aufgabe betrifft, steht bei der Aufgabe.', 'Apply to this PC and are saved immediately. Settings for a single task are with that task.'}" Title="{l:T 'Einstellungen', 'Settings'}" />
 
-        <TabControl Grid.Row="1" Margin="0,8,0,0" Padding="0,0,12,0" SelectedIndex="{Binding SettingsTab}" Style="{StaticResource PageTabs}" Tag="{StaticResource ColumnWidth}">
+        <TabControl Grid.Row="1" Padding="0,0,12,0" SelectedIndex="{Binding SettingsTab}" Style="{StaticResource PageTabs}" Tag="{StaticResource ColumnWidth}">
 
             <TabItem Header="{l:T 'Start und Fenster', 'Startup and window'}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -210,12 +210,22 @@
 
                         <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Darstellung', 'Appearance'}" />
                         <c:SettingGroup>
+                            <c:SettingCard Description="{l:T 'Mit Namen oder nur Symbole. Geht auch mit dem kleinen Knopf in der Leiste.', 'With names or icons only. The small button in the bar does the same.'}" Header="{l:T 'Seitenleiste', 'Sidebar'}" Icon="PanelLeft24">
+                                <Border Style="{StaticResource Segments}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Content="{l:T 'Mit Beschriftung', 'With labels'}" GroupName="side" IsChecked="{Binding SidebarLabels}" Style="{StaticResource Segment}" />
+                                        <RadioButton Content="{l:T 'Nur Symbole', 'Icons only'}" GroupName="side" IsChecked="{Binding SidebarLabels, Converter={StaticResource Not}}" Style="{StaticResource Segment}" />
+                                    </StackPanel>
+                                </Border>
+                            </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Hell, dunkel oder wie Windows.', 'Light, dark or like Windows.'}" Header="{l:T 'Design', 'Theme'}" Icon="PaintBrush24">
-                                <ComboBox Width="260" SelectedIndex="{Binding ThemeIndex}">
-                                    <ComboBoxItem Content="{l:T 'Automatisch (wie Windows)', 'Automatic (like Windows)'}" />
-                                    <ComboBoxItem Content="{l:T 'Hell', 'Light'}" />
-                                    <ComboBoxItem Content="{l:T 'Dunkel', 'Dark'}" />
-                                </ComboBox>
+                                <Border Style="{StaticResource Segments}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Content="{l:T 'Automatisch', 'Automatic'}" GroupName="theme" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=0}" Style="{StaticResource Segment}" ToolTip="{l:T 'Wie Windows', 'Like Windows'}" />
+                                        <RadioButton Content="{l:T 'Hell', 'Light'}" GroupName="theme" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=1}" Style="{StaticResource Segment}" />
+                                        <RadioButton Content="{l:T 'Dunkel', 'Dark'}" GroupName="theme" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=2}" Style="{StaticResource Segment}" />
+                                    </StackPanel>
+                                </Border>
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Automatisch: Deutsch bei deutschem Windows, sonst Englisch.', 'Automatic: German on a German Windows, otherwise English.'}" Header="Sprache / Language" Icon="LocalLanguage24">
                                 <StackPanel Orientation="Horizontal">
@@ -248,7 +258,7 @@
                                 <ItemsControl ItemsSource="{Binding UpdateHighlights}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Margin="0,2" FontSize="12.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding StringFormat='✓  {0}'}" TextWrapping="Wrap" />
+                                            <TextBlock Margin="0,2" FontSize="12.5" Foreground="{DynamicResource Text1}" Text="{Binding StringFormat='✓  {0}'}" TextWrapping="Wrap" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
@@ -285,7 +295,7 @@
                                 </StackPanel>
                             </c:SettingCard>
                             <c:SettingCard Header="{l:T 'Befehlszeile', 'Command line'}" Icon="WindowConsole20" Wide="True">
-                                <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding CommandLineText}" TextWrapping="Wrap" />
+                                <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource Text2}" Text="{Binding CommandLineText}" TextWrapping="Wrap" />
                             </c:SettingCard>
                         </c:SettingGroup>
 

@@ -63,6 +63,7 @@ public sealed record TrayState
     /// <summary>Der Menüpunkt setzt fort statt zu pausieren (wie „Alle fortsetzen“ im Fenster).</summary>
     public bool PauseIsResume { get; init; }
     public bool CanCancel { get; init; }
+    public bool HasReport { get; init; }
     public bool PauseOnUse { get; init; }
     public AfterRunAction AfterRun { get; init; }
 
@@ -124,6 +125,8 @@ public interface ITrayHost
     void SetAfterRun(AfterRunAction action);
     void OpenTargetFolder();
     void OpenLog();
+    void OpenLastReport();
+    void OpenSettings();
     void Exit();
 }
 

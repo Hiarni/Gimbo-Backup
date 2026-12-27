@@ -3,20 +3,33 @@ using System.Windows.Media;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Flächenfarben (mindestens 3:1 auf beiden Designs) aus <see cref="ThemeBrushes"/>, ändern beim Designwechsel selbst die Farbe. In XAML: Fill="{Binding Path=(c:Tones.Accent)}".</summary>
+/// <summary>Flächenfarben, auf beiden Designs mindestens 3:1; die Pinsel kommen aus <see cref="ThemeBrushes"/> und folgen dem Design. In XAML: Fill="{Binding Path=(c:Tones.Accent)}".</summary>
 public static class Tones
 {
     static Tones()
     {
-        ThemeBrushes.Changed += () => StaticPropertyChanged?.Invoke(null, new PropertyChangedEventArgs(nameof(Accent)));
-        ThemeBrushes.Ensure();
+        ThemeBrushes.Changed += () =>
+        {
+            foreach (var name in new[] { nameof(Accent), nameof(Purple), nameof(Amber), nameof(Green), nameof(Teal), nameof(Neutral) })
+                StaticPropertyChanged?.Invoke(null, new PropertyChangedEventArgs(name));
+            Changed?.Invoke();
+        };
     }
 
     public static event EventHandler<PropertyChangedEventArgs>? StaticPropertyChanged;
 
-    /// <summary>Akzentfarbe der App (folgt Design und Windows-Akzent), als Fläche/Symbol mindestens 3:1.</summary>
-    public static SolidColorBrush Accent => ThemeBrushes.Accent;
+    /// <summary>Für Steuerelemente, die ihre Formen selbst zeichnen und beim Designwechsel neu aufbauen.</summary>
+    public static event Action? Changed;
 
-    /// <summary>Gleiche Farbe mit geringerer Deckkraft (für getönte Hintergründe), folgt dem Design.</summary>
-    public static SolidColorBrush Tint(Brush? brush, double opacity) => ThemeBrushes.Tint(brush, opacity);
+    /// <summary>Hauptfarbe für Balken und Diagramme (Blau), als Fläche/Symbol mindestens 3:1.</summary>
+    public static SolidColorBrush Accent => ThemeBrushes.Series[0];
+
+    public static SolidColorBrush Purple => ThemeBrushes.Series[1];
+    public static SolidColorBrush Amber => ThemeBrushes.Series[2];
+    public static SolidColorBrush Green => ThemeBrushes.Series[4];
+    public static SolidColorBrush Teal => ThemeBrushes.Series[5];
+
+    /// <summary>Grau für „bereits vorhanden“, „andere PCs“ u. ä., als Text auf beiden Designs lesbar.</summary>
+    public static SolidColorBrush Neutral => ThemeBrushes.Neutral;
+
 }

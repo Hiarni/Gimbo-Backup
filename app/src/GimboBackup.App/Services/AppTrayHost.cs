@@ -44,6 +44,7 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
             CanPause = running.Count > 0,
             PauseIsResume = vm.AllPaused,
             CanCancel = busy.Count > 0,
+            HasReport = vm.LastReport != null,
             PauseOnUse = vm.Settings.PauseWhenUserActive,
             AfterRun = vm.AfterThisRun ?? vm.Settings.After,
         };
@@ -77,6 +78,17 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
     {
         app.ShowMainWindow();
         vm.NavigateCommand.Execute("history");
+    }
+
+    public void OpenLastReport()
+    {
+        if (vm.LastReport is { } run) vm.OpenRunReportCommand.Execute(run);
+    }
+
+    public void OpenSettings()
+    {
+        app.ShowMainWindow();
+        vm.NavigateCommand.Execute("settings");
     }
 
     public void Exit() => app.ExitApp();

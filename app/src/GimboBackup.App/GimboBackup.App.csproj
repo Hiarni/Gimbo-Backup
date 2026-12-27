@@ -2,8 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <!-- WPF-Programm: hohe DPI regelt das Manifest (PerMonitorV2), WinForms dient nur für Akku-Status und Infobereich -->
@@ -30,15 +29,9 @@
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
   </ItemGroup>
 
-  <!-- Windows-Benachrichtigungen brauchen die Windows-SDK-Projektion; selten genutzt, daher nicht vorkompilieren -->
-  <ItemGroup>
-    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
-  </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="WPF-UI" Version="4.3.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
     <!-- Berichtsfenster: zeigt den HTML-Bericht mit der Edge-Engine von Windows (WebView2-Runtime ist in Windows 11 enthalten) -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
@@ -52,10 +45,7 @@
   <ItemGroup>
     <Resource Include="Assets\GimboBackup.ico" />
     <Resource Include="Assets\GimboBackup-tray.ico" />
-    <Resource Include="Assets\tray-64.png" />
-    <Resource Include="Assets\tray-256.png" />
     <Resource Include="Assets\icon-256.png" />
-    <Resource Include="Assets\icon-32.png" />
   </ItemGroup>
 
   <!-- Lizenz und Drittanbieter-Hinweise in der EXE, damit sie auch offline anzeigbar sind -->

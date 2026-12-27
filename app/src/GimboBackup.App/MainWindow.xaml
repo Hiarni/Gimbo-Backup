@@ -1,7 +1,8 @@
-<ui:FluentWindow
+<Window
     x:Class="GimboBackup.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="clr-namespace:GimboBackup.App.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:l="clr-namespace:GimboBackup.App"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -11,85 +12,106 @@
     Title="Gimbo Backup"
     Width="1380"
     Height="880"
-    MinWidth="1120"
-    MinHeight="680"
+    MinWidth="1000"
+    MinHeight="640"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-    ExtendsContentIntoTitleBar="True"
+    Background="{DynamicResource Bg0}"
+    FontFamily="{StaticResource UiFont}"
+    FontSize="13"
+    Foreground="{DynamicResource Text1}"
     Icon="pack://application:,,,/Assets/GimboBackup.ico"
-    TextOptions.TextFormattingMode="Display"
-    WindowBackdropType="Mica"
-    WindowCornerPreference="Round"
+    UseLayoutRounding="True"
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
-    <ui:FluentWindow.Resources>
-        <Style x:Key="Nav" TargetType="RadioButton">
-            <Setter Property="Width" Value="68" />
-            <Setter Property="Height" Value="58" />
-            <Setter Property="Margin" Value="0,0,0,4" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Grid>
-                            <Border x:Name="Bd" Margin="4,0" Background="Transparent" CornerRadius="6" />
-                            <Border x:Name="Pill" Width="3" Height="18" Margin="4,0,0,0" HorizontalAlignment="Left" Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="1.5" Visibility="Collapsed" />
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <ui:SymbolIcon x:Name="Ico" HorizontalAlignment="Center" FontSize="20" Foreground="{TemplateBinding Foreground}" Symbol="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
-                                <TextBlock Margin="0,3,0,0" HorizontalAlignment="Center" FontSize="10.5" Foreground="{TemplateBinding Foreground}" Text="{TemplateBinding Content}" />
-                            </StackPanel>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                                <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
-                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <Setter TargetName="Ico" Property="Filled" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </ui:FluentWindow.Resources>
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="52" CornerRadius="0" GlassFrameThickness="0,0,0,1" ResizeBorderThickness="6" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
 
-    <Grid x:Name="Root">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+    <Grid x:Name="Root" Background="{DynamicResource Bg0}" RenderOptions.ClearTypeHint="Enabled" TextElement.Foreground="{DynamicResource Text1}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <ui:TitleBar Grid.Row="0" Title="Gimbo Backup">
-            <ui:TitleBar.Icon>
-                <ui:ImageIcon Source="pack://application:,,,/Assets/icon-32.png" />
-            </ui:TitleBar.Icon>
-        </ui:TitleBar>
+        <!-- Hintergrund: Punktraster und zwei Lichtscheine -->
+        <Canvas Grid.Column="1" ClipToBounds="True" IsHitTestVisible="False">
+            <Rectangle Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Canvas}}" Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}" Fill="{DynamicResource DotGrid}" />
+            <Ellipse Canvas.Top="-420" Canvas.Right="-320" Width="1100" Height="760" Fill="{DynamicResource Glow1}" />
+            <Ellipse Canvas.Bottom="-380" Canvas.Left="-200" Width="900" Height="600" Fill="{DynamicResource Glow2}" />
+        </Canvas>
 
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="76" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <DockPanel Margin="4,4,4,12">
-                <StackPanel DockPanel.Dock="Bottom">
-                    <RadioButton x:Name="NavSettings" Content="{l:T 'Optionen', 'Settings'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Settings24}" ToolTip="{l:T 'Einstellungen', 'Settings'}" Checked="OnNav" />
-                    <RadioButton Content="{l:T 'Beenden', 'Exit'}" GroupName="exit" IsChecked="False" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Power24}" ToolTip="{l:T 'Programm beenden', 'Exit the program'}" Click="OnExit" />
+        <Border x:Name="Sidebar" Width="92" Background="{DynamicResource Bg1}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,1,0" SizeChanged="OnSidebarSizeChanged">
+            <DockPanel>
+                <Grid x:Name="Logo" Height="76" Background="Transparent" DockPanel.Dock="Top">
+                    <Image x:Name="LogoImage" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality" Source="pack://application:,,,/Assets/icon-256.png" />
+                </Grid>
+                <StackPanel Margin="0,0,0,8" DockPanel.Dock="Bottom">
+                    <ui:Button x:Name="SidebarToggle" Margin="0,4" HorizontalAlignment="Center" Appearance="Transparent" Click="OnSidebarToggle" TextOptions.TextRenderingMode="Grayscale" Icon="{ui:SymbolIcon PanelLeftContract24, FontSize=18}" />
+                    <RadioButton x:Name="NavSettings" Checked="OnNav" Content="{l:T 'Einstellungen', 'Settings'}" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.Settings24}" ToolTip="{l:T 'Einstellungen', 'Settings'}" />
+                    <RadioButton Click="OnExit" Content="{l:T 'Beenden', 'Exit'}" GroupName="exit" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.Power24}" ToolTip="{l:T 'Programm beenden', 'Exit the program'}" />
                 </StackPanel>
-                <StackPanel>
-                    <RadioButton x:Name="NavOverview" Content="{l:T 'Übersicht', 'Overview'}" GroupName="nav" IsChecked="True" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.Home24}" ToolTip="{l:T 'Ist alles gesichert?', 'Is everything backed up?'}" Checked="OnNav" />
-                    <RadioButton x:Name="NavJobs" Content="{l:T 'Aufgaben', 'Tasks'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.TaskListLtr24}" ToolTip="{l:T 'Sicherungsaufgaben anlegen, starten, bearbeiten', 'Create, start and edit backup tasks'}" Checked="OnNav" />
-                    <RadioButton x:Name="NavRestore" Content="{l:T 'Zurückholen', 'Restore'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.ArrowCounterclockwise24}" ToolTip="{l:T 'Dateien und Laufwerke wiederherstellen', 'Restore files and drives'}" Checked="OnNav" />
-                    <RadioButton x:Name="NavRescue" Content="{l:T 'Rettung', 'Rescue'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.UsbStick24}" ToolTip="{l:T 'Rettungsstick und Starteintrag für den Notfall', 'Rescue stick and boot entry for emergencies'}" Checked="OnNav" />
-                    <RadioButton x:Name="NavHistory" Content="{l:T 'Verlauf', 'History'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.History24}" ToolTip="{l:T 'Verlauf aller Läufe', 'History of all runs'}" Checked="OnNav" />
-                    <RadioButton x:Name="NavReports" Content="{l:T 'Berichte', 'Reports'}" GroupName="nav" Style="{StaticResource Nav}" Tag="{x:Static ui:SymbolRegular.DocumentBulletList24}" ToolTip="{l:T 'Berichte nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde', 'Reports after every run: what was new, replaced, moved and deleted'}" Checked="OnNav" />
-                </StackPanel>
+                <!-- sehr niedriges Fenster: die Liste rollt, ohne eine Bildlaufleiste zu zeigen -->
+                <ScrollViewer CanContentScroll="False" Focusable="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
+                    <StackPanel>
+                        <RadioButton x:Name="NavOverview" Checked="OnNav" Content="{l:T 'Übersicht', 'Overview'}" IsChecked="True" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.Home24}" ToolTip="{l:T 'Übersicht: ist alles gesichert?', 'Overview: is everything backed up?'}" />
+                        <RadioButton x:Name="NavJobs" Checked="OnNav" Content="{l:T 'Aufgaben', 'Tasks'}" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.TaskListLtr24}" ToolTip="{l:T 'Aufgaben anlegen, starten, bearbeiten', 'Create, start and edit tasks'}" />
+                        <RadioButton x:Name="NavRestore" Checked="OnNav" Content="{l:T 'Zurückholen', 'Restore'}" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.ArrowCounterclockwise24}" ToolTip="{l:T 'Zurückholen: Dateien und Laufwerke wiederherstellen', 'Restore files and drives'}" />
+                        <RadioButton x:Name="NavRescue" Checked="OnNav" Content="{l:T 'Rettung', 'Rescue'}" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.UsbStick24}" ToolTip="{l:T 'Rettungsstick und Starteintrag für den Notfall', 'Rescue stick and boot entry for emergencies'}" />
+                        <RadioButton x:Name="NavHistory" Checked="OnNav" Content="{l:T 'Verlauf', 'History'}" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.History24}" ToolTip="{l:T 'Verlauf aller Läufe', 'History of all runs'}" />
+                        <RadioButton x:Name="NavReports" Checked="OnNav" Content="{l:T 'Berichte', 'Reports'}" Style="{StaticResource NavItem}" Tag="{x:Static ui:SymbolRegular.DocumentBulletList24}" ToolTip="{l:T 'Berichte nach jedem Lauf: was neu, ersetzt, verschoben und gelöscht wurde', 'Reports after every run: what was added, replaced, moved and deleted'}" />
+                    </StackPanel>
+                </ScrollViewer>
             </DockPanel>
+        </Border>
 
-            <Grid Grid.Column="1" Margin="8,4,0,0">
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid x:Name="TitleArea" SizeChanged="OnTitleAreaSizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Margin="40,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Text2}" Style="{StaticResource Caps}" Text="GIMBO BACKUP" />
+                    <TextBlock x:Name="VersionText" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Caps}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="0,0,4,0" Orientation="Horizontal">
+                    <Border x:Name="RunPill" Style="{StaticResource Pill}" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <c:UiDot x:Name="RunDot" Margin="0,0,7,0" Tone="Ok" />
+                            <TextBlock x:Name="RunName" Margin="0,0,7,0" VerticalAlignment="Center" Style="{StaticResource Caps}" />
+                            <TextBlock x:Name="RunText" VerticalAlignment="Center" Style="{StaticResource Num}" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="NextPill" Style="{StaticResource Pill}">
+                        <StackPanel Orientation="Horizontal">
+                            <c:UiDot Margin="0,0,7,0" Tone="Info" />
+                            <TextBlock Margin="0,0,7,0" VerticalAlignment="Center" Style="{StaticResource Caps}" Text="{l:T 'NÄCHSTER LAUF', 'NEXT RUN'}" />
+                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Num}" Text="{Binding NextRunText}" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="SpacePill" Style="{StaticResource Pill}" ToolTip="{Binding FreeTip}" WindowChrome.IsHitTestVisibleInChrome="True">
+                        <StackPanel Orientation="Horizontal">
+                            <c:UiDot Margin="0,0,7,0" Tone="Warn" Visibility="{Binding FreeLow, Converter={StaticResource Vis}}" />
+                            <Ellipse Width="6" Height="6" Margin="0,0,7,0" Fill="{Binding Path=(c:Tones.Teal)}" Visibility="{Binding FreeLow, Converter={StaticResource NotVis}}" />
+                            <TextBlock Margin="0,0,7,0" VerticalAlignment="Center" Style="{StaticResource Caps}" Text="{l:T 'SPEICHER FREI', 'SPACE FREE'}" />
+                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Num}" Text="{Binding FreeText}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Top" Orientation="Horizontal">
+                    <Button AutomationProperties.Name="{l:T 'Minimieren', 'Minimize'}" Click="OnMinimizeClick" Content="&#xE921;" Style="{StaticResource Caption}" />
+                    <Button x:Name="MaxButton" AutomationProperties.Name="{l:T 'Maximieren', 'Maximize'}" Click="OnMaximizeClick" Content="&#xE922;" Style="{StaticResource Caption}" />
+                    <Button AutomationProperties.Name="{l:T 'Schließen', 'Close'}" Click="OnCloseClick" Content="&#xE8BB;" Style="{StaticResource CaptionClose}" />
+                </StackPanel>
+            </Grid>
+
+            <Grid Grid.Row="1">
                 <views:OverviewView x:Name="OverviewPage" />
                 <views:JobsView x:Name="JobsPage" Visibility="Collapsed" />
                 <views:RestoreView x:Name="RestorePage" Visibility="Collapsed" />
@@ -100,4 +122,4 @@
             </Grid>
         </Grid>
     </Grid>
-</ui:FluentWindow>
+</Window>

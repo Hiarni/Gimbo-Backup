@@ -73,7 +73,7 @@ public sealed partial class JobViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(IsRunning), nameof(StateText), nameof(StateTone), nameof(StateSymbol), nameof(PauseSymbol), nameof(PauseText), nameof(StatusLine))]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(IsRunning), nameof(StateText), nameof(StateTone), nameof(HealthLabel), nameof(PauseSymbol), nameof(PauseText), nameof(StatusLine))]
     private JobState _state = JobState.Idle;
 
     [ObservableProperty] private double _progress;
@@ -97,7 +97,8 @@ public sealed partial class JobViewModel : ObservableObject
 
     public UiTone StateTone => State == JobState.Idle ? LastTone : UiConverters.ToneOf(State);
 
-    public SymbolRegular StateSymbol => State == JobState.Idle ? LastSymbol : UiConverters.SymbolOf(State);
+    /// <summary>Wie <see cref="StateText"/>, aber „überfällig“, wenn die letzte erfolgreiche Sicherung zu alt ist.</summary>
+    public string HealthLabel => State == JobState.Idle && Job.LastOutcome == RunOutcome.Success && IsStale ? L.T("überfällig", "overdue") : StateText;
 
     public SymbolRegular PauseSymbol => State == JobState.Paused ? SymbolRegular.Play24 : SymbolRegular.Pause24;
 
@@ -134,8 +135,6 @@ public sealed partial class JobViewModel : ObservableObject
         ? Job.Image.Sources.Any(s => s.Kind == ImageSourceKind.System) ? SymbolRegular.ShieldCheckmark24 : SymbolRegular.Storage24
         : Job.Sync.Mode == SyncMode.TwoWay ? SymbolRegular.ArrowSync24 : SymbolRegular.FolderSync24;
 
-    public UiTone KindTone => UiTone.Accent; // einheitlich, die Art zeigt das Symbol
-
     public string SourceText => Job.Kind == JobKind.Image
         ? string.Join(", ", Job.Image.Sources.Select(s => s.Kind == ImageSourceKind.System ? L.T("Windows (alles zum Starten)", "Windows (everything to boot)") : s.Label))
         : string.Join("\n", Job.Sync.Pairs.Select(p => p.Source));
@@ -160,6 +159,9 @@ public sealed partial class JobViewModel : ObservableObject
     public DateTime? NextRun => Job.Enabled ? ScheduleMath.Next(Job.Schedule, DateTime.Now) : null;
 
     public string NextRunText => NextRun is { } n ? Relative(n) : Job.Enabled && ScheduleMath.NeedsRunningApp(Job.Schedule) ? ScheduleText : "—";
+
+    /// <summary>Unter dem Termin; bei Echtzeit und Leerlauf steht der Auslöser schon darüber.</summary>
+    public string NextRunDetail => NextRunText == ScheduleText ? L.T("startet von selbst", "starts by itself") : ScheduleText;
 
     public string LastRunText => LastRunOf(Job);
 
@@ -186,14 +188,6 @@ public sealed partial class JobViewModel : ObservableObject
         RunOutcome.Failed => UiTone.Error,
         RunOutcome.Cancelled or RunOutcome.Skipped => UiTone.Neutral,
         _ => UiTone.Neutral,
-    };
-
-    private SymbolRegular LastSymbol => Job.LastOutcome switch
-    {
-        RunOutcome.Success => IsStale ? SymbolRegular.Clock24 : SymbolRegular.CheckmarkCircle24,
-        RunOutcome.Warning => SymbolRegular.Warning24,
-        RunOutcome.Failed => SymbolRegular.ErrorCircle24,
-        _ => SymbolRegular.Circle24,
     };
 
     public static string OutcomeText(RunOutcome o) => o switch

@@ -11,7 +11,6 @@ public partial class LicensesWindow
     {
         InitializeComponent();
         Title = L.T("Lizenzen", "Licenses");
-        Bar.Title = Title;
         Head.Title = L.T("Lizenzen und Hinweise", "Licenses and notices");
         Head.Subtitle = L.T("Gimbo Backup steht unter der MIT-Lizenz und wird ohne Gewähr bereitgestellt.",
             "Gimbo Backup is licensed under the MIT License and provided without warranty.");

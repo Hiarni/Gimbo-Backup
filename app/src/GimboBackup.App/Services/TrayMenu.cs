@@ -8,7 +8,7 @@ using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>Rechtsklick-Menü am Infobereich im Stil des Programms (WPF-UI).</summary>
+/// <summary>Rechtsklick-Menü am Infobereich im Stil des Programms.</summary>
 internal static class TrayMenu
 {
     public static readonly (AfterRunAction Value, string De, string En)[] AfterRunTexts =
@@ -27,7 +27,7 @@ internal static class TrayMenu
 
     public static ContextMenu Build(TrayState s, ITrayHost host)
     {
-        var menu = new ContextMenu { MinWidth = 280 };
+        var menu = new ContextMenu { MinWidth = 288 };
         menu.Items.Add(StatusItem(s));
         menu.Items.Add(new Separator());
 
@@ -36,16 +36,16 @@ internal static class TrayMenu
         menu.Items.Add(open);
         if (!s.Active)
         {
-            var start = Item(L.T("Alle Aufgaben jetzt sichern", "Back up all tasks now"), SymbolRegular.ArrowSync24, host.Start, s.CanStart);
+            var start = Item(L.T("Alle jetzt sichern", "Back up all now"), SymbolRegular.Play24, host.Start, s.CanStart);
             start.ToolTip = L.T("Startet jede eingeschaltete Aufgabe einmal", "Starts every enabled task once");
             menu.Items.Add(start);
         }
         else
         {
             // Text und Symbol nach derselben Regel wie die Wirkung (PauseAll), nicht nach der Phase der Karte
-            menu.Items.Add(Item(s.PauseIsResume ? L.T("Fortsetzen", "Resume") : "Pause",
+            menu.Items.Add(Item(s.PauseIsResume ? L.T("Alle fortsetzen", "Resume all") : L.T("Alle pausieren", "Pause all"),
                 s.PauseIsResume ? SymbolRegular.Play24 : SymbolRegular.Pause24, host.PauseResume, s.CanPause));
-            var cancel = Item(L.T("Alle stoppen", "Stop all"), SymbolRegular.Stop24, host.Cancel, s.CanCancel);
+            var cancel = Item(L.T("Alle anhalten", "Stop all"), SymbolRegular.Stop24, host.Cancel, s.CanCancel);
             if (s.CanCancel && cancel.Icon is SymbolIcon ci) ci.Foreground = ThemeColors.Err;
             menu.Items.Add(cancel);
         }
@@ -67,6 +67,8 @@ internal static class TrayMenu
 
         menu.Items.Add(Item(L.T("Aufgaben …", "Tasks …"), SymbolRegular.TaskListLtr24, host.OpenTargetFolder));
         menu.Items.Add(Item(L.T("Verlauf …", "History …"), SymbolRegular.History24, host.OpenLog));
+        menu.Items.Add(Item(L.T("Letzter Bericht", "Latest report"), SymbolRegular.DocumentBulletList24, host.OpenLastReport, s.HasReport));
+        menu.Items.Add(Item(L.T("Einstellungen", "Settings"), SymbolRegular.Settings24, host.OpenSettings));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(L.T("Beenden", "Exit"), SymbolRegular.Power24, host.Exit));
         return menu;
@@ -94,11 +96,11 @@ internal static class TrayMenu
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var status = TrayUi.Text(s.MenuStatus, 12, s.Active ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush", s.Active ? FontWeights.SemiBold : FontWeights.Normal);
+        var status = TrayUi.Text(s.MenuStatus, 13, s.Active ? "Text1" : "Text2", s.Active ? FontWeights.SemiBold : FontWeights.Normal);
         row.Children.Add(status);
         if (s.Active)
         {
-            var pct = TrayUi.Text(Math.Floor(Math.Clamp(s.ListPercent, 0, 100)).ToString("0", L.Culture) + " %", 12, "TextFillColorSecondaryBrush");
+            var pct = TrayUi.Styled(Math.Floor(Math.Clamp(s.ListPercent, 0, 100)).ToString("0", L.Culture) + "\u00A0%", "Num", 13);
             pct.Margin = new Thickness(8, 0, 0, 0);
             Grid.SetColumn(pct, 1);
             row.Children.Add(pct);
@@ -110,18 +112,7 @@ internal static class TrayMenu
             bar.Margin = new Thickness(0, 6, 0, 2);
             panel.Children.Add(bar);
         }
-        var icon = new SymbolIcon
-        {
-            Symbol = s.Phase switch
-            {
-                TrayPhase.Paused => SymbolRegular.Pause24,
-                TrayPhase.Ready => SymbolRegular.Checkmark24,
-                _ => SymbolRegular.ArrowSync24,
-            },
-            FontSize = 16,
-        };
-        if (s.Phase == TrayPhase.Paused) icon.Foreground = ThemeColors.Warn;
-        else if (s.Active) icon.Foreground = ThemeColors.Info;
+        var icon = new UiDot { Tone = TrayCard.Tone(s.Phase), HorizontalAlignment = HorizontalAlignment.Center };
         return new MenuItem
         {
             Header = panel,

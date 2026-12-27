@@ -23,6 +23,22 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
+    public void SettingsFromBeforeTheSidebarOptionShowNames()
+    {
+        File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");
+        Assert.True(AppSettings.Load().SidebarLabels);
+    }
+
+    [Fact]
+    public void SidebarIconsOnlySurvivesSaveAndLoad()
+    {
+        var settings = AppSettings.Load();
+        settings.SidebarLabels = false;
+        settings.Save();
+        Assert.False(AppSettings.Load().SidebarLabels);
+    }
+
+    [Fact]
     public void ExportThenApplyRestoresBothFilesAndKeepsOldAsBak()
     {
         File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");

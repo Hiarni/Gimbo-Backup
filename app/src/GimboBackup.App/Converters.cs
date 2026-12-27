@@ -8,8 +8,6 @@ namespace GimboBackup.App;
 /// <summary>Textfarben nach Bedeutung im aktuellen Design (lesbar nach WCAG AA).</summary>
 public static class ThemeColors
 {
-    static ThemeColors() => Controls.ThemeBrushes.Ensure();
-
     public static SolidColorBrush Warn => Controls.ThemeBrushes.Warn;
     public static SolidColorBrush Err => Controls.ThemeBrushes.Err;
     public static SolidColorBrush Info => Controls.ThemeBrushes.Info;
@@ -44,8 +42,12 @@ public sealed class NotConverter : IValueConverter
 }
 
 
+public sealed class UpperConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => (value as string ?? "").ToUpperInvariant();
 
-
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
 
 /// <summary>Auswahlknöpfe an eine Zahl binden.</summary>
 public sealed class EqualsConverter : IValueConverter

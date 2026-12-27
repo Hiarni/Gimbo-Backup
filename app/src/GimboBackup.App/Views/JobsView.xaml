@@ -10,79 +10,98 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <DockPanel MaxWidth="{StaticResource PageMedium}" Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Was gesichert wird, wohin und wann. Abbilder für Systeme und Laufwerke, Abgleich für Ordner.', 'What is backed up, where and when. Images for systems and drives, sync for folders.'}" Symbol="TaskListLtr24" Title="{l:T 'Aufgaben', 'Tasks'}" Tone="Accent">
-            <ui:Button Appearance="Primary" Command="{Binding NewJobCommand}" Content="{l:T 'Neue Aufgabe', 'New task'}" Icon="{ui:SymbolIcon Add24}" />
+    <Grid Margin="40,8,28,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <c:UiPageHeader MaxWidth="{StaticResource PageMedium}" Margin="0,4,12,18" Kicker="{l:T 'Sichern', 'Back up'}" Subtitle="{l:T 'Was gesichert wird, wohin und wann. Abbilder für Systeme und Laufwerke, Abgleich für Ordner.', 'What is backed up, where and when. Images for systems and drives, sync for folders.'}" Title="{l:T 'Aufgaben', 'Tasks'}">
+            <WrapPanel>
+                <ui:Button Margin="0,0,10,0" Command="{Binding RunAllCommand}" CommandParameter="manual" Content="{l:T 'Alle jetzt sichern', 'Back up all now'}" Icon="{ui:SymbolIcon Play24}" Visibility="{Binding HasJobs, Converter={StaticResource Vis}}" />
+                <ui:Button Appearance="Primary" Command="{Binding NewJobCommand}" Content="{l:T 'Neue Aufgabe', 'New task'}" Icon="{ui:SymbolIcon Add24}" />
+            </WrapPanel>
         </c:UiPageHeader>
 
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="340" />
-                <ColumnDefinition Width="14" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+        <StackPanel Grid.Row="1" Margin="0,80,12,0" Visibility="{Binding HasJobs, Converter={StaticResource NotVis}}">
+            <c:UiIcon HorizontalAlignment="Center" Size="34" Symbol="TaskListLtr24" />
+            <TextBlock Style="{StaticResource EmptyTitle}" Text="{l:T 'Noch keine Aufgaben', 'No tasks yet'}" />
+            <TextBlock Style="{StaticResource EmptyText}" Text="{l:T 'Lege oben rechts die erste Aufgabe an.', 'Create the first task at the top right.'}" />
+        </StackPanel>
 
-            <Border Padding="6" Style="{StaticResource Card}">
-                <Grid>
-                    <StackPanel Margin="12,40" VerticalAlignment="Top" Visibility="{Binding HasJobs, Converter={StaticResource NotVis}}">
-                        <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="TaskListLtr24" Tone="Accent" />
-                        <TextBlock Style="{StaticResource EmptyTitle}" Text="{l:T 'Noch keine Aufgaben', 'No tasks yet'}" />
-                        <TextBlock Style="{StaticResource EmptyText}" Text="{l:T 'Lege oben rechts die erste Aufgabe an.', 'Create the first task at the top right.'}" />
-                    </StackPanel>
-                    <ListBox Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UiListItem}" ItemsSource="{Binding Jobs}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItem="{Binding SelectedJob}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:JobViewModel}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <c:UiIconBadge Margin="0,0,12,0" VerticalAlignment="Center" Size="36" Symbol="{Binding KindSymbol}" Tone="{Binding KindTone}" />
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Name}" />
-                                        <StackPanel Margin="0,3,0,0" Orientation="Horizontal">
-                                            <c:UiDot Margin="0,0,6,0" VerticalAlignment="Center" Tone="{Binding StateTone}" />
-                                            <TextBlock Style="{StaticResource Faint}" Text="{Binding StateText}" />
-                                            <TextBlock Style="{StaticResource Faint}" Text=" · " />
-                                            <TextBlock Style="{StaticResource Faint}" Text="{Binding ScheduleText}" />
-                                        </StackPanel>
-                                        <ProgressBar Height="3" Margin="0,6,4,0" IsIndeterminate="{Binding Indeterminate}" Maximum="1" Value="{Binding Progress}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}" />
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Grid>
-            </Border>
-
-            <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Visibility="{Binding HasSelection, Converter={StaticResource Vis}}">
-                <StackPanel DataContext="{Binding SelectedJob}" d:DataContext="{d:DesignInstance Type=vm:JobViewModel}">
-                    <Border Style="{StaticResource Panel}">
-                        <Grid>
+        <!-- eine Karte je Aufgabe; die gewählte ist aufgeklappt -->
+        <ListBox x:Name="List" Grid.Row="1" Background="Transparent" BorderThickness="0" ItemsSource="{Binding Jobs}" ScrollViewer.CanContentScroll="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItem="{Binding SelectedJob}" SelectionChanged="OnSelectionChanged" Visibility="{Binding HasJobs, Converter={StaticResource Vis}}">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="OverridesDefaultStyle" Value="True" />
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                    <Setter Property="MaxWidth" Value="{StaticResource PageMedium}" />
+                    <Setter Property="Margin" Value="0,0,12,12" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListBoxItem">
+                                <Border x:Name="Bd" Background="{DynamicResource Bg2}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="14">
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource SelectStroke}" />
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHi}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:JobViewModel}">
+                    <StackPanel>
+                        <Grid MinHeight="70" Margin="20,10" Background="Transparent" Cursor="Hand">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="156" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <c:UiIconBadge Margin="0,0,16,0" VerticalAlignment="Center" Filled="True" Size="52" Symbol="{Binding KindSymbol}" Tone="{Binding KindTone}" />
+                            <c:UiIcon Margin="0,0,16,0" VerticalAlignment="Center" Size="22" Symbol="{Binding KindSymbol}" ToolTip="{Binding KindText}" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                                    <c:UiChip Margin="0,0,8,0" Symbol="{Binding StateSymbol}" Text="{Binding StateText}" Tone="{Binding StateTone}" />
-                                    <c:UiChip Margin="0,0,8,0" Text="{Binding KindText}" Tone="Neutral" />
-                                    <c:UiChip Symbol="CalendarClock24" Text="{Binding ScheduleText}" Tone="Neutral" />
-                                </StackPanel>
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource Faint}" Text="{Binding RouteText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RouteText}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
-                                <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding RunCommand}" Content="{l:T 'Jetzt starten', 'Start now'}" Icon="{ui:SymbolIcon Play24}" Visibility="{Binding IsBusy, Converter={StaticResource NotVis}}" />
-                                <ui:Button Margin="0,0,8,0" Command="{Binding TogglePauseCommand}" Content="{Binding PauseText}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}">
+                            <Border Grid.Column="2" MaxWidth="230" Margin="14,0,18,0" Style="{StaticResource Pill}" ToolTip="{Binding ScheduleText}">
+                                <DockPanel>
+                                    <ui:SymbolIcon Margin="0,0,7,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource Text2}" Symbol="CalendarClock24" />
+                                    <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Text2}" Text="{Binding ScheduleText}" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                            </Border>
+                            <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                                <DockPanel>
+                                    <c:UiDot Margin="0,0,8,0" VerticalAlignment="Center" Tone="{Binding StateTone}" />
+                                    <TextBlock Style="{StaticResource Body}" Text="{Binding HealthLabel}" TextTrimming="CharacterEllipsis" ToolTip="{Binding HealthLabel}" />
+                                </DockPanel>
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource Faint}" Text="{Binding LastRunText}" Visibility="{Binding IsRunning, Converter={StaticResource NotVis}}" />
+                                <DockPanel Margin="0,5,12,0" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}">
+                                    <TextBlock Margin="8,0,0,0" DockPanel.Dock="Right" FontSize="12" Style="{StaticResource Num}" Text="{Binding PercentText}" />
+                                    <ProgressBar Height="5" VerticalAlignment="Center" IsIndeterminate="{Binding Indeterminate}" Maximum="1" Value="{Binding Progress, Mode=OneWay}" />
+                                </DockPanel>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4" VerticalAlignment="Center" Orientation="Horizontal">
+                                <ui:Button Margin="0,0,8,0" Command="{Binding RunCommand}" Content="{l:T 'Sichern', 'Back up'}" Icon="{ui:SymbolIcon Play24}" ToolTip="{l:T 'Jetzt starten', 'Start now'}" Visibility="{Binding IsBusy, Converter={StaticResource NotVis}}" />
+                                <ui:Button Margin="0,0,8,0" Command="{Binding TogglePauseCommand}" ToolTip="{Binding PauseText}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}">
                                     <ui:Button.Icon>
-                                        <ui:SymbolIcon Symbol="{Binding PauseSymbol}" />
+                                        <ui:SymbolIcon Symbol="{Binding DataContext.PauseSymbol, RelativeSource={RelativeSource AncestorType=ButtonBase}}" />
                                     </ui:Button.Icon>
                                 </ui:Button>
                                 <ui:Button Margin="0,0,8,0" Command="{Binding StopCommand}" Content="{l:T 'Anhalten', 'Stop'}" Icon="{ui:SymbolIcon Stop24}" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}" />
-                                <ui:Button Margin="0,0,8,0" Command="{Binding EditCommand}" Content="{l:T 'Bearbeiten', 'Edit'}" Icon="{ui:SymbolIcon Edit24}" />
-                                <ui:Button x:Name="MoreButton" Padding="8" Click="OnMore" Icon="{ui:SymbolIcon MoreHorizontal24}" ToolTip="{l:T 'Weitere Aktionen', 'More actions'}">
+                                <ui:Button Margin="0,0,8,0" Command="{Binding EditCommand}" Icon="{ui:SymbolIcon Edit24}" ToolTip="{l:T 'Bearbeiten', 'Edit'}" />
+                                <ui:Button Margin="0,0,8,0" Click="OnMore" Icon="{ui:SymbolIcon MoreHorizontal24}" ToolTip="{l:T 'Weitere Aktionen', 'More actions'}">
                                     <ui:Button.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Command="{Binding DuplicateCommand}" Header="{l:T 'Kopie anlegen', 'Duplicate'}" Icon="{ui:SymbolIcon Copy24}" />
@@ -90,55 +109,72 @@
                                         </ContextMenu>
                                     </ui:Button.ContextMenu>
                                 </ui:Button>
+                                <ui:Button x:Name="Expand" Appearance="Transparent" Click="OnToggle" Icon="{ui:SymbolIcon ChevronDown24}" ToolTip="{l:T 'Einzelheiten zeigen', 'Show details'}" />
                             </StackPanel>
                         </Grid>
-                    </Border>
 
-                    <Border Style="{StaticResource Panel}" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}">
-                        <StackPanel>
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="20" FontWeight="SemiBold" Foreground="{Binding ActivityTone, Converter={x:Static c:UiConverters.ToneBrush}}" Text="{Binding PercentText}" />
-                                <c:UiIconBadge Margin="0,0,12,0" DockPanel.Dock="Left" Size="34" Symbol="ArrowSync24" Tone="Accent" />
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Style="{StaticResource H2}" Text="{l:T 'Läuft gerade', 'Running now'}" />
-                                    <TextBlock Style="{StaticResource Muted}" Text="{Binding PhaseText}" />
+                        <StackPanel x:Name="Details" Margin="20,0,20,20" Visibility="Collapsed">
+                            <Border Height="1" Margin="0,0,0,18" Background="{DynamicResource Stroke}" />
+                            <Border Margin="0,0,0,14" Style="{StaticResource Inset}" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBlock DockPanel.Dock="Right" FontSize="18" Style="{StaticResource Num}" Text="{Binding PercentText}" />
+                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource H2}">
+                                            <Run Text="{l:T 'Läuft gerade', 'Running now'}" />
+                                            <Run FontWeight="Normal" Foreground="{DynamicResource Text2}" Text="{Binding PhaseText, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </DockPanel>
+                                    <c:RunDetails />
                                 </StackPanel>
-                            </DockPanel>
-                            <Border Height="1" Margin="0,12" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                            <c:RunDetails />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Panel}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="60" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Quelle', 'Source'}" />
-                                <TextBlock Margin="0,4,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding SourceText}" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ui:SymbolIcon Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="26" Foreground="{DynamicResource Ui.Accent}" Symbol="ArrowRight24" />
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Ziel', 'Target'}" />
-                                <TextBlock Margin="0,4,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding TargetText}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-
-                    <c:AdaptiveGrid Margin="0,0,0,12" Gap="10" MinItemWidth="190">
-                        <c:KpiCard Caption="{l:T 'Letzter Lauf', 'Last run'}" Detail="{Binding StateText}" Symbol="History24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastRunText}" />
-                        <c:KpiCard Caption="{l:T 'Zuletzt erfolgreich', 'Last success'}" Detail="{Binding LastSuccessDetail}" Symbol="CheckmarkCircle24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding LastSuccessText}" />
-                        <c:KpiCard Caption="{l:T 'Nächster Lauf', 'Next run'}" Detail="{Binding ScheduleText}" Symbol="CalendarClock24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding NextRunText}" />
-                        <c:KpiCard Caption="{l:T 'Sicherungsstände', 'Restore points'}" Detail="{Binding StoredText}" Symbol="Database24" Tone="{Binding Path=(c:Tones.Accent)}" Value="{Binding SnapshotText}" Visibility="{Binding IsImage, Converter={StaticResource Vis}}" />
-                    </c:AdaptiveGrid>
-
-                    <Border Style="{StaticResource Panel}">
-                        <StackPanel>
-                            <c:PanelHeader Symbol="Settings24" Title="{l:T 'So arbeitet diese Aufgabe', 'How this task works'}" Tone="{Binding Path=(c:Tones.Accent)}" />
-                            <ItemsControl ItemsSource="{Binding Highlights}">
+                            </Border>
+                            <Grid Margin="0,0,0,18">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="60" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Caps}" Text="{l:T 'QUELLE', 'SOURCE'}" />
+                                    <TextBlock Margin="0,5,0,0" FontSize="14" Style="{StaticResource Body}" Text="{Binding SourceText}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:SymbolIcon Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="20" Foreground="{DynamicResource Text3}" Symbol="ArrowRight24" />
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Style="{StaticResource Caps}" Text="{l:T 'ZIEL', 'TARGET'}" />
+                                    <TextBlock Margin="0,5,0,0" FontSize="14" Style="{StaticResource Body}" Text="{Binding TargetText}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                            <c:AdaptiveGrid Margin="0,0,0,18" Gap="12" MinItemWidth="190">
+                                <Border Style="{StaticResource Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Letzter Lauf', 'Last run'}" />
+                                        <TextBlock Margin="0,3,0,1" FontSize="18" Style="{StaticResource Num}" Text="{Binding LastRunText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastRunText}" />
+                                        <TextBlock Style="{StaticResource Faint}" Text="{Binding StateText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StateText}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Zuletzt erfolgreich', 'Last success'}" />
+                                        <TextBlock Margin="0,3,0,1" FontSize="18" Style="{StaticResource Num}" Text="{Binding LastSuccessText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastSuccessText}" />
+                                        <TextBlock Style="{StaticResource Faint}" Text="{Binding LastSuccessDetail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastSuccessDetail}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Nächster Lauf', 'Next run'}" />
+                                        <TextBlock Margin="0,3,0,1" FontSize="18" Style="{StaticResource Num}" Text="{Binding NextRunText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding NextRunText}" />
+                                        <TextBlock Style="{StaticResource Faint}" Text="{Binding NextRunDetail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding NextRunDetail}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Inset}" Visibility="{Binding IsImage, Converter={StaticResource Vis}}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Muted}" Text="{l:T 'Sicherungsstände', 'Restore points'}" />
+                                        <TextBlock Margin="0,3,0,1" FontSize="18" Style="{StaticResource Num}" Text="{Binding SnapshotText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SnapshotText}" />
+                                        <TextBlock Style="{StaticResource Faint}" Text="{Binding StoredText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StoredText}" />
+                                    </StackPanel>
+                                </Border>
+                            </c:AdaptiveGrid>
+                            <TextBlock Margin="0,0,0,8" Style="{StaticResource Caps}" Text="{l:T 'SO ARBEITET DIESE AUFGABE', 'HOW THIS TASK WORKS'}" />
+                            <ItemsControl Margin="0,0,0,-8" Focusable="False" ItemsSource="{Binding Highlights}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <WrapPanel />
@@ -146,14 +182,23 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <c:UiChip Margin="0,0,8,8" Symbol="Checkmark24" Text="{Binding}" Tone="Neutral" />
+                                        <Border Margin="0,0,8,8" Style="{StaticResource Pill}">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource Text2}" Text="{Binding}" TextWrapping="Wrap" />
+                                        </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
-        </Grid>
-    </DockPanel>
+                    </StackPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                            <Setter TargetName="Details" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Expand" Property="Icon" Value="{ui:SymbolIcon ChevronUp24}" />
+                            <Setter TargetName="Expand" Property="ToolTip" Value="{l:T 'Einzelheiten schließen', 'Hide details'}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </Grid>
 </UserControl>

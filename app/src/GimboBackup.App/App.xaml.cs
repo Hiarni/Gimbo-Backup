@@ -12,7 +12,6 @@ using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Runs;
 using GimboBackup.Core.Settings;
 using GimboBackup.Core.Util;
-using Wpf.Ui.Appearance;
 
 namespace GimboBackup.App;
 
@@ -83,8 +82,8 @@ public partial class App
             return;
         }
         bool demo = Has(args, "--demo");
-        // von einer Windows-Benachrichtigung gestartet: still im Infobereich, die Aktion des Knopfs kommt über den Notifier
-        bool tray = Has(args, "--tray") || Notifier.StartedByToast(args);
+        // „-ToastActivated“: Klick auf eine alte Windows-Benachrichtigung (bis 3.0.1), still im Infobereich starten
+        bool tray = Has(args, "--tray") || Has(args, "-ToastActivated");
         bool restart = Has(args, "--restart");
         string? lang = null;
         for (int i = 0; i < args.Length - 1; i++)
@@ -191,8 +190,9 @@ public partial class App
             Dialog.Info(ex.Exception.Message, DialogKind.Warning);
         };
 
-        ThemeBrushes.Ensure();
+        Design.SharpText();
         ApplyTheme();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnWindowsThemeChanged;
 
         if (helpOnly)
         {
@@ -227,9 +227,9 @@ public partial class App
             ExitRequested = ExitApp,
         };
         MainWindow = _win;
-        if (_settings.Theme == ThemeChoice.System) SystemThemeWatcher.Watch(_win);
         ThemeBrushes.Changed += () => _vm?.RefreshTexts();
         _vm.ApplyTheme = ApplyTheme;
+        _vm.ApplySidebar = () => _win?.ApplySidebar(_settings.SidebarLabels);
         _vm.ApplyStartOptions = ApplyStartOptions;
         _vm.CheckUpdate = CheckUpdateAsync;
         _vm.InstallUpdate = InstallUpdateAsync;
@@ -262,8 +262,7 @@ public partial class App
         }
 
         _notifier = new Notifier(OnNoticeActivated);
-        _notifier.Register();
-        _tray = new TrayIcon(new AppTrayHost(this, _vm), _notifier) { Visible = _settings.TrayIcon };
+        _tray = new TrayIcon(new AppTrayHost(this, _vm)) { Visible = _settings.TrayIcon };
         _tray.AvailableChanged += OnTrayAvailableChanged;
         WarnBrokenSettings();
 
@@ -314,6 +313,7 @@ public partial class App
         {
             // installiert: nach einem Update aus dem Programm (am Installer vorbei) die Version unter „Apps“ nachziehen
             _ = Task.Run(() => AppInstall.RefreshVersion(ExePath, MainViewModel.AppVersion));
+            _ = Task.Run(() => { try { OldToasts.Remove(ExePath, Environment.ProcessPath); } catch (Exception ex) { Debug.WriteLine("Alte Benachrichtigungs-Anmeldung: " + ex.Message); } });
             ApplyStartOptions();
             // Einträge der Aufgabenplanung mit den Aufgaben abgleichen (z. B. EXE verschoben, Aufgabe auf anderem PC angelegt)
             _vm.SyncWindowsTasks();
@@ -549,6 +549,7 @@ public partial class App
         _tray?.Dispose();
         _notifier?.Dispose();
         _drives?.Dispose();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsThemeChanged;
         if (_win != null) _win.ReallyClose = true;
         _win?.Close();
         _single?.Dispose();
@@ -692,21 +693,34 @@ public partial class App
         }
     }
 
-    private void ApplyTheme()
+    private void ApplyTheme() => Design.Apply(_settings.Theme switch
     {
-        var window = MainWindow;
-        if (_settings.Theme == ThemeChoice.System)
+        ThemeChoice.Light => true,
+        ThemeChoice.Dark => false,
+        _ => WindowsIsLight(),
+    });
+
+    private static bool WindowsIsLight()
+    {
+        try
         {
-            if (window != null) SystemThemeWatcher.Watch(window);
-            bool dark = ApplicationThemeManager.GetSystemTheme() == SystemTheme.Dark;
-            ApplicationThemeManager.Apply(dark ? ApplicationTheme.Dark : ApplicationTheme.Light);
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("AppsUseLightTheme") is not 0;
         }
-        else
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            if (window != null) SystemThemeWatcher.UnWatch(window);
-            ApplicationThemeManager.Apply(_settings.Theme == ThemeChoice.Light ? ApplicationTheme.Light : ApplicationTheme.Dark);
+            return true;
         }
-        ThemeBrushes.Refresh();
+    }
+
+    /// <summary>„Automatisch“ folgt Windows auch im laufenden Programm.</summary>
+    private void OnWindowsThemeChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != Microsoft.Win32.UserPreferenceCategory.General) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_exiting && _settings.Theme == ThemeChoice.System && WindowsIsLight() != Design.IsLight) ApplyTheme();
+        });
     }
 
     /// <summary>Aufrufe der Aufgabenplanung der Reihe nach im Hintergrund (schtasks kann Sekunden dauern).</summary>
@@ -740,7 +754,7 @@ public partial class App
     {
         switch (action)
         {
-            case Notifier.ActionFolder:
+            case Notifier.ActionHistory:
                 ShowMainWindow();
                 _win?.ShowPage("history");
                 break;
@@ -1110,7 +1124,8 @@ public partial class App
 
     public static void Save(Window win, string file)
     {
-        var root = (FrameworkElement)win.Content;
+        // das ganze Fenster samt eigener Titelleiste, nicht nur der Inhalt
+        var root = (FrameworkElement)VisualTreeHelper.GetChild(win, 0);
         root.UpdateLayout();
         var dpi = VisualTreeHelper.GetDpi(win);
         int w = (int)Math.Ceiling(root.ActualWidth * dpi.DpiScaleX), h = (int)Math.Ceiling(root.ActualHeight * dpi.DpiScaleY);
@@ -1118,7 +1133,7 @@ public partial class App
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
-            var back = Current.TryFindResource("ApplicationBackgroundBrush") as Brush ?? Brushes.Black;
+            var back = Design.Brush("Bg0");
             dc.DrawRectangle(back, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
         }
         rtb.Render(dv);
@@ -1131,7 +1146,7 @@ public partial class App
         var host = new System.Windows.Controls.Border
         {
             Padding = new Thickness(24),
-            Background = Current.TryFindResource("ApplicationBackgroundBrush") as Brush ?? Brushes.Black,
+            Background = Design.Brush("Bg0"),
             Child = e,
         };
         host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

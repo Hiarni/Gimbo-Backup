@@ -2,36 +2,28 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Shapes;
 using Wpf.Ui.Controls;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Symbol in einem getönten Kreis (oder einer abgerundeten Kachel). Farben folgen dem Design (siehe <see cref="UiTheme"/>).</summary>
-public sealed class UiIconBadge : Border
+/// <summary>Symbol in der Farbe eines Tons (siehe <see cref="UiTheme"/>); neutral = grau wie Nebentext.</summary>
+public sealed class UiIcon : Border
 {
-    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(UiIconBadge),
-        new PropertyMetadata(SymbolRegular.Empty, (d, _) => ((UiIconBadge)d).Update()));
+    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(UiIcon),
+        new PropertyMetadata(SymbolRegular.Empty, (d, _) => ((UiIcon)d).Update()));
 
-    public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(UiTone), typeof(UiIconBadge),
-        new PropertyMetadata(UiTone.Accent, (d, _) => ((UiIconBadge)d).Update()));
+    public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(UiTone), typeof(UiIcon),
+        new PropertyMetadata(UiTone.Neutral, (d, _) => ((UiIcon)d).Update()));
 
-    public static readonly DependencyProperty SizeProperty = DependencyProperty.Register(nameof(Size), typeof(double), typeof(UiIconBadge),
-        new PropertyMetadata(32d, (d, _) => ((UiIconBadge)d).Update()));
+    public static readonly DependencyProperty SizeProperty = DependencyProperty.Register(nameof(Size), typeof(double), typeof(UiIcon),
+        new PropertyMetadata(20d, (d, _) => ((UiIcon)d).Update()));
 
-    public static readonly DependencyProperty SquareProperty = DependencyProperty.Register(nameof(Square), typeof(bool), typeof(UiIconBadge),
-        new PropertyMetadata(false, (d, _) => ((UiIconBadge)d).Update()));
+    private readonly SymbolIcon _icon = new();
 
-    public static readonly DependencyProperty FilledProperty = DependencyProperty.Register(nameof(Filled), typeof(bool), typeof(UiIconBadge),
-        new PropertyMetadata(false, (d, _) => ((UiIconBadge)d).Update()));
-
-    private readonly SymbolIcon _icon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-
-    public UiIconBadge()
+    public UiIcon()
     {
-        UiTheme.Ensure();
         Child = _icon;
-        SnapsToDevicePixels = true;
+        VerticalAlignment = VerticalAlignment.Center;
         Focusable = false;
         Update();
     }
@@ -40,29 +32,17 @@ public sealed class UiIconBadge : Border
 
     public UiTone Tone { get => (UiTone)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
 
-    /// <summary>Kantenlänge in Pixeln, das Symbol ist etwa halb so groß.</summary>
     public double Size { get => (double)GetValue(SizeProperty); set => SetValue(SizeProperty, value); }
-
-    /// <summary>Abgerundete Kachel statt Kreis.</summary>
-    public bool Square { get => (bool)GetValue(SquareProperty); set => SetValue(SquareProperty, value); }
-
-    public bool Filled { get => (bool)GetValue(FilledProperty); set => SetValue(FilledProperty, value); }
 
     private void Update()
     {
-        var size = Math.Max(12, Size);
-        Width = size;
-        Height = size;
-        CornerRadius = new CornerRadius(Square ? Math.Round(size * 0.28) : size / 2);
         _icon.Symbol = Symbol;
-        _icon.Filled = Filled;
-        _icon.FontSize = Math.Round(size * 0.52);
-        SetResourceReference(BackgroundProperty, UiTheme.FillKey(Tone));
-        _icon.SetResourceReference(Control.ForegroundProperty, UiTheme.Key(Tone));
+        _icon.FontSize = Size;
+        _icon.SetResourceReference(IconElement.ForegroundProperty, Tone == UiTone.Neutral ? "Text2" : UiTheme.Key(Tone));
     }
 }
 
-/// <summary>Kleines farbiges Abzeichen mit Punkt oder Symbol und kurzem Text, z. B. „sicher“, „vorhanden“.</summary>
+/// <summary>Kleines farbiges Abzeichen mit kurzem Text in Großbuchstaben, z. B. „SICHER“, „VORHANDEN“; ohne Text ausgeblendet.</summary>
 public sealed class UiChip : Border
 {
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(nameof(Text), typeof(string), typeof(UiChip),
@@ -71,30 +51,20 @@ public sealed class UiChip : Border
     public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(UiTone), typeof(UiChip),
         new PropertyMetadata(UiTone.Neutral, (d, _) => ((UiChip)d).Update()));
 
-    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(UiChip),
-        new PropertyMetadata(SymbolRegular.Empty, (d, _) => ((UiChip)d).Update()));
+    // Ohne Text unsichtbar, sonst wie von der Seite vorgegeben (auch per Bindung).
+    static UiChip() => VisibilityProperty.OverrideMetadata(typeof(UiChip), new PropertyMetadata { CoerceValueCallback = (d, v) => string.IsNullOrEmpty(((UiChip)d).Text) ? Visibility.Collapsed : v });
 
-    public static readonly DependencyProperty ShowDotProperty = DependencyProperty.Register(nameof(ShowDot), typeof(bool), typeof(UiChip),
-        new PropertyMetadata(true, (d, _) => ((UiChip)d).Update()));
-
-    private readonly Ellipse _dot = new() { Width = 6, Height = 6, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly SymbolIcon _icon = new() { FontSize = 13, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly System.Windows.Controls.TextBlock _text = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly System.Windows.Controls.TextBlock _text = new() { FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
 
     public UiChip()
     {
-        UiTheme.Ensure();
-        Padding = new Thickness(8, 2, 9, 3);
-        CornerRadius = new CornerRadius(10);
-        BorderThickness = new Thickness(1);
+        Padding = new Thickness(7, 2, 7, 2);
+        CornerRadius = new CornerRadius(5);
         VerticalAlignment = VerticalAlignment.Center;
         HorizontalAlignment = HorizontalAlignment.Left;
         SnapsToDevicePixels = true;
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(_dot);
-        row.Children.Add(_icon);
-        row.Children.Add(_text);
-        Child = row;
+        _text.SetResourceReference(System.Windows.Controls.TextBlock.FontFamilyProperty, "NumFont");
+        Child = _text;
         Update();
     }
 
@@ -102,48 +72,26 @@ public sealed class UiChip : Border
 
     public UiTone Tone { get => (UiTone)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
 
-    /// <summary>Statt des Punkts ein kleines Symbol.</summary>
-    public SymbolRegular Symbol { get => (SymbolRegular)GetValue(SymbolProperty); set => SetValue(SymbolProperty, value); }
-
-    public bool ShowDot { get => (bool)GetValue(ShowDotProperty); set => SetValue(ShowDotProperty, value); }
-
     private void Update()
     {
-        _text.Text = Text;
-        var hasSymbol = Symbol != SymbolRegular.Empty;
-        _icon.Symbol = Symbol;
-        _icon.Visibility = hasSymbol ? Visibility.Visible : Visibility.Collapsed;
-        _dot.Visibility = !hasSymbol && ShowDot ? Visibility.Visible : Visibility.Collapsed;
-        Visibility = string.IsNullOrEmpty(Text) ? Visibility.Collapsed : Visibility.Visible;
+        _text.Text = Text?.ToUpperInvariant();
+        CoerceValue(VisibilityProperty);
         SetResourceReference(BackgroundProperty, UiTheme.FillKey(Tone));
-        SetResourceReference(BorderBrushProperty, UiTheme.StrokeKey(Tone));
         _text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, UiTheme.Key(Tone));
-        _icon.SetResourceReference(Control.ForegroundProperty, UiTheme.Key(Tone));
-        _dot.SetResourceReference(Shape.FillProperty, UiTheme.Key(Tone));
     }
 }
 
-/// <summary>Seitenkopf: Symbol in einer getönten Kachel, Titel, Untertitel; rechts optional eigener Inhalt (z. B. eine Auswahl).</summary>
+/// <summary>Seitenkopf: kleine Zeile, Titel, Unterzeile; der Inhalt (z. B. Knöpfe) steht rechts.</summary>
 public sealed class UiPageHeader : ContentControl
 {
+    public static readonly DependencyProperty KickerProperty = DependencyProperty.Register(nameof(Kicker), typeof(string), typeof(UiPageHeader), new PropertyMetadata(""));
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(nameof(Title), typeof(string), typeof(UiPageHeader), new PropertyMetadata(""));
     public static readonly DependencyProperty SubtitleProperty = DependencyProperty.Register(nameof(Subtitle), typeof(string), typeof(UiPageHeader), new PropertyMetadata(""));
-    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(nameof(Symbol), typeof(SymbolRegular), typeof(UiPageHeader), new PropertyMetadata(SymbolRegular.Empty));
-    public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(UiTone), typeof(UiPageHeader), new PropertyMetadata(UiTone.Accent));
 
-    public UiPageHeader()
-    {
-        UiTheme.Ensure();
-        Focusable = false;
-    }
-
+    public string Kicker { get => (string)GetValue(KickerProperty); set => SetValue(KickerProperty, value); }
     public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string Subtitle { get => (string)GetValue(SubtitleProperty); set => SetValue(SubtitleProperty, value); }
-    public SymbolRegular Symbol { get => (SymbolRegular)GetValue(SymbolProperty); set => SetValue(SymbolProperty, value); }
-    public UiTone Tone { get => (UiTone)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
 }
-
-
 
 /// <summary>Hinweisband mit optionalem Knopf rechts; ohne Text ausgeblendet, damit eine Bindung an eine leere Meldung genügt.</summary>
 [System.Windows.Markup.ContentProperty(nameof(Action))]
@@ -168,20 +116,19 @@ public sealed class UiInfoBar : Border
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(nameof(Title), typeof(string), typeof(UiInfoBar),
         new PropertyMetadata("", (d, _) => ((UiInfoBar)d).Update()));
 
-    private readonly UiIconBadge _badge = new() { Size = 28, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+    private readonly UiIcon _icon = new() { Margin = new Thickness(0, 4, 14, 0), VerticalAlignment = VerticalAlignment.Top };
     private readonly System.Windows.Controls.TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) };
     private readonly System.Windows.Controls.TextBlock _title = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 10, 4) };
     private readonly ContentPresenter _action = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
 
     public UiInfoBar()
     {
-        UiTheme.Ensure();
-        Padding = new Thickness(12, 8, 12, 8);
-        CornerRadius = new CornerRadius(8);
+        Padding = new Thickness(18, 9, 14, 9);
+        CornerRadius = new CornerRadius(14);
         BorderThickness = new Thickness(1);
         SnapsToDevicePixels = true;
-        _text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        _title.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        _text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Text1");
+        _title.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Text1");
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -191,7 +138,7 @@ public sealed class UiInfoBar : Border
         body.Children.Add(_text);
         Grid.SetColumn(body, 1);
         Grid.SetColumn(_action, 2);
-        grid.Children.Add(_badge);
+        grid.Children.Add(_icon);
         grid.Children.Add(body);
         grid.Children.Add(_action);
         Child = grid;
@@ -229,16 +176,18 @@ public sealed class UiInfoBar : Border
         _title.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
         _action.Content = Action;
         _action.Visibility = Action is null ? Visibility.Collapsed : Visibility.Visible;
-        _badge.Tone = Tone;
-        _badge.Symbol = Symbol != SymbolRegular.Empty ? Symbol : Tone switch
+        _icon.Tone = Tone;
+        _icon.Symbol = Symbol != SymbolRegular.Empty ? Symbol : Tone switch
         {
             UiTone.Ok => SymbolRegular.CheckmarkCircle24,
             UiTone.Warn => SymbolRegular.Warning24,
             UiTone.Error => SymbolRegular.ErrorCircle24,
             _ => SymbolRegular.Info24,
         };
-        SetResourceReference(BackgroundProperty, UiTheme.FillKey(Tone));
-        SetResourceReference(BorderBrushProperty, UiTheme.StrokeKey(Tone));
+        // Hinweise ohne Dringlichkeit sehen aus wie eine Karte, nur Warnung und Fehler sind getönt
+        var (fill, stroke) = Tone switch { UiTone.Warn => ("WarnFill", "WarnStroke"), UiTone.Error => ("StopFill", "StopStroke"), _ => ("Bg2", "Stroke") };
+        SetResourceReference(BackgroundProperty, fill);
+        SetResourceReference(BorderBrushProperty, stroke);
     }
 }
 
@@ -250,7 +199,6 @@ public sealed class UiDot : Border
 
     public UiDot()
     {
-        UiTheme.Ensure();
         Width = 8;
         Height = 8;
         CornerRadius = new CornerRadius(4);

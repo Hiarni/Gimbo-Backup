@@ -10,27 +10,60 @@
     xmlns:vm="clr-namespace:GimboBackup.App.ViewModels"
     d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
     mc:Ignorable="d">
-    <DockPanel MaxWidth="{StaticResource PageWide}" Margin="0,0,24,20">
-        <c:UiPageHeader DockPanel.Dock="Top" Subtitle="{l:T 'Einzelne Dateien herausholen, ein Laufwerk zurücksetzen oder ältere Fassungen deiner Ordner öffnen.', 'Get single files back, reset a drive or open older versions of your folders.'}" Symbol="ArrowCounterclockwise24" Title="{l:T 'Zurückholen', 'Restore'}" Tone="Accent">
+    <DockPanel MaxWidth="{StaticResource PageMedium}" Margin="40,8,40,32">
+        <c:UiPageHeader DockPanel.Dock="Top" Kicker="{l:T 'Wiederherstellen', 'Recover'}" Subtitle="{l:T 'Einzelne Dateien herausholen, ein Laufwerk zurücksetzen oder ältere Fassungen deiner Ordner öffnen.', 'Get single files back, reset a drive or open older versions of your folders.'}" Title="{l:T 'Zurückholen', 'Restore'}">
             <ui:Button Command="{Binding UnmountAllCommand}" Content="{l:T 'Eingebundene trennen', 'Detach mounted'}" Icon="{ui:SymbolIcon PlugDisconnected24}" ToolTip="{l:T 'Alle zum Durchsuchen eingebundenen Sicherungen wieder trennen', 'Detach all backups mounted for browsing'}" />
         </c:UiPageHeader>
 
+        <Border Margin="0,0,0,16" DockPanel.Dock="Top" Style="{StaticResource Segments}">
+            <StackPanel Orientation="Horizontal">
+                <RadioButton Content="{l:T 'Sicherungsstände', 'Restore points'}" GroupName="rt" IsChecked="{Binding RestoreTab, Converter={StaticResource Eq}, ConverterParameter=0}" Style="{StaticResource Segment}" />
+                <RadioButton Content="{l:T 'Ältere Fassungen von Ordnern', 'Older versions of folders'}" GroupName="rt" IsChecked="{Binding RestoreTab, Converter={StaticResource Eq}, ConverterParameter=1}" Style="{StaticResource Segment}" />
+            </StackPanel>
+        </Border>
+
         <Grid>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Visibility="{Binding RestoreTab, Converter={StaticResource EqVis}, ConverterParameter=1}">
+            <Border Padding="20,8" VerticalAlignment="Top" Style="{StaticResource Card}">
+                <Grid>
+                    <TextBlock Margin="0,14" Style="{StaticResource Muted}" Text="{l:T 'Keine Ordner-Aufgabe mit Versionen.', 'No folder task with versions.'}" TextWrapping="Wrap" Visibility="{Binding VersionJobs, Converter={x:Static c:UiConverters.EmptyVisible}}" />
+                    <ItemsControl Focusable="False" ItemsSource="{Binding VersionJobs}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:JobViewModel}">
+                                <Border x:Name="Row" Padding="0,12" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0">
+                                    <DockPanel>
+                                        <ui:Button Margin="14,0,0,0" Command="{Binding DataContext.OpenVersionsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Öffnen', 'Open'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon FolderOpen24}" />
+                                        <c:UiIcon Margin="0,0,16,0" Size="22" Symbol="History24" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Margin="0,1,0,0" Style="{StaticResource Faint}" Text="{Binding RouteText}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
+                                        <Setter TargetName="Row" Property="BorderThickness" Value="0" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </Border>
+        </ScrollViewer>
+
+        <Grid Visibility="{Binding RestoreTab, Converter={StaticResource EqVis}, ConverterParameter=0}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="290" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="350" />
-                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="14" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Margin="2,0,0,8" Style="{StaticResource UiGroupTitle}" Text="{l:T 'Abbilder', 'Images'}" />
-                    <Border Padding="6" Style="{StaticResource Card}">
-                        <Grid>
-                            <TextBlock Margin="8" Style="{StaticResource Muted}" Text="{l:T 'Noch keine Abbild-Aufgabe.', 'No image task yet.'}" TextWrapping="Wrap" Visibility="{Binding ImageJobs, Converter={x:Static c:UiConverters.EmptyVisible}}" />
-                            <ListBox Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UiListItem}" ItemsSource="{Binding ImageJobs}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItem="{Binding RestoreJob}">
+            <DockPanel>
+            <Border Margin="0,0,0,14" Padding="8" DockPanel.Dock="Top" Style="{StaticResource Card}">
+                <Grid>
+                    <TextBlock Margin="10" Style="{StaticResource Muted}" Text="{l:T 'Noch keine Abbild-Aufgabe.', 'No image task yet.'}" TextWrapping="Wrap" Visibility="{Binding ImageJobs, Converter={x:Static c:UiConverters.EmptyVisible}}" />
+                    <ListBox MaxHeight="200" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UiListItem}" ItemsSource="{Binding ImageJobs}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItem="{Binding RestoreJob}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:JobViewModel}">
                                         <Grid>
@@ -38,7 +71,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
-                                            <c:UiIconBadge Margin="0,0,12,0" VerticalAlignment="Center" Size="34" Symbol="{Binding KindSymbol}" Tone="{Binding KindTone}" />
+                                            <c:UiIcon Margin="0,0,12,0" VerticalAlignment="Center" Size="20" Symbol="{Binding KindSymbol}" />
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Name}" />
                                                 <TextBlock Margin="0,2,0,0" Style="{StaticResource Faint}">
@@ -50,31 +83,11 @@
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
-                            </ListBox>
-                        </Grid>
-                    </Border>
+                    </ListBox>
+                </Grid>
+            </Border>
 
-                    <TextBlock Margin="2,18,0,8" Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ältere Fassungen von Ordnern', 'Older versions of folders'}" />
-                    <Border Padding="12,8" Style="{StaticResource Card}">
-                        <Grid>
-                            <TextBlock Margin="0,4" Style="{StaticResource Muted}" Text="{l:T 'Keine Ordner-Aufgabe mit Versionen.', 'No folder task with versions.'}" TextWrapping="Wrap" Visibility="{Binding VersionJobs, Converter={x:Static c:UiConverters.EmptyVisible}}" />
-                            <ItemsControl ItemsSource="{Binding VersionJobs}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:JobViewModel}">
-                                        <DockPanel Margin="0,4">
-                                            <ui:Button Padding="8,5" Command="{Binding DataContext.OpenVersionsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Öffnen', 'Open'}" DockPanel.Dock="Right" Icon="{ui:SymbolIcon FolderOpen24}" />
-                                            <c:UiIconBadge Margin="0,0,10,0" Size="28" Symbol="History24" Tone="Accent" />
-                                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Body}" Text="{Binding Name}" />
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Grid>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
-
-            <Border Grid.Column="2" Padding="6" Style="{StaticResource Card}">
+            <Border Padding="8" Style="{StaticResource Card}">
                 <DockPanel>
                     <TextBlock Margin="10,6,10,8" DockPanel.Dock="Top" Style="{StaticResource H2}" Text="{l:T 'Sicherungsstände', 'Restore points'}" />
                     <ui:ProgressRing Margin="0,30" DockPanel.Dock="Top" IsIndeterminate="True" Visibility="{Binding SnapshotsLoading, Converter={StaticResource Vis}}" />
@@ -87,11 +100,7 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <Grid Width="18" Margin="0,0,10,0">
-                                        <Border Width="2" Margin="0,-12" HorizontalAlignment="Center" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                                        <Ellipse Width="12" Height="12" VerticalAlignment="Center" Fill="{DynamicResource Ui.Ok}" Visibility="{Binding IsNewest, Converter={StaticResource Vis}}" />
-                                        <Ellipse Width="10" Height="10" VerticalAlignment="Center" Fill="{DynamicResource ApplicationBackgroundBrush}" Stroke="{DynamicResource Ui.Accent}" StrokeThickness="2" Visibility="{Binding IsNewest, Converter={StaticResource NotVis}}" />
-                                    </Grid>
+                                    <c:UiDot Margin="2,0,14,0" VerticalAlignment="Center" Tone="{Binding DotTone}" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <DockPanel>
                                             <ui:SymbolIcon Margin="6,0,0,0" DockPanel.Dock="Right" FontSize="14" Foreground="{DynamicResource Ui.Warn}" Symbol="Pin24" ToolTip="{l:T 'Angeheftet: wird nie automatisch gelöscht', 'Pinned: never deleted automatically'}" Visibility="{Binding Pinned, Converter={StaticResource Vis}}" />
@@ -106,12 +115,13 @@
                     </ListBox>
                 </DockPanel>
             </Border>
+            </DockPanel>
 
-            <ScrollViewer Grid.Column="4" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="2" Margin="0,0,-16,0" Padding="0,0,16,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <Border Style="{StaticResource Panel}" Visibility="{Binding HasSnapshot, Converter={StaticResource NotVis}}">
                         <StackPanel Margin="0,30">
-                            <c:UiIconBadge HorizontalAlignment="Center" Size="56" Symbol="ArrowCounterclockwise24" Tone="Accent" />
+                            <c:UiIcon HorizontalAlignment="Center" Size="34" Symbol="ArrowCounterclockwise24" />
                             <TextBlock Style="{StaticResource EmptyTitle}" Text="{l:T 'Wähle einen Sicherungsstand', 'Choose a restore point'}" />
                             <TextBlock Style="{StaticResource EmptyText}" Text="{l:T 'Jeder Stand ist vollständig: Du kannst jeden einzeln durchsuchen oder zurückschreiben, egal wie alt er ist.', 'Every restore point is complete: you can browse or restore each one, no matter how old.'}" />
                         </StackPanel>
@@ -128,7 +138,7 @@
                                         <ui:Button Command="{Binding DeleteSnapshotCommand}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'Diesen Stand löschen', 'Delete this restore point'}" />
                                     </StackPanel>
                                     <StackPanel>
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding SelectedSnapshot.DateText}" />
+                                        <TextBlock FontSize="22" Style="{StaticResource PageTitle}" Text="{Binding SelectedSnapshot.DateText}" />
                                         <TextBlock Margin="0,3,0,0" Style="{StaticResource Muted}" Text="{Binding SelectedSnapshot.SizeText}" />
                                         <TextBlock Margin="0,2,0,0" Style="{StaticResource Faint}" Text="{Binding ManifestText}" />
                                     </StackPanel>
@@ -153,29 +163,29 @@
 
                         <Border Style="{StaticResource Panel}">
                             <StackPanel>
-                                <c:PanelHeader Subtitle="{Binding DiskText}" Symbol="Storage24" Title="{l:T 'Enthaltene Laufwerke', 'Drives included'}" Tone="{Binding Path=(c:Tones.Accent)}">
+                                <c:PanelHeader Subtitle="{Binding DiskText}" Title="{l:T 'Enthaltene Laufwerke', 'Drives included'}">
                                     <!-- Stand mit mehreren Platten: welche gezeigt, durchsucht und als Ganzes zurückgeschrieben wird -->
                                     <ComboBox Width="250" DisplayMemberPath="Display" IsEnabled="{Binding RestoreBusy, Converter={StaticResource Not}}" ItemsSource="{Binding SourceDisks}" SelectedItem="{Binding SourceDisk}" ToolTip="{l:T 'Gesicherte Platte wählen', 'Choose the backed-up disk'}" Visibility="{Binding HasManySourceDisks, Converter={StaticResource Vis}}" />
                                 </c:PanelHeader>
                                 <ItemsControl ItemsSource="{Binding Partitions}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:PartitionRow}">
-                                            <Border Style="{StaticResource UiRow}">
+                                            <Border Padding="0,12" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <c:UiIconBadge Margin="0,0,12,0" VerticalAlignment="Center" Size="34" Symbol="{Binding Symbol}" Tone="{Binding Tone}" />
+                                                    <c:UiIcon Margin="0,0,12,0" VerticalAlignment="Center" Size="20" Symbol="{Binding Symbol}" />
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                         <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Display}" />
                                                         <TextBlock Margin="0,2,0,4" Style="{StaticResource Faint}" Text="{Binding Detail}" />
                                                         <ProgressBar Height="3" MaxWidth="320" HorizontalAlignment="Left" Maximum="1" Value="{Binding UsedFraction, Mode=OneWay}" Width="220" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
-                                                        <ui:Button Margin="0,0,6,0" Padding="8,5" Command="{Binding DataContext.BrowseSnapshotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Durchsuchen', 'Browse'}" IsEnabled="{Binding DataContext.RestoreBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Not}}" Icon="{ui:SymbolIcon FolderOpen24}" Visibility="{Binding CanBrowse, Converter={StaticResource Vis}}" />
-                                                        <ui:Button Padding="8,5" Command="{Binding DataContext.RestorePartitionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Zurückschreiben …', 'Restore …'}" IsEnabled="{Binding DataContext.RestoreBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Not}}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" />
+                                                        <ui:Button Margin="0,0,6,0" Command="{Binding DataContext.BrowseSnapshotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Durchsuchen', 'Browse'}" IsEnabled="{Binding DataContext.RestoreBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Not}}" Icon="{ui:SymbolIcon FolderOpen24}" Visibility="{Binding CanBrowse, Converter={StaticResource Vis}}" />
+                                                        <ui:Button Command="{Binding DataContext.RestorePartitionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Zurückschreiben …', 'Restore …'}" IsEnabled="{Binding DataContext.RestoreBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Not}}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" />
                                                     </StackPanel>
                                                 </Grid>
                                             </Border>
@@ -194,6 +204,7 @@
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
+        </Grid>
         </Grid>
     </DockPanel>
 </UserControl>

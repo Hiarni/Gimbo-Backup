@@ -6,17 +6,20 @@ using System.Windows.Media.Imaging;
 using GimboBackup.App.Services;
 using GimboBackup.Core.Util;
 using Wpf.Ui.Controls;
+using Button = Wpf.Ui.Controls.Button;
 using Image = System.Windows.Controls.Image;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Bausteine für Karte, Hinweisfenster und Menü am Infobereich; Farben aus WPF-UI-Ressourcen, <see cref="ThemeColors"/> und <see cref="Palette"/>.</summary>
+/// <summary>Bausteine für Karte, Hinweise, Rückfragen und Menü.</summary>
 internal static class TrayUi
 {
-    public const double CardWidth = 348;
+    public const double CardWidth = 366;
 
-    public static TextBlock Text(string text, double size = 13, string brush = "TextFillColorPrimaryBrush", FontWeight? weight = null, bool wrap = false)
+    public static readonly GridLength Star = new(1, GridUnitType.Star);
+
+    public static TextBlock Text(string text, double size = 13, string brush = "Text1", FontWeight? weight = null, bool wrap = false)
     {
         var t = new TextBlock
         {
@@ -31,54 +34,76 @@ internal static class TrayUi
         return t;
     }
 
-    private static bool Light => Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme() == Wpf.Ui.Appearance.ApplicationTheme.Light;
-
-    /// <summary>Farbiges Abzeichen mit getönter Fläche und gut lesbarer Schrift in derselben Farbe.</summary>
-    public static Border Chip(string text, SolidColorBrush? color)
+    /// <summary>Text in einem Stil aus Styles.xaml („Caps“, „Num“, „Faint“).</summary>
+    public static TextBlock Styled(string text, string style, double size = 0)
     {
-        var t = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        var b = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 2, 9, 3), Child = t, VerticalAlignment = VerticalAlignment.Center };
-        if (color is null)
-        {
-            t.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            b.SetResourceReference(Border.BackgroundProperty, "ControlFillColorSecondaryBrush");
-            b.BorderThickness = new Thickness(1);
-            b.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
-        }
-        else
-        {
-            // Getönter Grund, Schrift in derselben Farbe, aber so kräftig, dass sie darauf mindestens 4,5:1 erreicht.
-            var tint = Light ? 0.13 : 0.18;
-            t.Foreground = ThemeBrushes.ReadableText(color, tint);
-            b.Background = ThemeBrushes.Tint(color, tint);
-        }
-        return b;
+        var t = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center };
+        t.SetResourceReference(FrameworkElement.StyleProperty, style);
+        if (size > 0) t.FontSize = size;
+        return t;
     }
 
-    public static Grid Bar(double percent, bool indeterminate = false, double height = 4)
+    public static Grid Columns(params GridLength[] widths)
     {
-        var p = indeterminate || double.IsNaN(percent) ? 0 : Math.Clamp(percent, 0, 100);
-        var g = new Grid { Height = height, ClipToBounds = true };
-        var track = new Border { CornerRadius = new CornerRadius(height / 2) };
-        track.SetResourceReference(Border.BackgroundProperty, "ControlStrongFillColorDisabledBrush");
-        track.Opacity = 0.55;
-        g.Children.Add(track);
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(p, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - p, GridUnitType.Star) });
-        Grid.SetColumnSpan(track, 2);
-        var fill = new Border { CornerRadius = new CornerRadius(height / 2) };
-        fill.SetResourceReference(Border.BackgroundProperty, "AccentFillColorDefaultBrush");
-        g.Children.Add(fill);
+        var g = new Grid();
+        foreach (var w in widths) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         return g;
     }
 
-    /// <summary>Das Symbol aus dem Infobereich (Kachel mit Kästchen) für Hinweisfenster und Infobereich-Karte.</summary>
+    public static T At<T>(T element, int column) where T : UIElement
+    {
+        Grid.SetColumn(element, column);
+        return element;
+    }
+
+    public static Border StatusPill(string text, UiTone tone)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new UiDot { Tone = tone, Margin = new Thickness(0, 0, 7, 0) });
+        var t = Text(text, 12, "Text2");
+        t.MaxWidth = 170;
+        row.Children.Add(t);
+        var b = new Border { Child = row };
+        b.SetResourceReference(FrameworkElement.StyleProperty, "Pill");
+        b.Margin = new Thickness(0);
+        return b;
+    }
+
+    public static ProgressBar Bar(double percent, bool indeterminate = false, double height = 6) =>
+        new() { Height = height, Value = indeterminate || double.IsNaN(percent) ? 0 : Math.Clamp(percent, 0, 100) };
+
+    /// <summary>Knopfreihe über die ganze Breite.</summary>
+    public static UIElement ButtonRow(IReadOnlyList<(string Label, SymbolRegular? Icon, bool Primary, bool Enabled, Action Click)> buttons)
+    {
+        var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = buttons.Count, Margin = new Thickness(-5, 14, -5, 0) };
+        foreach (var (label, icon, primary, enabled, click) in buttons)
+        {
+            var b = new Button
+            {
+                Content = label,
+                Appearance = primary ? ControlAppearance.Primary : ControlAppearance.Secondary,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(5, 0, 5, 0),
+                IsEnabled = enabled,
+                Focusable = false,
+            };
+            if (icon is { } i) b.Icon = new SymbolIcon { Symbol = i };
+            b.Click += (_, _) => click();
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
+    /// <summary>Das Symbol aus dem Infobereich in der passenden Größe aus der ICO-Datei (kein verkleinertes großes Bild, das wirkt unscharf).</summary>
     public static Image AppIcon(double size)
     {
         var img = new Image { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
         try
         {
-            img.Source = new BitmapImage(new Uri(size > 24 ? "pack://application:,,,/GimboBackup;component/Assets/tray-256.png" : "pack://application:,,,/GimboBackup;component/Assets/tray-64.png"));
+            var scale = Application.Current?.MainWindow is { } w ? VisualTreeHelper.GetDpi(w).DpiScaleX : 1.0;
+            _symbolFrames ??= BitmapDecoder.Create(new Uri("pack://application:,,,/GimboBackup;component/Assets/GimboBackup-tray.ico"),
+                BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.OrderBy(f => f.PixelWidth).ToArray();
+            img.Source = _symbolFrames.FirstOrDefault(f => f.PixelWidth >= Math.Round(size * scale)) ?? _symbolFrames.LastOrDefault();
         }
         catch
         {
@@ -87,204 +112,208 @@ internal static class TrayUi
         return img;
     }
 
-    /// <summary>Kartenfläche wie eine WPF-UI-Karte: Grund des Designs, darüber die Kartenfarbe, feiner Rand.</summary>
-    public static Border Surface(UIElement content, double width = CardWidth)
+    private static BitmapFrame[]? _symbolFrames;
+
+    public static Border Surface(UIElement content, double width = CardWidth, double padding = 18)
     {
-        var inner = new Border { Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(8), Child = content };
-        inner.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
-        var outer = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = inner, Width = width };
-        outer.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
-        outer.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
-        return outer;
+        var card = new Border { Width = width, Padding = new Thickness(padding), CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Child = content, UseLayoutRounding = true };
+        card.SetResourceReference(Border.BackgroundProperty, "Bg2");
+        card.SetResourceReference(Border.BorderBrushProperty, "Stroke2");
+        card.SetResourceReference(System.Windows.Documents.TextElement.FontFamilyProperty, "UiFont");
+        card.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Text1");
+        // durchsichtiges Fenster: ClearType nur auf deckendem Grund und nur auf Ansage
+        RenderOptions.SetClearTypeHint(card, ClearTypeHint.Enabled);
+        return card;
     }
 
-    /// <summary>Rand mit Schatten um eine Karte (das Fenster ist durchsichtig, der Schatten liegt im Rand).</summary>
-    public static Border Shadowed(FrameworkElement card) => new()
+    /// <summary>Karte mit getöntem Kopf (<see cref="PopHead"/>) für Hinweise und Rückfragen.</summary>
+    public static Border Pop(UIElement head, FrameworkElement body, double width)
     {
-        Padding = new Thickness(ShadowMargin),
-        Background = Brushes.Transparent,
-        Child = new Border
+        var root = new StackPanel();
+        root.Children.Add(head);
+        body.Margin = new Thickness(18, 4, 18, 18);
+        root.Children.Add(body);
+        return Surface(root, width, 0);
+    }
+
+    public static Border PopHead(UiTone tone, SymbolRegular symbol, string title, string sub, params UIElement[] right)
+    {
+        var tile = new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Top };
+        tile.SetResourceReference(Border.BackgroundProperty, UiTheme.FillKey(tone));
+        tile.Child = new UiIcon { Symbol = symbol, Tone = tone, Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
+        var texts = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var heading = Text(title, 15, weight: FontWeights.SemiBold, wrap: true);
+        heading.TextTrimming = TextTrimming.None;
+        texts.Children.Add(heading);
+        if (sub.Length > 0)
         {
-            Child = card,
-            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = Light ? 0.22 : 0.45, Color = Colors.Black },
-        },
-    };
+            var s = Text(sub, 12.5, "Text2");
+            s.Margin = new Thickness(0, 2, 0, 0);
+            texts.Children.Add(s);
+        }
+        var grid = Columns([GridLength.Auto, Star, .. right.Select(_ => GridLength.Auto)]);
+        grid.Children.Add(tile);
+        grid.Children.Add(At(texts, 1));
+        for (var i = 0; i < right.Length; i++) grid.Children.Add(At(right[i], i + 2));
+
+        var c = UiTheme.ToneColor(tone);
+        var tint = new LinearGradientBrush(Contrast.WithAlpha(c, 0.22), Contrast.WithAlpha(c, 0), new Point(0, 0), new Point(0.75, 0.5));
+        tint.Freeze();
+        return new Border { Background = tint, CornerRadius = new CornerRadius(13, 13, 0, 0), Padding = new Thickness(18, 16, 18, 14), Child = grid };
+    }
+
+    /// <summary>Rand mit Schatten um eine Karte (das Fenster ist durchsichtig, der Schatten liegt im Rand). Der Schatten hängt an einer eigenen Fläche dahinter: als Effekt der Karte würde ihre Schrift unscharf.</summary>
+    public static Grid Shadowed(FrameworkElement card, double margin = ShadowMargin)
+    {
+        var shade = new Border
+        {
+            CornerRadius = new CornerRadius(14),
+            Effect = new DropShadowEffect { BlurRadius = margin * 1.2, ShadowDepth = 3, Direction = 270, Opacity = Design.IsLight ? 0.24 : 0.55, Color = Colors.Black },
+        };
+        shade.SetResourceReference(Border.BackgroundProperty, "Bg2");
+        var g = new Grid { Background = Brushes.Transparent };
+        shade.Margin = card.Margin = new Thickness(margin);
+        g.Children.Add(shade);
+        g.Children.Add(card);
+        return g;
+    }
 
     public const double ShadowMargin = 18;
 }
 
-/// <summary>Fortschrittsring mit Prozent in der Mitte.</summary>
+/// <summary>Kleiner Fortschrittsring für die Karte.</summary>
 internal sealed class Ring : FrameworkElement
 {
     public double Value { get; init; }
-    public double Thickness { get; init; } = 5;
-
-    protected override Size MeasureOverride(Size availableSize) => new(Width is > 0 ? Width : 56, Height is > 0 ? Height : 56);
+    public double Thickness { get; init; } = 6;
 
     protected override void OnRender(DrawingContext dc)
     {
-        var size = Math.Min(ActualWidth, ActualHeight);
-        var r = (size - Thickness) / 2;
+        var r = (Math.Min(ActualWidth, ActualHeight) - Thickness) / 2;
+        if (r <= 0) return;
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
-        var track = TryFindResource("ControlStrongFillColorDisabledBrush") as Brush ?? Brushes.Gray;
-        var trackPen = new Pen(track, Thickness) { };
-        dc.PushOpacity(0.55);
-        dc.DrawEllipse(null, trackPen, c, r, r);
-        dc.Pop();
-        var accent = TryFindResource("AccentFillColorDefaultBrush") as Brush ?? Brushes.DodgerBlue;
+        dc.DrawEllipse(null, new Pen(Design.Brush("Track"), Thickness), c, r, r);
         var v = double.IsNaN(Value) ? 0 : Math.Clamp(Value, 0, 100);
         if (v <= 0) return;
-        var pen = new Pen(accent, Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        if (v >= 99.95)
-        {
-            dc.DrawEllipse(null, pen, c, r, r);
-            return;
-        }
-        var angle = v / 100 * 360;
-        Point At(double deg)
-        {
-            var rad = (deg - 90) * Math.PI / 180;
-            return new Point(c.X + r * Math.Cos(rad), c.Y + r * Math.Sin(rad));
-        }
-        var g = new StreamGeometry();
-        using (var ctx = g.Open())
-        {
-            ctx.BeginFigure(At(0), false, false);
-            ctx.ArcTo(At(angle), new Size(r, r), 0, angle > 180, SweepDirection.Clockwise, true, true);
-        }
-        g.Freeze();
-        dc.DrawGeometry(null, pen, g);
+        var pen = new Pen(Design.Brush("AccentHi"), Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        if (v >= 99.95) dc.DrawEllipse(null, pen, c, r, r);
+        else dc.DrawGeometry(null, pen, RingGauge.Arc(c, r, 0, v * 3.6));
     }
 }
 
 /// <summary>Karte beim Klick auf das Symbol im Infobereich.</summary>
 internal static class TrayCard
 {
-    public static Border Build(TrayState s, DateTime now)
+    /// <param name="act">Knopf gedrückt: die Karte schließen und die Aktion ausführen; null ohne Funktion (Bilder)</param>
+    public static Border Build(TrayState s, DateTime now, ITrayHost? host = null, Action<Action>? act = null)
     {
+        void Do(Action<ITrayHost> a) { if (host is not null) act?.Invoke(() => a(host)); }
         var root = new StackPanel();
 
-        var head = new Grid();
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(TrayUi.AppIcon(18));
-        var title = TrayUi.Text(App.Title, 14, weight: FontWeights.SemiBold);
-        title.Margin = new Thickness(8, 0, 10, 0);
-        Grid.SetColumn(title, 1);
-        head.Children.Add(title);
-        var chip = TrayUi.Chip(s.PhaseText, s.Phase switch
-        {
-            TrayPhase.Paused => ThemeColors.Warn,
-            TrayPhase.Running => ThemeColors.Info,
-            _ => null,
-        });
-        Grid.SetColumn(chip, 2);
-        head.Children.Add(chip);
+        var head = TrayUi.Columns(GridLength.Auto, TrayUi.Star, GridLength.Auto);
+        head.Children.Add(TrayUi.AppIcon(24));
+        var name = TrayUi.Text(App.Title, 15, weight: FontWeights.SemiBold);
+        name.Margin = new Thickness(10, 0, 10, 0);
+        head.Children.Add(TrayUi.At(name, 1));
+        head.Children.Add(TrayUi.At(TrayUi.StatusPill(s.PhaseText, Tone(s.Phase)), 2));
         root.Children.Add(head);
 
         if (s.Active)
         {
-            var sum = new Grid { Margin = new Thickness(0, 14, 0, 2) };
-            sum.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            sum.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var ringBox = new Grid { Width = 58, Height = 58 };
-            ringBox.Children.Add(new Ring { Value = s.ListPercent, Width = 58, Height = 58, Thickness = 5 });
-            var pct = TrayUi.Text(Math.Floor(double.IsNaN(s.ListPercent) ? 0 : Math.Clamp(s.ListPercent, 0, 100)).ToString("0", L.Culture) + "\u00A0%", 14, weight: FontWeights.SemiBold);
+            var percent = double.IsNaN(s.ListPercent) ? 0 : Math.Clamp(s.ListPercent, 0, 100);
+            var ring = new Grid { Width = 70, Height = 70 };
+            ring.Children.Add(new Ring { Value = percent });
+            var pct = TrayUi.Styled(Math.Floor(percent).ToString("0", L.Culture) + "\u00A0%", "Num", 15);
             pct.HorizontalAlignment = HorizontalAlignment.Center;
-            ringBox.Children.Add(pct);
-            sum.Children.Add(ringBox);
-            var lines = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            lines.Children.Add(TrayUi.Text(s.FilesText, 13, weight: FontWeights.SemiBold));
+            ring.Children.Add(pct);
+            var lines = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            lines.Children.Add(TrayUi.Text(s.FilesText, 13.5, weight: FontWeights.SemiBold, wrap: true));
             var rest = s.RemainingText(now);
-            if (s.Phase == TrayPhase.Paused) rest = s.BatteryPaused ? L.T("geht am Netz von selbst weiter", "continues on mains power") : s.AutoPaused ? L.T("geht von selbst weiter, wenn der PC frei ist", "continues on its own when the PC is free") : L.T("angehalten, Fortsetzen im Menü", "on hold, resume from the menu");
+            if (s.Phase == TrayPhase.Paused) rest = s.BatteryPaused ? L.T("geht am Netz von selbst weiter", "continues on mains power") : s.AutoPaused ? L.T("geht von selbst weiter, wenn der PC frei ist", "continues on its own when the PC is free") : L.T("angehalten, bis du fortsetzt", "on hold until you resume");
             else if (rest.Length == 0 && s.Slots.Count == 0 && s.Status.Length > 0) rest = s.Status;
-            if (rest.Length > 0)
+            foreach (var part in rest.Split(" · ", StringSplitOptions.RemoveEmptyEntries).Take(3))
             {
-                var r = TrayUi.Text(rest, 12, "TextFillColorSecondaryBrush");
+                var r = TrayUi.Text(part, 12.5, "Text2", wrap: true);
+                r.MaxHeight = 36;
                 r.Margin = new Thickness(0, 3, 0, 0);
                 lines.Children.Add(r);
             }
-            Grid.SetColumn(lines, 1);
-            sum.Children.Add(lines);
+            var sum = TrayUi.Columns(GridLength.Auto, TrayUi.Star);
+            sum.Margin = new Thickness(0, 16, 0, 2);
+            sum.Children.Add(ring);
+            sum.Children.Add(TrayUi.At(lines, 1));
             root.Children.Add(sum);
-
             foreach (var slot in s.Slots) root.Children.Add(SlotRow(slot));
         }
         else
         {
-            var idle = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
-            idle.Children.Add(TrayUi.Text(L.T("Bereit", "Ready") + (s.Profile.Length > 0 ? " · " + s.Profile : ""), 13, weight: FontWeights.SemiBold));
-            if (s.LastRun.Length > 0)
+            var idle = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            idle.Children.Add(TrayUi.Text(s.Profile.Length > 0 ? s.Profile : L.T("Bereit", "Ready"), 13.5, weight: FontWeights.SemiBold));
+            foreach (var line in new[] { s.LastRun.Length > 0 ? L.T("Letzter Lauf: ", "Last run: ") + s.LastRun : "", s.Status })
             {
-                var last = TrayUi.Text(L.T("Letzter Lauf: ", "Last run: ") + s.LastRun, 12, "TextFillColorSecondaryBrush");
-                last.Margin = new Thickness(0, 4, 0, 0);
-                idle.Children.Add(last);
-            }
-            if (s.Status.Length > 0)
-            {
-                var st = TrayUi.Text(s.Status, 12, "TextFillColorSecondaryBrush", wrap: true);
-                st.MaxHeight = 34;
-                st.Margin = new Thickness(0, 4, 0, 0);
-                idle.Children.Add(st);
+                if (line.Length == 0) continue;
+                var t = TrayUi.Text(line, 12.5, "Text2", wrap: true);
+                t.MaxHeight = 36;
+                t.Margin = new Thickness(0, 4, 0, 0);
+                idle.Children.Add(t);
             }
             root.Children.Add(idle);
         }
 
-
-
         if (s.Update.Length > 0)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            row.Children.Add(new SymbolIcon { Symbol = SymbolRegular.ArrowDownload24, FontSize = 14, Foreground = ThemeColors.Info, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-            var u = TrayUi.Text(s.Update, 12);
-            u.Foreground = ThemeColors.Info;
-            u.MaxWidth = TrayUi.CardWidth - 60;
-            row.Children.Add(u);
+            var row = TrayUi.Columns(GridLength.Auto, TrayUi.Star);
+            row.Margin = new Thickness(0, 12, 0, 0);
+            row.Children.Add(new UiDot { Tone = UiTone.Info, Margin = new Thickness(0, 6, 9, 0), VerticalAlignment = VerticalAlignment.Top });
+            row.Children.Add(TrayUi.At(TrayUi.Text(s.Update, 12.5, wrap: true), 1));
             root.Children.Add(row);
         }
 
+        root.Children.Add(TrayUi.ButtonRow(
+        [
+            (L.T("Öffnen", "Open"), SymbolRegular.Open24, true, true, () => Do(h => h.Open())),
+            s.Active
+                ? (s.PauseIsResume ? L.T("Fortsetzen", "Resume") : L.T("Pausieren", "Pause"), s.PauseIsResume ? SymbolRegular.Play24 : SymbolRegular.Pause24, false, s.CanPause, () => Do(h => h.PauseResume()))
+                : (L.T("Jetzt sichern", "Back up now"), SymbolRegular.Play24, false, s.CanStart, () => Do(h => h.Start())),
+        ]));
         return TrayUi.Surface(root);
     }
+
+    internal static UiTone Tone(TrayPhase phase) => phase switch
+    {
+        TrayPhase.Paused => UiTone.Warn,
+        TrayPhase.Waiting => UiTone.Info,
+        _ => UiTone.Ok,
+    };
 
     private static UIElement SlotRow(TraySlot slot)
     {
         var box = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
-        var top = new Grid();
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var name = TrayUi.Text(slot.File, 13);
-        top.Children.Add(name);
-        var pct = TrayUi.Text(slot.PercentText, 13, weight: FontWeights.SemiBold);
+        var top = TrayUi.Columns(TrayUi.Star, GridLength.Auto);
+        top.Children.Add(TrayUi.Text(slot.File, 13));
+        var pct = TrayUi.Styled(slot.PercentText, "Num", 13);
         pct.Margin = new Thickness(10, 0, 0, 0);
-        Grid.SetColumn(pct, 1);
-        top.Children.Add(pct);
+        top.Children.Add(TrayUi.At(pct, 1));
         box.Children.Add(top);
         var bar = TrayUi.Bar(slot.Percent, slot.Indeterminate);
-        bar.Margin = new Thickness(0, 6, 0, 5);
+        bar.Margin = new Thickness(0, 6, 0, 6);
         box.Children.Add(bar);
         if (slot.Activity.Length > 0 && slot.Current.Length > 0)
         {
-            var now = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-            var chip = TrayUi.Chip(slot.Activity, UiConverters.ToneBrush.Convert(slot.ActivityTone, typeof(SolidColorBrush), null, L.Culture) as SolidColorBrush);
-            chip.Margin = new Thickness(0, 0, 6, 0);
-            DockPanel.SetDock(chip, Dock.Left);
-            now.Children.Add(chip);
-            var file = TrayUi.Text(slot.Current, 12, "TextFillColorSecondaryBrush");
-            file.TextTrimming = TextTrimming.CharacterEllipsis;
-            file.VerticalAlignment = VerticalAlignment.Center;
+            var now = TrayUi.Columns(GridLength.Auto, TrayUi.Star);
+            now.Margin = new Thickness(0, 0, 0, 4);
+            now.Children.Add(new UiChip { Text = slot.Activity, Tone = slot.ActivityTone, Margin = new Thickness(0, 0, 8, 0) });
+            var file = TrayUi.Text(slot.Current, 12, "Text2");
             file.ToolTip = slot.Current;
-            now.Children.Add(file);
+            now.Children.Add(TrayUi.At(file, 1));
             box.Children.Add(now);
         }
-        var detail = slot.Detail;
-        if (detail.Length > 0) box.Children.Add(TrayUi.Text(detail, 12, "TextFillColorTertiaryBrush"));
-        if (slot.Tally.Length > 0)
+        foreach (var line in new[] { slot.Detail, slot.Tally })
         {
-            var tally = TrayUi.Text(slot.Tally, 12, "TextFillColorTertiaryBrush");
-            tally.TextTrimming = TextTrimming.CharacterEllipsis;
-            tally.Margin = new Thickness(0, 2, 0, 0);
-            box.Children.Add(tally);
+            if (line.Length == 0) continue;
+            var t = TrayUi.Styled(line, "Faint");
+            t.Margin = new Thickness(0, 1, 0, 0);
+            box.Children.Add(t);
         }
         return box;
     }

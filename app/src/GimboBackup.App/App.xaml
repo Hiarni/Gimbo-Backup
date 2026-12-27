@@ -2,9 +2,6 @@
     x:Class="GimboBackup.App.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:c="clr-namespace:GimboBackup.App.Controls"
-    xmlns:local="clr-namespace:GimboBackup.App"
-    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
@@ -12,155 +9,9 @@
             <ResourceDictionary.MergedDictionaries>
                 <ui:ThemesDictionary Theme="Dark" />
                 <ui:ControlsDictionary />
-                <c:UiStyles />
-                <ResourceDictionary Source="Controls/Visuals.xaml" />
+                <!-- danach legt Design.Apply die Farben des Programms darüber -->
+                <ResourceDictionary Source="/Controls/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-
-            <!-- Höchstbreiten: schmal füllt der Inhalt die Breite, breiter bleibt er mittig. Narrow: Einstellungen, Rettung; Medium: Liste mit Details (Aufgaben, Berichte); Wide: Übersicht, Verlauf, Zurückholen -->
-            <sys:Double x:Key="PageNarrow">1000</sys:Double>
-            <sys:Double x:Key="PageMedium">1280</sys:Double>
-            <sys:Double x:Key="PageWide">1480</sys:Double>
-
-            <local:BoolVisConverter x:Key="Vis" />
-            <local:BoolVisConverter x:Key="NotVis" Invert="True" />
-            <local:NotConverter x:Key="Not" />
-            <local:EqualsConverter x:Key="Eq" />
-            <local:EqualsConverter x:Key="EqVis" AsVisibility="True" />
-
-            <Style x:Key="Card" TargetType="Border">
-                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="Padding" Value="16" />
-            </Style>
-
-            <Style x:Key="Inset" TargetType="Border">
-                <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                <Setter Property="CornerRadius" Value="6" />
-            </Style>
-
-            <Style x:Key="H2" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="14" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-            </Style>
-            <Style x:Key="Body" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-            </Style>
-            <Style x:Key="Muted" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-            </Style>
-            <Style x:Key="Faint" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-            </Style>
-
-            <Style x:Key="Segment" TargetType="RadioButton">
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="Bd" Height="24" Padding="10,0" Background="Transparent" CornerRadius="4">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontSize="12" TextElement.Foreground="{TemplateBinding Foreground}" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                                </Trigger>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <Style x:Key="PageTab" TargetType="TabItem">
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="TabItem">
-                            <Border x:Name="Bd" Margin="0,0,2,0" Padding="14,8" Background="Transparent" CornerRadius="5" Cursor="Hand">
-                                <Grid>
-                                    <ContentPresenter x:Name="Hd" HorizontalAlignment="Center" ContentSource="Header" TextElement.Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                    <Border x:Name="Line" Height="3" Margin="6,0,6,-8" VerticalAlignment="Bottom" Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="1.5" Visibility="Hidden" />
-                                </Grid>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                                </Trigger>
-                                <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Line" Property="Visibility" Value="Visible" />
-                                    <Setter TargetName="Hd" Property="TextElement.Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    <Setter TargetName="Hd" Property="TextElement.FontWeight" Value="SemiBold" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-            <Style x:Key="PageTabs" TargetType="TabControl">
-                <Setter Property="ItemContainerStyle" Value="{StaticResource PageTab}" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="TabControl">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-                                <!-- Tag = Höchstbreite der Seitenspalte: Reiter und Linie stehen dann mittig über dem Inhalt -->
-                                <ScrollViewer Margin="{TemplateBinding Padding}" MaxWidth="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue=Infinity}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                                    <StackPanel Margin="0,0,0,6" IsItemsHost="True" Orientation="Horizontal" />
-                                </ScrollViewer>
-                                <Border Grid.Row="1" Height="1" Margin="{TemplateBinding Padding}" MaxWidth="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue=Infinity}" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                                <ContentPresenter Grid.Row="2" Margin="0,8,0,0" ContentSource="SelectedContent" />
-                            </Grid>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-            <Style x:Key="GroupTitle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="14" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Margin" Value="2,20,0,8" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-            </Style>
-
-            <Style x:Key="DayToggle" TargetType="ToggleButton">
-                <Setter Property="Width" Value="42" />
-                <Setter Property="Height" Value="32" />
-                <Setter Property="Margin" Value="0,0,6,0" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ToggleButton">
-                            <Border x:Name="Bd" Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontSize="12" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

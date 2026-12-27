@@ -8,7 +8,6 @@ Gimbo Backup includes the following libraries. Thanks to their authors.
 | WPF UI (lepoco/wpfui) | MIT | Copyright (c) 2021-2026 Leszek Pomianowski and WPF UI Contributors |
 | Fluent System Icons (über WPF UI · via WPF UI) | MIT | Copyright (c) 2020 Microsoft Corporation |
 | CommunityToolkit.Mvvm | MIT | Copyright (c) .NET Foundation and Contributors |
-| Microsoft.Toolkit.Uwp.Notifications | MIT | Copyright (c) .NET Foundation and Contributors |
 | Microsoft.Web.WebView2 (Berichtsfenster · report window) | BSD-3-Clause | Copyright (C) Microsoft Corporation |
 | ZstdSharp.Port | MIT | Copyright (c) 2021 Oleg Stepanischev |
 | Zstandard (Vorlage für ZstdSharp · basis of ZstdSharp) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates |

@@ -52,9 +52,9 @@ public static partial class TrayNative
 public static class TrayPlacement
 {
     /// <summary>Linke obere Ecke des Fensters (samt Schattenrand <paramref name="margin"/>) an der Taskleiste; der Streifen einer ausgeblendeten Taskleiste bleibt frei,
-    /// mit <paramref name="anchor"/> endet es vor der Symbolkante. <paramref name="corner"/>: in die Ecke statt mittig am Symbol.</summary>
+    /// mit <paramref name="anchor"/> endet es vor der Symbolkante. <paramref name="corner"/>: in die Ecke statt mittig am Symbol. <paramref name="stack"/>: Abstand gestapelter Karten von der Taskleiste weg.</summary>
     public static TrayNative.Point Place(TrayNative.Rect monitor, TrayNative.Rect work, TrayNative.Taskbar? taskbar, TrayNative.Rect? anchor,
-        TrayNative.Point center, bool corner, int width, int height, int margin, int gap)
+        TrayNative.Point center, bool corner, int width, int height, int margin, int gap, int stack = 0)
     {
         var bar = taskbar is { } t && t.Bounds.Intersects(monitor) ? t : (TrayNative.Taskbar?)null;
         var edge = bar?.Edge ?? TrayNative.TaskbarEdge(monitor, work, center);
@@ -68,10 +68,10 @@ public static class TrayPlacement
         var bottom = area.Bottom - height + margin - gap;
         return edge switch
         {
-            TrayNative.Edge.Top => TrayNative.Point.Of(corner ? right : ClampX(center.X - width / 2), area.Top - margin + gap),
-            TrayNative.Edge.Left => TrayNative.Point.Of(area.Left - margin + gap, corner ? bottom : ClampY(center.Y - height / 2)),
-            TrayNative.Edge.Right => TrayNative.Point.Of(right, corner ? bottom : ClampY(center.Y - height / 2)),
-            _ => TrayNative.Point.Of(corner ? right : ClampX(center.X - width / 2), bottom),
+            TrayNative.Edge.Top => TrayNative.Point.Of(corner ? right : ClampX(center.X - width / 2), area.Top - margin + gap + stack),
+            TrayNative.Edge.Left => TrayNative.Point.Of(area.Left - margin + gap, (corner ? bottom : ClampY(center.Y - height / 2)) - stack),
+            TrayNative.Edge.Right => TrayNative.Point.Of(right, (corner ? bottom : ClampY(center.Y - height / 2)) - stack),
+            _ => TrayNative.Point.Of(corner ? right : ClampX(center.X - width / 2), bottom - stack),
         };
     }
 
@@ -242,7 +242,14 @@ internal sealed class TrayIconKeeper
 
 public static class NoticeRules
 {
-    /// <summary>Gleiches Tag ersetzt die ältere Benachrichtigung; nur bewusst ersetzbare Hinweise teilen sich eins, alle anderen ein eigenes (max. 64 Zeichen).</summary>
-    public static string ToastTag(string replaceKey, Guid id) =>
-        replaceKey.Length > 0 ? (replaceKey.Length > 64 ? replaceKey[..64] : replaceKey) : "n" + id.ToString("N")[..20];
+    public const int Most = 3;
+
+    /// <summary>Welche offenen Karten einer neuen Platz machen: die mit demselben Schlüssel, danach die ältesten, bis höchstens <see cref="Most"/> übrig sind.</summary>
+    public static List<T> Displaced<T>(IReadOnlyList<T> open, Func<T, string> key, string newKey) where T : class
+    {
+        var gone = open.Where(x => newKey.Length > 0 && key(x) == newKey).ToList();
+        var rest = open.Except(gone).ToList();
+        gone.AddRange(rest.Take(rest.Count - (Most - 1)));
+        return gone;
+    }
 }

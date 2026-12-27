@@ -1,41 +1,54 @@
-using System.Collections;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Shapes;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Fortschrittsring (0–100) mit runden Enden. Inhalt in der Mitte setzt die Seite per Grid darüber.</summary>
+/// <summary>Fortschrittsring 0–100, unten offen; den Inhalt in der Mitte setzt die Seite per Grid darüber.</summary>
 public sealed class RingGauge : FrameworkElement
 {
     public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(nameof(Value), typeof(double), typeof(RingGauge), new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
-    public static readonly DependencyProperty ThicknessProperty = DependencyProperty.Register(nameof(Thickness), typeof(double), typeof(RingGauge), new FrameworkPropertyMetadata(10d, FrameworkPropertyMetadataOptions.AffectsRender));
-    public static readonly DependencyProperty BrushProperty = DependencyProperty.Register(nameof(Brush), typeof(Brush), typeof(RingGauge), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-    public static readonly DependencyProperty TrackBrushProperty = DependencyProperty.Register(nameof(TrackBrush), typeof(Brush), typeof(RingGauge), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ThicknessProperty = DependencyProperty.Register(nameof(Thickness), typeof(double), typeof(RingGauge), new FrameworkPropertyMetadata(15d, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    // Winkel ab oben im Uhrzeigersinn
+    private const double Start = 225, Sweep = 270;
+
+    public RingGauge()
+    {
+        Loaded += (_, _) => { ThemeBrushes.Changed -= InvalidateVisual; ThemeBrushes.Changed += InvalidateVisual; };
+        Unloaded += (_, _) => ThemeBrushes.Changed -= InvalidateVisual;
+    }
 
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
     public double Thickness { get => (double)GetValue(ThicknessProperty); set => SetValue(ThicknessProperty, value); }
-    public Brush? Brush { get => (Brush?)GetValue(BrushProperty); set => SetValue(BrushProperty, value); }
-    public Brush? TrackBrush { get => (Brush?)GetValue(TrackBrushProperty); set => SetValue(TrackBrushProperty, value); }
 
     protected override void OnRender(DrawingContext dc)
     {
         var size = Math.Min(ActualWidth, ActualHeight);
-        if (size <= Thickness) return;
-        var brush = Brush ?? Tones.Accent;
-        var r = (size - Thickness) / 2;
+        var t = Thickness;
+        var r = (size - t) / 2 - t * 0.6; // Platz für das Leuchten
+        if (r <= 0) return;
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
-        var track = new Pen(TrackBrush ?? Tones.Tint(brush, 0.18), Thickness);
-        dc.DrawEllipse(null, track, c, r, r);
-        var v = double.IsNaN(Value) ? 0 : Math.Clamp(Value, 0, 100);
-        if (v <= 0) return;
-        var pen = new Pen(brush, Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        if (v >= 99.95)
+        dc.DrawGeometry(null, Pen(Design.Brush("Track"), t), Arc(c, r, Start, Start + Sweep));
+        // Teilstriche nur bei großen Ringen, in kleinen kreuzen sie sich in der Mitte
+        for (var i = 0; i <= 10 && r - t / 2 - 14 > 40; i++)
         {
-            dc.DrawEllipse(null, pen, c, r, r);
-            return;
+            var a = Start + Sweep * i / 10;
+            dc.DrawLine(Pen(Design.Brush("Track"), 1.2), On(c, r - t / 2 - 6, a), On(c, r - t / 2 - (i % 5 == 0 ? 14 : 10), a));
         }
-        dc.DrawGeometry(null, pen, Arc(c, r, 0, v / 100 * 360));
+        var v = double.IsNaN(Value) ? 0 : Math.Clamp(Value, 0, 100) / 100;
+        if (v <= 0.001) return;
+        var arc = Arc(c, r, Start, Start + Sweep * v);
+        Color from = Design.Color("Accent"), to = Design.Color("AccentHi");
+        dc.DrawGeometry(null, Pen(new SolidColorBrush(Contrast.WithAlpha(from, 0.1)), t * 2.2), arc);
+        dc.DrawGeometry(null, Pen(new LinearGradientBrush(from, to, new Point(0, 1), new Point(1, 0)), t), arc);
+        dc.DrawEllipse(Design.Brush("Bg2"), null, On(c, r, Start + Sweep * v), t * 0.26, t * 0.26);
+    }
+
+    private static Pen Pen(Brush brush, double thickness)
+    {
+        var p = new Pen(brush, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        p.Freeze();
+        return p;
     }
 
     internal static Point On(Point c, double r, double deg)
@@ -64,6 +77,12 @@ public sealed class Sparkline : FrameworkElement
     public static readonly DependencyProperty BrushProperty = DependencyProperty.Register(nameof(Brush), typeof(Brush), typeof(Sparkline), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty SlotsProperty = DependencyProperty.Register(nameof(Slots), typeof(int), typeof(Sparkline), new FrameworkPropertyMetadata(60, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public Sparkline()
+    {
+        Loaded += (_, _) => { ThemeBrushes.Changed -= InvalidateVisual; ThemeBrushes.Changed += InvalidateVisual; };
+        Unloaded += (_, _) => ThemeBrushes.Changed -= InvalidateVisual;
+    }
+
     public IReadOnlyList<double>? Values { get => (IReadOnlyList<double>?)GetValue(ValuesProperty); set => SetValue(ValuesProperty, value); }
     public Brush? Brush { get => (Brush?)GetValue(BrushProperty); set => SetValue(BrushProperty, value); }
     public int Slots { get => (int)GetValue(SlotsProperty); set => SetValue(SlotsProperty, value); }
@@ -76,7 +95,7 @@ public sealed class Sparkline : FrameworkElement
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
         var brush = Brush ?? Tones.Accent;
         var values = Values;
-        dc.DrawLine(new Pen(Tones.Tint(brush, 0.25), 1), new Point(0, h - 0.5), new Point(w, h - 0.5));
+        dc.DrawLine(new Pen(Design.Brush("Track"), 1), new Point(0, h - 0.5), new Point(w, h - 0.5));
         if (values is not { Count: > 1 }) return;
         double max = values.Max(), step = w / (Math.Max(2, Slots) - 1), left = w - (values.Count - 1) * step;
         if (max <= 0) return;
@@ -93,7 +112,9 @@ public sealed class Sparkline : FrameworkElement
             g.Freeze();
             return g;
         }
-        dc.DrawGeometry(Tones.Tint(brush, 0.16), null, Path(true));
+        dc.PushOpacity(0.16);
+        dc.DrawGeometry(brush, null, Path(true));
+        dc.Pop();
         dc.DrawGeometry(null, new Pen(brush, 1.6) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Path(false));
     }
 }

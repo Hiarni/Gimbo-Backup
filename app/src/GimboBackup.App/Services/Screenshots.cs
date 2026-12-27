@@ -50,6 +50,15 @@ internal static class Screenshots
             await Task.Delay(900);
             App.Save(win, F("aufgaben.png"));
 
+            // schmale Seitenleiste: nur Symbole
+            vm.SidebarLabels = false;
+            await Task.Delay(700);
+            App.Save(win, F("aufgaben-symbole.png"));
+            win.ShowPage("overview");
+            await Task.Delay(700);
+            App.Save(win, F("uebersicht-symbole.png"));
+            vm.SidebarLabels = true;
+
             var editor = new JobEditorViewModel(null, null, vm.Machine, vm.Jobs.Select(j => j.Job).ToList(), settings.ExcludedFolders);
             var ew = Offscreen(new Views.JobEditorWindow(editor));
             await Task.Delay(800);
@@ -90,6 +99,10 @@ internal static class Screenshots
                 App.Save(rw, F("wiederherstellen.png"));
                 rw.Close();
             }
+            vm.RestoreTab = 1;
+            await Task.Delay(500);
+            App.Save(win, F("zurueckholen-fassungen.png"));
+            vm.RestoreTab = 0;
             win.ShowPage("rescue");
             await Task.Delay(1200);
             App.Save(win, F("rettung.png"));
@@ -100,7 +113,17 @@ internal static class Screenshots
             await Task.Delay(800);
             App.Save(win, F("berichte.png"));
             // ein Bericht zum Ansehen (für die README als Bild aus dem Browser)
-            if (vm.Reports.FirstOrDefault(r => r.File.Kind == Core.Automation.ReportKind.Sync) is { } sample)
+            // der Bericht mit Treffern für die Suche im Bild; er entsteht erst, wenn der Demo-Lauf fertig ist
+            const string find = "galerie";
+            var syncs = vm.Reports.Where(r => r.File.Kind == Core.Automation.ReportKind.Sync);
+            var sample = syncs.FirstOrDefault(r => File.ReadAllText(r.File.Path).Contains(find));
+            for (int i = 0; sample == null && i < 30; i++)
+            {
+                await Task.Delay(500);
+                sample = syncs.FirstOrDefault(r => File.ReadAllText(r.File.Path).Contains(find));
+            }
+            sample ??= syncs.FirstOrDefault();
+            if (sample != null)
             {
                 File.Copy(sample.File.Path, F("bericht-beispiel.html"), overwrite: true);
                 if (Views.ReportWindow.Available)
@@ -111,7 +134,7 @@ internal static class Screenshots
                         var rep = Offscreen(Views.ReportWindow.ForScreenshot(sample.File.Path));
                         async Task Take()
                         {
-                            await rep.SearchForScreenshotAsync("galerie");
+                            await rep.SearchForScreenshotAsync(find);
                             await rep.SaveScreenshotAsync(F("bericht-fenster.png"));
                         }
                         await Task.WhenAny(Take(), Task.Delay(40000));
@@ -186,9 +209,11 @@ internal static class Screenshots
                 App.Save(win, F(name + ".png"));
             }
             vm.SettingsTab = 0;
-            App.SaveElement(NoticeCard.Build(new Notice(NoticeKind.Done, L.T("Sicherung fertig", "Backup done"),
-                L.T($"Windows-System: 3,2 GB neu gespeichert in {Fmt.Duration(TimeSpan.FromSeconds(412))}", $"Windows system: 3.2 GB newly stored in {Fmt.Duration(TimeSpan.FromSeconds(412))}")), _ => { }, () => { }),
-                F("hinweis-fertig.png"));
+            await SaveCardsAsync(vm, F, "-hell");
+            settings.Theme = ThemeChoice.Dark;
+            applyTheme();
+            await Task.Delay(400);
+            await SaveCardsAsync(vm, F, "");
         }
         catch (Exception ex)
         {
@@ -201,6 +226,33 @@ internal static class Screenshots
             try { File.Delete(AppSettings.OverridePath!); } catch { }
             try { File.Delete(RunHistory.OverridePath!); } catch { }
             app.Shutdown();
+        }
+    }
+
+    /// <summary>Karte am Infobereich, alle Hinweisarten und die Dialoge im gerade gewählten Design.</summary>
+    private static async Task SaveCardsAsync(MainViewModel vm, Func<string, string> file, string suffix)
+    {
+        App.SaveElement(TrayCard.Build(AppTrayHost.Snapshot(vm), DateTime.Now), file($"infobereich-ruhe{suffix}.png"));
+        foreach (var (kind, name, title, text) in new[]
+        {
+            (NoticeKind.Done, "fertig", L.T("Sicherung fertig", "Backup done"), L.T($"Windows-System: 3,2 GB neu gespeichert in {Fmt.Duration(TimeSpan.FromSeconds(412))}", $"Windows system: 3.2 GB newly stored in {Fmt.Duration(TimeSpan.FromSeconds(412))}")),
+            (NoticeKind.Warning, "warnung", L.T("Sicherung überfällig", "Backup overdue"), L.T("Musik auf USB-Stick: zuletzt vor 11 Tagen", "Music on USB stick: last 11 days ago")),
+            (NoticeKind.Error, "fehler", L.T("Sicherung fehlgeschlagen", "Backup failed"), L.T("Dokumente und Bilder: Laufwerk E: ist nicht angeschlossen", "Documents and pictures: drive E: is not connected")),
+            (NoticeKind.Update, "update", L.T("Update verfügbar", "Update available"), "Gimbo Backup"),
+            (NoticeKind.Info, "info", L.T("Einstellungen", "Settings"), L.T("Wirken nach einem Neustart von Gimbo Backup", "Take effect after restarting Gimbo Backup")),
+        })
+            App.SaveElement(NoticeCard.Build(new Notice(kind, title, text), _ => { }, () => { }), file($"hinweis-{name}{suffix}.png"));
+
+        foreach (var (name, window) in new[]
+        {
+            ("frage", new DialogWindow(L.T("Verlauf wirklich leeren?", "Really clear the history?"), DialogKind.Question, L.T("Leeren", "Clear"), L.T("Abbrechen", "Cancel"), true)),
+            ("warnung", new DialogWindow(L.T("Das Ziel ist nicht erreichbar.", "The target cannot be reached."), DialogKind.Warning, "OK", null, false)),
+        })
+        {
+            var w = Offscreen(window);
+            await Task.Delay(300);
+            App.Save(w, file($"dialog-{name}{suffix}.png"));
+            w.Close();
         }
     }
 

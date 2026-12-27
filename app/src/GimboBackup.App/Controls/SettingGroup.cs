@@ -5,17 +5,10 @@ using System.Windows.Threading;
 
 namespace GimboBackup.App.Controls;
 
-/// <summary>Kasten mit Einstellungen als Zeilen mit Trennlinie; jede SettingCard darin erbt <see cref="GroupedProperty"/>.
+/// <summary>Kasten mit Einstellungen als Zeilen mit Trennlinie; Aussehen in Styles.xaml.
 /// Die erste sichtbare Zeile bekommt keine Trennlinie, ohne sichtbare Zeile verschwindet der Rahmen: keine doppelte Linie, kein leerer Kasten.</summary>
 public sealed class SettingGroup : ItemsControl
 {
-    public static readonly DependencyProperty GroupedProperty =
-        DependencyProperty.RegisterAttached("Grouped", typeof(bool), typeof(SettingGroup),
-            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
-
-    public static bool GetGrouped(DependencyObject o) => (bool)o.GetValue(GroupedProperty);
-    public static void SetGrouped(DependencyObject o, bool value) => o.SetValue(GroupedProperty, value);
-
     /// <summary>Erste sichtbare Zeile ihres Kastens (ohne Trennlinie darüber).</summary>
     public static readonly DependencyProperty IsFirstRowProperty =
         DependencyProperty.RegisterAttached("IsFirstRow", typeof(bool), typeof(SettingGroup), new PropertyMetadata(false));
@@ -42,7 +35,6 @@ public sealed class SettingGroup : ItemsControl
 
     public SettingGroup()
     {
-        SetValue(GroupedProperty, true);
         Loaded += (_, _) => Watch();
         Unloaded += (_, _) => Unwatch();
     }

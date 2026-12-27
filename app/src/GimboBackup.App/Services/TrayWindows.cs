@@ -11,6 +11,19 @@ internal class FlyoutWindow : Window
     private const double Gap = 10;
     private TrayNative.Rect? _anchor;
     private bool _corner;
+    private double _stackOffset;
+
+    /// <summary>Abstand von der Taskleiste weg (Karten übereinander).</summary>
+    public double StackOffset
+    {
+        get => _stackOffset;
+        set
+        {
+            if (Math.Abs(_stackOffset - value) < 0.5) return;
+            _stackOffset = value;
+            Place();
+        }
+    }
 
     public FlyoutWindow()
     {
@@ -54,6 +67,22 @@ internal class FlyoutWindow : Window
         return new TrayNative.Rect { Left = r.Left + m, Top = r.Top + m, Right = r.Right - m, Bottom = r.Bottom - m };
     }
 
+    protected static bool IsInButton(object? source)
+    {
+        for (var x = source as DependencyObject; x is not null; x = x is Visual ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
+            if (x is System.Windows.Controls.Primitives.ButtonBase) return true;
+        return false;
+    }
+
+    /// <summary>Klick auf die Karte, aber nicht auf einen ihrer Knöpfe.</summary>
+    public event Action? CardClicked;
+
+    protected override void OnMouseLeftButtonUp(System.Windows.Input.MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (!IsInButton(e.OriginalSource)) CardClicked?.Invoke();
+    }
+
     private void Place()
     {
         if (!IsVisible) return;
@@ -74,43 +103,44 @@ internal class FlyoutWindow : Window
         else center = TrayNative.Cursor();
         var (mon, work) = TrayNative.MonitorAt(center);
         // ausgeblendete Taskleiste: der Arbeitsbereich ist der ganze Bildschirm; Streifen und Symbolkante freihalten, sonst lägen Karte und Hinweis darüber
-        var p = TrayPlacement.Place(mon, work, TrayNative.TaskbarInfo(), _anchor, center, _corner, w, h, m, gap);
+        var p = TrayPlacement.Place(mon, work, TrayNative.TaskbarInfo(), _anchor, center, _corner, w, h, m, gap, (int)Math.Round(_stackOffset * scale));
         TrayNative.MoveTo(this, p.X, p.Y);
     }
 }
 
-/// <summary>Eigenes Hinweisfenster, wenn Windows-Benachrichtigungen nicht gehen: verschwindet nach 8 Sekunden, nicht solange die Maus darüber ist.</summary>
+/// <summary>Karte einer Benachrichtigung: nach 9 Sekunden weg, aber nicht, solange die Maus darauf steht oder niemand am PC ist.</summary>
 internal sealed class NoticeWindow : FlyoutWindow
 {
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private const int Seconds = 9;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private int _left = Seconds;
+
+    public Notice Notice { get; }
+
+    /// <summary>Höhe der Karte ohne Schattenrand.</summary>
+    public double CardHeight => Math.Max(0, ActualHeight - 2 * TrayUi.ShadowMargin);
 
     public NoticeWindow(Notice n, Action<string> act)
     {
-        Title = App.Title;
+        Notice = n;
+        Title = App.Title + ": " + n.Title;
         var card = NoticeCard.Build(n, act, Close);
         card.Cursor = System.Windows.Input.Cursors.Hand;
-        card.MouseLeftButtonUp += (_, e) =>
-        {
-            if (e.OriginalSource is DependencyObject d && IsInButton(d)) return;
-            act(Notifier.ActionOpen);
-        };
+        CardClicked += () => act(n.Kind == NoticeKind.Update ? Notifier.ActionUpdate : Notifier.ActionOpen);
         SetCard(card);
-        _timer.Tick += (_, _) => Close();
-        MouseEnter += (_, _) => _timer.Stop();
-        MouseLeave += (_, _) => { _timer.Interval = TimeSpan.FromSeconds(4); _timer.Start(); };
+        _timer.Tick += (_, _) =>
+        {
+            if (IsMouseOver) { _left = 4; return; }
+            // Ist niemand am PC (Lauf über Nacht), bleibt die Karte bis zur Rückkehr
+            if (UserPresence.IdleTime() > TimeSpan.FromSeconds(60)) { _left = Seconds; return; }
+            if (--_left <= 0) Close();
+        };
         Closed += (_, _) => _timer.Stop();
     }
 
-    private static bool IsInButton(DependencyObject d)
+    public void ShowInCorner()
     {
-        for (var x = d; x is not null; x = x is Visual ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
-            if (x is System.Windows.Controls.Primitives.ButtonBase) return true;
-        return false;
-    }
-
-    public void ShowNear(TrayNative.Rect? anchor)
-    {
-        ShowAt(anchor, corner: true);
+        ShowAt(null, corner: true);
         _timer.Start();
     }
 }

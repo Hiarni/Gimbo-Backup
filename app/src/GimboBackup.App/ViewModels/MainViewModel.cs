@@ -84,6 +84,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public Action? ApplyTheme { get; set; }
 
+    public Action? ApplySidebar { get; set; }
+
     public Action? ApplyStartOptions { get; set; }
 
     public Func<bool, Task>? CheckUpdate { get; set; }
@@ -553,7 +555,7 @@ public sealed partial class MainViewModel : ObservableObject
         j.Refresh();
         Report(j, result, since.Elapsed, problems, reportFile);
         RunCompleted?.Invoke(new RunFinished(j, result, trigger, start, !Jobs.Any(o => o != j && o.IsBusy)));
-        if (j.IsImage) _ = LoadStatsAsync(j);
+        _ = j.IsImage ? LoadStatsAsync(j) : LoadFreeAsync();
         return result;
     }
 
@@ -804,7 +806,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [ObservableProperty] private UiTone _protectionTone = UiTone.Neutral;
-    [ObservableProperty] private SymbolRegular _protectionSymbol = SymbolRegular.Shield24;
+    [ObservableProperty] private string _protectionCaption = "";
     [ObservableProperty] private string _protectionTitle = "";
     [ObservableProperty] private string _protectionText = "";
     [ObservableProperty] private string _lastBackupText = "";
@@ -817,7 +819,21 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _jobsDetail = "";
 
     /// <summary>Anteil der Aufgaben, deren letzter Lauf in Ordnung und nicht zu alt ist (Ring der Übersicht).</summary>
-    [ObservableProperty] private double _healthShare;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HealthPercent))]
+    private double _healthShare;
+
+    [ObservableProperty] private string _healthText = "";
+
+    public string HealthPercent => Math.Floor(HealthShare).ToString("0", L.Culture) + "\u00A0%";
+
+    /// <summary>Freier Platz auf dem vollsten Ziellaufwerk („1,4 TB“), leer: unbekannt.</summary>
+    [ObservableProperty] private string _freeText = "";
+    [ObservableProperty] private string _freeTip = "";
+    [ObservableProperty] private bool _freeLow;
+
+    /// <summary>Belegter Anteil dieses Laufwerks in Prozent, NaN: unbekannt.</summary>
+    [ObservableProperty] private double _storedShare = double.NaN;
 
     /// <summary>Statuszeile für Infobereich und Kopf.</summary>
     public string StatusLine => ProtectionTitle;
@@ -832,48 +848,49 @@ public sealed partial class MainViewModel : ObservableObject
         int good = active.Count(j => j.Job.LastOutcome is RunOutcome.Success or RunOutcome.Skipped && !j.IsStale); // Skipped: nichts zu tun, alles aktuell
         var open = active.Where(j => j.Job.LastSuccess == default || j.Job.LastOutcome == RunOutcome.Cancelled).ToList();
         HealthShare = active.Count == 0 ? 0 : good * 100.0 / active.Count;
+        HealthText = active.Count == 1 ? L.T($"{good} von 1 Aufgabe", $"{good} of 1 task") : L.T($"{good} von {active.Count} Aufgaben", $"{good} of {active.Count} tasks");
 
         if (Jobs.Count == 0)
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Neutral, SymbolRegular.Shield24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Neutral, L.T("Willkommen", "Welcome"));
             ProtectionTitle = L.T("Noch keine Sicherung eingerichtet", "No backup set up yet");
             ProtectionText = L.T("Lege eine erste Aufgabe an: am besten das System-Abbild und deine wichtigsten Ordner.", "Create a first task: ideally the system image and your most important folders.");
         }
         else if (failed.Count > 0)
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Error, SymbolRegular.ShieldError24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Error, L.T("Bitte ansehen", "Needs attention"));
             ProtectionTitle = L.T("Eine Sicherung ist fehlgeschlagen", "A backup has failed");
             if (failed.Count > 1) ProtectionTitle = L.T($"{failed.Count} Sicherungen sind fehlgeschlagen", $"{failed.Count} backups have failed");
             ProtectionText = string.Join("\n", failed.Select(j => $"{j.Name}: {j.Job.LastSummary}"));
         }
         else if (stale.Count > 0 && Settings.WarnStale)
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Warn, SymbolRegular.Clock24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Warn, L.T("Überfällig", "Overdue"));
             ProtectionTitle = L.T("Eine Sicherung ist überfällig", "A backup is overdue");
             if (stale.Count > 1) ProtectionTitle = L.T($"{stale.Count} Sicherungen sind überfällig", $"{stale.Count} backups are overdue");
             ProtectionText = string.Join("\n", stale.Select(j => L.T($"{j.Name}: zuletzt {j.LastSuccessText}", $"{j.Name}: last {j.LastSuccessText}")));
         }
         else if (running.Count > 0)
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Accent, SymbolRegular.ArrowSync24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Ok, L.T("Sicherung läuft", "Backup running"));
             ProtectionTitle = running.Count == 1 ? L.T($"{running[0].Name} läuft", $"{running[0].Name} is running") : L.T($"{running.Count} Aufgaben laufen", $"{running.Count} tasks are running");
             ProtectionText = L.T("Du kannst normal weiterarbeiten. Geöffnete Dateien werden über eine Schattenkopie gesichert.", "You can keep working normally. Open files are backed up via a shadow copy.");
         }
         else if (warn.Count > 0)
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Warn, SymbolRegular.ShieldCheckmark24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Warn, L.T("Mit Hinweisen", "With warnings"));
             ProtectionTitle = L.T("Gesichert, mit Hinweisen", "Backed up, with warnings");
             ProtectionText = string.Join("\n", warn.Select(j => $"{j.Name}: {j.Job.LastSummary}"));
         }
         else if (active.Count == 0)
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Neutral, SymbolRegular.Shield24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Neutral, L.T("Ausgeschaltet", "Turned off"));
             ProtectionTitle = L.T("Alle Aufgaben sind ausgeschaltet", "All tasks are turned off");
             ProtectionText = L.T("Es wird nichts automatisch gesichert. Schalte eine Aufgabe ein oder starte sie von Hand.", "Nothing is backed up automatically. Turn on a task or start it manually.");
         }
         else if (open.Count > 0)
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Neutral, SymbolRegular.Shield24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Neutral, L.T("Noch offen", "Still open"));
             ProtectionTitle = L.T("Noch nicht alles gesichert", "Not everything is backed up yet");
             ProtectionText = string.Join("\n", open.Select(j => j.Job.LastOutcome == RunOutcome.Cancelled
                 ? L.T($"{j.Name}: zuletzt abgebrochen, erfolgreich {j.LastSuccessText}", $"{j.Name}: last run cancelled, last success {j.LastSuccessText}")
@@ -881,7 +898,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         else
         {
-            (ProtectionTone, ProtectionSymbol) = (UiTone.Ok, SymbolRegular.ShieldCheckmark24);
+            (ProtectionTone, ProtectionCaption) = (UiTone.Ok, L.T("Alles in Ordnung", "All good"));
             ProtectionTitle = L.T("Alles gesichert", "Everything is backed up");
             ProtectionText = L.T("Alle Aufgaben sind zuletzt erfolgreich gelaufen. Gimbo Backup kümmert sich weiter darum.", "All tasks ran successfully last time. Gimbo Backup keeps looking after it.");
         }
@@ -898,15 +915,36 @@ public sealed partial class MainViewModel : ObservableObject
         StoredDetail = snaps > 0 ? L.T($"{snaps} Sicherungsstände", $"{snaps} restore points")
             : Jobs.FirstOrDefault(j => j.StatsProblem != null)?.StatsProblem
               ?? L.T("Noch keine Abbilder", "No images yet");
+        if (FreeText.Length > 0) StoredDetail += L.T($" · {FreeText} frei", $" · {FreeText} free");
         JobsText = $"{active.Count}";
         int auto = active.Count(j => j.Job.Schedule.Kind != TriggerKind.Manual);
         JobsDetail = L.T($"{auto} davon automatisch", $"{auto} of them automatic");
         OnPropertyChanged(nameof(StatusLine));
     }
 
+    /// <summary>Freien Platz der Ziellaufwerke im Hintergrund lesen; Netzpfade ohne Laufwerksbuchstaben zählen nicht mit.</summary>
+    public async Task LoadFreeAsync()
+    {
+        var roots = Jobs.Where(j => j.Enabled).SelectMany(j => j.IsImage ? [j.Job.Image.Target] : j.Job.Sync.Pairs.Select(p => p.Target)).ToList();
+        var found = Demo ? ("E:\\", 1_540_000_000_000L, 4_000_000_000_000L) : await Task.Run(() => DriveSpace.Tightest(roots));
+        if (found is var (root, free, total) && total > 0)
+        {
+            FreeText = Fmt.Bytes(free);
+            FreeTip = L.T($"Laufwerk {root.TrimEnd('\\')}: {Fmt.Bytes(free)} von {Fmt.Bytes(total)} frei", $"Drive {root.TrimEnd('\\')}: {Fmt.Bytes(free)} of {Fmt.Bytes(total)} free");
+            FreeLow = free < total / 10;
+            StoredShare = 100.0 * (total - free) / total;
+        }
+        else
+        {
+            (FreeText, FreeTip, FreeLow, StoredShare) = ("", "", false, double.NaN);
+        }
+        RefreshOverview();
+    }
+
     /// <summary>Bestand der Sicherungsspeicher (Stände, Größe) im Hintergrund lesen.</summary>
     public async Task LoadStatsAsync(JobViewModel? only = null)
     {
+        _ = LoadFreeAsync();
         foreach (var j in only != null ? [only] : Jobs.Where(j => j.IsImage).ToList())
         {
             try

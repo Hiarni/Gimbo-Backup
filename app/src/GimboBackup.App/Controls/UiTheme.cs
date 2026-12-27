@@ -16,8 +16,7 @@ public enum UiTone
     Orange,
 }
 
-/// <summary>Schlüssel je Ton: „Ui.{Ton}“ (Text, Symbol; 4,5:1 auf Karte, Seitengrund und Fill), „Ui.{Ton}.Fill“ (getönter Grund), „Ui.{Ton}.Stroke“ (Rahmen).
-/// Nur über DynamicResource bzw. SetResourceReference nutzen: <see cref="Apply"/> stellt die Pinsel beim Designwechsel neu ein.</summary>
+/// <summary>Farben der Ui-Bausteine als Ressourcen: „Ui.{Ton}“ (Text, auf Karte, Seitengrund und „Ui.{Ton}.Fill“ mindestens 4,5:1), „Ui.{Ton}.Fill“ (Tönung), „Ui.{Ton}.Stroke“ (Rahmen). Nutzung per DynamicResource, damit der Designwechsel nachzieht.</summary>
 public static class UiTheme
 {
     public static string Key(UiTone tone) => "Ui." + tone;
@@ -25,9 +24,6 @@ public static class UiTheme
     public static string FillKey(UiTone tone) => "Ui." + tone + ".Fill";
 
     public static string StrokeKey(UiTone tone) => "Ui." + tone + ".Stroke";
-
-    /// <summary>Legt die Pinsel an (einmal) und hält sie beim Wechsel von Design oder Akzentfarbe aktuell.</summary>
-    public static void Ensure() => ThemeBrushes.Ensure();
 
     /// <summary>Textfarbe des Tons im aktuellen Design.</summary>
     public static Color ToneColor(UiTone tone) => tone switch
@@ -49,24 +45,18 @@ public static class UiTheme
         return b;
     }
 
-    /// <summary>Von <see cref="ThemeBrushes.Refresh"/> aufgerufen, nachdem die Grundfarben umgestellt sind.</summary>
-    internal static void Apply()
+    /// <summary>Trägt die Farben des Designs in das Wörterbuch von <see cref="Design"/> ein.</summary>
+    internal static void Fill(ResourceDictionary d, bool light)
     {
-        if (Application.Current is not { } app) return;
-        var light = ThemeBrushes.IsLight;
         // Getönter Grund: im Hellen etwas kräftiger (sonst kaum vom Weiß der Karte zu unterscheiden), Rahmen deutlich sichtbar.
         var fill = (byte)Math.Round(255 * (light ? 0.13 : 0.16));
         var stroke = light ? (byte)0x66 : (byte)0x5C;
         foreach (var tone in Enum.GetValues<UiTone>())
         {
             var c = ToneColor(tone);
-            app.Resources[Key(tone)] = Brush(c, 0xFF);
-            app.Resources[FillKey(tone)] = Brush(c, fill);
-            app.Resources[StrokeKey(tone)] = Brush(c, stroke);
+            d[Key(tone)] = Brush(c, 0xFF);
+            d[FillKey(tone)] = Brush(c, fill);
+            d[StrokeKey(tone)] = Brush(c, stroke);
         }
-        // roter Knopf: WPF-UI nimmt für Danger #F44336 (weiße Schrift nur 3,7:1), Windows-Rot #C42B1C erreicht 5,7:1, Darüberfahren/Drücken bleibt über 4,5:1
-        app.Resources["Ui.DangerButton"] = Brush(Color.FromRgb(0xC4, 0x2B, 0x1C), 0xFF);
-        app.Resources["Ui.DangerButtonHover"] = Brush(Color.FromRgb(0xB7, 0x28, 0x1A), 0xFF);
-        app.Resources["Ui.DangerButtonPressed"] = Brush(Color.FromRgb(0xA4, 0x24, 0x18), 0xFF);
     }
 }

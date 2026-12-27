@@ -11,12 +11,13 @@ public partial class MainWindow
 {
     public MainWindow(MainViewModel vm)
     {
+        Vm = vm;
         InitializeComponent();
         DataContext = vm;
-        Vm = vm;
         vm.NavigateRequested += ShowPage;
         vm.ResetWindowRequested += ResetPlacement;
         RestorePlacement();
+        InitShell();
         // erst jetzt steht der Bildschirm fest, auf dem das Fenster erscheint
         SourceInitialized += (_, _) => FitToWorkArea(place: true);
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => FitToWorkArea(place: false), DispatcherPriority.Background);
@@ -54,7 +55,7 @@ public partial class MainWindow
 
     private void OnNav(object sender, RoutedEventArgs e)
     {
-        if (OverviewPage == null || Vm == null) return; // beim Laden des Fensters
+        if (SettingsPage == null) return; // beim Laden des Fensters
         if (sender == NavOverview) ShowPage("overview");
         else if (sender == NavJobs) ShowPage("jobs");
         else if (sender == NavRestore) ShowPage("restore");
@@ -90,7 +91,7 @@ public partial class MainWindow
     }
 
     /// <summary>Mindestgröße aus MainWindow.xaml; auf kleinen Bildschirmen (Laptop mit 150 %) wird sie auf den Arbeitsbereich begrenzt.</summary>
-    private const double BaseMinWidth = 1120, BaseMinHeight = 680;
+    private const double BaseMinWidth = 1000, BaseMinHeight = 640;
 
     /// <summary>Mindestgröße und Größe auf den Arbeitsbereich begrenzen; place: auch hineinschieben, damit die Titelleiste erreichbar bleibt (erster Start, Lage von einem großen Bildschirm).</summary>
     private void FitToWorkArea(bool place)

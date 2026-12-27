@@ -1,8 +1,5 @@
-using System.Windows;
 using System.Windows.Threading;
-using GimboBackup.App.Controls;
 using GimboBackup.Core.Util;
-using Microsoft.Toolkit.Uwp.Notifications;
 
 namespace GimboBackup.App.Services;
 
@@ -15,7 +12,7 @@ public enum NoticeKind
     Update,
 }
 
-/// <summary>Ein Hinweis an den Nutzer. Folder: Zielordner für den Knopf „Zielordner“.</summary>
+/// <summary>Ein Hinweis an den Nutzer. Folder: Zielordner, dann führt ein Knopf zum Verlauf.</summary>
 public sealed record Notice(NoticeKind Kind, string Title, string Text)
 {
     public string Folder { get; init; } = "";
@@ -25,85 +22,30 @@ public sealed record Notice(NoticeKind Kind, string Title, string Text)
     public bool CanInstallUpdate { get; init; }
     public DateTime Time { get; init; } = DateTime.Now;
 
-    /// <summary>Gleicher Schlüssel ersetzt den älteren Hinweis im Infocenter; leer: eigener Eintrag.</summary>
+    /// <summary>Gleicher Schlüssel ersetzt den älteren Hinweis; leer: eigene Karte.</summary>
     public string ReplaceKey { get; init; } = "";
 
     public const string ReplaceUpdate = "update";
 }
 
-/// <summary>Windows-Benachrichtigung (beachtet „Nicht stören“), sonst eigenes Hinweisfenster am Infobereich; Knöpfe kommen als Aktion („open“, „folder“, „update“, „install“) zurück, auch wenn Windows das Programm dafür startet.</summary>
+/// <summary>Hinweise als eigene Karten unten rechts, höchstens drei übereinander; Knöpfe und Klicks kommen als Aktion zurück.</summary>
 public sealed class Notifier : IDisposable
 {
-    public const string ActionOpen = "open", ActionFolder = "folder", ActionUpdate = "update", ActionInstall = "install", ActionReport = "report";
+    public const string ActionOpen = "open", ActionHistory = "history", ActionUpdate = "update", ActionInstall = "install", ActionReport = "report";
 
     private readonly Action<string, string> _activated;
     private readonly Dispatcher _dispatcher;
-    private bool _registered;
-    private bool _toastBroken;
-    private NoticeWindow? _window;
+    private readonly List<NoticeWindow> _open = [];
+    private readonly List<Notice> _waiting = [];
+    private readonly DispatcherTimer _retry;
     private bool _disposed;
-
-    /// <summary>Wo das Hinweisfenster erscheinen soll (Lage des Symbols im Infobereich), null = unten rechts.</summary>
-    public Func<TrayNative.Rect?>? Anchor { get; set; }
 
     public Notifier(Action<string, string> activated)
     {
         _activated = activated;
         _dispatcher = Dispatcher.CurrentDispatcher;
-    }
-
-    /// <summary>Für Benachrichtigungen anmelden: danach kommen Klicks an, auch wenn Windows das Programm dafür startet.</summary>
-    public void Register()
-    {
-        if (_registered || _toastBroken || App.ScreenshotFolder is not null) return;
-        try
-        {
-            ToastNotificationManagerCompat.OnActivated += OnToastActivated;
-            _registered = true;
-            NameInLanguage();
-        }
-        catch (Exception ex)
-        {
-            _toastBroken = true;
-            Log("Windows-Benachrichtigungen nicht verfügbar: " + ex.Message);
-        }
-    }
-
-    /// <summary>Die Anmeldung zeigt Dateibeschreibung und App-Icon über jeder Benachrichtigung: Name in der Sprache des Programms, Symbol wie im Infobereich (nicht mit anderen Gimbo-Programmen zu verwechseln).</summary>
-    private void NameInLanguage()
-    {
-        try
-        {
-            using var ids = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\AppUserModelId");
-            if (ids is null) return;
-            var names = ids.GetSubKeyNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var aumid = typeof(ToastNotificationManagerCompat)
-                .GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
-                .Where(f => f.FieldType == typeof(string))
-                .Select(f => f.GetValue(null) as string)
-                .FirstOrDefault(v => v is { Length: > 0 } && names.Contains(v));
-            if (aumid is null) return;
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\AppUserModelId\" + aumid, writable: true);
-            if (key is null) return;
-            if (key.GetValue("DisplayName") as string != App.Title) key.SetValue("DisplayName", App.Title);
-            // Kopfzeile jeder Benachrichtigung: dasselbe Symbol wie im Infobereich statt des App-Icons
-            string icon = AppLogo(ImageFolder());
-            if (key.GetValue("IconUri") as string != icon) key.SetValue("IconUri", icon);
-        }
-        catch (Exception ex)
-        {
-            Log("Name oder Symbol für Windows-Benachrichtigungen nicht gesetzt: " + ex.Message);
-        }
-    }
-
-    public static bool StartedByToast(IEnumerable<string> args) => args.Contains("-ToastActivated", StringComparer.OrdinalIgnoreCase);
-
-    private void OnToastActivated(ToastNotificationActivatedEventArgsCompat e)
-    {
-        var args = ToastArguments.Parse(e.Argument);
-        var action = args.TryGetValue("action", out var a) ? a : ActionOpen;
-        var path = args.TryGetValue("path", out var p) ? p : "";
-        _dispatcher.BeginInvoke(() => _activated(action, path));
+        _retry = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background, (_, _) => ShowWaiting(), _dispatcher);
+        _retry.Stop();
     }
 
     public void Show(Notice n)
@@ -114,172 +56,77 @@ public sealed class Notifier : IDisposable
             return;
         }
         if (_disposed || App.ScreenshotFolder is not null) return;
-        var shown = TryToast(n, out var userDisabled);
-        // Hat der Nutzer die Benachrichtigungen des Programms in Windows abgeschaltet, nur Warnungen trotzdem zeigen.
-        if (!shown && (!userDisabled || n.Kind is NoticeKind.Warning or NoticeKind.Error)) ShowWindow(n);
+        // Vollbild (Film, Spiel, Präsentation): erst danach zeigen, in der Reihenfolge, in der sie kamen
+        NoticeRules.Displaced(_waiting, w => w.ReplaceKey, n.ReplaceKey).ForEach(w => _waiting.Remove(w));
+        _waiting.Add(n);
+        _retry.Start();
+        ShowWaiting();
     }
 
-    /// <summary>Knöpfe eines Hinweises (Beschriftung, Aktion). Der erste ist der Hauptknopf.</summary>
+    private void ShowWaiting()
+    {
+        if (_disposed) { _retry.Stop(); return; }
+        if (UserPresence.FullscreenApp() is not null) return;
+        _retry.Stop();
+        var due = _waiting.ToList();
+        _waiting.Clear();
+        foreach (var n in due) ShowWindow(n);
+    }
+
+    /// <summary>Knöpfe eines Hinweises (Beschriftung, Aktion). Der letzte ist der Hauptknopf.</summary>
     public static List<(string Label, string Action)> Buttons(Notice n)
     {
         var list = new List<(string, string)>();
         switch (n.Kind)
         {
             case NoticeKind.Update:
-                if (n.CanInstallUpdate) list.Add((L.T("Jetzt aktualisieren", "Update now"), ActionInstall));
                 list.Add((L.T("Ansehen", "View"), ActionUpdate));
+                if (n.CanInstallUpdate) list.Add((L.T("Jetzt aktualisieren", "Update now"), ActionInstall));
                 break;
             case NoticeKind.Done or NoticeKind.Warning or NoticeKind.Error:
-                list.Add((L.T("Öffnen", "Open"), ActionOpen));
                 if (n.Report.Length > 0) list.Add((L.T("Bericht", "Report"), ActionReport));
-                else if (n.Folder.Length > 0) list.Add((L.T("Verlauf", "History"), ActionFolder));
+                else if (n.Folder.Length > 0) list.Add((L.T("Verlauf", "History"), ActionHistory));
+                list.Add((L.T("Öffnen", "Open"), ActionOpen));
                 break;
         }
         return list;
-    }
-
-    private bool TryToast(Notice n, out bool userDisabled)
-    {
-        userDisabled = false;
-        if (_toastBroken) return false;
-        ToastNotifierCompat notifier;
-        try
-        {
-            Register();
-            if (_toastBroken) return false;
-            notifier = ToastNotificationManagerCompat.CreateToastNotifier();
-            var setting = notifier.Setting;
-            if (setting != Windows.UI.Notifications.NotificationSetting.Enabled)
-            {
-                userDisabled = setting is Windows.UI.Notifications.NotificationSetting.DisabledForApplication or Windows.UI.Notifications.NotificationSetting.DisabledForUser;
-                return false;
-            }
-        }
-        catch (Exception ex)
-        {
-            // Anmeldung oder Benachrichtiger gehen nicht (ältere Windows-Version, Richtlinie, kaputte Registrierung): ab jetzt das eigene Fenster
-            _toastBroken = true;
-            Log("Windows-Benachrichtigungen nicht verfügbar, nutze eigenes Hinweisfenster: " + ex.Message);
-            return false;
-        }
-        try
-        {
-            Windows.Data.Xml.Dom.XmlDocument xml;
-            try
-            {
-                xml = Content(n, withImages: true);
-            }
-            catch (Exception ex)
-            {
-                // Bild ließ sich nicht anlegen (Ordner gesperrt, Platte voll …): dieselbe Benachrichtigung ohne Bilder.
-                Log("Bild für die Windows-Benachrichtigung fehlgeschlagen, sende ohne Bild: " + ex.Message);
-                xml = Content(n, withImages: false);
-            }
-            var toast = new Windows.UI.Notifications.ToastNotification(xml)
-            {
-                Group = "gimbo",
-                Tag = NoticeRules.ToastTag(n.ReplaceKey, Guid.NewGuid()),
-                ExpirationTime = DateTimeOffset.Now.AddDays(n.Kind == NoticeKind.Info ? 1 : 3),
-            };
-            notifier.Show(toast);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            // Nur dieser Hinweis scheitert: diesmal das eigene Fenster, beim nächsten Mal wieder Windows versuchen.
-            Log("Windows-Benachrichtigung fehlgeschlagen, zeige eigenes Hinweisfenster: " + ex.Message);
-            return false;
-        }
-    }
-
-    private static Windows.Data.Xml.Dom.XmlDocument Content(Notice n, bool withImages)
-    {
-        var b = new ToastContentBuilder().AddArgument("action", ActionOpen);
-        if (withImages)
-        {
-            var folder = ImageFolder();
-            if (n.Kind == NoticeKind.Info) b.AddAppLogoOverride(new Uri(AppLogo(folder)));
-            else b.AddAppLogoOverride(new Uri(StatusLogo(folder, n.Kind)), ToastGenericAppLogoCrop.Circle);
-        }
-        b.AddText(n.Title, hintMaxLines: 1);
-        var lines = n.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Length > 0) b.AddText(lines[0]);
-        if (lines.Length > 1) b.AddText(string.Join(" · ", lines[1..]));
-        b.AddAttributionText(App.Title);
-        foreach (var (label, action) in Buttons(n))
-        {
-            var button = new ToastButton().SetContent(label).AddArgument("action", action);
-            if (action == ActionFolder) button.AddArgument("path", n.Folder);
-            if (action == ActionReport) button.AddArgument("path", n.Report);
-            b.AddButton(button);
-        }
-        return b.GetXml();
-    }
-
-    /// <summary>Installiert unter (Programmordner)\toast (nur für Admins beschreibbar), sonst %ProgramData%\GimboBackup\(SID)\toast; Demo unter Temp.</summary>
-    public static string ImageFolder()
-    {
-        // JobStore.OverridePath setzt nur die Demo: dann nichts in die echten Ordner
-        if (GimboBackup.Core.Jobs.JobStore.OverridePath is { } demo) return Directory.CreateDirectory(Path.ChangeExtension(demo, null) + "-toast").FullName;
-        // Windows liest die Bilder als Konto und listet die Elternordner: unter ProgramData\GimboBackup dürfen das nur Admins, im Programmordner jedes Konto
-        bool writable;
-        try { writable = GimboBackup.Core.Rescue.SecureFolder.UserWritable(Environment.ProcessPath ?? ""); }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException) { writable = true; }
-        if (!writable) return Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "toast")).FullName;
-        // erhöht geschrieben: nicht unter %LOCALAPPDATA% oder %APPDATA%, dort lenkte das Konto den Ordner per Verknüpfung um; lesbar, weil Windows als Konto liest
-        var dir = Path.Combine(GimboBackup.Core.Jobs.JobStore.UserFolder, "toast");
-        GimboBackup.Core.Rescue.SecureFolder.AdminWriteUserRead(dir);
-        return dir;
-    }
-
-    /// <summary>Das Infobereich-Symbol als Datei (Windows braucht für Benachrichtigungen einen Pfad).</summary>
-    private static string AppLogo(string folder)
-    {
-        // Name mit Stand des Symbols: ein neues Icon bekommt eine neue Datei (Windows merkt sich das Bild sonst unter dem alten Pfad)
-        var file = Path.Combine(folder, "symbol-v2.png");
-        if (File.Exists(file)) return file;
-        try { File.Delete(Path.Combine(folder, "symbol-v1.png")); } catch { }
-        var info = Application.GetResourceStream(new Uri("pack://application:,,,/GimboBackup;component/Assets/tray-256.png"));
-        using (var s = info!.Stream)
-        using (var fs = File.Create(file + ".tmp"))
-            s.CopyTo(fs);
-        File.Move(file + ".tmp", file, true);
-        return file;
-    }
-
-    private static string StatusLogo(string folder, NoticeKind kind)
-    {
-        var file = Path.Combine(folder, $"status-{kind.ToString().ToLowerInvariant()}-v1.png");
-        if (!File.Exists(file)) ToastImages.SavePng(ToastImages.StatusLogo(kind), 48, 48, file);
-        return file;
     }
 
     private void ShowWindow(Notice n)
     {
         try
         {
-            _window?.Close();
-            var w = new NoticeWindow(n, action => { _window?.Close(); _activated(action, action == ActionReport ? n.Report : n.Folder); });
-            w.Closed += (_, _) => { if (_window == w) _window = null; };
-            _window = w;
-            w.ShowNear(Anchor?.Invoke());
+            foreach (var old in NoticeRules.Displaced(_open, w => w.Notice.ReplaceKey, n.ReplaceKey)) old.Close();
+            NoticeWindow? w = null;
+            w = new NoticeWindow(n, action => { w!.Close(); _activated(action, n.Report); });
+            w.Closed += (_, _) => { _open.Remove(w); Stack(); };
+            w.SizeChanged += (_, _) => Stack();
+            _open.Add(w);
+            w.ShowInCorner();
+            Stack();
         }
         catch (Exception ex)
         {
-            Log("Hinweisfenster fehlgeschlagen: " + ex.Message);
+            // Hinweise sind nicht kritisch, eine Protokolldatei gibt es nicht: nur für den Debugger
+            System.Diagnostics.Debug.WriteLine("Hinweis konnte nicht gezeigt werden: " + ex.Message);
         }
     }
 
-    /// <summary>Fehler beim Anzeigen: nur für den Debugger (Hinweise sind nicht kritisch, eine Protokolldatei gibt es nicht).</summary>
-    private static void Log(string text) => System.Diagnostics.Debug.WriteLine(text);
+    // Die älteste Karte liegt unten, jede neue darüber.
+    private void Stack()
+    {
+        double up = 0;
+        foreach (var w in _open.Where(w => w.IsVisible))
+        {
+            w.StackOffset = up;
+            up += w.CardHeight + 10;
+        }
+    }
 
     public void Dispose()
     {
         _disposed = true;
-        _window?.Close();
-        if (_registered)
-        {
-            try { ToastNotificationManagerCompat.OnActivated -= OnToastActivated; } catch { }
-        }
+        _retry.Stop();
+        foreach (var w in _open.ToList()) w.Close();
     }
 }

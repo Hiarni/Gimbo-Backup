@@ -1,4 +1,4 @@
-<ui:FluentWindow
+<c:AppWindow
     x:Class="GimboBackup.App.Views.JobEditorWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -15,16 +15,12 @@
     MinWidth="860"
     MinHeight="600"
     d:DataContext="{d:DesignInstance Type=vm:JobEditorViewModel}"
-    ExtendsContentIntoTitleBar="True"
     ResizeMode="CanResize"
     ShowInTaskbar="False"
-    TextOptions.TextFormattingMode="Display"
-    WindowBackdropType="Mica"
-    WindowCornerPreference="Round"
     WindowStartupLocation="CenterOwner"
     mc:Ignorable="d">
-    <ui:FluentWindow.Resources>
-        <Style x:Key="Num" BasedOn="{StaticResource {x:Type TextBox}}" TargetType="TextBox">
+    <c:AppWindow.Resources>
+        <Style x:Key="NumBox" BasedOn="{StaticResource {x:Type TextBox}}" TargetType="TextBox">
             <Setter Property="Width" Value="80" />
             <Setter Property="TextAlignment" Value="Right" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -32,27 +28,27 @@
         <Style x:Key="StepButton" TargetType="RadioButton">
             <Setter Property="Margin" Value="0,0,0,4" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource Text2}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Padding="12,10" Background="Transparent" CornerRadius="8">
+                        <Border x:Name="Bd" Padding="12,10" Background="Transparent" CornerRadius="12">
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="26" Height="26" Margin="0,0,10,0">
-                                    <Ellipse x:Name="Ring" Stroke="{DynamicResource ControlStrongStrokeColorDefaultBrush}" StrokeThickness="1.5" />
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}" Text="{TemplateBinding Tag}" />
+                                    <Ellipse x:Name="Ring" Stroke="{DynamicResource Text3}" StrokeThickness="1.5" />
+                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12.5" Foreground="{TemplateBinding Foreground}" Style="{StaticResource Num}" Text="{TemplateBinding Tag}" />
                                 </Grid>
                                 <ContentPresenter VerticalAlignment="Center" TextElement.FontSize="13.5" TextElement.Foreground="{TemplateBinding Foreground}" />
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ui.Accent.Fill}" />
-                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavSel}" />
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource AccentHi}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Text1}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.45" />
@@ -67,36 +63,34 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Padding="20,18" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10">
+                        <Border x:Name="Bd" Padding="20,18" Background="{DynamicResource Bg2}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="14">
                             <ContentPresenter />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ui.Accent.Fill}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-    </ui:FluentWindow.Resources>
+    </c:AppWindow.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <ui:TitleBar Title="{Binding Title}" ShowMaximize="False" ShowMinimize="False" />
 
-        <Grid x:Name="Body" Grid.Row="1">
+        <Grid x:Name="Body">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="230" />
+                <ColumnDefinition Width="246" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Margin="16,8,8,0">
+            <StackPanel Margin="20,4,12,0">
                 <RadioButton Content="{l:T 'Art', 'Type'}" GroupName="step" IsChecked="{Binding Step, Converter={StaticResource Eq}, ConverterParameter=0, Mode=OneWay}" IsEnabled="{Binding IsNew}" Style="{StaticResource StepButton}" Tag="1" Command="{Binding GoToCommand}" CommandParameter="0" />
                 <RadioButton Content="{l:T 'Was und wohin', 'What and where'}" GroupName="step" IsChecked="{Binding Step, Converter={StaticResource Eq}, ConverterParameter=1, Mode=OneWay}" Style="{StaticResource StepButton}" Tag="2" Command="{Binding GoToCommand}" CommandParameter="1" />
                 <RadioButton Content="{l:T 'Wann', 'When'}" GroupName="step" IsChecked="{Binding Step, Converter={StaticResource Eq}, ConverterParameter=2, Mode=OneWay}" Style="{StaticResource StepButton}" Tag="3" Command="{Binding GoToCommand}" CommandParameter="2" />
@@ -104,51 +98,51 @@
 
                 <Border Margin="0,18,0,0" Padding="14,12" Style="{StaticResource Inset}" Visibility="{Binding Step, Converter={StaticResource Vis}}">
                     <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding KindTitle}" TextWrapping="Wrap" />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding KindHint}" TextWrapping="Wrap" />
+                        <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Text1}" Text="{Binding KindTitle}" TextWrapping="Wrap" />
+                        <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource Text2}" Text="{Binding KindHint}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
             </StackPanel>
 
-            <ScrollViewer Grid.Column="1" Padding="8,8,24,16" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="1" Padding="8,0,28,24" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <Grid>
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=0}">
-                        <TextBlock Margin="0,4,0,4" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Was möchtest du sichern?', 'What would you like to back up?'}" />
+                        <TextBlock Margin="0,4,0,4" FontSize="24" Style="{StaticResource PageTitle}" Text="{l:T 'Was möchtest du sichern?', 'What would you like to back up?'}" />
                         <TextBlock Margin="0,0,0,16" Style="{StaticResource Muted}" Text="{l:T 'Abbilder sichern ganze Laufwerke Block für Block, ideal für Windows. Der Abgleich hält Ordner als normale Dateien aktuell, ideal für Dokumente und Fotos.', 'Images back up whole drives block by block, ideal for Windows. Sync keeps folders up to date as normal files, ideal for documents and photos.'}" TextWrapping="Wrap" />
                         <UniformGrid Columns="2">
                             <Button Margin="0,0,10,10" Command="{Binding ChooseKindCommand}" CommandParameter="0" Style="{StaticResource KindCard}">
                                 <StackPanel>
-                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="ShieldCheckmark24" Tone="Accent" />
-                                    <TextBlock Margin="0,14,0,4" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Windows-System', 'Windows system'}" />
-                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Abbild von allem, was Windows zum Starten braucht. Nach einem Plattendefekt in Minuten wieder da.', 'Image of everything Windows needs to boot. Back in minutes after a disk failure.'}" TextWrapping="Wrap" />
+                                    <c:UiIcon HorizontalAlignment="Left" Size="28" Symbol="ShieldCheckmark24" />
+                                    <TextBlock Margin="0,14,0,4" FontSize="16" Style="{StaticResource H2}" Text="{l:T 'Windows-System', 'Windows system'}" />
+                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource Text2}" Text="{l:T 'Abbild von allem, was Windows zum Starten braucht. Nach einem Plattendefekt in Minuten wieder da.', 'Image of everything Windows needs to boot. Back in minutes after a disk failure.'}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Button>
                             <Button Margin="0,0,0,10" Command="{Binding ChooseKindCommand}" CommandParameter="1" Style="{StaticResource KindCard}">
                                 <StackPanel>
-                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="Storage24" Tone="Accent" />
-                                    <TextBlock Margin="0,14,0,4" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Laufwerk oder Platte', 'Drive or disk'}" />
-                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Ausgewählte Laufwerke komplett als Abbild, mit allen Rechten. Jede weitere Sicherung speichert nur Änderungen.', 'Selected drives completely as an image, with all permissions. Each further backup stores only changes.'}" TextWrapping="Wrap" />
+                                    <c:UiIcon HorizontalAlignment="Left" Size="28" Symbol="Storage24" />
+                                    <TextBlock Margin="0,14,0,4" FontSize="16" Style="{StaticResource H2}" Text="{l:T 'Laufwerk oder Platte', 'Drive or disk'}" />
+                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource Text2}" Text="{l:T 'Ausgewählte Laufwerke komplett als Abbild, mit allen Rechten. Jede weitere Sicherung speichert nur Änderungen.', 'Selected drives completely as an image, with all permissions. Each further backup stores only changes.'}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Button>
                             <Button Margin="0,0,10,10" Command="{Binding ChooseKindCommand}" CommandParameter="2" Style="{StaticResource KindCard}">
                                 <StackPanel>
-                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="FolderSync24" Tone="Accent" />
-                                    <TextBlock Margin="0,14,0,4" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Ordner spiegeln', 'Mirror folders'}" />
-                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Das Ziel wird eine genaue, jederzeit lesbare Kopie. Auch in beide Richtungen, etwa mit einem Stick.', 'The target becomes an exact copy, readable anytime. Also in both directions, e.g. with a stick.'}" TextWrapping="Wrap" />
+                                    <c:UiIcon HorizontalAlignment="Left" Size="28" Symbol="FolderSync24" />
+                                    <TextBlock Margin="0,14,0,4" FontSize="16" Style="{StaticResource H2}" Text="{l:T 'Ordner spiegeln', 'Mirror folders'}" />
+                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource Text2}" Text="{l:T 'Das Ziel wird eine genaue, jederzeit lesbare Kopie. Auch in beide Richtungen, etwa mit einem Stick.', 'The target becomes an exact copy, readable anytime. Also in both directions, e.g. with a stick.'}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Button>
                             <Button Margin="0,0,0,10" Command="{Binding ChooseKindCommand}" CommandParameter="3" Style="{StaticResource KindCard}">
                                 <StackPanel>
-                                    <c:UiIconBadge HorizontalAlignment="Left" Filled="True" Size="48" Symbol="History24" Tone="Accent" />
-                                    <TextBlock Margin="0,14,0,4" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Ordner mit Versionen', 'Folders with versions'}" />
-                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Neues und Geändertes kommt dazu, ältere Fassungen bleiben. Schützt auch vor versehentlichem Überschreiben.', 'New and changed files are added, older versions stay. Also protects against accidental overwriting.'}" TextWrapping="Wrap" />
+                                    <c:UiIcon HorizontalAlignment="Left" Size="28" Symbol="History24" />
+                                    <TextBlock Margin="0,14,0,4" FontSize="16" Style="{StaticResource H2}" Text="{l:T 'Ordner mit Versionen', 'Folders with versions'}" />
+                                    <TextBlock FontSize="12.5" Foreground="{DynamicResource Text2}" Text="{l:T 'Neues und Geändertes kommt dazu, ältere Fassungen bleiben. Schützt auch vor versehentlichem Überschreiben.', 'New and changed files are added, older versions stay. Also protects against accidental overwriting.'}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=1}">
-                        <TextBlock Margin="0,4,0,12" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding KindTitle}" />
+                        <TextBlock Margin="0,4,0,12" FontSize="24" Style="{StaticResource PageTitle}" Text="{Binding KindTitle}" />
                         <c:SettingGroup>
                             <c:SettingCard Header="{l:T 'Name', 'Name'}" Icon="Tag24">
                                 <ui:TextBox Width="320" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
@@ -156,19 +150,19 @@
                         </c:SettingGroup>
 
                         <StackPanel Visibility="{Binding IsImage, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Quelle', 'Source'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Quelle', 'Source'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{Binding SystemDiskText}" Header="{l:T 'Alles, was Windows zum Starten braucht', 'Everything Windows needs to boot'}" Icon="ShieldCheckmark24" Visibility="{Binding IsSystem, Converter={StaticResource Vis}}">
-                                    <c:UiChip Symbol="Checkmark24" Text="{l:T 'automatisch', 'automatic'}" Tone="Ok" />
+                                    <c:UiChip Text="{l:T 'automatisch', 'automatic'}" Tone="Ok" />
                                 </c:SettingCard>
                             </c:SettingGroup>
                             <ItemsControl ItemsSource="{Binding ImageSources}" Visibility="{Binding IsSystem, Converter={StaticResource NotVis}}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:SourceRow}">
-                                        <Border Style="{StaticResource UiRow}">
+                                        <Border Margin="0,0,0,8" Style="{StaticResource Inset}">
                                             <DockPanel>
                                                 <CheckBox Margin="0,0,10,0" VerticalAlignment="Center" IsChecked="{Binding IsChecked}" />
-                                                <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="Storage24" Tone="Accent" />
+                                                <c:UiIcon Margin="0,0,12,0" Size="19" Symbol="Storage24" />
                                                 <StackPanel VerticalAlignment="Center">
                                                     <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Display}" />
                                                     <TextBlock Margin="0,2,0,4" Style="{StaticResource Faint}" Text="{Binding Detail}" />
@@ -180,7 +174,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ziel', 'Target'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Ziel', 'Target'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Am besten eine zweite oder externe Platte oder ein Netzwerkordner. Gimbo legt darin einen Sicherungsspeicher an.', 'Ideally a second or external drive or a network folder. Gimbo creates a backup store in it.'}" Header="{l:T 'Speichern in', 'Save to'}" Icon="Database24" Wide="True">
                                     <StackPanel>
@@ -196,7 +190,7 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type s:VolumeChoice}">
-                                                    <ui:Button Margin="0,0,6,6" Padding="10,5" Command="{Binding DataContext.PickTargetVolumeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="{Binding Detail}">
+                                                    <ui:Button Margin="0,0,6,6" Command="{Binding DataContext.PickTargetVolumeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="{Binding Detail}">
                                                         <StackPanel Orientation="Horizontal">
                                                             <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Storage24" />
                                                             <TextBlock FontSize="12" Text="{Binding Display}" />
@@ -211,11 +205,11 @@
                         </StackPanel>
 
                         <StackPanel Visibility="{Binding IsSync, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ordner', 'Folders'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Ordner', 'Folders'}" />
                             <ItemsControl ItemsSource="{Binding Pairs}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:PairRow}">
-                                        <Border Style="{StaticResource UiRow}">
+                                        <Border Margin="0,0,0,8" Style="{StaticResource Inset}">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
@@ -226,11 +220,11 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <ui:TextBox PlaceholderText="{l:T 'Quelle, z. B. C:\\Users\\…\\Documents', 'Source, e.g. C:\\Users\\…\\Documents'}" Text="{Binding Source, UpdateSourceTrigger=PropertyChanged}" />
-                                                <ui:Button Grid.Column="1" Margin="6,0,0,0" Padding="8" Command="{Binding DataContext.BrowseSourceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" />
-                                                <ui:SymbolIcon Grid.Column="2" HorizontalAlignment="Center" FontSize="18" Foreground="{DynamicResource Ui.Accent}" Symbol="ArrowRight24" />
+                                                <ui:Button Grid.Column="1" Margin="6,0,0,0" Command="{Binding DataContext.BrowseSourceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" />
+                                                <ui:SymbolIcon Grid.Column="2" HorizontalAlignment="Center" FontSize="16" Foreground="{DynamicResource Text3}" Symbol="ArrowRight24" />
                                                 <ui:TextBox Grid.Column="3" PlaceholderText="{l:T 'Ziel, z. B. E:\\Sicherung\\Dokumente', 'Target, e.g. E:\\Backup\\Documents'}" Text="{Binding Target, UpdateSourceTrigger=PropertyChanged}" />
-                                                <ui:Button Grid.Column="4" Margin="6,0,0,0" Padding="8" Command="{Binding DataContext.BrowseTargetCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" />
-                                                <ui:Button Grid.Column="5" Margin="6,0,0,0" Padding="8" Command="{Binding DataContext.RemovePairCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'Paar entfernen', 'Remove pair'}" />
+                                                <ui:Button Grid.Column="4" Margin="6,0,0,0" Command="{Binding DataContext.BrowseTargetCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon FolderOpen24}" />
+                                                <ui:Button Grid.Column="5" Margin="6,0,0,0" Command="{Binding DataContext.RemovePairCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'Paar entfernen', 'Remove pair'}" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -238,7 +232,7 @@
                             </ItemsControl>
                             <ui:Button Margin="0,2,0,0" Command="{Binding AddPairCommand}" Content="{l:T 'Weiteres Ordnerpaar', 'Another folder pair'}" Icon="{ui:SymbolIcon Add24}" />
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Ausnahmen', 'Exceptions'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Ausnahmen', 'Exceptions'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Samt allen Unterordnern. Was davon schon am Ziel liegt, bleibt dort.', 'Including all subfolders. What is already in the target stays there.'}" Header="{l:T 'Ordner auslassen', 'Skip folders'}" Icon="FolderProhibited24">
                                     <ui:Button Command="{Binding AddExcludedFolderCommand}" Content="{l:T 'Ordner wählen …', 'Choose folder …'}" Icon="{ui:SymbolIcon Add24}" />
@@ -249,31 +243,31 @@
                             </c:SettingGroup>
                             <TextBlock Margin="4,6,0,0" Style="{StaticResource Faint}" Text="{Binding GlobalExcludedText}" ToolTip="{Binding GlobalExcludedList}" Visibility="{Binding GlobalExcludedText, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Richtung', 'Direction'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Richtung', 'Direction'}" />
                             <RadioButton GroupName="mode" IsChecked="{Binding ModeIndex, Converter={StaticResource Eq}, ConverterParameter=0}" Style="{StaticResource UiChoiceCard}">
                                 <DockPanel>
-                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="ArrowRight24" Tone="Accent" />
+                                    <c:UiIcon Margin="0,0,12,0" Size="19" Symbol="ArrowRight24" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock FontWeight="SemiBold" Text="{l:T 'Spiegeln', 'Mirror'}" />
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Ziel = Quelle. Was in der Quelle gelöscht wird, verschwindet auch im Ziel (vorher in den Versionsordner).', 'Target = source. What is deleted in the source also disappears in the target (into the versions folder first).'}" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource Text2}" Text="{l:T 'Ziel = Quelle. Was in der Quelle gelöscht wird, verschwindet auch im Ziel (vorher in den Versionsordner).', 'Target = source. What is deleted in the source also disappears in the target (into the versions folder first).'}" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                             </RadioButton>
                             <RadioButton GroupName="mode" IsChecked="{Binding ModeIndex, Converter={StaticResource Eq}, ConverterParameter=1}" Style="{StaticResource UiChoiceCard}">
                                 <DockPanel>
-                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="AddCircle24" Tone="Accent" />
+                                    <c:UiIcon Margin="0,0,12,0" Size="19" Symbol="AddCircle24" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock FontWeight="SemiBold" Text="{l:T 'Ergänzen', 'Update'}" />
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Neues und Geändertes kommt ins Ziel, im Ziel wird nie etwas gelöscht.', 'New and changed files go to the target, nothing is ever deleted there.'}" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource Text2}" Text="{l:T 'Neues und Geändertes kommt ins Ziel, im Ziel wird nie etwas gelöscht.', 'New and changed files go to the target, nothing is ever deleted there.'}" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                             </RadioButton>
                             <RadioButton GroupName="mode" IsChecked="{Binding ModeIndex, Converter={StaticResource Eq}, ConverterParameter=2}" Style="{StaticResource UiChoiceCard}">
                                 <DockPanel>
-                                    <c:UiIconBadge Margin="0,0,12,0" Size="32" Symbol="ArrowSync24" Tone="Accent" />
+                                    <c:UiIcon Margin="0,0,12,0" Size="19" Symbol="ArrowSync24" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock FontWeight="SemiBold" Text="{l:T 'In beide Richtungen', 'Two-way'}" />
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{l:T 'Änderungen auf beiden Seiten werden übernommen, auch Löschungen. Gimbo merkt sich den letzten Stand und erkennt Konflikte.', 'Changes on both sides are applied, deletions too. Gimbo remembers the last state and detects conflicts.'}" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource Text2}" Text="{l:T 'Änderungen auf beiden Seiten werden übernommen, auch Löschungen. Gimbo merkt sich den letzten Stand und erkennt Konflikte.', 'Changes on both sides are applied, deletions too. Gimbo remembers the last state and detects conflicts.'}" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                             </RadioButton>
@@ -281,7 +275,7 @@
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=2}">
-                        <TextBlock Margin="0,4,0,12" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Wann soll gesichert werden?', 'When should it back up?'}" />
+                        <TextBlock Margin="0,4,0,12" FontSize="24" Style="{StaticResource PageTitle}" Text="{l:T 'Wann soll gesichert werden?', 'When should it back up?'}" />
                         <UniformGrid Columns="3">
                             <RadioButton Margin="0,0,6,6" GroupName="trig" IsChecked="{Binding TriggerIndex, Converter={StaticResource Eq}, ConverterParameter=1}" Style="{StaticResource UiChoiceCard}">
                                 <StackPanel Orientation="Horizontal"><ui:SymbolIcon Margin="0,0,8,0" FontSize="18" Symbol="CalendarDay24" /><TextBlock VerticalAlignment="Center" Text="{l:T 'Täglich', 'Daily'}" /></StackPanel>
@@ -315,7 +309,7 @@
 
                         <c:SettingGroup>
                             <c:SettingCard Header="{l:T 'Uhrzeit', 'Time'}" Icon="Clock24" Visibility="{Binding ShowTime, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" />
                             </c:SettingCard>
                             <c:SettingCard Header="{l:T 'Wochentage', 'Weekdays'}" Icon="CalendarWorkWeek24" Visibility="{Binding ShowDays, Converter={StaticResource Vis}}">
                                 <ItemsControl ItemsSource="{Binding Days}">
@@ -332,23 +326,23 @@
                                 </ItemsControl>
                             </c:SettingCard>
                             <c:SettingCard Header="{l:T 'Tag im Monat', 'Day of month'}" Icon="CalendarMonth24" Visibility="{Binding ShowMonthDay, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding MonthDay, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding MonthDay, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Ab der Uhrzeit oben, rund um die Uhr.', 'From the time above, around the clock.'}" Header="{l:T 'Alle … Stunden', 'Every … hours'}" Icon="Timer24" Visibility="{Binding ShowInterval, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding IntervalHours, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding IntervalHours, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Header="{l:T 'Leerlauf ab (Minuten)', 'Idle from (minutes)'}" Icon="WeatherMoon24" Visibility="{Binding ShowIdle, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding IdleMinutes, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding IdleMinutes, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Höchstens einmal in so vielen Stunden.', 'At most once in this many hours.'}" Header="{l:T 'Mindestabstand (Stunden)', 'Minimum gap (hours)'}" Icon="Timer24" Visibility="{Binding ShowGap, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding MinHoursBetween, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding MinHoursBetween, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'So lange nach der letzten Änderung warten, damit beim Speichern großer Dateien nicht mehrfach kopiert wird.', 'Wait this long after the last change so large files being saved are not copied several times.'}" Header="{l:T 'Ruhepause (Sekunden)', 'Quiet period (seconds)'}" Icon="Flash24" Visibility="{Binding ShowRealTime, Converter={StaticResource Vis}}">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding RealTimeDelaySeconds, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding RealTimeDelaySeconds, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                         </c:SettingGroup>
 
-                        <c:SettingGroup>
+                        <c:SettingGroup Margin="0,8,0,4">
                             <StackPanel Visibility="{Binding ShowTimedOptions, Converter={StaticResource Vis}}">
                                 <c:SettingCard Description="{l:T 'War der PC zur geplanten Zeit aus, läuft die Sicherung beim nächsten Start.', 'If the PC was off at the scheduled time, the backup runs at the next start.'}" Header="{l:T 'Verpasste Termine nachholen', 'Catch up on missed runs'}" Icon="ArrowClockwise24">
                                     <ui:ToggleSwitch IsChecked="{Binding CatchUp}" />
@@ -367,11 +361,11 @@
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=3}">
-                        <TextBlock Margin="0,4,0,4" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{l:T 'Optionen', 'Options'}" />
+                        <TextBlock Margin="0,4,0,4" FontSize="24" Style="{StaticResource PageTitle}" Text="{l:T 'Optionen', 'Options'}" />
                         <TextBlock Margin="0,0,0,4" Style="{StaticResource Muted}" Text="{l:T 'Die Vorgaben passen für die meisten. Hier lässt sich alles fein einstellen.', 'The defaults suit most people. Everything can be fine-tuned here.'}" />
 
                         <StackPanel Visibility="{Binding IsImage, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Speichern', 'Storage'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Speichern', 'Storage'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Stärker spart Platz und braucht etwas mehr Rechenzeit. Schon gepackte Daten (Videos, Archive) erkennt Gimbo und lässt sie, wie sie sind.', 'Stronger saves space and needs a bit more CPU time. Already compressed data (videos, archives) is detected and left as it is.'}" Header="{l:T 'Komprimierung', 'Compression'}" Icon="ArrowMinimize24">
                                     <ComboBox Width="190" SelectedIndex="{Binding CompressionIndex}">
@@ -396,7 +390,7 @@
                             </c:SettingGroup>
                             <c:UiInfoBar Margin="0,8,0,0" Symbol="Warning24" Text="{Binding BitLockerWarning}" Tone="Warn" Visibility="{Binding BitLockerWarning, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Aufbewahren', 'Retention'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Aufbewahren', 'Retention'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Ältere Stände werden ausgedünnt: von jedem Tag, jeder Woche, jedem Monat und Jahr bleibt der neueste. Angeheftete Stände bleiben immer.', 'Older backups are thinned out: the newest of each day, week, month and year is kept. Pinned backups are always kept.'}" Header="{l:T 'Stände aufheben', 'Keep backups'}" Icon="History24" Wide="True">
                                     <UniformGrid Columns="5">
@@ -409,13 +403,13 @@
                                 </c:SettingCard>
                             </c:SettingGroup>
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Sicherheit', 'Safety'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Sicherheit', 'Safety'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Liest nach jeder Sicherung die neuen Daten zurück und vergleicht ihre Prüfsummen.', 'Reads back the new data after each backup and compares its checksums.'}" Header="{l:T 'Nach jeder Sicherung prüfen', 'Verify after every backup'}" Icon="ShieldCheckmark24">
                                     <ui:ToggleSwitch IsChecked="{Binding VerifyAfterBackup}" />
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Liest regelmäßig alle gespeicherten Daten, um schleichende Plattenfehler früh zu erkennen (0 = nie).', 'Regularly reads all stored data to detect creeping disk errors early (0 = never).'}" Header="{l:T 'Vollständige Prüfung alle … Wochen', 'Full check every … weeks'}" Icon="ShieldCheckmark24">
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding DeepVerifyWeeks, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox Style="{StaticResource NumBox}" Text="{Binding DeepVerifyWeeks, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Auslagerungs- und Ruhezustandsdatei legt Windows selbst neu an. Spart oft viele GB.', 'Windows recreates the page and hibernation files itself. Often saves many GB.'}" Header="{l:T 'Auslagerungsdateien auslassen', 'Skip page files'}" Icon="DocumentDismiss24">
                                     <ui:ToggleSwitch IsChecked="{Binding SkipPageFiles}" />
@@ -424,7 +418,7 @@
                         </StackPanel>
 
                         <StackPanel Visibility="{Binding IsSync, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Vergleich', 'Comparison'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Vergleich', 'Comparison'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Zeit und Größe ist schnell und genügt fast immer. Nach Inhalt liest jede Datei ganz.', 'Time and size is fast and almost always enough. By content reads every file completely.'}" Header="{l:T 'Geändert ist, was …', 'Changed means …'}" Icon="DocumentSearch24">
                                     <ComboBox Width="250" SelectedIndex="{Binding CompareIndex}">
@@ -445,7 +439,7 @@
                                 </c:SettingCard>
                             </c:SettingGroup>
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Gelöschtes und Überschriebenes', 'Deleted and overwritten'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Gelöschtes und Überschriebenes', 'Deleted and overwritten'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Header="{l:T 'Alte Fassungen', 'Old versions'}" Icon="History24">
                                     <ComboBox Width="210" SelectedIndex="{Binding DeletionIndex}">
@@ -456,18 +450,18 @@
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Wie lange und wie viele ältere Fassungen je Datei bleiben (0 = unbegrenzt).', 'How long and how many older versions per file are kept (0 = unlimited).'}" Header="{l:T 'Versionen aufheben', 'Keep versions'}" Sub="True" Visibility="{Binding UsesVersions, Converter={StaticResource Vis}}">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepDays, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBox Style="{StaticResource NumBox}" Text="{Binding VersionKeepDays, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                         <TextBlock Margin="6,0,14,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'Tage', 'days'}" />
-                                        <TextBox Style="{StaticResource Num}" Text="{Binding VersionKeepCount, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBox Style="{StaticResource NumBox}" Text="{Binding VersionKeepCount, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                         <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{l:T 'je Datei', 'per file'}" />
                                     </StackPanel>
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Würde ein Lauf mehr als diesen Anteil der Zieldateien löschen, fragt Gimbo nach bzw. bricht automatische Läufe ab. Schützt vor einer leeren oder falschen Quelle (0 = aus).', 'If a run would delete more than this share of the target files, Gimbo asks or cancels automatic runs. Protects against an empty or wrong source (0 = off).'}" Header="{l:T 'Löschbremse (%)', 'Deletion brake (%)'}" Icon="ShieldError24">
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding MaxDeletePercent, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox Style="{StaticResource NumBox}" Text="{Binding MaxDeletePercent, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                 </c:SettingCard>
                             </c:SettingGroup>
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Kopieren', 'Copying'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Kopieren', 'Copying'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Geöffnete Dateien wie Outlook-Postfächer oder Datenbanken über eine Schattenkopie lesen.', 'Read open files such as Outlook mailboxes or databases via a shadow copy.'}" Header="{l:T 'Auch geöffnete Dateien', 'Open files too'}" Icon="LockOpen24">
                                     <ui:ToggleSwitch IsChecked="{Binding UseShadowCopy}" />
@@ -479,11 +473,11 @@
                                     <ui:ToggleSwitch IsChecked="{Binding CopyPermissions}" />
                                 </c:SettingCard>
                                 <c:SettingCard Description="{l:T 'Z. B. für ein NAS im WLAN (0 = ohne Grenze).', 'E.g. for a NAS over Wi-Fi (0 = no limit).'}" Header="{l:T 'Höchstens MB/s', 'At most MB/s'}" Icon="TopSpeed24">
-                                    <TextBox Style="{StaticResource Num}" Text="{Binding BandwidthMb, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox Style="{StaticResource NumBox}" Text="{Binding BandwidthMb, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                                 </c:SettingCard>
                             </c:SettingGroup>
 
-                            <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Filter', 'Filters'}" />
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Filter', 'Filters'}" />
                             <c:SettingGroup>
                                 <c:SettingCard Description="{l:T 'Ein Muster je Zeile, z. B. *.tmp, node_modules\\ oder \\Spiele\\*. Gilt zusätzlich zu den Schaltern unten.', 'One pattern per line, e.g. *.tmp, node_modules\\ or \\Games\\*. Applies in addition to the switches below.'}" Header="{l:T 'Auslassen', 'Exclude'}" Icon="Filter24" Wide="True">
                                     <TextBox MinHeight="60" AcceptsReturn="True" Text="{Binding ExcludeText, UpdateSourceTrigger=LostFocus}" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" />
@@ -503,10 +497,10 @@
                             </c:SettingGroup>
                         </StackPanel>
 
-                        <TextBlock Style="{StaticResource UiGroupTitle}" Text="{l:T 'Erinnerung und Befehle', 'Reminder and commands'}" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="{l:T 'Erinnerung und Befehle', 'Reminder and commands'}" />
                         <c:SettingGroup>
                             <c:SettingCard Description="{l:T 'Hinweis, wenn so viele Tage keine erfolgreiche Sicherung lief (0 = aus).', 'Notice when no successful backup ran for this many days (0 = off).'}" Header="{l:T 'Überfällig nach … Tagen', 'Overdue after … days'}" Icon="Clock24">
-                                <TextBox Style="{StaticResource Num}" Text="{Binding WarnAfterDays, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding WarnAfterDays, Converter={x:Static c:UiConverters.Whole}, UpdateSourceTrigger=LostFocus}" />
                             </c:SettingCard>
                             <c:SettingCard Description="{l:T 'Wird vor dem Lauf ausgeführt, z. B. um einen Dienst anzuhalten. Endet er mit Fehler, startet der Lauf nicht.', 'Runs before the backup, e.g. to stop a service. If it fails, the run does not start.'}" Header="{l:T 'Befehl davor', 'Command before'}" Icon="WindowConsole20" Wide="True">
                                 <ui:TextBox FontFamily="Cascadia Mono, Consolas" Text="{Binding BeforeCommand, UpdateSourceTrigger=LostFocus}" />
@@ -521,15 +515,15 @@
             </ScrollViewer>
         </Grid>
 
-        <Border Grid.Row="2" Padding="24,12" Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="1" Padding="24,14" Background="{DynamicResource Bg1}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <ui:Button Margin="0,0,8,0" Click="OnCancel" Content="{l:T 'Abbrechen', 'Cancel'}" />
                     <ui:Button x:Name="BackButton" Margin="0,0,8,0" Command="{Binding BackCommand}" Content="{l:T 'Zurück', 'Back'}" Icon="{ui:SymbolIcon ArrowLeft24}" Visibility="{Binding IsFirstStep, Converter={StaticResource NotVis}}" />
                     <ui:Button Appearance="Primary" Click="OnNext" Content="{Binding NextText}" Icon="{ui:SymbolIcon ArrowRight24}" />
                 </StackPanel>
-                <TextBlock VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Ui.Error}" Text="{Binding Error}" TextWrapping="Wrap" />
+                <TextBlock Margin="0,0,16,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Ui.Error}" Text="{Binding Error}" TextWrapping="Wrap" />
             </DockPanel>
         </Border>
     </Grid>
-</ui:FluentWindow>
+</c:AppWindow>

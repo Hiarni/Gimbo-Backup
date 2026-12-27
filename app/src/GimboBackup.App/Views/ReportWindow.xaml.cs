@@ -16,7 +16,7 @@ using Wpf.Ui.Controls;
 namespace GimboBackup.App.Views;
 
 /// <summary>Bericht in WebView2: darf nur sich selbst anzeigen (Links nach außen in den Browser, keine Entwicklerwerkzeuge); Hell/Dunkel folgt der App, die Design-Knöpfe des Berichts sind ausgeblendet.</summary>
-public partial class ReportWindow : FluentWindow
+public partial class ReportWindow
 {
     private static readonly Dictionary<string, ReportWindow> OpenWindows = new(StringComparer.OrdinalIgnoreCase);
     private static Task<CoreWebView2Environment>? _environment;
@@ -99,14 +99,23 @@ public partial class ReportWindow : FluentWindow
     {
         await Task.WhenAny(_loaded.Task, Task.Delay(15000));
         await Task.Delay(600);
-        var root = (FrameworkElement)Content;
+        var root = (FrameworkElement)VisualTreeHelper.GetChild(this, 0);
         root.UpdateLayout();
         var dpi = VisualTreeHelper.GetDpi(this);
         int w = (int)Math.Ceiling(root.ActualWidth * dpi.DpiScaleX), h = (int)Math.Ceiling(root.ActualHeight * dpi.DpiScaleY);
         var web = new System.Windows.Media.Imaging.BitmapImage();
         using (var ms = new MemoryStream())
         {
-            await Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ms);
+            // unter Last kommt das Bild manchmal noch in der Startgröße: warten, bis das Seitenverhältnis passt
+            for (int i = 0; i < 20; i++)
+            {
+                ms.SetLength(0);
+                await Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ms);
+                ms.Position = 0;
+                var size = System.Windows.Media.Imaging.BitmapFrame.Create(ms);
+                if (Math.Abs((double)size.PixelWidth / size.PixelHeight - Web.ActualWidth / Web.ActualHeight) < 0.02) break;
+                await Task.Delay(300);
+            }
             ms.Position = 0;
             web.BeginInit();
             web.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
@@ -118,7 +127,7 @@ public partial class ReportWindow : FluentWindow
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
-            var back = Application.Current.TryFindResource("ApplicationBackgroundBrush") as Brush ?? Brushes.Black;
+            var back = Design.Brush("Bg0");
             dc.DrawRectangle(back, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
             dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
             dc.PushClip(new RectangleGeometry(area, 7, 7));
@@ -148,7 +157,6 @@ public partial class ReportWindow : FluentWindow
         InitializeComponent();
         string subject = meta?.Subject ?? Path.GetFileNameWithoutExtension(path);
         Title = L.T("Bericht · ", "Report · ") + subject;
-        Bar.Title = Title;
         Head.Text = subject;
         Head.ToolTip = path;
         if (meta != null)
@@ -165,7 +173,6 @@ public partial class ReportWindow : FluentWindow
             {
                 Outcome.Text = JobViewModelText(o);
                 Outcome.Tone = o switch { RunOutcome.Success => UiTone.Ok, RunOutcome.Warning => UiTone.Warn, RunOutcome.Failed => UiTone.Error, _ => UiTone.Neutral };
-                Outcome.ShowDot = true;
                 Outcome.Visibility = Visibility.Visible;
             }
         }
@@ -178,11 +185,11 @@ public partial class ReportWindow : FluentWindow
         _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); Status.Visibility = Visibility.Collapsed; };
         Loaded += async (_, _) => await InitAsync();
         PreviewKeyDown += OnKeys;
-        ApplicationThemeManager.Changed += OnThemeChanged;
+        ThemeBrushes.Changed += OnThemeChanged;
         Closed += (_, _) =>
         {
             _closed = true;
-            ApplicationThemeManager.Changed -= OnThemeChanged;
+            ThemeBrushes.Changed -= OnThemeChanged;
             _statusTimer.Stop();
             try { Web.Dispose(); } catch { }
         };
@@ -200,7 +207,10 @@ public partial class ReportWindow : FluentWindow
 
     private static string JobViewModelText(RunOutcome o) => ViewModels.JobViewModel.OutcomeText(o);
 
-    private static bool Dark => ApplicationThemeManager.GetAppTheme() == ApplicationTheme.Dark;
+    /// <summary>Seitengrund, solange der Bericht lädt.</summary>
+    private static System.Drawing.Color PageColor => Design.Brush("Bg0").Color is var c ? System.Drawing.Color.FromArgb(c.R, c.G, c.B) : default;
+
+    private static bool Dark => !Design.IsLight;
 
     private async Task InitAsync()
     {
@@ -211,7 +221,7 @@ public partial class ReportWindow : FluentWindow
                 new CoreWebView2EnvironmentOptions { Language = L.German ? "de-DE" : "en-US" });
             var env = await _environment;
             // Hintergrund wie die App: kein weißes Aufblitzen im dunklen Design, bevor der Bericht gezeichnet ist
-            Web.DefaultBackgroundColor = Dark ? System.Drawing.Color.FromArgb(32, 32, 32) : System.Drawing.Color.FromArgb(243, 243, 243);
+            Web.DefaultBackgroundColor = PageColor;
             await Web.EnsureCoreWebView2Async(env);
             var core = Web.CoreWebView2;
             var s = core.Settings;
@@ -316,12 +326,12 @@ public partial class ReportWindow : FluentWindow
             "s.textContent='.themes{display:none!important}';document.head.appendChild(s);});})();");
     }
 
-    private async void OnThemeChanged(ApplicationTheme theme, Color accent)
+    private async void OnThemeChanged()
     {
         try
         {
             if (Web.CoreWebView2 == null) return;
-            Web.DefaultBackgroundColor = Dark ? System.Drawing.Color.FromArgb(32, 32, 32) : System.Drawing.Color.FromArgb(243, 243, 243);
+            Web.DefaultBackgroundColor = PageColor;
             await SetThemeScriptAsync();
             await Web.CoreWebView2.ExecuteScriptAsync($"window.gimboTheme && gimboTheme('{(Dark ? "dark" : "light")}')");
         }

@@ -8,7 +8,7 @@ using Forms = System.Windows.Forms;
 
 namespace GimboBackup.App.Services;
 
-/// <summary>Linksklick öffnet und schließt eine Karte mit dem Fortschritt, Doppelklick das Fenster, Rechtsklick ein Menü im Stil des Programms; Hinweise über <see cref="Notifier"/>.</summary>
+/// <summary>Linksklick öffnet und schließt eine Karte mit dem Fortschritt, Doppelklick das Fenster, Rechtsklick ein Menü im Stil des Programms.</summary>
 public sealed class TrayIcon : IDisposable
 {
     /// <summary>So lange bleibt die Karte, wenn die Maus weder über Symbol noch Karte ist (sonst bis zum Klick daneben).</summary>
@@ -33,7 +33,7 @@ public sealed class TrayIcon : IDisposable
     private bool _visible;
     private bool _disposed;
 
-    public TrayIcon(ITrayHost host, Notifier notices)
+    public TrayIcon(ITrayHost host)
     {
         _host = host;
         _iconPx = Forms.SystemInformation.SmallIconSize.Width;
@@ -53,7 +53,6 @@ public sealed class TrayIcon : IDisposable
         _watch.Tick += (_, _) => Watch();
         _tip = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _tip.Tick += (_, _) => UpdateTip();
-        notices.Anchor = () => _visible ? _shell.Bounds() : null;
     }
 
     /// <summary>Ob das Symbol nach Wunsch des Nutzers sichtbar ist. Ob es wirklich da ist: <see cref="Available"/>.</summary>
@@ -172,10 +171,10 @@ public sealed class TrayIcon : IDisposable
             if (_card is null)
             {
                 _card = new FlyoutWindow { Title = App.Title };
-                _card.MouseLeftButtonUp += (_, _) => { HideCard(); _host.Open(); };
+                _card.CardClicked += () => { HideCard(); _host.Open(); };
                 _card.Closed += (_, _) => _card = null;
             }
-            _card.SetCard(TrayCard.Build(_host.State(), DateTime.Now));
+            _card.SetCard(BuildCard());
             _card.ShowAt(_shell.Bounds() ?? IconRect(), corner: false);
             _awaySince = 0;
             _buttonWasDown = true; // der Klick, der die Karte geöffnet hat, zählt nicht als Klick daneben
@@ -213,12 +212,15 @@ public sealed class TrayIcon : IDisposable
         if (near || MovedRecently(1500)) _awaySince = 0;
         else if (_awaySince == 0) _awaySince = now;
         else if (now - _awaySince > AwayMs) { HideCard(); return; }
-        if (++_ticks % 7 == 0)
+        // nicht neu aufbauen, während ein Knopf gedrückt ist: der Klick ginge verloren
+        if (++_ticks % 7 == 0 && System.Windows.Input.Mouse.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
         {
-            try { card.SetCard(TrayCard.Build(_host.State(), DateTime.Now)); }
+            try { card.SetCard(BuildCard()); }
             catch { HideCard(); }
         }
     }
+
+    private System.Windows.FrameworkElement BuildCard() => TrayCard.Build(_host.State(), DateTime.Now, _host, action => { HideCard(); action(); });
 
     private void ShowMenu()
     {
