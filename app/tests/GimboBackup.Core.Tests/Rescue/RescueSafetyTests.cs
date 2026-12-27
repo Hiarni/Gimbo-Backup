@@ -93,6 +93,18 @@ public class RescueSafetyTests
     }
 
     [Fact]
+    public void PartitionsWindowsCannotReadAreNamedBeforeErasing()
+    {
+        var plain = new VolumeInfo { GuidPath = @"\\?\Volume{1111}\", MountPoints = { @"F:\" }, FileSystem = "exFAT" };
+        var linux = new VolumeInfo { GuidPath = @"\\?\Volume{3333}\" };
+        var disk = UsbDisk(4, 64L << 30, plain, linux);
+        Assert.Single(RescueStick.UnreadableParts(disk));
+        Assert.Empty(RescueStick.UnreadableParts(UsbDisk(5, 64L << 30, plain)));
+        disk.Partitions[1].Role = PartitionRole.Msr; // hat nie ein Dateisystem
+        Assert.Empty(RescueStick.UnreadableParts(disk));
+    }
+
+    [Fact]
     public void BitLockerIsRecognisedOnNtfsAndOnFatSticks()
     {
         byte[] guid = [0x3B, 0xD6, 0x67, 0x49, 0x29, 0x2E, 0xD8, 0x4A, 0x83, 0x99, 0xF6, 0xA3, 0x39, 0xE3, 0xD0, 0x01];

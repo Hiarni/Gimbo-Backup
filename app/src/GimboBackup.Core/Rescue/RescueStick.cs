@@ -74,6 +74,11 @@ public static class RescueStick
         return null;
     }
 
+    /// <summary>Partitionen, deren Inhalt Windows nicht lesen kann (Linux, Mac, unformatiert, beschädigt): die Prüfung auf Sicherungen sieht dort nichts. Kein Grund abzulehnen (Linux-Live-Stick), aber vor dem Löschen zu sagen.</summary>
+    public static List<string> UnreadableParts(DiskInfo disk) =>
+        disk.Partitions.Where(p => p.Role is not (PartitionRole.Msr or PartitionRole.Extended) && string.IsNullOrEmpty(p.Volume?.FileSystem))
+            .Select(p => (p.Volume?.Letter is { } letter ? letter.TrimEnd('\\') + " " : p.Number > 0 ? L.T($"Partition {p.Number} ", $"Partition {p.Number} ") : "") + $"({Fmt.Bytes(p.Length)})").ToList();
+
     private static string NormalizeVolumeId(string id) => id.Trim().TrimEnd('\\');
 
     /// <summary>Platten, die als Rettungsstick angeboten werden: Wechseldatenträger oder USB, die <see cref="Refusal"/> zulässt.</summary>

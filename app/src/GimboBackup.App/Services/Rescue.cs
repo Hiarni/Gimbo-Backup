@@ -44,8 +44,11 @@ public sealed record RescueStickChoice(DiskIdentity Disk, string Letter, string 
     public static RescueStickChoice From(DiskInfo disk)
     {
         var vol = disk.Partitions.Select(p => p.Volume).FirstOrDefault(v => v?.Letter != null);
-        return new RescueStickChoice(disk.Identity, vol?.Letter ?? "", vol?.Label ?? "");
+        return new RescueStickChoice(disk.Identity, vol?.Letter ?? "", vol?.Label ?? "") { Unreadable = string.Join(", ", RescueStick.UnreadableParts(disk)) };
     }
+
+    /// <summary>Partitionen ohne lesbares Dateisystem, für die Rückfrage vor dem Löschen; leer = keine.</summary>
+    public string Unreadable { get; init; } = "";
 }
 
 /// <summary>WinRE mit dem Rückspiel-Werkzeug von Gimbo, als Starteintrag dieses PCs oder auf einem USB-Stick (startet jeden UEFI-PC).</summary>

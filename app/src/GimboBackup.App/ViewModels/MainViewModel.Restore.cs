@@ -674,8 +674,10 @@ public sealed partial class MainViewModel
             RescueStatus = L.T("Der gewählte Stick ist nicht mehr da. Bitte einen Stick aus der Liste wählen.", "The chosen stick is no longer there. Please choose a stick from the list.");
             return;
         }
-        if (!Dialog.Ask(L.T($"Der Stick {stick.ConfirmText} wird gelöscht und als Rettungsstick eingerichtet. Alle Daten darauf gehen verloren.\n\nFortfahren?",
-                            $"The stick {stick.ConfirmText} will be erased and set up as a rescue stick. All data on it will be lost.\n\nContinue?"), DialogKind.Warning, defaultNo: true)) return;
+        string unreadable = stick.Unreadable.Length == 0 ? "" : L.T($"\n\nNicht lesbar: {stick.Unreadable}. Dort kann etwas liegen, das Windows nicht anzeigt, etwa von Linux oder einem Mac. Gimbo Backup kann das nicht prüfen.",
+                                                                    $"\n\nNot readable: {stick.Unreadable}. It may hold something Windows does not show, for example from Linux or a Mac. Gimbo Backup cannot check this.");
+        if (!Dialog.Ask(L.T($"Der Stick {stick.ConfirmText} wird gelöscht und als Rettungsstick eingerichtet. Alle Daten darauf gehen verloren.{unreadable}\n\nFortfahren?",
+                            $"The stick {stick.ConfirmText} will be erased and set up as a rescue stick. All data on it will be lost.{unreadable}\n\nContinue?"), DialogKind.Warning, defaultNo: true)) return;
         // während der Suche oder der Rückfrage gestartet (Starteintrag): sonst gäbe dessen Ende die Sperre mitten im Stickbau frei
         if (RescueBusy)
         {
