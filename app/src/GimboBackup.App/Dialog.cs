@@ -16,9 +16,9 @@ public enum DialogKind
 /// <summary>Statt MessageBox: deren Knöpfe folgen der Windows-Sprache und sie bleibt bei dunkler App hell; modal und synchron, Texte kommen übersetzt, die Knöpfe übersetzt der Dialog.</summary>
 internal static class Dialog
 {
-    /// <summary>Ja/Nein. <paramref name="defaultNo"/>: Enter wählt „Nein“ (für Löschen und Ähnliches).</summary>
-    public static bool Ask(string text, DialogKind kind = DialogKind.Question, bool defaultNo = false) =>
-        Show(text, kind, L.T("Ja", "Yes"), L.T("Nein", "No"), defaultNo);
+    /// <summary>Ja/Nein. <paramref name="defaultNo"/>: Enter wählt „Nein“ (für Löschen und Ähnliches). <paramref name="action"/>: Knopf sagt, was geschieht (dann daneben „Abbrechen“).</summary>
+    public static bool Ask(string text, DialogKind kind = DialogKind.Question, bool defaultNo = false, string? action = null) =>
+        Show(text, kind, action ?? L.T("Ja", "Yes"), action != null ? L.T("Abbrechen", "Cancel") : L.T("Nein", "No"), defaultNo);
 
     public static void Info(string text, DialogKind kind = DialogKind.Info) => Show(text, kind, "OK", null, false);
 

@@ -109,6 +109,17 @@ public static partial class ReportFiles
         return n;
     }
 
+    /// <summary>Löscht genau diese Berichte: in den Papierkorb, ohne <paramref name="recycler"/> endgültig (Ordner ohne Papierkorb, etwa auf einem NAS). Zurück kommt, wie viele noch da sind.</summary>
+    public static int Delete(string folder, IReadOnlyList<string> files, Sync.IRecycler? recycler)
+    {
+        var own = files.Where(f => IsInFolder(folder, f) && File.Exists(f)).ToList();
+        if (own.Count == 0) return 0;
+        if (recycler != null) recycler.Recycle(own);
+        else if (Util.RedirectionGuard.FinalDirectory(folder) is { } real)
+            foreach (var f in own) DeleteInside(real, f);
+        return own.Count(File.Exists);
+    }
+
     /// <summary>Prüft und löscht über denselben Griff, der einer Verknüpfung am Ende nicht folgt (dann verschwindet nur sie).</summary>
     internal static unsafe bool DeleteInside(string finalDir, string file)
     {

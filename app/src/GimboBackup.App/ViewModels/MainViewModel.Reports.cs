@@ -310,6 +310,43 @@ public sealed partial class MainViewModel
         LoadReports();
     }
 
+    /// <summary>Alle Berichte löschen, die der Filter gerade zeigt; fremde HTML-Dateien im selben Ordner bleiben.</summary>
+    [RelayCommand]
+    private async Task DeleteAllReportsAsync()
+    {
+        string folder = ReportFolder;
+        var files = Reports.Where(r => r.File.Kind != ReportKind.Unknown).Select(r => r.File.Path).ToList();
+        int foreign = Reports.Count - files.Count;
+        if (files.Count == 0)
+        {
+            if (foreign > 0) Dialog.Info(L.T("Hier liegen nur HTML-Dateien, die nicht von Gimbo Backup stammen. Sie bleiben.", "There are only HTML files here that are not from Gimbo Backup. They are kept."));
+            return;
+        }
+        var recycler = new GimboBackup.Core.Sync.ShellRecycler();
+        bool bin = await Task.Run(() => files.TrueForAll(recycler.CanRecycle));
+        string count = files.Count == 1 ? L.T("1 Bericht", "1 report") : L.T($"{Fmt.Number(files.Count)} Berichte", $"{Fmt.Number(files.Count)} reports");
+        string text = bin
+            ? L.T($"{count} in den Papierkorb legen?", $"Move {count} to the recycle bin?")
+            : L.T($"{count} endgültig löschen? Am Speicherort der Berichte gibt es keinen Papierkorb.", $"Permanently delete {count}? There is no recycle bin where the reports are stored.");
+        text += "\n\n" + (ReportFilterIndex == 0
+            ? L.T("Sicherungen, Verlauf und Protokolle bleiben.", "Backups, history and logs are kept.")
+            : L.T("Betrifft nur die angezeigten Berichte. Sicherungen, Verlauf und Protokolle bleiben.", "Only affects the reports shown. Backups, history and logs are kept."));
+        if (foreign > 0) text += "\n" + L.T("HTML-Dateien, die nicht von Gimbo Backup stammen, bleiben ebenfalls.", "HTML files that are not from Gimbo Backup are kept as well.");
+        if (!Dialog.Ask(text, DialogKind.Warning, defaultNo: true, action: ReportFilterIndex == 0 ? L.T("Alle löschen", "Delete all") : L.T("Angezeigte löschen", "Delete shown"))) return;
+        try
+        {
+            int left = await Task.Run(() => ReportFiles.Delete(folder, files, bin ? recycler : null));
+            if (left > 0)
+                Dialog.Info(L.T($"{Fmt.Number(left)} von {count} ließen sich nicht löschen (gerade geöffnet, gesperrt oder zu groß für den Papierkorb).",
+                                $"{Fmt.Number(left)} of {count} could not be deleted (open, locked or too large for the recycle bin)."), DialogKind.Warning);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Info(L.T("Berichte konnten nicht gelöscht werden: ", "Could not delete the reports: ") + ex.Message, DialogKind.Warning);
+        }
+        LoadReports();
+    }
+
     [RelayCommand]
     private void OpenReportFolder()
     {

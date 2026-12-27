@@ -110,6 +110,56 @@ public class ReportJournalTests : IDisposable
         Assert.Equal(0, ReportFiles.Prune(_dir, 0, now)); // 0 = nie löschen
     }
 
+    private sealed class Bin(string? locked = null) : GimboBackup.Core.Sync.IRecycler
+    {
+        public List<string> Seen { get; } = [];
+
+        public bool CanRecycle(string fullPath) => true;
+
+        public bool[] Recycle(IReadOnlyList<string> fullPaths)
+        {
+            Seen.AddRange(fullPaths);
+            foreach (var p in fullPaths.Where(p => p != locked)) File.Delete(p);
+            return fullPaths.Select(p => p != locked).ToArray();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Delete_RemovesOnlyTheGivenReportsInsideTheFolder(bool recycle)
+    {
+        string At(string name)
+        {
+            string p = Path.Combine(_dir, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            File.WriteAllText(p, "x");
+            return p;
+        }
+        string a = At("a.html"), b = At("b.html"), shown = At("nicht gewählt.html"), outside = At(@"tiefer\c.html"), other = At("notiz.txt");
+        var bin = new Bin();
+        Assert.Equal(0, ReportFiles.Delete(_dir, [a, b, outside, other, Path.Combine(_dir, "schon weg.html")], recycle ? bin : null));
+        Assert.False(File.Exists(a));
+        Assert.False(File.Exists(b));
+        Assert.True(File.Exists(shown));
+        Assert.True(File.Exists(outside));
+        Assert.True(File.Exists(other));
+        Assert.Equal(recycle ? [a, b] : [], bin.Seen);
+    }
+
+    [Fact]
+    public void Delete_CountsWhatStays()
+    {
+        string a = Path.Combine(_dir, "a.html"), b = Path.Combine(_dir, "b.html");
+        File.WriteAllText(a, "x");
+        File.WriteAllText(b, "x");
+        Assert.Equal(1, ReportFiles.Delete(_dir, [a, b], new Bin(locked: b)));
+        // ohne Papierkorb: eine offene Datei bleibt ebenfalls und zählt
+        using (new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal(1, ReportFiles.Delete(_dir, [b], null));
+        Assert.True(File.Exists(b));
+    }
+
     [Fact]
     public void Prune_DeletesNothingOutsideWhenTheFolderIsSwappedForALink()
     {

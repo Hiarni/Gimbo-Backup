@@ -22,6 +22,7 @@
                     </StackPanel>
                 </Border>
                 <ui:Button Command="{Binding OpenReportFolderCommand}" Content="{l:T 'Ordner öffnen', 'Open folder'}" Icon="{ui:SymbolIcon FolderOpen24}" />
+                <ui:Button Margin="8,0,0,0" Command="{Binding DeleteAllReportsCommand}" Content="{l:T 'Alle löschen', 'Delete all'}" Icon="{ui:SymbolIcon Delete24}" ToolTip="{l:T 'Alle gerade angezeigten Berichte in den Papierkorb', 'Move all reports shown to the recycle bin'}" Visibility="{Binding Reports.Count, Converter={StaticResource Vis}}" />
             </StackPanel>
         </c:UiPageHeader>
 
