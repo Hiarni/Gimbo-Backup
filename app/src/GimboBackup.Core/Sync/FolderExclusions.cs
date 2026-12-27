@@ -22,7 +22,7 @@ public static class FolderExclusions
                     result.Add(rel);
             // Netzordner nur auflösen, wenn das Paar selbst im Netz liegt: ein ausgeschaltetes NAS hielte sonst jeden lokalen Lauf auf
             string local = resolve ? RunOverlap.LocalForm(folder) : folder;
-            if (resolve && SyncPaths.IsNetwork(local) && !current.Any(r => r.Length > 0 && SyncPaths.IsNetwork(r))) continue;
+            if (resolve && SyncPaths.IsNetwork(local) && !current.Any(r => r.Length > 0 && SyncPaths.IsNetwork(SyncPaths.FinalPath(r) ?? r))) continue;
             foreach (var root in current)
                 if (root.Length > 0 && SyncPaths.TryGetRelativeResolved(root, local, out string rel) && rel.Length > 0
                     && !result.Contains(rel, StringComparer.OrdinalIgnoreCase))
