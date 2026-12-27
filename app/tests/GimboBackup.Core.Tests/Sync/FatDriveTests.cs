@@ -1,3 +1,4 @@
+using GimboBackup.Core.Disks;
 using GimboBackup.Core.Jobs;
 using GimboBackup.Core.Rescue;
 using GimboBackup.Core.Runs;
@@ -54,6 +55,67 @@ public class FatDriveTests : SyncTestBase
             if (File.Exists(vhd)) await DiskPart(CancellationToken.None, $"select vdisk file=\"{vhd}\"", "detach vdisk");
         }
     }
+
+    [Fact]
+    public void RemovalNoticeRegistersOnLocalFoldersOnly()
+    {
+        using (var n = RemovalNotice.Register(Base, () => { })) Assert.NotNull(n);
+        Assert.Null(RemovalNotice.Register(P(Base, "gibt es nicht"), () => { }));
+    }
+
+    [Theory(Timeout = 600_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WatchedDriveCanBeEjected(bool removeDevice)
+    {
+        if (!Environment.IsPrivilegedProcess) return; // virtuelle Platten anhängen geht nur erhöht
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        string vhd = P(Base, "auswerfen.vhdx");
+        var used = Environment.GetLogicalDrives().Select(d => char.ToUpperInvariant(d[0])).ToHashSet();
+        char letter = Enumerable.Range('G', 20).Select(c => (char)c).First(c => !used.Contains(c));
+        string root = letter + @":\";
+        try
+        {
+            await DiskPart(cts.Token, $"create vdisk file=\"{vhd}\" maximum=100 type=expandable", $"select vdisk file=\"{vhd}\"", "attach vdisk",
+                "convert mbr", "create partition primary", "format fs=NTFS quick label=GBE", $"assign letter={letter}");
+            for (int i = 0; i < 100 && !Directory.Exists(root); i++) await Task.Delay(100, cts.Token);
+            string dir = Directory.CreateDirectory(root + "Daten").FullName;
+            using var w = new FileSystemWatcher(dir) { IncludeSubdirectories = true, EnableRaisingEvents = true };
+            var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var notice = RemovalNotice.Register(dir, () => { w.Dispose(); released.TrySetResult(); });
+            Assert.NotNull(notice);
+            if (removeDevice)
+            {
+                // wie „Hardware sicher entfernen“: Windows fragt erst alle, die das Gerät offen halten
+                var r = await SystemTools.RunAsync("powershell.exe", ["-NoProfile", "-Command",
+                    $"$p = (Get-Partition -DriveLetter {letter} | Get-Disk).Path; $id = $p.Substring(4, $p.LastIndexOf('#') - 4).Replace('#', '\\'); pnputil /remove-device $id; exit $LASTEXITCODE"],
+                    TimeSpan.FromMinutes(2), cts.Token);
+                Assert.True(r.Ok, $"pnputil ({r.ExitCode}): {r.Output}");
+                Assert.False(Directory.Exists(root));
+            }
+            else
+            {
+                using var h = Native.CreateFile($@"\\.\{letter}:", Native.GENERIC_READ | Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, 0, Native.OPEN_EXISTING, 0, 0);
+                bool locked = false;
+                for (int i = 0; i < 50 && !(locked = Lock(h)); i++) await Task.Delay(200, cts.Token);
+                Assert.True(locked);
+            }
+            await released.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(vhd)) await DiskPart(CancellationToken.None, $"select vdisk file=\"{vhd}\"", "detach vdisk");
+            }
+            catch (Xunit.Sdk.XunitException) when (removeDevice)
+            {
+                // das Gerät ist schon entfernt: Aushängen darf dann scheitern
+            }
+        }
+    }
+
+    private static unsafe bool Lock(Microsoft.Win32.SafeHandles.SafeFileHandle h) => Native.DeviceIoControl(h, Native.FSCTL_LOCK_VOLUME, null, 0, null, 0, out _, 0);
 
     [Theory(Timeout = 600_000)]
     [InlineData("FAT32")]

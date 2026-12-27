@@ -221,6 +221,15 @@ public sealed class AutoTriggers : IDisposable
         /// <summary>Beobachtete Wurzeln und ihr Beobachter (null: fehlt gerade oder fiel aus).</summary>
         private readonly Dictionary<string, FileSystemWatcher?> _watchers = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Lässt den Beobachter los, sobald Windows das Laufwerk auswerfen will.</summary>
+        private readonly Dictionary<string, GimboBackup.Core.Disks.RemovalNotice> _notices = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Zum Auswerfen losgelassen: erst nach diesem Zeitpunkt wieder beobachten, sonst hielte der Beobachter das Laufwerk gleich wieder fest.</summary>
+        private readonly Dictionary<string, DateTime> _releasedUntil = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Zwei-Wege: linke und rechte Wurzel je Paar.</summary>
+        private readonly List<(string Left, string Right)> _pairs = new();
+
         private readonly DispatcherTimer _quiet;
         private readonly object _lock = new();
 
@@ -279,6 +288,7 @@ public sealed class AutoTriggers : IDisposable
             {
                 var p = job.Sync.Pairs[i];
                 string src = JobPaths.Resolve(p.Source, p.SourceVolumeId), dst = JobPaths.Resolve(p.Target, p.TargetVolumeId);
+                if (twoWay) _pairs.Add((src, dst));
                 // ausgelassene Ordner: was sich dort ändert, gleicht kein Lauf ab
                 foreach (var rel in GimboBackup.Core.Sync.FolderExclusions.ForPair(job.Sync.Filter.ExcludeFolders, skipped, twoWay, p, src, dst))
                 {
@@ -330,6 +340,7 @@ public sealed class AutoTriggers : IDisposable
             {
                 if (_disposed) break;
                 if (!_watchers.TryGetValue(root, out var old) || old != null) continue;
+                if (_releasedUntil.TryGetValue(root, out var until) && DateTime.UtcNow < until) continue;
                 string dir = root.Length == 2 ? root + "\\" : root;
                 if (!await ExistsAsync(dir) || _disposed || !_watchers.TryGetValue(root, out old) || old != null) continue;
                 try
@@ -356,13 +367,15 @@ public sealed class AutoTriggers : IDisposable
                         {
                             if (_disposed || !_watchers.TryGetValue(root, out var cur) || cur != w) return;
                             w.Dispose();
-                            _watchers[root] = null;
+                            Forget(root);
                             Connect(initial: false);
                         });
                         Kick();
                     };
                     w.EnableRaisingEvents = true;
                     _watchers[root] = w;
+                    // nur lokale Laufwerke melden ein Auswerfen; ein Netzpfad könnte hier hängen
+                    if (!IsShare(Path.GetPathRoot(dir) ?? dir) && GimboBackup.Core.Disks.RemovalNotice.Register(dir, () => Release(root, w)) is { } notice) _notices[root] = notice;
                     reconnected = true;
                 }
                 catch
@@ -378,11 +391,31 @@ public sealed class AutoTriggers : IDisposable
             }
         }
 
-        private bool Ignored(string root, string path) => IsOwn(path) ||
+        /// <summary>Auf einem Thread von Windows: Beobachter sofort schließen. Bleibt das Laufwerk doch da, verbindet ihn der 30-s-Takt neu.</summary>
+        private void Release(string root, FileSystemWatcher w)
+        {
+            w.Dispose();
+            lock (_lock) _dirty = true;
+            _quiet.Dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || !_watchers.TryGetValue(root, out var cur) || cur != w) return;
+                _releasedUntil[root] = DateTime.UtcNow.AddSeconds(20);
+                Forget(root);
+            });
+        }
+
+        private void Forget(string root)
+        {
+            _watchers[root] = null;
+            if (_notices.Remove(root, out var n)) n.Dispose();
+        }
+
+        private bool Ignored(string root, string path) =>
             path.Contains(@"\.gimbo-versionen", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".gimbo-tmp", StringComparison.OrdinalIgnoreCase)
             || path.Contains(@"\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
             || _ignoredRoots.Any(v => path.StartsWith(v, StringComparison.OrdinalIgnoreCase) && (path.Length == v.Length || path[v.Length] == '\\'))
+            || IsOwn(path) // erst hier: Versionsordner gibt es nur auf einer Seite, sie dürfen nicht als eigene Treffer zählen
             || Filtered(root, path);
 
         /// <summary>Liegt der Pfad in einem ausgeschlossenen Ordner oder ist die Datei selbst ausgeschlossen? Im Zweifel nein.</summary>
@@ -420,19 +453,9 @@ public sealed class AutoTriggers : IDisposable
             }
         }
 
-        /// <summary>Eigene Kopien behalten die Änderungszeit der Quelle; ist sie jünger als der Laufbeginn, hat jemand anderes geschrieben.</summary>
-        private static bool ChangedSince(IEnumerable<string> files, DateTime startUtc)
-        {
-            foreach (var f in files)
-                try
-                {
-                    if (File.Exists(f) && File.GetLastWriteTimeUtc(f) > startUtc) return true;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                }
-            return false;
-        }
+        /// <summary>Hat jemand anderes eine eben selbst geschriebene Datei geändert oder gelöscht? Die Seiten nur nach einem ganz gelungenen Lauf vergleichen: ausgelassene Dateien fehlen sonst immer auf einer.</summary>
+        private bool ChangedByUser(string[] hits, DateTime startUtc, bool complete) => GimboBackup.Core.Sync.OwnWriteCheck.ChangedSince(hits, startUtc)
+            || (complete && GimboBackup.Core.Sync.OwnWriteCheck.MissingOnOneSide(hits, _pairs));
 
         private void NoteOwnWrite(string path)
         {
@@ -546,8 +569,9 @@ public sealed class AutoTriggers : IDisposable
                 hits = [.. _ownHits];
                 _ownHits.Clear();
             }
-            if (hits.Length > 0 && await Task.Run(() => ChangedSince(hits, started))) lock (_lock) _dirty = true;
-            _ = CheckLateHitsAsync(started);
+            bool complete = result?.Outcome == RunOutcome.Success;
+            if (hits.Length > 0 && await Task.Run(() => ChangedByUser(hits, started, complete))) lock (_lock) _dirty = true;
+            _ = CheckLateHitsAsync(started, complete);
             if (_disposed) return;
             if (result == null || !result.Outcome.IsOk())
             {
@@ -573,7 +597,7 @@ public sealed class AutoTriggers : IDisposable
         }
 
         /// <summary>Meldungen zu eigenen Dateien kommen bis drei Sekunden nach dem Lauf nach und werden so lange übergangen: danach nachsehen, ob eine davon doch vom Benutzer stammt.</summary>
-        private async Task CheckLateHitsAsync(DateTime started)
+        private async Task CheckLateHitsAsync(DateTime started, bool complete)
         {
             await Task.Delay(TimeSpan.FromSeconds(3.5));
             string[] hits;
@@ -583,7 +607,7 @@ public sealed class AutoTriggers : IDisposable
                 hits = [.. _ownHits];
                 _ownHits.Clear();
             }
-            if (hits.Length == 0 || !await Task.Run(() => ChangedSince(hits, started))) return;
+            if (hits.Length == 0 || !await Task.Run(() => ChangedByUser(hits, started, complete))) return;
             lock (_lock) _dirty = true;
             Kick();
         }
@@ -603,6 +627,8 @@ public sealed class AutoTriggers : IDisposable
             _quiet.Stop();
             foreach (var w in _watchers.Values) w?.Dispose();
             _watchers.Clear();
+            foreach (var n in _notices.Values) n.Dispose();
+            _notices.Clear();
         }
     }
 }
