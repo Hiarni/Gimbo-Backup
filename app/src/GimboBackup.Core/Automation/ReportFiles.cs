@@ -109,14 +109,14 @@ public static partial class ReportFiles
         return n;
     }
 
-    /// <summary>Löscht genau diese Berichte: in den Papierkorb, ohne <paramref name="recycler"/> endgültig (Ordner ohne Papierkorb, etwa auf einem NAS). Zurück kommt, wie viele noch da sind.</summary>
+    /// <summary>Löscht genau diese Berichte: in den Papierkorb, ohne <paramref name="recycler"/> endgültig (Ordner ohne Papierkorb, etwa auf einem NAS). Zurück kommt, wie viele noch da sind; -1 wie bei <see cref="Prune"/>.</summary>
     public static int Delete(string folder, IReadOnlyList<string> files, Sync.IRecycler? recycler)
     {
         var own = files.Where(f => IsInFolder(folder, f) && File.Exists(f)).ToList();
         if (own.Count == 0) return 0;
         if (recycler != null) recycler.Recycle(own);
-        else if (Util.RedirectionGuard.FinalDirectory(folder) is { } real)
-            foreach (var f in own) DeleteInside(real, f);
+        else if (Util.RedirectionGuard.FinalDirectory(folder) is not { } real) return -1;
+        else foreach (var f in own) DeleteInside(real, f);
         return own.Count(File.Exists);
     }
 

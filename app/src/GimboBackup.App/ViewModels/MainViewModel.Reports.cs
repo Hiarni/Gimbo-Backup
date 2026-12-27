@@ -336,7 +336,10 @@ public sealed partial class MainViewModel
         try
         {
             int left = await Task.Run(() => ReportFiles.Delete(folder, files, bin ? recycler : null));
-            if (left > 0)
+            if (left < 0)
+                Dialog.Info(L.T($"Der wirkliche Ort von {folder} ließ sich nicht bestimmen (manche NAS), darum löscht Gimbo Backup dort nichts. Bitte die Berichte bei Bedarf selbst löschen.",
+                                $"The real location of {folder} could not be determined (some NAS devices), so Gimbo Backup deletes nothing there. Please delete the reports yourself if needed."), DialogKind.Warning);
+            else if (left > 0)
                 Dialog.Info(L.T($"{Fmt.Number(left)} von {count} ließen sich nicht löschen (gerade geöffnet, gesperrt oder zu groß für den Papierkorb).",
                                 $"{Fmt.Number(left)} of {count} could not be deleted (open, locked or too large for the recycle bin)."), DialogKind.Warning);
         }
