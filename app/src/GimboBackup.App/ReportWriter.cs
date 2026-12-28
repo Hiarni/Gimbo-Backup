@@ -308,8 +308,8 @@ public static class ReportWriter
     private const string LightVars = "color-scheme: light; --bg:#e8ebf0; --card:#fcfdfe; --inset:#f1f3f7; --field:#edf0f5; --text:#12161f; --text2:#414a5c; --muted:#5b6478; --line:#d3d9e3; --line2:#bfc7d5; --dots:#12161f12; --thumb:#12161f40; " +
                                      "--ok:#12723f; --warn:#855600; --err:#bc2b39; --new:#2b68d8; --upd:#6d3fe0; --mov:#a96300; --del:#bc2b39; --go:#1c2232; --go-text:#f5f7fb;";
 
-    /// <summary>Auf Papier und im PDF immer hell, sonst stünde helle Schrift auf Weiß; das Berichtsfenster gibt es auch älteren Berichten mit.</summary>
-    internal const string PrintStyle = "@page { background: #fff; } @media print { :root:root:root { " + LightVars + " background: #fff; } }";
+    /// <summary>Auf Papier und im PDF immer hell, sonst stünde helle Schrift auf Weiß; das Berichtsfenster gibt es auch älteren Berichten mit (deren Farben --accent und --on-color stehen darum dabei).</summary>
+    internal const string PrintStyle = "@page { background: #fff; } @media print { :root:root:root { " + LightVars + " --accent:#0b5cad; --on-color:#fff; background: #fff; } }";
 
     // dunkle Farben: bei Windows dunkel (wenn nicht Hell gewählt) oder wenn Dunkel gewählt
     private const string DarkVars = "color-scheme: dark; --bg:#07080c; --card:#12151e; --inset:#0c0e14; --field:#1a1e2a; --text:#f2f4f8; --text2:#aeb5c6; --muted:#7e879f; --line:#1f2433; --line2:#2c3346; --dots:#ffffff0f; --thumb:#ffffff33; " +
