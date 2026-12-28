@@ -921,7 +921,7 @@ public partial class App
                         ShowNotice(new Notice(NoticeKind.Warning, L.T("Beenden ausgelassen", "Exit skipped"), L.T("Ein Fenster mit Eingaben ist noch offen.", "A window with unsaved input is still open.")));
                         return;
                     }
-                    if (!NoticesHold) { ExitApp(); return; }
+                    if (!NoticesHold && !_installingUpdate) { ExitApp(); return; } // ein laufendes Update erst fertig werden lassen (ExitIfIdle)
                     // wie beendet: nur der Hinweis bleibt, bis er gesehen ist
                     _exit.AfterNotices = true;
                     _hiddenForExit = true;
