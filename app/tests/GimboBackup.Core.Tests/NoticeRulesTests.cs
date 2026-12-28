@@ -6,9 +6,9 @@ public class NoticeRulesTests
 {
     private sealed record Card(string Name, bool Important = false, string Key = "");
 
-    private static string Gone(string newKey, params Card[] open) => Gone(newKey, false, open);
+    private static string Gone(string newKey, params Card[] open) => GoneFor(newKey, false, open);
 
-    private static string Gone(string newKey, bool newImportant, params Card[] open) =>
+    private static string GoneFor(string newKey, bool newImportant, params Card[] open) =>
         string.Join(",", NoticeRules.Displaced(open, c => c.Key, c => c.Important, newKey, newImportant).Select(c => c.Name));
 
     [Fact]
@@ -20,8 +20,8 @@ public class NoticeRulesTests
         Card a = new("a", true), b = new("b", true), c = new("c", true);
         Assert.Equal("", Gone("", a, b, c));
         Assert.Equal("ok", Gone("", a, b, c, new("ok")));
-        Assert.Equal("a", Gone("", true, a, b, c));
-        Assert.Equal("ok,a", Gone("", true, a, b, c, new("ok")));
+        Assert.Equal("a", GoneFor("", true, a, b, c));
+        Assert.Equal("ok,a", GoneFor("", true, a, b, c, new("ok")));
     }
 
     [Fact]
