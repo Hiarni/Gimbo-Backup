@@ -22,6 +22,9 @@ public static class UiConverters
         _ => ThemeBrushes.TextPrimary,
     });
 
+    /// <summary>Wechselndes Symbol eines Knopfs. Nicht als SymbolIcon mit Bindung im Knopf: war er beim Laden ausgeblendet, fände sie ihre Quelle nie und der Knopf bliebe leer.</summary>
+    public static readonly IValueConverter Icon = new Fn((v, _) => new SymbolIcon { Symbol = v is SymbolRegular s ? s : SymbolRegular.Empty });
+
     /// <summary>Sichtbar bei 0 (z. B. Hinweis „noch nichts da“ über einer leeren Liste), sonst ausgeblendet.</summary>
     public static readonly IValueConverter ZeroVisible = new Fn((v, _) => v is 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed);
 

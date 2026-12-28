@@ -68,11 +68,7 @@
                 <StackPanel>
                     <c:PanelHeader Margin="0" Title="{l:T 'Läuft gerade', 'Running now'}">
                         <StackPanel Orientation="Horizontal">
-                            <ui:Button Margin="0,0,8,0" Command="{Binding PauseAllCommand}" Content="{Binding PauseAllText}">
-                                <ui:Button.Icon>
-                                    <ui:SymbolIcon Symbol="{Binding DataContext.PauseAllSymbol, RelativeSource={RelativeSource AncestorType=ButtonBase}}" />
-                                </ui:Button.Icon>
-                            </ui:Button>
+                            <ui:Button Icon="{Binding PauseAllSymbol, Converter={x:Static c:UiConverters.Icon}}" Margin="0,0,8,0" Command="{Binding PauseAllCommand}" Content="{Binding PauseAllText}" />
                             <ui:Button Command="{Binding StopAllCommand}" Content="{l:T 'Alle anhalten', 'Stop all'}" Icon="{ui:SymbolIcon Stop24}" />
                         </StackPanel>
                     </c:PanelHeader>
@@ -96,11 +92,7 @@
                                             <c:RunDetails Compact="True" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
-                                            <ui:Button Margin="0,0,8,0" Command="{Binding TogglePauseCommand}" ToolTip="{Binding PauseText}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}">
-                                                <ui:Button.Icon>
-                                                    <ui:SymbolIcon Symbol="{Binding DataContext.PauseSymbol, RelativeSource={RelativeSource AncestorType=ButtonBase}}" />
-                                                </ui:Button.Icon>
-                                            </ui:Button>
+                                            <ui:Button Icon="{Binding PauseSymbol, Converter={x:Static c:UiConverters.Icon}}" Margin="0,0,8,0" Command="{Binding TogglePauseCommand}" ToolTip="{Binding PauseText}" Visibility="{Binding IsRunning, Converter={StaticResource Vis}}" />
                                             <ui:Button Command="{Binding StopCommand}" Icon="{ui:SymbolIcon Stop24}" ToolTip="{l:T 'Anhalten', 'Stop'}" />
                                         </StackPanel>
                                     </Grid>

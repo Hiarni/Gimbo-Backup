@@ -181,6 +181,8 @@
             <Trigger Property="Content" Value="{x:Null}">
                 <Setter Property="Padding" Value="0" />
                 <Setter Property="MinWidth" Value="{Binding MinHeight, RelativeSource={RelativeSource Self}}" />
+                <!-- Bildschirmleser: ohne Text nennt sich der Knopf nach seinem Hinweis -->
+                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
             </Trigger>
         </Style.Triggers>
     </Style>
