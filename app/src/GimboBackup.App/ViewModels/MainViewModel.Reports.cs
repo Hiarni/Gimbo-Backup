@@ -290,8 +290,9 @@ public sealed partial class MainViewModel
     {
         if (row == null) return;
         // ohne Papierkorb (NAS) löschte Windows sonst ohne ein Wort endgültig
-        bool bin = new GimboBackup.Core.Sync.ShellRecycler().CanRecycle(row.File.Path);
-        if (!bin && !Dialog.Ask(L.T("Diesen Bericht endgültig löschen? Am Speicherort der Berichte gibt es keinen Papierkorb.", "Permanently delete this report? There is no recycle bin where the reports are stored."),
+        bool off = GimboBackup.Core.Sync.ShellRecycler.IsTurnedOff(row.File.Path);
+        bool bin = !off && new GimboBackup.Core.Sync.ShellRecycler().CanRecycle(row.File.Path);
+        if (!bin && !Dialog.Ask(L.T("Diesen Bericht endgültig löschen? ", "Permanently delete this report? ") + NoBinText(off),
                                 DialogKind.Warning, defaultNo: true, action: L.T("Löschen", "Delete"))) return;
         try
         {
@@ -307,6 +308,10 @@ public sealed partial class MainViewModel
         LoadReports();
     }
 
+    private static string NoBinText(bool turnedOff) => turnedOff
+        ? L.T("Der Papierkorb ist für dieses Laufwerk in Windows abgeschaltet.", "The recycle bin is turned off for this drive in Windows.")
+        : L.T("Am Speicherort der Berichte gibt es keinen Papierkorb.", "There is no recycle bin where the reports are stored.");
+
     /// <summary>Alle Berichte löschen, die der Filter gerade zeigt; fremde HTML-Dateien im selben Ordner bleiben.</summary>
     [RelayCommand]
     private async Task DeleteAllReportsAsync()
@@ -320,11 +325,12 @@ public sealed partial class MainViewModel
             return;
         }
         var recycler = new GimboBackup.Core.Sync.ShellRecycler();
-        bool bin = await Task.Run(() => files.TrueForAll(recycler.CanRecycle));
+        bool off = await Task.Run(() => GimboBackup.Core.Sync.ShellRecycler.IsTurnedOff(files[0]));
+        bool bin = !off && await Task.Run(() => files.TrueForAll(recycler.CanRecycle));
         string count = files.Count == 1 ? L.T("1 Bericht", "1 report") : L.T($"{Fmt.Number(files.Count)} Berichte", $"{Fmt.Number(files.Count)} reports");
         string text = bin
             ? L.T($"{count} in den Papierkorb legen?", $"Move {count} to the recycle bin?")
-            : L.T($"{count} endgültig löschen? Am Speicherort der Berichte gibt es keinen Papierkorb.", $"Permanently delete {count}? There is no recycle bin where the reports are stored.");
+            : L.T($"{count} endgültig löschen? ", $"Permanently delete {count}? ") + NoBinText(off);
         text += "\n\n" + (ReportFilterIndex == 0
             ? L.T("Sicherungen, Verlauf und Protokolle bleiben.", "Backups, history and logs are kept.")
             : L.T("Betrifft nur die angezeigten Berichte. Sicherungen, Verlauf und Protokolle bleiben.", "Only affects the reports shown. Backups, history and logs are kept."));
@@ -333,12 +339,18 @@ public sealed partial class MainViewModel
         try
         {
             int left = await Task.Run(() => ReportFiles.Delete(folder, files, bin ? recycler : null));
+            // Windows nahm sie nicht in den Papierkorb (zu groß, doch abgeschaltet): nicht einfach liegen lassen, sondern fragen
+            if (bin && left > 0 && Dialog.Ask(L.T($"{Fmt.Number(left)} von {count} passen nicht in den Papierkorb oder sind gerade geöffnet. Endgültig löschen?",
+                                                  $"{Fmt.Number(left)} of {count} do not fit into the recycle bin or are open. Delete permanently?"),
+                                              DialogKind.Warning, defaultNo: true, action: L.T("Endgültig löschen", "Delete permanently")))
+                left = await Task.Run(() => ReportFiles.Delete(folder, files, null));
+            else if (bin && left > 0) left = 0; // so entschieden
             if (left < 0)
                 Dialog.Info(L.T($"Der wirkliche Ort von {folder} ließ sich nicht bestimmen (manche NAS), darum löscht Gimbo Backup dort nichts. Bitte die Berichte bei Bedarf selbst löschen.",
                                 $"The real location of {folder} could not be determined (some NAS devices), so Gimbo Backup deletes nothing there. Please delete the reports yourself if needed."), DialogKind.Warning);
             else if (left > 0)
-                Dialog.Info(L.T($"{Fmt.Number(left)} von {count} ließen sich nicht löschen (gerade geöffnet, gesperrt oder zu groß für den Papierkorb).",
-                                $"{Fmt.Number(left)} of {count} could not be deleted (open, locked or too large for the recycle bin)."), DialogKind.Warning);
+                Dialog.Info(L.T($"{Fmt.Number(left)} von {count} ließen sich nicht löschen (gerade geöffnet oder gesperrt).",
+                                $"{Fmt.Number(left)} of {count} could not be deleted (open or locked)."), DialogKind.Warning);
         }
         catch (Exception ex)
         {

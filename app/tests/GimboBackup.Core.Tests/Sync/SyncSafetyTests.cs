@@ -516,6 +516,23 @@ public class SyncSafetyTests : SyncTestBase
     }
 
     [Fact]
+    public void ShellRecycler_TurnedOffInWindows_IsRecognised()
+    {
+        const string id = "{ae73f544-0000-0000-0000-000000000000}";
+        Func<string, string, int> only(string key, string name) => (k, n) => k.EndsWith(key, StringComparison.Ordinal) && n == name ? 1 : 0;
+        Assert.True(ShellRecycler.IsTurnedOff(id, only(@"\BitBucket\Volume\" + id, "NukeOnDelete")));
+        Assert.True(ShellRecycler.IsTurnedOff(null, only(@"\Policies\Explorer", "NoRecycleFiles")));
+        Assert.False(ShellRecycler.IsTurnedOff("{b}", only(@"\BitBucket\Volume\" + id, "NukeOnDelete")));
+        Assert.False(ShellRecycler.IsTurnedOff(null, (_, _) => 0));
+
+        // echtes Laufwerk: ist er dort abgeschaltet, lehnt Windows ab und die Datei bleibt; sonst nichts in den Papierkorb legen
+        Write(Src, "a.txt", "x", T0);
+        if (!ShellRecycler.IsTurnedOff(P(Src, "a.txt"))) return;
+        Assert.False(new ShellRecycler().Recycle([P(Src, "a.txt")])[0]);
+        Assert.True(File.Exists(P(Src, "a.txt")));
+    }
+
+    [Fact]
     public async Task TargetChangedDuringCopy_IsNotOverwritten()
     {
         Write(Src, "a.txt", "neu aus der quelle", T0.AddHours(2));

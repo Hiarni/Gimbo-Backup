@@ -53,6 +53,38 @@ public sealed unsafe partial class ShellRecycler : IRecycler
         return SyncPaths.DriveType(p) == SyncNative.DRIVE_FIXED;
     }
 
+    /// <summary>Hat der Benutzer den Papierkorb für dieses Laufwerk abgeschaltet („Dateien sofort löschen“)? Dann lehnt <see cref="Recycle"/> alles ab.</summary>
+    public static bool IsTurnedOff(string fullPath)
+    {
+        try
+        {
+            return IsTurnedOff(VolumeGuid(SyncPaths.Plain(fullPath)), (key, name) =>
+                (Microsoft.Win32.Registry.GetValue(key, name, null) as int?) ?? 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsTurnedOff(string? volumeGuid, Func<string, string, int> read)
+    {
+        const string explorer = @"\Software\Microsoft\Windows\CurrentVersion\", policy = explorer + @"Policies\Explorer";
+        if (read("HKEY_CURRENT_USER" + policy, "NoRecycleFiles") == 1 || read("HKEY_LOCAL_MACHINE" + policy, "NoRecycleFiles") == 1) return true;
+        return volumeGuid != null && read("HKEY_CURRENT_USER" + explorer + @"Explorer\BitBucket\Volume\" + volumeGuid, "NukeOnDelete") == 1;
+    }
+
+    /// <summary>„{…}“ des Laufwerks, auf dem der Pfad liegt (auch bei einem Bereitstellungsordner); null ohne.</summary>
+    private static string? VolumeGuid(string path)
+    {
+        const int size = 1024;
+        char* mount = stackalloc char[size], name = stackalloc char[size];
+        if (!GetVolumePathName(path, mount, size) || !GetVolumeNameForVolumeMountPoint(new string(mount), name, size)) return null;
+        string id = new(name);
+        int from = id.IndexOf('{'), to = id.IndexOf('}');
+        return from >= 0 && to > from ? id[from..(to + 1)] : null;
+    }
+
     public bool[] Recycle(IReadOnlyList<string> fullPaths)
     {
         var result = new bool[fullPaths.Count];
@@ -276,6 +308,14 @@ public sealed unsafe partial class ShellRecycler : IRecycler
         if (unk == 0) return;
         ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)unk)[2])(unk);
     }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumePathNameW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetVolumePathName(string path, char* mountPoint, uint length);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumeNameForVolumeMountPointW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetVolumeNameForVolumeMountPoint(string mountPoint, char* volumeName, uint length);
 
     [LibraryImport("ole32.dll")]
     private static partial int CoInitializeEx(nint reserved, uint coInit);
