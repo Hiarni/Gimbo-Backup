@@ -22,6 +22,7 @@ public enum ThemeChoice
     System,
     Light,
     Dark,
+    Warm,
 }
 
 public sealed class AppSettings

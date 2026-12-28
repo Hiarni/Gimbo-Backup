@@ -704,9 +704,10 @@ public partial class App
 
     private void ApplyTheme() => Design.Apply(_settings.Theme switch
     {
-        ThemeChoice.Light => true,
-        ThemeChoice.Dark => false,
-        _ => WindowsIsLight(),
+        ThemeChoice.Light => Look.Light,
+        ThemeChoice.Warm => Look.Warm,
+        ThemeChoice.Dark => Look.Dark,
+        _ => WindowsIsLight() ? Look.Light : Look.Dark,
     });
 
     private static bool WindowsIsLight()

@@ -193,23 +193,21 @@ internal static class Screenshots
             win.Width = 1440;
             win.Height = 900;
 
-            settings.Theme = ThemeChoice.Light;
-            applyTheme();
-            await Task.Delay(900);
-            App.Save(win, F("uebersicht-hell.png"));
-            win.ShowPage("jobs");
-            await Task.Delay(800);
-            App.Save(win, F("aufgaben-hell.png"));
-            // weitere Seiten im Hellen (zum Prüfen der Lesbarkeit)
-            foreach (var (page, name) in new[] { ("history", "verlauf-hell"), ("reports", "berichte-hell"), ("settings", "einstellungen-hell") })
+            // beide hellen Designs, weitere Seiten zum Prüfen der Lesbarkeit
+            foreach (var (theme, suffix) in new[] { (ThemeChoice.Light, "-hell"), (ThemeChoice.Warm, "-warm") })
             {
-                if (page == "settings") vm.SettingsTab = 1;
-                win.ShowPage(page);
-                await Task.Delay(700);
-                App.Save(win, F(name + ".png"));
+                settings.Theme = theme;
+                applyTheme();
+                foreach (var (page, name) in new[] { ("overview", "uebersicht"), ("jobs", "aufgaben"), ("history", "verlauf"), ("reports", "berichte"), ("settings", "einstellungen") })
+                {
+                    if (page == "settings") vm.SettingsTab = 1;
+                    win.ShowPage(page);
+                    await Task.Delay(800);
+                    App.Save(win, F(name + suffix + ".png"));
+                }
+                vm.SettingsTab = 0;
+                await SaveCardsAsync(vm, F, suffix);
             }
-            vm.SettingsTab = 0;
-            await SaveCardsAsync(vm, F, "-hell");
             settings.Theme = ThemeChoice.Dark;
             applyTheme();
             await Task.Delay(400);

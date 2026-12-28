@@ -39,6 +39,27 @@ public class ConfigBackupTests : IDisposable
     }
 
     [Fact]
+    public void WarmThemeSurvivesSaveAndLoad()
+    {
+        var settings = AppSettings.Load();
+        settings.Theme = ThemeChoice.Warm;
+        settings.Save();
+        Assert.Equal(ThemeChoice.Warm, AppSettings.Load().Theme);
+    }
+
+    /// <summary>„Warm“ steht hinten: als Zahl gespeicherte ältere Auswahlen behalten ihre Bedeutung, Unbekanntes wird „Automatisch“.</summary>
+    [Theory]
+    [InlineData("1", ThemeChoice.Light)]
+    [InlineData("2", ThemeChoice.Dark)]
+    [InlineData("99", ThemeChoice.System)]
+    [InlineData("\"Sepia\"", ThemeChoice.System)]
+    public void OlderAndUnknownThemesLoad(string stored, ThemeChoice expected)
+    {
+        File.WriteAllText(AppSettings.OverridePath!, $$"""{"Theme":{{stored}}}""");
+        Assert.Equal(expected, AppSettings.Load().Theme);
+    }
+
+    [Fact]
     public void ExportThenApplyRestoresBothFilesAndKeepsOldAsBak()
     {
         File.WriteAllText(AppSettings.OverridePath!, """{"Language":1}""");

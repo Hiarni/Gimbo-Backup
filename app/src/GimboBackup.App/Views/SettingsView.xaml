@@ -218,11 +218,12 @@
                                     </StackPanel>
                                 </Border>
                             </c:SettingCard>
-                            <c:SettingCard Description="{l:T 'Hell, dunkel oder wie Windows.', 'Light, dark or like Windows.'}" Header="{l:T 'Design', 'Theme'}" Icon="PaintBrush24">
+                            <c:SettingCard Description="{l:T 'Hell, warm, dunkel oder automatisch hell und dunkel wie Windows.', 'Light, warm, dark or automatically light and dark like Windows.'}" Header="{l:T 'Design', 'Theme'}" Icon="PaintBrush24">
                                 <Border Style="{StaticResource Segments}">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton Content="{l:T 'Automatisch', 'Automatic'}" GroupName="theme" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=0}" Style="{StaticResource Segment}" ToolTip="{l:T 'Wie Windows', 'Like Windows'}" />
                                         <RadioButton Content="{l:T 'Hell', 'Light'}" GroupName="theme" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=1}" Style="{StaticResource Segment}" />
+                                        <RadioButton Content="Warm" GroupName="theme" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=3}" Style="{StaticResource Segment}" />
                                         <RadioButton Content="{l:T 'Dunkel', 'Dark'}" GroupName="theme" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=2}" Style="{StaticResource Segment}" />
                                     </StackPanel>
                                 </Border>

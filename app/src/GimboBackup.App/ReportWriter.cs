@@ -309,10 +309,13 @@ public static class ReportWriter
     private const string DarkVars = "color-scheme: dark; --bg:#07080c; --card:#12151e; --inset:#0c0e14; --field:#1a1e2a; --text:#f2f4f8; --text2:#aeb5c6; --muted:#7e879f; --line:#1f2433; --line2:#2c3346; --dots:#ffffff0f; --thumb:#ffffff33; " +
                                     "--ok:#3dd68c; --warn:#f5b83d; --err:#f0525f; --new:#4f8bef; --upd:#8b5cf6; --mov:#f2a93b; --del:#f0525f; --go:#e4e8f0; --go-text:#111520;";
 
+    /// <summary>Warme Farben, Zustandsfarben wie im Hellen; das Berichtsfenster gibt sie auch älteren Berichten, die sie nicht kennen.</summary>
+    internal const string WarmVars = "--bg:#f5ecdf; --card:#fffcf6; --inset:#faf3e9; --field:#f7eee1; --text:#2c2219; --text2:#5a4a3a; --muted:#6f5d4a; --line:#e8d9c3; --line2:#d6c2a5; --dots:#2c221912; --thumb:#2c221940; --go:#4a3020; --go-text:#fff9f1;";
+
     private static void Head(StringBuilder sb, ReportKind kind, string subject, string outcome, string summary, string kindText, string title, string sub, ThemeChoice theme)
     {
         string icon = IconBase64();
-        string start = theme switch { ThemeChoice.Light => " data-theme=\"light\"", ThemeChoice.Dark => " data-theme=\"dark\"", _ => "" };
+        string start = theme switch { ThemeChoice.Light => " data-theme=\"light\"", ThemeChoice.Warm => " data-theme=\"warm\"", ThemeChoice.Dark => " data-theme=\"dark\"", _ => "" };
         sb.Append($$"""
             <!DOCTYPE html>
             <html lang="{{(L.German ? "de" : "en")}}"{{start}}><head><meta charset="utf-8">
@@ -322,8 +325,9 @@ public static class ReportWriter
             <style>
             :root { color-scheme: light; --bg:#e8ebf0; --card:#fcfdfe; --inset:#f1f3f7; --field:#edf0f5; --text:#12161f; --text2:#414a5c; --muted:#5b6478; --line:#d3d9e3; --line2:#bfc7d5; --dots:#12161f12; --thumb:#12161f40;
                     --ok:#12723f; --warn:#855600; --err:#bc2b39; --new:#2b68d8; --upd:#6d3fe0; --mov:#a96300; --del:#bc2b39; --go:#1c2232; --go-text:#f5f7fb; }
+            :root[data-theme=warm] { {{WarmVars}} }
             :root[data-theme=dark] { {{DarkVars}} }
-            @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { {{DarkVars}} } }
+            @media (prefers-color-scheme: dark) { :root:not([data-theme=light], [data-theme=warm]) { {{DarkVars}} } }
             html { scrollbar-color: var(--thumb) transparent; scrollbar-width: thin; }
             body { font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", sans-serif; background: var(--bg) radial-gradient(var(--dots) 1px, transparent 1px) 0 0 / 26px 26px; color: var(--text); margin: 0; padding: 36px 40px; }
             .wrap { max-width: 1100px; margin: 0 auto; }
@@ -388,7 +392,7 @@ public static class ReportWriter
             <div class="kind">{{E(kindText)}}</div>
             <h1>{{E(title)}}</h1>
             <div class="sub">{{E(sub)}} · {{E(L.T("erstellt", "created"))}} {{Time(DateTime.Now)}}</div>
-            </div><div class="themes" role="group" aria-label="{{E(L.T("Design", "Theme"))}}"><button type="button" data-v="auto" onclick="gimboTheme('auto')" title="{{E(L.T("Wie Windows", "Like Windows"))}}">Auto</button><button type="button" data-v="light" onclick="gimboTheme('light')">{{E(L.T("Hell", "Light"))}}</button><button type="button" data-v="dark" onclick="gimboTheme('dark')">{{E(L.T("Dunkel", "Dark"))}}</button></div></header>
+            </div><div class="themes" role="group" aria-label="{{E(L.T("Design", "Theme"))}}"><button type="button" data-v="auto" onclick="gimboTheme('auto')" title="{{E(L.T("Wie Windows", "Like Windows"))}}">Auto</button><button type="button" data-v="light" onclick="gimboTheme('light')">{{E(L.T("Hell", "Light"))}}</button><button type="button" data-v="warm" onclick="gimboTheme('warm')">Warm</button><button type="button" data-v="dark" onclick="gimboTheme('dark')">{{E(L.T("Dunkel", "Dark"))}}</button></div></header>
             """);
     }
 

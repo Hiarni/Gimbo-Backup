@@ -210,7 +210,14 @@ public partial class ReportWindow
     /// <summary>Seitengrund, solange der Bericht lädt.</summary>
     private static System.Drawing.Color PageColor => Design.Brush("Bg0").Color is var c ? System.Drawing.Color.FromArgb(c.R, c.G, c.B) : default;
 
-    private static bool Dark => !Design.IsLight;
+    /// <summary>Design der App für das Berichtsskript. Berichte vor „Warm“ bekommen das helle Design, dessen Farben <see cref="OldWarmStyle"/> ersetzt.</summary>
+    private string ReportTheme => Design.Current switch { Look.Dark => "dark", Look.Warm when KnowsWarm => "warm", _ => "light" };
+
+    private bool? _knowsWarm;
+
+    private bool KnowsWarm => _knowsWarm ??= File.ReadLines(_path).Take(400).Any(l => l.Contains("[data-theme=warm]", StringComparison.Ordinal));
+
+    private string OldWarmStyle => Design.Current == Look.Warm && !KnowsWarm ? ":root[data-theme=light]{" + ReportWriter.WarmVars + "}" : "";
 
     private async Task InitAsync()
     {
@@ -319,11 +326,11 @@ public partial class ReportWindow
         var core = Web.CoreWebView2;
         if (core == null) return;
         if (_themeScript != null) core.RemoveScriptToExecuteOnDocumentCreated(_themeScript);
-        string theme = Dark ? "dark" : "light";
         _themeScript = await core.AddScriptToExecuteOnDocumentCreatedAsync(
-            "(function(){try{localStorage.setItem('gimbo-report-theme','" + theme + "');}catch(e){}" +
+            "(function(){try{localStorage.setItem('gimbo-report-theme','" + ReportTheme + "');}catch(e){}" +
             "document.addEventListener('DOMContentLoaded',function(){var s=document.createElement('style');" +
-            "s.textContent='.themes{display:none!important}';document.head.appendChild(s);});})();");
+            "s.textContent='.themes{display:none!important}';document.head.appendChild(s);" +
+            "var w=document.createElement('style');w.id='gimbo-warm';w.textContent='" + OldWarmStyle + "';document.head.appendChild(w);});})();");
     }
 
     private async void OnThemeChanged()
@@ -333,7 +340,8 @@ public partial class ReportWindow
             if (Web.CoreWebView2 == null) return;
             Web.DefaultBackgroundColor = PageColor;
             await SetThemeScriptAsync();
-            await Web.CoreWebView2.ExecuteScriptAsync($"window.gimboTheme && gimboTheme('{(Dark ? "dark" : "light")}')");
+            await Web.CoreWebView2.ExecuteScriptAsync(
+                $"window.gimboTheme && gimboTheme('{ReportTheme}'); var w = document.getElementById('gimbo-warm'); if (w) w.textContent = '{OldWarmStyle}';");
         }
         catch (Exception ex) { Debug.WriteLine(ex); }
     }

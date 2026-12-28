@@ -148,7 +148,7 @@ public sealed partial class MainViewModel
         get => (int)Settings.Theme;
         set
         {
-            Settings.Theme = (ThemeChoice)Math.Clamp(value, 0, 2);
+            Settings.Theme = (ThemeChoice)Math.Clamp(value, 0, 3);
             Settings.Save();
             ApplyTheme?.Invoke();
             OnPropertyChanged();
