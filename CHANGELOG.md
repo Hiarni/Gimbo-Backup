@@ -12,6 +12,65 @@
 
 </div>
 
+## 3.1.0
+
+- Neue Oberfläche, hell und dunkel, mit scharfer Schrift: alle Seiten, Fenster und Berichte, dazu die Karte im Infobereich
+- Hinweise erscheinen als eigene Karten unten rechts und bleiben stehen, bis du wieder am PC bist
+- Seitenleiste mit Namen oder nur mit Symbolen, umschaltbar direkt in der Leiste oder in den Einstellungen
+- Mehr Details während des Laufs: Durchschnitt, Spitze, Dateien pro Sekunde, voraussichtliches Ende und eine Kurve der letzten Minute
+- Ordner auslassen: per Auswahl für eine Aufgabe oder in den Einstellungen für alle
+- Berichte: alle angezeigten auf einmal löschen, sie landen im Papierkorb
+- Ordner-Abgleich: Fällt ein Laufwerk oder NAS mitten im Lauf aus, hält er sofort an, und eine zu große Datei auf FAT32 stoppt nicht mehr den ganzen Lauf
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-39.svg" alt="39 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Umbenannte OneDrive-Dateien, die nur online liegen, behalten ihre Kopie im Ziel |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Eine Datei über 4 GB auf FAT32 (Ziel oder Versionsordner) hält den Lauf nicht mehr an, der Rest wird kopiert |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Fällt Laufwerk oder NAS mitten im Lauf aus, hält der Abgleich sofort an und vergisst nichts |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Verknüpfung auf einer Seite, echter Ordner auf der anderen: wird gemeldet statt still übergangen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Konflikte bei sehr langen Dateinamen und Dateien mit ungültigem Datum werden abgeglichen |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Eigener Versionsordner im Ziel: ältere Fassungen bleiben auch mit mehreren Ordnerpaaren |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Kurz vor dem Löschen gespeicherte Dateien kommen nicht mehr in den Papierkorb |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Reicht beim Aufräumen der Platz am Ziel nicht, wird der Rest beim nächsten Lauf nachgeholt |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Beschädigte Blocklisten und abgeschnittene Speicherdateien heilen mit der nächsten Sicherung |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Abgebrochenes Aufräumen wird nachgeholt, eine vorgestellte Uhr blockiert Prüfung und Neuaufbau nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Sicherungsspeicher-14B8A6?style=flat-square" alt="Sicherungsspeicher"></picture> | Fällt eine von mehreren Platten aus, endet die Sicherung sofort statt erst Stunden später |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Liegt die Sicherung an einem nicht bestimmbaren Ort (z. B. VeraCrypt-Container), wird das Zurückschreiben abgelehnt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Abbrechen, bevor geschrieben wird, lässt das Ziel sicher unberührt |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Hinweis vor und nach dem Überschreiben eines BitLocker-Laufwerks |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Offline geschaltete Klon-Platten lassen sich als Ziel nutzen |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | „Verstanden“ gilt nur für das gewählte Ziel, Fortschritt und Abbrechen bleiben immer erreichbar |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Ältere Fassungen aus Konflikten beim Zwei-Wege-Abgleich stehen unter „Zurückholen“ |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Vor dem Löschen eines Sticks nennt die Rückfrage Partitionen, die Windows nicht lesen kann |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Der Starteintrag schont das Rettungssystem eines zweiten Windows |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | NAS-Anmeldung in der Rettung prüft wirklich die eingegebenen Zugangsdaten |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Starteintrag auch in Hyper-V und wenn die Startpartition auf einer anderen Platte liegt |
+| <picture><img src="https://img.shields.io/badge/Aufgaben-F97316?style=flat-square" alt="Aufgaben"></picture> | Zahlenfelder nehmen nur ganze Zahlen: „1.5“ wird nicht mehr still zu 15 |
+| <picture><img src="https://img.shields.io/badge/Aufgaben-F97316?style=flat-square" alt="Aufgaben"></picture> | Ein gescheiterter Lauf kurz vor dem Termin ersetzt den Termin nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Aufgaben-F97316?style=flat-square" alt="Aufgaben"></picture> | Kennwort und Verschlüsselung lassen sich nur mit erreichbarem Ziel ändern, das gespeicherte Kennwort geht nicht mehr verloren |
+| <picture><img src="https://img.shields.io/badge/Aufgaben-F97316?style=flat-square" alt="Aufgaben"></picture> | Zwei Wechselplatten am selben Buchstaben stören sich nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Aufgaben-F97316?style=flat-square" alt="Aufgaben"></picture> | Beim Herunterfahren abgebrochene Läufe werden nachgeholt, nach einer Reise gilt sofort die neue Zeitzone |
+| <picture><img src="https://img.shields.io/badge/Aufgaben-F97316?style=flat-square" alt="Aufgaben"></picture> | Der Hinweis im Editor passt zur gewählten Richtung |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | „Nach dem Lauf: Gimbo Backup beenden“ schließt das Programm nicht mehr mitsamt den Eingaben, während eine Aufgabe bearbeitet wird |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Echtzeit-Aufgaben blockieren „Hardware sicher entfernen“ nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Automatik-F59E0B?style=flat-square" alt="Automatik"></picture> | Wird eine eben kopierte Datei gleich wieder gelöscht, gleicht die Zwei-Wege-Echtzeit das jetzt sofort ab |
+| <picture><img src="https://img.shields.io/badge/Berichte-06B6D4?style=flat-square" alt="Berichte"></picture> | Ohne Papierkorb (NAS) fragt das Löschen eines Berichts nach; ein volles Laufwerk hinterlässt keine halben Berichte |
+| <picture><img src="https://img.shields.io/badge/Berichte-06B6D4?style=flat-square" alt="Berichte"></picture> | AltGr in der Suche verstellt den Zoom nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Eine schreibgeschützte Sicherung der Einstellungen wird nur einmal eingespielt, nicht bei jedem Start |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-8B5CF6?style=flat-square" alt="Einstellungen"></picture> | Bildschirmleser finden jetzt auch den Inhalt der Einstellungsreiter |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Update wartet, solange Gimbo Backup in einer anderen Benutzersitzung läuft |
+| <picture><img src="https://img.shields.io/badge/Setup-22C55E?style=flat-square" alt="Setup"></picture> | Liegt eine alte Installation außerhalb von „Programme“, zieht das Setup sie dorthin um |
+| <picture><img src="https://img.shields.io/badge/Setup-22C55E?style=flat-square" alt="Setup"></picture> | Deinstallieren wartet auf andere Benutzersitzungen, Autostart mit Sonderzeichen im Namen zieht mit um |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Wartende Aufgaben zeigen keine alten Zahlen, „heute“ und „gestern“ stimmen auch über Mitternacht |
+| <picture><img src="https://img.shields.io/badge/Kleinigkeiten-64748B?style=flat-square" alt="Kleinigkeiten"></picture> | Bildschirmleser nennen jetzt auch Knöpfe, die nur ein Symbol zeigen |
+
+</details>
+
 ## 3.0.1
 
 - Zwei-Wege-Abgleich: Bei „beide behalten“ bleiben auch nach einem Abbruch beide Fassungen erhalten, und wachsende Dateien wie Protokolle lösen keinen falschen Konflikt mehr aus

@@ -38,11 +38,11 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 |---|---|
 | **System-Abbild** | Windows im laufenden Betrieb über Schattenkopien, auf Wunsch weitere Laufwerke oder ganze Platten; nur belegte Bereiche |
 | **Sicherungsspeicher** | Jeder Stand vollständig, gespeichert wird nur Neues; komprimiert, auf Wunsch verschlüsselt (AES); Aufbewahrung nach Regeln, Prüfung nach jeder Sicherung |
-| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen; Altes in den Versionsordner; erkennt Verschobenes, liest geöffnete Dateien über eine Schattenkopie; Ketten mehrerer Ordnerpaare in einem Lauf, schont Festplatten mit Lesekopf |
+| **Ordner-Abgleich** | Spiegeln, Ergänzen oder in beide Richtungen; Altes in den Versionsordner; erkennt Verschobenes, liest geöffnete Dateien über eine Schattenkopie; lässt gewählte Ordner aus, je Aufgabe oder für alle; Ketten mehrerer Ordnerpaare in einem Lauf, schont Festplatten mit Lesekopf |
 | **Zurückholen** | Stand als Laufwerk einbinden, Dateien einzeln kopieren, Partition oder Platte zurückschreiben, als VHDX ausgeben |
 | **Rettung** | Stick oder Starteintrag mit der Wiederherstellungsumgebung von Windows; findet Sicherungen auf allen Platten und im Netzwerk, schreibt auch auf eine neue Platte; der Stick entsteht nie auf einer Platte mit Sicherungen |
 | **Automatik** | Zeitplan, Anmelden, Leerlauf, Echtzeit oder beim Anschließen des Ziels; holt Verpasstes nach, weckt auf Wunsch den PC; pausiert bei Akku, Vollbild oder Arbeit am PC |
-| **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, Lauf-Feld während des Laufs, Verlauf, Hinweise unten rechts am Bildschirm, auf Wunsch auch aufs Handy |
+| **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, Lauf-Feld mit Tempo, Dateien pro Sekunde und voraussichtlichem Ende, Verlauf, Hinweise unten rechts am Bildschirm, auf Wunsch auch aufs Handy |
 | **Mehr** | Infobereich mit Kurzübersicht, Seitenleiste mit Namen oder nur Symbolen, Updates mit Changelog in der App, Einstellungen in einer Datei sichern, Befehle davor und danach, Befehlszeile (`--run "Name"`, `--run-all`, `--list`) |
 
 ## Was geht und was nicht

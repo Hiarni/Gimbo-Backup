@@ -12,6 +12,65 @@
 
 </div>
 
+## 3.1.0
+
+- New look, light and dark, with sharp text: all pages, windows and reports, plus the card in the notification area
+- Notices appear as their own cards at the bottom right and stay until you are back at the PC
+- Sidebar with names or icons only, switchable right in the bar or in the settings
+- More details while a run is active: average, peak, files per second, expected finish and a curve of the last minute
+- Skip folders: pick them for one task or in the settings for all tasks
+- Reports: delete all shown at once, they go to the recycle bin
+- Folder sync: if a drive or NAS fails during a run, it stops at once, and a file too large for FAT32 no longer stops the whole run
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-39.svg" alt="39 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Renamed OneDrive files that are online-only keep their copy in the target |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A file over 4 GB on FAT32 (target or versions folder) no longer stops the run, the rest is copied |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a drive or NAS is lost during a run, the sync stops at once and forgets nothing |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A link on one side and a real folder on the other is reported instead of silently skipped |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Conflicts with very long file names and files with invalid dates are synced |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Own versions folder inside the target: older versions stay even with several folder pairs |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Files saved just before deletion no longer go to the recycle bin |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If the target runs out of space while cleaning up, the rest is done during the next run |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Damaged block lists and truncated storage files heal with the next backup |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | Cancelled cleanup is caught up on, and a clock set ahead no longer blocks checks and rebuilds |
+| <picture><img src="https://img.shields.io/badge/Backup_store-14B8A6?style=flat-square" alt="Backup store"></picture> | If one of several disks fails, the backup ends at once instead of hours later |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If the backup is in a place that cannot be determined (e.g. a VeraCrypt container), restoring is refused |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Cancelling before writing starts reliably leaves the target untouched |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Notice before and after overwriting a BitLocker drive |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Cloned disks that were offline can be used as a target |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | “Understood” only applies to the chosen target, progress and cancel always stay reachable |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | Older versions from two-way sync conflicts are listed under “Restore” |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Before erasing a stick, the prompt names partitions Windows cannot read |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | The boot entry spares the rescue system of a second Windows |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | NAS sign-in in the rescue system really checks the entered credentials |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Boot entry also in Hyper-V and when the boot partition is on another disk |
+| <picture><img src="https://img.shields.io/badge/Tasks-F97316?style=flat-square" alt="Tasks"></picture> | Number fields only take whole numbers: “1.5” no longer silently becomes 15 |
+| <picture><img src="https://img.shields.io/badge/Tasks-F97316?style=flat-square" alt="Tasks"></picture> | A failed run shortly before the scheduled time no longer replaces it |
+| <picture><img src="https://img.shields.io/badge/Tasks-F97316?style=flat-square" alt="Tasks"></picture> | Password and encryption can only be changed while the target is reachable, the stored password is no longer lost |
+| <picture><img src="https://img.shields.io/badge/Tasks-F97316?style=flat-square" alt="Tasks"></picture> | Two removable drives using the same letter no longer interfere with each other |
+| <picture><img src="https://img.shields.io/badge/Tasks-F97316?style=flat-square" alt="Tasks"></picture> | Runs cancelled by shutting down are caught up on, and after travelling the new time zone applies at once |
+| <picture><img src="https://img.shields.io/badge/Tasks-F97316?style=flat-square" alt="Tasks"></picture> | The hint in the editor matches the chosen direction |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | “After the run: Close Gimbo Backup” no longer closes the program and discards input while a task is being edited |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | Real-time jobs no longer block “Safely remove hardware” |
+| <picture><img src="https://img.shields.io/badge/Automation-F59E0B?style=flat-square" alt="Automation"></picture> | If a file is deleted right after it was copied, two-way real-time sync now picks that up at once |
+| <picture><img src="https://img.shields.io/badge/Reports-06B6D4?style=flat-square" alt="Reports"></picture> | Without a recycle bin (NAS), deleting a report asks first; a full drive leaves no partial reports |
+| <picture><img src="https://img.shields.io/badge/Reports-06B6D4?style=flat-square" alt="Reports"></picture> | AltGr in the search no longer changes the zoom |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | A write-protected settings backup is applied once, not at every start |
+| <picture><img src="https://img.shields.io/badge/Settings-8B5CF6?style=flat-square" alt="Settings"></picture> | Screen readers now also find the content of the settings tabs |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | The update waits while Gimbo Backup runs in another user session |
+| <picture><img src="https://img.shields.io/badge/Setup-22C55E?style=flat-square" alt="Setup"></picture> | If an old installation is outside “Program Files”, the setup moves it there |
+| <picture><img src="https://img.shields.io/badge/Setup-22C55E?style=flat-square" alt="Setup"></picture> | Uninstalling waits for other user sessions, autostart entries with special characters move along |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Waiting tasks show no old numbers, “today” and “yesterday” stay correct past midnight |
+| <picture><img src="https://img.shields.io/badge/Small_things-64748B?style=flat-square" alt="Small things"></picture> | Screen readers now also name buttons that only show an icon |
+
+</details>
+
 ## 3.0.1
 
 - Two-way sync: with “keep both”, both versions survive even an interrupted run, and growing files such as logs no longer cause a false conflict
