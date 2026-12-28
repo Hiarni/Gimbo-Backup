@@ -5,12 +5,12 @@ public static class NoticeRules
 {
     public const int Most = 3;
 
-    /// <summary>Welche Karten einer neuen Platz machen: die mit demselben Schlüssel, danach die ältesten, bis höchstens <see cref="Most"/> übrig sind; Warnungen und Fehler (important) erst, wenn nur noch solche da sind.</summary>
-    public static List<T> Displaced<T>(IReadOnlyList<T> open, Func<T, string> key, string newKey, Func<T, bool> important) where T : class
+    /// <summary>Welche Karten einer neuen Platz machen: die mit demselben Schlüssel, danach die ältesten, bis höchstens <see cref="Most"/> übrig sind. Warnungen und Fehler (important) weichen nur einem weiteren Problem, nie einer Erfolgsmeldung; die kommt dann als eine Karte mehr.</summary>
+    public static List<T> Displaced<T>(IReadOnlyList<T> open, Func<T, string> key, Func<T, bool> important, string newKey, bool newImportant) where T : class
     {
         var gone = open.Where(x => newKey.Length > 0 && key(x) == newKey).ToList();
         var rest = open.Except(gone).ToList();
-        gone.AddRange(rest.OrderBy(important).Take(rest.Count - (Most - 1)));
+        gone.AddRange(rest.Where(x => newImportant || !important(x)).OrderBy(important).Take(rest.Count - (Most - 1)));
         return gone;
     }
 

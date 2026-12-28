@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using GimboBackup.App.Controls;
 using GimboBackup.App.Services;
@@ -753,7 +754,7 @@ public partial class App
 
     private void OnNoticeActivated(string action, string path)
     {
-        _exit.AfterNotices = false; // der Nutzer will jetzt damit arbeiten
+        // „Danach: Programm beenden“ hebt erst das Hauptfenster auf (ShowMainWindow); nach einem Bericht endet Gimbo, sobald er zu ist
         switch (action)
         {
             case Notifier.ActionHistory:
@@ -774,6 +775,7 @@ public partial class App
                 _win?.ShowPage("settings");
                 break;
             case Notifier.ActionInstall:
+                _exit.AfterNotices = false;
                 _ = InstallUpdateAsync();
                 break;
             default:
@@ -905,6 +907,12 @@ public partial class App
                 Dispatcher.BeginInvoke(() =>
                 {
                     if (_vm is not { AnyRunning: false }) return;
+                    if (ComponentDispatcher.IsThreadModal)
+                    {
+                        // Aufgaben-Editor oder Dialog: die Eingaben wären weg
+                        ShowNotice(new Notice(NoticeKind.Warning, L.T("Beenden ausgelassen", "Exit skipped"), L.T("Ein Fenster mit Eingaben ist noch offen.", "A window with unsaved input is still open.")));
+                        return;
+                    }
                     if (!NoticesHold) { ExitApp(); return; }
                     // wie beendet: nur der Hinweis bleibt, bis er gesehen ist
                     _exit.AfterNotices = true;
@@ -936,7 +944,7 @@ public partial class App
     /// <summary>Nur zum Lauf gestartet: beenden, sobald nichts mehr läuft und kein wegen Akku verschobener Termin wartet; auch vom 2-s-Takt, sonst bliebe Gimbo unsichtbar offen.</summary>
     private void ExitIfIdle()
     {
-        if (_vm != null && _exit.Pending && _exit.ShouldExit(_exiting || _installingUpdate || _vm.AnyRunning, NoticesHold, OwnWork() != null, AnyWindowVisible,
+        if (_vm != null && _exit.Pending && _exit.ShouldExit(_exiting || _installingUpdate || _vm.AnyRunning || ComponentDispatcher.IsThreadModal, NoticesHold, OwnWork() != null, AnyWindowVisible,
                 ScheduleMath.BatteryWaitPending(_vm.Jobs.Select(j => j.Job), DateTime.Now)))
             ExitApp();
     }
@@ -1112,7 +1120,7 @@ public partial class App
 
     /// <summary>Für das automatische Update zu beschäftigt: Läufe, Wiederherstellen/Rettung, ein offener Dialog, eine ungesehene Fehlermeldung (der Neustart verwürfe sie) oder ein anstehendes Beenden (ein Skript bekäme den falschen Exitcode).</summary>
     private bool BusyForAutoUpdate(MainViewModel vm) =>
-        vm.AnyRunning || vm.RestoreBusy || vm.ExclusiveWork || System.Windows.Interop.ComponentDispatcher.IsThreadModal
+        vm.AnyRunning || vm.RestoreBusy || vm.ExclusiveWork || ComponentDispatcher.IsThreadModal
         || _exit.Pending || _notifier?.HasProblem == true;
 
     private void OfferUpdateAgain(MainViewModel vm, AppRelease release)

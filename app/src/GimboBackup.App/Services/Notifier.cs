@@ -60,7 +60,7 @@ public sealed class Notifier : IDisposable
         }
         if (_disposed || App.ScreenshotFolder is not null) return;
         // Vollbild (Film, Spiel, Präsentation): erst danach zeigen, in der Reihenfolge, in der sie kamen
-        NoticeRules.Displaced(_waiting, w => w.ReplaceKey, n.ReplaceKey, w => w.Important).ForEach(w => _waiting.Remove(w));
+        NoticeRules.Displaced(_waiting, w => w.ReplaceKey, w => w.Important, n.ReplaceKey, n.Important).ForEach(w => _waiting.Remove(w));
         _waiting.Add(n);
         _retry.Start();
         ShowWaiting();
@@ -105,7 +105,7 @@ public sealed class Notifier : IDisposable
     {
         try
         {
-            foreach (var old in NoticeRules.Displaced(_open, w => w.Notice.ReplaceKey, n.ReplaceKey, w => w.Notice.Important)) old.Close();
+            foreach (var old in NoticeRules.Displaced(_open, w => w.Notice.ReplaceKey, w => w.Notice.Important, n.ReplaceKey, n.Important)) old.Close();
             NoticeWindow? w = null;
             w = new NoticeWindow(n, action => { w!.Close(); _activated(action, n.Report); });
             w.Closed += (_, _) => { _open.Remove(w); Stack(); };

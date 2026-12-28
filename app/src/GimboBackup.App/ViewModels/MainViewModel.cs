@@ -919,11 +919,15 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(StatusLine));
     }
 
+    private int _freeTurn;
+
     /// <summary>Freien Platz der Ziellaufwerke im Hintergrund lesen; Netzpfade ohne Laufwerksbuchstaben zählen nicht mit.</summary>
     public async Task LoadFreeAsync()
     {
+        int turn = ++_freeTurn;
         List<(string Path, string? VolumeId)> targets = [.. Jobs.Where(j => j.Enabled).SelectMany(j => j.IsImage ? [(j.Job.Image.Target, j.Job.Image.TargetVolumeId)] : j.Job.Sync.Pairs.Select(p => (p.Target, p.TargetVolumeId)))];
         var found = Demo ? ("E:\\", 1_540_000_000_000L, 4_000_000_000_000L) : await Task.Run(() => DriveSpace.Tightest(targets, JobPaths.Resolve, JobPaths.OnExpectedVolume));
+        if (turn != _freeTurn) return; // eine schlafende Platte antwortet spät: nur der neueste Aufruf zählt
         if (found is var (root, free, total) && total > 0)
         {
             FreeText = Fmt.Bytes(free);

@@ -6,16 +6,22 @@ public class NoticeRulesTests
 {
     private sealed record Card(string Name, bool Important = false, string Key = "");
 
-    private static string Gone(string newKey, params Card[] open) =>
-        string.Join(",", NoticeRules.Displaced(open, c => c.Key, newKey, c => c.Important).Select(c => c.Name));
+    private static string Gone(string newKey, params Card[] open) => Gone(newKey, false, open);
+
+    private static string Gone(string newKey, bool newImportant, params Card[] open) =>
+        string.Join(",", NoticeRules.Displaced(open, c => c.Key, c => c.Important, newKey, newImportant).Select(c => c.Name));
 
     [Fact]
     public void SuccessesNeverPushOutAnError()
     {
         Assert.Equal("a", Gone("", new("fehler", true), new("a"), new("b")));
         Assert.Equal("b", Gone("", new("a", true), new("fehler", true), new("b")));
-        // nur noch wichtige: dann die älteste
-        Assert.Equal("a", Gone("", new("a", true), new("b", true), new("c", true)));
+        // nur Probleme offen: ein Erfolg kommt dazu, der nächste ersetzt ihn, erst ein weiteres Problem verdrängt das älteste
+        Card a = new("a", true), b = new("b", true), c = new("c", true);
+        Assert.Equal("", Gone("", a, b, c));
+        Assert.Equal("ok", Gone("", a, b, c, new("ok")));
+        Assert.Equal("a", Gone("", true, a, b, c));
+        Assert.Equal("ok,a", Gone("", true, a, b, c, new("ok")));
     }
 
     [Fact]

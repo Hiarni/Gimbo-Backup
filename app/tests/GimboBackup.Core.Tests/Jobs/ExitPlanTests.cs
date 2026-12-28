@@ -22,6 +22,14 @@ public class ExitPlanTests
     }
 
     [Fact]
+    public void CloseAfterTheRun_WaitsForAnOpenReport()
+    {
+        var p = new ExitPlan { AfterNotices = true };
+        Assert.False(Exit(p, otherWindow: true));
+        Assert.True(Exit(p));
+    }
+
+    [Fact]
     public void CloseAfterTheRun_IsDroppedWhileTheUserRestores()
     {
         var p = new ExitPlan { AfterNotices = true };

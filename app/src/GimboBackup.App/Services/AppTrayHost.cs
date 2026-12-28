@@ -26,8 +26,8 @@ internal sealed class AppTrayHost(App app, MainViewModel vm) : ITrayHost
             ListPercent = percent,
             Total = busy.Count,
             Waiting = busy.Count - running.Count,
-            // Wartende Aufgaben haben noch nicht begonnen: keine Werte aus ihrem vorigen Lauf zeigen
-            Slots = busy.Select(j => j.State == JobState.Queued
+            // Laufende zuerst, die Karte zeigt nur die ersten. Wartende haben noch nicht begonnen: keine Werte aus ihrem vorigen Lauf zeigen
+            Slots = busy.OrderBy(j => j.State == JobState.Queued).Select(j => j.State == JobState.Queued
                 ? new TraySlot($"{j.Name} · {L.T("wartet", "queued")}", 0, true, "", 0)
                 : new TraySlot($"{j.Name} · {j.PhaseText.TrimEnd(' ', '…')}", j.Progress * 100, j.Indeterminate, j.SpeedText, j.RemainingSeconds)
                 {

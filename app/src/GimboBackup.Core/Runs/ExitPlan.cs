@@ -26,11 +26,11 @@ public sealed class ExitPlan
         AfterNotices = false;
     }
 
-    /// <summary>busy: Lauf, Update oder Beenden im Gang; ownWork: Wiederherstellen oder Rettungsstick; otherWindow: etwa ein Bericht; batteryWait: ein Termin wartet auf Netzstrom.</summary>
+    /// <summary>busy: Lauf, Update, Dialog oder Beenden im Gang; ownWork: Wiederherstellen oder Rettungsstick; otherWindow: etwa ein Bericht; batteryWait: ein Termin wartet auf Netzstrom.</summary>
     public bool ShouldExit(bool busy, bool notices, bool ownWork, bool otherWindow, bool batteryWait)
     {
         if (busy || notices) return false;
         if (AfterNotices && ownWork) AfterNotices = false;
-        return AfterNotices || WhenIdle && !WindowShown && !otherWindow && !batteryWait;
+        return !otherWindow && (AfterNotices || WhenIdle && !WindowShown && !batteryWait);
     }
 }
