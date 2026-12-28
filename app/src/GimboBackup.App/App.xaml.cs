@@ -52,6 +52,9 @@ public partial class App
     /// <summary>Beenden nach dem Lauf, sobald nichts mehr läuft und die Hinweise gesehen sind.</summary>
     private readonly ExitPlan _exit = new();
 
+    /// <summary>Das Hauptfenster ist nur versteckt, weil gleich beendet wird; fällt das weg, muss es erreichbar bleiben.</summary>
+    private bool _hiddenForExit;
+
     private Engines? _engines;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -501,17 +504,21 @@ public partial class App
             _trayLost.Tick += (_, _) =>
             {
                 _trayLost!.Stop();
-                if (_tray?.Available != true && !_exiting && _win is { IsVisible: false })
-                {
-                    _win.ShowActivated = false;
-                    _win.WindowState = WindowState.Minimized;
-                    _win.Show();
-                    _win.ShowActivated = true;
-                }
+                KeepReachable();
             };
         }
         _trayLost.Stop();
         _trayLost.Start();
+    }
+
+    /// <summary>Verstecktes Fenster ohne Symbol im Infobereich: minimiert in die Taskleiste holen, sonst käme niemand mehr heran.</summary>
+    private void KeepReachable()
+    {
+        if (_tray?.Available == true || _exiting || _win is not { IsVisible: false }) return;
+        _win.ShowActivated = false;
+        _win.WindowState = WindowState.Minimized;
+        _win.Show();
+        _win.ShowActivated = true;
     }
 
     /// <summary>Das Anhalten laufender Sicherungen ist schon bestätigt (Update): Beenden/Neustart fragen nicht noch einmal.</summary>
@@ -916,6 +923,7 @@ public partial class App
                     if (!NoticesHold) { ExitApp(); return; }
                     // wie beendet: nur der Hinweis bleibt, bis er gesehen ist
                     _exit.AfterNotices = true;
+                    _hiddenForExit = true;
                     _win?.Hide();
                 }, DispatcherPriority.Background);
                 return;
@@ -944,6 +952,11 @@ public partial class App
     /// <summary>Nur zum Lauf gestartet: beenden, sobald nichts mehr läuft und kein wegen Akku verschobener Termin wartet; auch vom 2-s-Takt, sonst bliebe Gimbo unsichtbar offen.</summary>
     private void ExitIfIdle()
     {
+        if (_hiddenForExit && !_exit.Pending && !_installingUpdate)
+        {
+            _hiddenForExit = false;
+            KeepReachable();
+        }
         if (_vm != null && _exit.Pending && _exit.ShouldExit(_exiting || _installingUpdate || _vm.AnyRunning || ComponentDispatcher.IsThreadModal, NoticesHold, OwnWork() != null, AnyWindowVisible,
                 ScheduleMath.BatteryWaitPending(_vm.Jobs.Select(j => j.Job), DateTime.Now)))
             ExitApp();
