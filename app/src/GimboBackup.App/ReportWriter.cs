@@ -96,7 +96,7 @@ public static class ReportWriter
         }
     }
 
-    /// <param name="theme">Design der App: der Bericht startet damit, im Bericht selbst lässt es sich umschalten (Auto · Hell · Dunkel).</param>
+    /// <param name="theme">Design der App: der Bericht startet damit, im Bericht selbst lässt es sich umschalten (Auto · Hell · Warm · Dunkel).</param>
     public static string Html(BackupJob job, RunRecord run, RunJournal journal, ThemeChoice theme = ThemeChoice.System)
     {
         var sb = new StringBuilder(64 * 1024);
@@ -305,6 +305,12 @@ public static class ReportWriter
     private static void Kpi(StringBuilder sb, string label, string value, string hint = "", string cls = "") =>
         sb.Append($"<div class=\"kpi {cls}\"><div class=\"l\">{E(label)}</div><div class=\"v\">{E(value)}</div><div class=\"h\">{E(hint)}</div></div>");
 
+    private const string LightVars = "color-scheme: light; --bg:#e8ebf0; --card:#fcfdfe; --inset:#f1f3f7; --field:#edf0f5; --text:#12161f; --text2:#414a5c; --muted:#5b6478; --line:#d3d9e3; --line2:#bfc7d5; --dots:#12161f12; --thumb:#12161f40; " +
+                                     "--ok:#12723f; --warn:#855600; --err:#bc2b39; --new:#2b68d8; --upd:#6d3fe0; --mov:#a96300; --del:#bc2b39; --go:#1c2232; --go-text:#f5f7fb;";
+
+    /// <summary>Auf Papier und im PDF immer hell, sonst stünde helle Schrift auf Weiß; das Berichtsfenster gibt es auch älteren Berichten mit.</summary>
+    internal const string PrintStyle = "@page { background: #fff; } @media print { :root:root:root { " + LightVars + " background: #fff; } }";
+
     // dunkle Farben: bei Windows dunkel (wenn nicht Hell gewählt) oder wenn Dunkel gewählt
     private const string DarkVars = "color-scheme: dark; --bg:#07080c; --card:#12151e; --inset:#0c0e14; --field:#1a1e2a; --text:#f2f4f8; --text2:#aeb5c6; --muted:#7e879f; --line:#1f2433; --line2:#2c3346; --dots:#ffffff0f; --thumb:#ffffff33; " +
                                     "--ok:#3dd68c; --warn:#f5b83d; --err:#f0525f; --new:#4f8bef; --upd:#8b5cf6; --mov:#f2a93b; --del:#f0525f; --go:#e4e8f0; --go-text:#111520;";
@@ -323,8 +329,7 @@ public static class ReportWriter
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Gimbo Backup – {{E(kindText)}}: {{E(title)}}</title>
             <style>
-            :root { color-scheme: light; --bg:#e8ebf0; --card:#fcfdfe; --inset:#f1f3f7; --field:#edf0f5; --text:#12161f; --text2:#414a5c; --muted:#5b6478; --line:#d3d9e3; --line2:#bfc7d5; --dots:#12161f12; --thumb:#12161f40;
-                    --ok:#12723f; --warn:#855600; --err:#bc2b39; --new:#2b68d8; --upd:#6d3fe0; --mov:#a96300; --del:#bc2b39; --go:#1c2232; --go-text:#f5f7fb; }
+            :root { {{LightVars}} }
             :root[data-theme=warm] { {{WarmVars}} }
             :root[data-theme=dark] { {{DarkVars}} }
             @media (prefers-color-scheme: dark) { :root:not([data-theme=light], [data-theme=warm]) { {{DarkVars}} } }
@@ -370,6 +375,7 @@ public static class ReportWriter
             span.ok, p.ok, td.ok, li.ok { color: var(--ok); font-weight: 600; } span.warn, p.warn, td.warn, li.warn { color: var(--warn); } span.err, p.err, td.err, li.err { color: var(--err); }
             p.warn { font-weight: 600; margin: 0; } p.ok { margin: 0; }
             footer { color: var(--muted); font-size: 12px; margin-top: 18px; word-break: break-all; }
+            {{PrintStyle}}
             @media print { body { padding: 0; background: #fff; } .card { border-color: #ccc; break-inside: avoid; } details { display: block; } .themes { display: none; } .dot, .badge, .kpi .l::before, .tag::before { print-color-adjust: exact; } }
             </style>
             <script>
