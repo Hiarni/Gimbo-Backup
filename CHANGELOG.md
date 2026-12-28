@@ -12,6 +12,11 @@
 
 </div>
 
+## 3.2.1
+
+- Berichte: „Alle löschen“ funktioniert auch, wenn der Papierkorb in Windows abgeschaltet ist, nach einer Rückfrage wird endgültig gelöscht
+- Aufgaben: Ordner auslassen klappt auch, wenn der Quellpfad mit Anführungszeichen eingefügt wurde oder über einen anderen Weg zum selben Ordner führt
+
 ## 3.2.0
 
 - Neues Design „Warm“: heller Grund in Leinen und Braun für alle Fenster, Berichte, Hinweise und die Karte im Infobereich, wählbar in den Einstellungen

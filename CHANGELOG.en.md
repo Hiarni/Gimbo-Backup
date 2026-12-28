@@ -12,6 +12,11 @@
 
 </div>
 
+## 3.2.1
+
+- Reports: “Delete all” also works when the recycle bin is turned off in Windows, reports are then deleted permanently after you confirm
+- Tasks: skipping folders also works when the source path was pasted with quotation marks or leads to the same folder another way
+
 ## 3.2.0
 
 - New “Warm” theme: a light background in linen and brown for all windows, reports, notices and the card in the notification area, selectable in the settings
