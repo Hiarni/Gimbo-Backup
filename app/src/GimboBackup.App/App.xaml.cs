@@ -42,20 +42,14 @@ public partial class App
     private AutoTriggers? _triggers;
     private DispatcherTimer? _pauseTimer;
     private SingleInstance? _single;
-    private bool _windowShown;
     private bool _exiting;
     private AppRelease? _release;
 
     /// <summary>Für einen Lauf aus der Aufgabenplanung oder der Befehlszeile gestartet (danach leise beenden, wenn nie geöffnet).</summary>
     private bool _startedForRun;
-    /// <summary>Von der Aufgabenplanung gestartet und fertig, aber ein anderer Lauf lief noch: nach dem letzten Lauf beenden.</summary>
-    private bool _exitWhenIdle;
 
-    /// <summary>„--exit“: auf Hinweise nur kurz warten, ein Skript wartet auf das Ende.</summary>
-    private bool _exitSoon;
-
-    /// <summary>„Danach: Programm beenden“, sobald der Hinweis zum Lauf gesehen ist.</summary>
-    private bool _closeAfterNotices;
+    /// <summary>Beenden nach dem Lauf, sobald nichts mehr läuft und die Hinweise gesehen sind.</summary>
+    private readonly ExitPlan _exit = new();
 
     private Engines? _engines;
 
@@ -488,7 +482,7 @@ public partial class App
     public void ShowMainWindow()
     {
         if (_win == null) return;
-        _windowShown = true;
+        _exit.OnWindowShown();
         if (!_win.IsVisible) _win.Show();
         if (_win.WindowState == WindowState.Minimized) _win.WindowState = WindowState.Normal;
         _win.Activate();
@@ -759,7 +753,7 @@ public partial class App
 
     private void OnNoticeActivated(string action, string path)
     {
-        _closeAfterNotices = false; // der Nutzer will jetzt damit arbeiten
+        _exit.AfterNotices = false; // der Nutzer will jetzt damit arbeiten
         switch (action)
         {
             case Notifier.ActionHistory:
@@ -816,7 +810,7 @@ public partial class App
         {
             case CliAction.List:
                 ConsoleOut.Write(string.Join(Environment.NewLine, _vm.Jobs.Select(j => JobViewModel.ListLine(j.Job))));
-                if (startedByIt && !_windowShown) ExitApp();
+                if (startedByIt && !_exit.WindowShown) ExitApp();
                 return 0;
             case CliAction.RunAll:
                 results.AddRange(await Task.WhenAll(_vm.Jobs.Where(j => j.Enabled && !j.IsBusy).Select(j => _vm.RunJobAsync(j, cmd.Trigger))));
@@ -858,11 +852,11 @@ public partial class App
         if (!startedByIt) return code;
         if (code != 0) _exitCode = code;
         // --exit gilt immer; von der Aufgabenplanung gestartet bleibt Gimbo nur, wenn es ohnehin mit Windows startet
-        if (_startedForRun && !_windowShown && (cmd.Exit || !_settings.StartWithWindows))
+        if (_startedForRun && !_exit.WindowShown && (cmd.Exit || !_settings.StartWithWindows))
         {
             // läuft noch ein anderer Lauf (Echtzeit, weitergereichter Auftrag), bliebe Gimbo sonst für immer unsichtbar offen
-            _exitSoon = cmd.Exit;
-            if (_vm.AnyRunning || onBatteryLater || AnyWindowVisible || NoticesHold) _exitWhenIdle = true;
+            _exit.Soon = cmd.Exit;
+            if (_vm.AnyRunning || onBatteryLater || AnyWindowVisible || NoticesHold) _exit.WhenIdle = true;
             else ExitApp();
         }
         return code;
@@ -890,7 +884,11 @@ public partial class App
         _lastStarted = null;
         var chosen = _vm.AfterThisRun ?? _settings.After;
         // Echtzeit, Leerlauf und Laufwerk verbrauchen die einmalige Wahl nicht: sie gilt dem nächsten gestarteten Lauf
-        if (f.Started != default && !AfterRun.KeepsAppRunning(f.Trigger)) _vm.AfterThisRun = null;
+        if (f.Started != default && !AfterRun.KeepsAppRunning(f.Trigger))
+        {
+            _vm.AfterThisRun = null;
+            _exit.AfterNotices = false; // der neue Lauf entscheidet neu
+        }
         var (action, why) = AfterRun.Decide(chosen, f.Trigger, f.Result.Outcome.IsOk(), _vm.Demo, () => PcInUse(f.Started), OwnWork);
         if (why != null)
             ShowNotice(new Notice(NoticeKind.Warning, chosen switch
@@ -907,8 +905,10 @@ public partial class App
                 Dispatcher.BeginInvoke(() =>
                 {
                     if (_vm is not { AnyRunning: false }) return;
-                    if (NoticesHold) _closeAfterNotices = true;
-                    else ExitApp();
+                    if (!NoticesHold) { ExitApp(); return; }
+                    // wie beendet: nur der Hinweis bleibt, bis er gesehen ist
+                    _exit.AfterNotices = true;
+                    _win?.Hide();
                 }, DispatcherPriority.Background);
                 return;
             case AfterRunAction.Sleep:
@@ -931,20 +931,13 @@ public partial class App
     private bool AnyWindowVisible => Windows.OfType<Window>().Any(w => w.IsVisible && w is not NoticeWindow);
 
     /// <summary>Ein Hinweis ist noch offen oder wartet auf das Ende eines Vollbilds; ist niemand am PC, bleibt er bis zur Rückkehr.</summary>
-    private bool NoticesHold => _notifier?.Holds(_exitSoon ? TimeSpan.FromSeconds(15) : null) == true;
+    private bool NoticesHold => _notifier?.Holds(_exit.NoticeLimit) == true;
 
     /// <summary>Nur zum Lauf gestartet: beenden, sobald nichts mehr läuft und kein wegen Akku verschobener Termin wartet; auch vom 2-s-Takt, sonst bliebe Gimbo unsichtbar offen.</summary>
     private void ExitIfIdle()
     {
-        if (_exiting || _installingUpdate || _vm is not { AnyRunning: false } || NoticesHold) return;
-        if (_closeAfterNotices)
-        {
-            _closeAfterNotices = false;
-            if (OwnWork() == null) ExitApp();
-            return;
-        }
-        if (_exitWhenIdle && !_windowShown && !AnyWindowVisible
-            && !ScheduleMath.BatteryWaitPending(_vm.Jobs.Select(j => j.Job), DateTime.Now))
+        if (_vm != null && _exit.Pending && _exit.ShouldExit(_exiting || _installingUpdate || _vm.AnyRunning, NoticesHold, OwnWork() != null, AnyWindowVisible,
+                ScheduleMath.BatteryWaitPending(_vm.Jobs.Select(j => j.Job), DateTime.Now)))
             ExitApp();
     }
 
@@ -1117,9 +1110,10 @@ public partial class App
         return true;
     }
 
-    /// <summary>Für das automatische Update zu beschäftigt: Läufe, Wiederherstellen/Rettung oder ein offener Dialog.</summary>
-    private static bool BusyForAutoUpdate(MainViewModel vm) =>
-        vm.AnyRunning || vm.RestoreBusy || vm.ExclusiveWork || System.Windows.Interop.ComponentDispatcher.IsThreadModal;
+    /// <summary>Für das automatische Update zu beschäftigt: Läufe, Wiederherstellen/Rettung, ein offener Dialog, eine ungesehene Fehlermeldung (der Neustart verwürfe sie) oder ein anstehendes Beenden (ein Skript bekäme den falschen Exitcode).</summary>
+    private bool BusyForAutoUpdate(MainViewModel vm) =>
+        vm.AnyRunning || vm.RestoreBusy || vm.ExclusiveWork || System.Windows.Interop.ComponentDispatcher.IsThreadModal
+        || _exit.Pending || _notifier?.HasProblem == true;
 
     private void OfferUpdateAgain(MainViewModel vm, AppRelease release)
     {

@@ -69,6 +69,9 @@ public sealed class Notifier : IDisposable
     /// <summary>Noch nicht gesehene Hinweise: mit dem Beenden warten, sonst gingen sie verloren (siehe <see cref="NoticeRules.Holds"/>).</summary>
     public bool Holds(TimeSpan? atMost) => NoticeRules.Holds(_open.Select(w => w.Notice).Concat(_waiting).Select(n => n.Time), DateTime.Now, atMost);
 
+    /// <summary>Eine Warnung oder ein Fehler ist noch nicht gesehen.</summary>
+    public bool HasProblem => _open.Any(w => w.Notice.Important) || _waiting.Any(n => n.Important);
+
     private void ShowWaiting()
     {
         if (_disposed) { _retry.Stop(); return; }
