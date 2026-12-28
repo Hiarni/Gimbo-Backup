@@ -22,6 +22,30 @@ public class FolderExclusionTests : SyncTestBase
         Assert.Equal(["x"], For(@"D:\Ziel\x", twoWay: true));
     }
 
+    [Theory]
+    [InlineData("\"C:\\Users\\Alex\\Eigene Programme\"", "C:\\Users\\Alex\\Eigene Programme")] // „Als Pfad kopieren“
+    [InlineData("  \u202AC:\\Fotos ", "C:\\Fotos")]                                              // Eigenschaften-Fenster
+    [InlineData("C:\\Fotos", "C:\\Fotos")]
+    [InlineData("\"", "")]
+    public void PastedPathsLoseQuotesAndInvisibleMarks(string pasted, string clean) => Assert.Equal(clean, SyncPaths.CleanInput(pasted));
+
+    [Fact]
+    public void AFolderChosenInTheEditorIsFoundThroughTheSource()
+    {
+        string real = P(Base, "echt"), link = P(Base, "weg"), game = P(real, "Spiel");
+        Directory.CreateDirectory(game);
+        Assert.Equal(game, FolderExclusions.Within(game, false, [(real, @"D:\Ziel")]));
+        Assert.Null(FolderExclusions.Within(real, false, [(real, @"D:\Ziel")]));             // die Quelle selbst
+        Assert.Null(FolderExclusions.Within(game, false, [(P(real, "Anderes"), @"D:\Ziel")]));
+        Assert.Null(FolderExclusions.Within(game, false, [(P(Base, "x"), real)]));           // Einweg: nur die Quelle zählt
+        Assert.Equal(game, FolderExclusions.Within(game, true, [(P(Base, "x"), real)]));
+        if (!Rescue.RescueSafetyTests.MakeJunction(link, real)) return;
+        // Quelle über eine Verknüpfung, gewählt über den echten Ort: kommt über die Quelle zurück und gilt dann auch im Lauf
+        string found = FolderExclusions.Within(game, false, [(link, @"D:\Ziel")])!;
+        Assert.Equal(P(link, "Spiel"), found);
+        Assert.Equal(["Spiel"], FolderExclusions.For([found], false, new FolderPair { Source = link }, link, ""));
+    }
+
     [Fact]
     public void AUsbDriveWithANewLetterKeepsItsExclusions()
     {

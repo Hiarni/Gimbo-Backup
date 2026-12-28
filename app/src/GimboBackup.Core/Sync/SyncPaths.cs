@@ -46,6 +46,10 @@ public static class SyncPaths
         return path;
     }
 
+    /// <summary>Eingefügter Pfad ohne Beiwerk: Anführungszeichen („Als Pfad kopieren“ im Explorer) und unsichtbare Richtungszeichen (Eigenschaften-Fenster).</summary>
+    public static string CleanInput(string path) =>
+        path.Trim().Trim('"', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069', '\uFEFF').Trim();
+
     /// <summary>Liegt <paramref name="path"/> in <paramref name="root"/> (oder ist gleich)? Liefert den relativen Teil.</summary>
     public static bool TryGetRelative(string root, string path, out string relative)
     {

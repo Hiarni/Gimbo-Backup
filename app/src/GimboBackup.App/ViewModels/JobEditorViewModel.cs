@@ -27,9 +27,24 @@ public sealed partial class PairRow : ObservableObject
     public bool TargetPicked { get; set; }
 
     // von Hand getippt zählt wieder der Pfad, sonst bände „E:\Fotos“ an den fremden Stick in E:; Durchsuchen setzt erst den Pfad, dann das Kennzeichen
-    partial void OnSourceChanged(string value) => SourcePicked = false;
+    partial void OnSourceChanged(string value)
+    {
+        SourcePicked = false;
+        if (Pasted(value) is { } clean) Source = clean;
+    }
 
-    partial void OnTargetChanged(string value) => TargetPicked = false;
+    partial void OnTargetChanged(string value)
+    {
+        TargetPicked = false;
+        if (Pasted(value) is { } clean) Target = clean;
+    }
+
+    /// <summary>„Als Pfad kopieren“ setzt Anführungszeichen, damit wäre der Pfad ungültig. null: nichts zu tun (Leerzeichen am Rand bleiben beim Tippen stehen).</summary>
+    internal static string? Pasted(string value)
+    {
+        string clean = GimboBackup.Core.Sync.SyncPaths.CleanInput(value);
+        return clean == value.Trim() ? null : clean;
+    }
 }
 
 /// <summary>Ein Laufwerk zum Ankreuzen als Abbild-Quelle.</summary>
@@ -437,10 +452,23 @@ public sealed partial class JobEditorViewModel : ObservableObject
             Error = L.T("Bitte zuerst den Quellordner wählen.", "Please choose the source folder first.");
             return;
         }
-        if (await PickFolderAsync(start) is not { } folder) return;
+        if (!Pairs.Any(p => IsValidPath(p.Source)))
+        {
+            Error = L.T("Bitte zuerst die Quelle als vollständigen Ordner angeben, z. B. C:\\Users\\Name\\Documents.", "Please enter the source as a full folder path first, e.g. C:\\Users\\Name\\Documents.");
+            return;
+        }
+        if (await PickFolderAsync(start) is not { } picked) return;
+        var pairs = ValidPairs();
+        bool twoWay = IsTwoWay;
+        // die Quelle kann über eine Verknüpfung oder Freigabe zum selben Ordner führen; das fragt das Laufwerk
+        string folder = await Task.Run(() => GimboBackup.Core.Sync.FolderExclusions.Within(picked, twoWay, pairs)) ?? picked;
+        if (Closed) return;
         Error = ExclusionProblem(folder) ?? "";
         if (Error.Length == 0 && !ExcludedFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) ExcludedFolders.Add(folder);
     }
+
+    private List<(string Source, string Target)> ValidPairs() =>
+        Pairs.Where(p => IsValidPath(p.Source)).Select(p => (Source: Full(p.Source), Target: IsValidPath(p.Target) ? Full(p.Target) : "")).ToList();
 
     [RelayCommand]
     private void RemoveExcludedFolder(string? folder)
@@ -452,13 +480,15 @@ public sealed partial class JobEditorViewModel : ObservableObject
     /// <summary>Ein Ordner, der in keiner Quelle liegt, würde still nichts bewirken.</summary>
     private string? ExclusionProblem(string folder)
     {
-        var pairs = Pairs.Where(p => IsValidPath(p.Source)).Select(p => (Source: Full(p.Source), Target: IsValidPath(p.Target) ? Full(p.Target) : "")).ToList();
+        var pairs = ValidPairs();
         if (pairs.Any(p => GimboBackup.Core.Sync.FolderExclusions.For([folder], IsTwoWay, new FolderPair { Source = p.Source, Target = p.Target }, p.Source, p.Target).Count > 0)) return null;
         if (pairs.Any(p => p.Source.TrimEnd('\\').Equals(folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
             return L.T($"„{folder}“ ist der Quellordner selbst. Auslassen geht nur mit einem Ordner darin.", $"“{folder}” is the source folder itself. Only a folder inside it can be skipped.");
         return IsTwoWay
             ? L.T($"„{folder}“ liegt in keinem Ordner dieser Aufgabe und kann nicht ausgelassen werden.", $"“{folder}” is not inside any folder of this task and cannot be skipped.")
-            : L.T($"„{folder}“ liegt in keiner Quelle dieser Aufgabe und kann nicht ausgelassen werden.", $"“{folder}” is not inside any source of this task and cannot be skipped.");
+            : pairs.Count == 1
+            ? L.T($"„{folder}“ liegt nicht in der Quelle „{pairs[0].Source}“. Auslassen geht nur mit einem Ordner darin.", $"“{folder}” is not inside the source “{pairs[0].Source}”. Only a folder inside it can be skipped.")
+            : L.T($"„{folder}“ liegt in keiner Quelle dieser Aufgabe. Auslassen geht nur mit einem Ordner darin.", $"“{folder}” is not inside any source of this task. Only a folder inside one can be skipped.");
     }
 
     [RelayCommand]
@@ -477,7 +507,11 @@ public sealed partial class JobEditorViewModel : ObservableObject
     private bool _imageTargetPicked;
 
     // von Hand getippt: wie bei PairRow wieder der Pfad
-    partial void OnImageTargetChanged(string value) => _imageTargetPicked = false;
+    partial void OnImageTargetChanged(string value)
+    {
+        _imageTargetPicked = false;
+        if (PairRow.Pasted(value) is { } clean) ImageTarget = clean;
+    }
 
     /// <summary>Fenster ist zu: ein noch auf das NAS wartendes „Durchsuchen“ öffnet dann keinen Dialog mehr.</summary>
     public bool Closed { get; set; }

@@ -29,6 +29,18 @@ public static class FolderExclusions
         return result;
     }
 
+    /// <summary>Der gewählte Ordner in der Schreibweise der Aufgabe, wenn er in einer Quelle liegt (bei Zwei-Wege auf einer der beiden Seiten), sonst null.
+    /// Führt die Quelle über eine Verknüpfung, Freigabe oder ein Netzlaufwerk dorthin, kommt der Weg über die Quelle zurück. Fragt das Laufwerk.</summary>
+    public static string? Within(string folder, bool twoWay, IReadOnlyList<(string Source, string Target)> pairs)
+    {
+        var roots = pairs.SelectMany(p => twoWay ? new[] { p.Source, p.Target } : [p.Source]).Where(r => r.Length > 0).ToList();
+        if (roots.Exists(r => SyncPaths.TryGetRelative(r, folder, out string rel) && rel.Length > 0)) return folder;
+        if (Reachable(folder, roots) is not { } local) return null;
+        foreach (var root in roots)
+            if (SyncPaths.TryGetRelativeResolved(root, local, out string rel) && rel.Length > 0) return Path.Combine(root, rel);
+        return null;
+    }
+
     /// <summary>Alles, was ein Ordnerpaar auslässt. Die Liste der Aufgabe meint die Quelle; die aus den Einstellungen („nie abgleichen“) gilt auch für einen Ordner im Ziel,
     /// sonst löschte Spiegeln ihn dort als überzählig.</summary>
     public static List<string> ForPair(IEnumerable<string> ofJob, IEnumerable<string> global, bool twoWay, FolderPair pair, string source, string target, bool resolve = false) =>
