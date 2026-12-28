@@ -12,6 +12,22 @@
 
 </div>
 
+## 3.2.0
+
+- Neues Design „Warm“: heller Grund in Leinen und Braun für alle Fenster, Berichte, Hinweise und die Karte im Infobereich, wählbar in den Einstellungen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-2.svg" alt="2 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Berichte-06B6D4?style=flat-square" alt="Berichte"></picture> | Als PDF gespeicherte und gedruckte Berichte sind immer hell und gut lesbar, auch wenn das Programm dunkel eingestellt ist |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | „Danach: Programm beenden“ bricht ein gerade ladendes Update nicht mehr ab |
+
+</details>
+
 ## 3.1.0
 
 - Neue Oberfläche, hell und dunkel, mit scharfer Schrift: alle Seiten, Fenster und Berichte, dazu die Karte im Infobereich

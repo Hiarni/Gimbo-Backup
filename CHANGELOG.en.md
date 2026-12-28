@@ -12,6 +12,22 @@
 
 </div>
 
+## 3.2.0
+
+- New “Warm” theme: a light background in linen and brown for all windows, reports, notices and the card in the notification area, selectable in the settings
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-2.svg" alt="2 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Reports-06B6D4?style=flat-square" alt="Reports"></picture> | Reports saved as PDF or printed are always light and easy to read, even when the program is set to dark |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | “Afterwards: exit the program” no longer cancels an update that is still downloading |
+
+</details>
+
 ## 3.1.0
 
 - New look, light and dark, with sharp text: all pages, windows and reports, plus the card in the notification area

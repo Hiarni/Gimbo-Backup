@@ -17,7 +17,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 [**Herunterladen**](../../releases/latest) · [**Alle Versionen**](../../releases) · [**Änderungen**](CHANGELOG.md)
 
-<sub>Windows 10/11 (64 Bit) · NTFS, FAT32, exFAT · Deutsch und Englisch · hell und dunkel</sub>
+<sub>Windows 10/11 (64 Bit) · NTFS, FAT32, exFAT · Deutsch und Englisch · hell, warm und dunkel</sub>
 
 </div>
 
@@ -87,8 +87,12 @@ Gimbo spricht von sich aus nur mit **GitHub**: `api.github.com` für die Update-
 <td width="50%"><img src="docs/screenshots/verlauf.png" alt="Verlauf"><br><sub><b>Verlauf aller Läufe</b></sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/einstellungen.png" alt="Einstellungen"><br><sub><b>Einstellungen</b></sub></td>
 <td width="50%"><img src="docs/screenshots/uebersicht-hell.png" alt="Helles Design"><br><sub><b>Helles Design</b></sub></td>
+<td width="50%"><img src="docs/screenshots/uebersicht-warm.png" alt="Warmes Design"><br><sub><b>Warmes Design</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/einstellungen.png" alt="Einstellungen"><br><sub><b>Einstellungen</b></sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/infobereich-karte.png" width="260" alt="Karte im Infobereich"><br><sub><b>Infobereich · Kurzübersicht mit laufender Sicherung</b></sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/bericht-fenster.png" alt="Bericht im eigenen Fenster"><br><sub><b>Bericht im eigenen Fenster · Suche, Zoom, Drucken, PDF</b></sub></td>

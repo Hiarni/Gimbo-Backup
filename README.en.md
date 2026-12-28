@@ -17,7 +17,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 [**Download**](../../releases/latest) · [**All versions**](../../releases) · [**Changelog**](CHANGELOG.en.md)
 
-<sub>Windows 10/11 (64-bit) · NTFS, FAT32, exFAT · English and German · light and dark</sub>
+<sub>Windows 10/11 (64-bit) · NTFS, FAT32, exFAT · English and German · light, warm and dark</sub>
 
 </div>
 
@@ -87,8 +87,12 @@ On its own, Gimbo only talks to **GitHub**: `api.github.com` for the update chec
 <td width="50%"><img src="docs/screenshots/en/verlauf.png" alt="History"><br><sub><b>History of all runs</b></sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/en/einstellungen.png" alt="Settings"><br><sub><b>Settings</b></sub></td>
 <td width="50%"><img src="docs/screenshots/en/uebersicht-hell.png" alt="Light theme"><br><sub><b>Light theme</b></sub></td>
+<td width="50%"><img src="docs/screenshots/en/uebersicht-warm.png" alt="Warm theme"><br><sub><b>Warm theme</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/einstellungen.png" alt="Settings"><br><sub><b>Settings</b></sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/en/infobereich-karte.png" width="260" alt="Card in the notification area"><br><sub><b>Notification area · quick overview with the running backup</b></sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/en/bericht-fenster.png" alt="Report in its own window"><br><sub><b>Report in its own window · search, zoom, print, PDF</b></sub></td>
