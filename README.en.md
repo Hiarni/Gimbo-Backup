@@ -42,7 +42,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 | **Restore** | Mount a snapshot as a drive, copy single files, write back a partition or disk, export as VHDX |
 | **Rescue** | Stick or boot entry with the Windows recovery environment; finds backups on all disks and on the network, also restores to a new disk; the stick is never made on a disk holding backups |
 | **Automation** | Schedule, sign-in, idle, real time or when the target is connected; catches up on missed runs, wakes the PC if wanted; pauses on battery, full screen or while you work |
-| **Reports and alerts** | A page with every change after each run, run panel with speed, files per second and expected finish, history, notices at the bottom right of the screen, optionally to your phone too |
+| **Reports and alerts** | A page with every change after each run, deleted one by one or all at once; run panel with speed, files per second and expected finish, history, notices at the bottom right of the screen, optionally to your phone too |
 | **More** | Tray with quick view, sidebar with names or icons only, updates with changelog in the app, settings backup in one file, commands before and after, command line (`--run "Name"`, `--run-all`, `--list`) |
 
 ## What works and what doesn't
@@ -57,7 +57,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 - **Written first, valid then:** New data reaches the disk before a snapshot uses it; an aborted backup leaves no half snapshot and resumes next time.
 - **Verified:** After every backup the new data is read back and checked, the whole store at an interval you choose. A block read wrong once is read a second time before it counts as damaged; the message names the affected snapshots, and the next backup stores missing data again. A damaged snapshot does not make the others unusable.
-- **Nothing gets lost:** Sync replaces a file only once the new version is complete; old versions go to the recycle bin or versions folder. If a run would delete unusually much, Gimbo asks first.
+- **Nothing gets lost:** Sync replaces a file only once the new version is complete; old versions go to the recycle bin or versions folder; if the recycle bin is turned off or a file is too large for it, Gimbo uses the versions folder. Only the choice *Delete permanently* keeps nothing old. If a run would delete unusually much, Gimbo asks first.
 - **Protected:** Settings and tasks live in a folder only administrators can change; commands from folders any account may change never run automatically with full rights. Restore never overwrites the backup it reads from, the running Windows or the disk Gimbo runs from; other disks after asking, even if they hold further backups. For the rescue stick, no disk is erased that a task uses or on which Gimbo finds images or a version folder; only a mirror without a task and without versions goes unrecognised.
 - **Only genuine updates:** Every release is signed; Gimbo installs only when signature and checksum match.
 
