@@ -144,7 +144,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 ## What works and what doesn't
 
 - Windows 10 version 1809 or later, or Windows 11, 64-bit. On PCs with an ARM processor Gimbo backs up and restores, but cannot create a rescue there yet.
-- Images of GPT and MBR disks with NTFS, ReFS, FAT32 and exFAT. Dynamic disks and Storage Spaces are not supported.
+- Images of GPT and MBR disks with NTFS, ReFS, FAT32 and exFAT. Dynamic disks and Storage Spaces are not supported. MBR disks with an extended partition can only be restored partition by partition, not as a whole disk; the backup points this out.
 - Skipping folders in an image only works on NTFS drives. File names and very small files from them are still in the backup: it saves space but does not protect confidential data. Do not skip a folder that another program syncs with a cloud: restored empty, it could delete the files online as well. Only Gimbo and rescue sticks later than version 3.2.2 can read such snapshots, so create the stick again once.
 - The running Windows is restored from the rescue environment, not from within itself. If Windows is encrypted with BitLocker, use the stick instead of the boot entry.
 - Targets are local and USB drives and network folders; cloud storage only through its folder on the PC.

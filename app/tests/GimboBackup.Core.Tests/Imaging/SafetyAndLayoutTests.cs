@@ -110,6 +110,35 @@ public class RestoreSafetyTests
             MbrExtended = extended,
         }, cat);
 
+    [Theory]
+    [InlineData("Mbr", true, true)]
+    [InlineData("Mbr", false, false)]
+    [InlineData("Gpt", false, true)]
+    [InlineData("Gpt", true, false)]
+    [InlineData("Mbr", null, false)] // im normalen Windows: die Platte kann für einen anderen PC sein
+    public void RestoringForTheOtherStartModeWarns(string style, bool? uefi, bool warns)
+    {
+        var target = new DiskInfo { Number = 3, Size = 1L << 40, SectorSize = 512, LayoutKnown = true };
+        var img = new DiskImage { Style = style, SectorSize = 512, Size = 1L << 38, IsSystem = true };
+        var issues = RestoreSafety.Check(new RestoreSafetyRequest { Image = img, TargetDisk = target, Uefi = uefi }, new DiskCatalogSnapshot { Disks = [target] });
+        Assert.Equal(warns, issues.Any(i => i.Code == "firmware-mismatch" && i.Severity == SafetySeverity.Warning));
+    }
+
+    [Fact]
+    public void OriginalDiskStillConnectedWarnsToUnplugIt()
+    {
+        var id = Guid.NewGuid();
+        var target = new DiskInfo { Number = 3, Size = 1L << 40, SectorSize = 512, LayoutKnown = true };
+        var old = new DiskInfo { Number = 0, Size = 1L << 38, SectorSize = 512, LayoutKnown = true, Style = DiskStyle.Gpt, DiskId = id };
+        bool Warned(bool windows, params DiskInfo[] disks) => RestoreSafety.Check(new RestoreSafetyRequest
+        {
+            Image = new DiskImage { Style = "Gpt", SectorSize = 512, Size = 1L << 38, DiskId = id, IsSystem = windows }, TargetDisk = target,
+        }, new DiskCatalogSnapshot { Disks = [.. disks] }).Any(i => i.Code == "original-connected");
+        Assert.True(Warned(true, old, target));
+        Assert.False(Warned(true, target));
+        Assert.False(Warned(false, old, target)); // reine Datenplatte: kein Windows, das Buchstaben verwechselt
+    }
+
     public static TheoryData<string, string> BlockerCases => new()
     {
         { "system", "target-system" },

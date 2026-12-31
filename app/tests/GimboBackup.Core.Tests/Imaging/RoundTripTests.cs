@@ -700,6 +700,7 @@ public class RoundTripTests
         disk.Info.Partitions[0].IsLogical = true;
         var (r, store) = await Backup(disk);
         Assert.Equal("1", r.Manifest.Meta[ImageMeta.ExtendedKey(7)]);
+        Assert.Equal(RunOutcome.Warning, r.Outcome); // schon beim Sichern sagen, nicht erst, wenn die Platte kaputt ist
         using var target = FileBlockDevice.Create(tmp.File("dst.img"), 20 * MiB, 512);
         var ex = await Assert.ThrowsAsync<RestoreLayoutException>(() => new ImageRestoreEngine(store).RestoreDiskAsync(r.Manifest, r.Manifest.Disks[0], new FileDiskTarget(target)));
         Assert.Equal("mbr-extended", ex.Code);

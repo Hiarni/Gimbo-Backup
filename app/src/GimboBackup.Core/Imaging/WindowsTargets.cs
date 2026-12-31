@@ -432,6 +432,7 @@ public static class WindowsRestore
             RepositoryPlacementUnknown = paths.Any(p => DiskCatalog.PlacementUnknown(p, catalog)),
             KeepIds = keepIds,
             MbrExtended = src.Snapshot.Meta.ContainsKey(ImageMeta.ExtendedKey(src.Disk.Number)),
+            Uefi = Rescue.StoreFinder.IsRescueEnvironment() ? Rescue.SystemTools.IsUefi() : null,
             RepositoryDisks = repoExtents.Select(e => e.Disk).ToHashSet(),
             RepositoryExtents = repoExtents,
             ProgramExtents = programExtents,

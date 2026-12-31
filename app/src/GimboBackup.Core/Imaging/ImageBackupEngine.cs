@@ -249,7 +249,13 @@ public sealed class ImageBackupEngine
                                      $"{d.Display}: MBR boot code not readable. If the whole disk is restored, it may not start in BIOS mode."));
                         warned = true;
                     }
-                    if (d.HasExtendedPartitions) manifest.Meta[ImageMeta.ExtendedKey(d.Number)] = "1";
+                    if (d.HasExtendedPartitions)
+                    {
+                        manifest.Meta[ImageMeta.ExtendedKey(d.Number)] = "1";
+                        log.Warn(L.T($"{d.Display} hat eine erweiterte Partition. Als ganze Platte lässt sich diese Sicherung nicht zurückschreiben, nur Partition für Partition. Auf einer neuen, leeren Platte startet Windows daraus nicht.",
+                                     $"{d.Display} has an extended partition. This backup cannot be restored as a whole disk, only partition by partition. On a new, empty disk Windows will not start from it."));
+                        warned = true;
+                    }
                 }
             }
             if (errors.Ranges > 0)

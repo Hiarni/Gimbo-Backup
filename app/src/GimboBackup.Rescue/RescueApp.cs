@@ -277,12 +277,14 @@ internal sealed class RescueApp(RescueConfig? config)
     private bool PickMode(Choice c)
     {
         var d = c.Disk!;
+        bool whole = !d.Partial && !Extended(c);
         var items = new List<Tui.Item>
         {
-            new(L.T("Ganze Platte zurückschreiben (empfohlen)", "Restore the whole disk (recommended)"),
+            new(whole ? L.T("Ganze Platte zurückschreiben (empfohlen)", "Restore the whole disk (recommended)") : L.T("Ganze Platte zurückschreiben", "Restore the whole disk"),
                 d.Partial ? L.T("Nicht möglich: gesichert wurden nur einzelne Partitionen", "Not possible: only some partitions were backed up")
+                : !whole ? L.T("Nicht möglich: die Platte hatte eine erweiterte Partition", "Not possible: the disk had an extended partition")
                           : L.T("Partitionstabelle und alle Partitionen, Windows startet danach wie zum Zeitpunkt der Sicherung", "Partition table and all partitions, Windows then starts as it was at backup time"),
-                Enabled: !d.Partial),
+                Enabled: whole),
             new(L.T("Eine Partition zurückschreiben", "Restore one partition"),
                 L.T("Etwa nur C:. Die anderen Partitionen der Zielplatte bleiben, wie sie sind", "For example only C:. The other partitions of the target disk stay as they are")),
         };
@@ -292,7 +294,7 @@ internal sealed class RescueApp(RescueConfig? config)
             Tui.Line(ImageDiskText(d));
             Tui.Muted(PartsText(d));
             Console.WriteLine();
-        }, items, d.Partial ? 1 : 0);
+        }, items, whole ? 0 : 1);
         if (i < 0) return false;
         // Eine vorher gewählte Zielpartition gilt nach dem Zurückgehen nicht mehr (sonst würde „ganze Platte“ in eine Partition schreiben)
         c.TargetPartition = null;
@@ -352,6 +354,8 @@ internal sealed class RescueApp(RescueConfig? config)
         }
     }
 
+    private static bool Extended(Choice c) => c.Snapshot!.Meta.ContainsKey(ImageMeta.ExtendedKey(c.Disk!.Number));
+
     private bool PickTargetPartition(Choice c)
     {
         var src = c.Partition!;
@@ -366,7 +370,12 @@ internal sealed class RescueApp(RescueConfig? config)
         if (items.Count == 0 || items.All(x => !x.Enabled))
         {
             Tui.Header(Step(4, L.T("Zielpartition wählen", "Choose target partition")));
-            Tui.Warn(L.T($"Auf dieser Platte gibt es keine Partition mit mindestens {Fmt.Bytes(src.Length)}. Für eine leere oder neue Platte „Ganze Platte zurückschreiben“ wählen.",
+            // „Ganze Platte“ geht mit diesem Stand nicht: nicht dorthin zurückschicken
+            if (c.Disk!.Partial || Extended(c))
+                Tui.Warn(L.T($"Auf dieser Platte gibt es keine Partition mit mindestens {Fmt.Bytes(src.Length)}. Bitte zuerst eine anlegen: im Hauptmenü „Eingabeaufforderung“ wählen, dort mit diskpart eine Partition mit {(src.Length + (1 << 20) - 1) >> 20} MB erstellen (create partition primary size=…), dann hier weitermachen.",
+                             $"This disk has no partition of at least {Fmt.Bytes(src.Length)}. Please create one first: choose “Command prompt” in the main menu, create a partition of {(src.Length + (1 << 20) - 1) >> 20} MB with diskpart (create partition primary size=…), then continue here."));
+            else
+                Tui.Warn(L.T($"Auf dieser Platte gibt es keine Partition mit mindestens {Fmt.Bytes(src.Length)}. Für eine leere oder neue Platte „Ganze Platte zurückschreiben“ wählen.",
                          $"This disk has no partition of at least {Fmt.Bytes(src.Length)}. For an empty or new disk choose “Restore the whole disk”."));
             Tui.Pause();
             return false;
@@ -442,10 +451,10 @@ internal sealed class RescueApp(RescueConfig? config)
             return null;
         }
 
-        return Execute(c, src, c.Target.Identity, keepIds, offset);
+        return Execute(c, src, c.Target.Identity, keepIds, offset, issues.Any(x => x.Code == "original-connected"));
     }
 
-    private bool Execute(Choice c, SnapshotManifestRef src, DiskIdentity target, bool keepIds, long? offset)
+    private bool Execute(Choice c, SnapshotManifestRef src, DiskIdentity target, bool keepIds, long? offset, bool originalConnected)
     {
         Tui.Header(Step(6, L.T("Zurückschreiben", "Restoring")));
         Tui.Line(L.T("Bitte den PC nicht ausschalten und keine Platte abziehen.", "Please do not switch off the PC or unplug any disk."), ConsoleColor.Yellow);
@@ -493,6 +502,8 @@ internal sealed class RescueApp(RescueConfig? config)
             Tui.Error("X  " + (error ?? result?.Summary ?? L.T("Zurückschreiben fehlgeschlagen.", "Restore failed.")));
         }
         foreach (var p in log.Problems.Distinct().Take(8)) Tui.Warn("! " + p);
+        if (ok && originalConnected) Tui.Warn("! " + L.T("Vor dem Neustart auch die Originalplatte abziehen, sonst kann das neue Windows mit C: der alten Platte arbeiten.",
+                                                        "Before restarting, also disconnect the original disk, otherwise the new Windows may use C: of the old disk."));
         if (log.Path != null) Tui.Muted(RescueLogFile.Note(saved, log.Path));
         Console.WriteLine();
 

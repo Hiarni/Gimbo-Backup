@@ -144,7 +144,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 ## Was geht und was nicht
 
 - Windows 10 ab Version 1809 oder Windows 11, 64 Bit. Auf PCs mit ARM-Prozessor sichert und schreibt Gimbo zurück, eine Rettung kann es dort noch nicht erstellen.
-- Abbilder von GPT- und MBR-Platten mit NTFS, ReFS, FAT32 und exFAT. Dynamische Datenträger und Speicherplätze werden nicht unterstützt.
+- Abbilder von GPT- und MBR-Platten mit NTFS, ReFS, FAT32 und exFAT. Dynamische Datenträger und Speicherplätze werden nicht unterstützt. MBR-Platten mit erweiterter Partition lassen sich nur Partition für Partition zurückschreiben, nicht als ganze Platte; die Sicherung weist darauf hin.
 - Ordner auslassen geht im Abbild nur auf NTFS-Laufwerken. Dateinamen und sehr kleine Dateien daraus stehen trotzdem in der Sicherung: Es spart Platz, ist aber kein Schutz für Vertrauliches. Einen Ordner, den ein anderes Programm mit einer Cloud abgleicht, nicht auslassen: Leer zurückgeholt, könnte es die Dateien auch online löschen. Solche Stände kennen erst Gimbo und Rettungssticks nach Version 3.2.2, den Stick deshalb einmal neu erstellen.
 - Das laufende Windows wird aus der Rettung zurückgeschrieben, nicht aus sich selbst heraus. Ist Windows mit BitLocker verschlüsselt, den Stick statt des Starteintrags nehmen.
 - Ziele sind lokale und USB-Platten und Netzwerkordner; Cloud-Speicher nur über deren Ordner auf dem PC.

@@ -38,6 +38,9 @@ public sealed class RestoreSafetyRequest
     /// <summary>MBR-Platte mit erweiterten Partitionen (aus dem Sicherungsstand).</summary>
     public bool MbrExtended { get; init; }
 
+    /// <summary>In der Rettungsumgebung: ist dieser PC im UEFI-Modus gestartet? null: läuft im normalen Windows, die Platte kann für einen anderen PC sein.</summary>
+    public bool? Uefi { get; init; }
+
     /// <summary>Platten, auf denen das Repository bzw. die Quelle der Wiederherstellung liegt.</summary>
     public IReadOnlyCollection<int> RepositoryDisks { get; init; } = Array.Empty<int>();
 
@@ -155,6 +158,17 @@ public static class RestoreSafety
                 Block("id-collision", $"Die Originalplatte ({others[0].Display}) ist noch angeschlossen. Mit den alten IDs gäbe es zwei gleiche Platten; bitte „neue IDs“ wählen.",
                       $"The original disk ({others[0].Display}) is still connected. Keeping the old IDs would create two identical disks; please choose “new IDs”.");
         }
+        bool windows = r.Image.IsSystem || r.Image.Partitions.Any(p => p.IsWindows);
+        // Windows merkt sich Laufwerksbuchstaben nach der alten Partition: hängt sie noch dran, bekäme sie beim ersten Start C:
+        if (windows && !r.KeepIds && !r.TargetIsNewVhdx && catalog.DisksWithSameId(style, r.Image.DiskId, r.Image.Signature).FirstOrDefault(d => d.Number != t.Number) is { } old)
+            Warn("original-connected", $"Die Originalplatte ({old.Display}) ist noch angeschlossen. Bitte vor dem ersten Start von der neuen Platte abziehen, sonst kann das neue Windows mit C: der alten Platte arbeiten.",
+                 $"The original disk ({old.Display}) is still connected. Please disconnect it before the first start from the new disk, otherwise the new Windows may use C: of the old disk.");
+        if (windows && r.Uefi == true && style == DiskStyle.Mbr)
+            Warn("firmware-mismatch", "Dieses Windows startet nur im BIOS-Modus (Legacy/CSM), der PC läuft gerade im UEFI-Modus. Lässt er sich nicht umstellen, startet Windows danach nicht.",
+                 "This Windows only starts in BIOS mode (Legacy/CSM), the PC is currently running in UEFI mode. If it cannot be switched, Windows will not start afterwards.");
+        else if (windows && r.Uefi == false && style == DiskStyle.Gpt)
+            Warn("firmware-mismatch", "Dieses Windows startet nur im UEFI-Modus, der PC läuft gerade im BIOS-Modus (Legacy/CSM). Lässt er sich nicht umstellen, startet Windows danach nicht.",
+                 "This Windows only starts in UEFI mode, the PC is currently running in BIOS mode (Legacy/CSM). If it cannot be switched, Windows will not start afterwards.");
         var withData = t.Partitions.Where(p => p.Volume != null).Select(p => p.Volume!).ToList();
         if (withData.Count > 0 || t.Partitions.Count > 0)
         {
