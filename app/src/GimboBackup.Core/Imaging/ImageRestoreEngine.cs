@@ -185,12 +185,13 @@ public sealed class ImageRestoreEngine
 
         var items = new List<WriteItem>();
         var deferred = new List<WriteItem>();
+        var last = new List<WriteItem>();
         foreach (var (p, blocks) in lists)
-            AddItems(p, blocks, p.Offset, items, deferred);
+            AddItems(p, blocks, p.Offset, items, p.SkippedFolders is { Count: > 0 } ? last : deferred);
         items.AddRange(deferred);
         lists.Clear(); // die Blocklisten stecken jetzt in items: bei großen Platten sonst ein zweites Mal im Speicher
 
-        var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
+        var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, last, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
         target.Complete(log);
         return Result(written, verified, verifyErrors, sw.Elapsed);
     }
@@ -213,7 +214,8 @@ public sealed class ImageRestoreEngine
         progress?.Report(new RunProgress(RunPhase.Prepare, 0, 0));
         var items = new List<WriteItem>();
         var deferred = new List<WriteItem>();
-        AddItems(part, await LoadBlocks(part, ct).ConfigureAwait(false), target.Offset, items, deferred);
+        var last = new List<WriteItem>();
+        AddItems(part, await LoadBlocks(part, ct).ConfigureAwait(false), target.Offset, items, part.SkippedFolders is { Count: > 0 } ? last : deferred);
         items.AddRange(deferred);
         StopUntouched(ct);
         target.Prepare(log);
@@ -223,7 +225,7 @@ public sealed class ImageRestoreEngine
         {
             // Alten Startsektor löschen: bricht es ab, hängt Windows kein halb altes, halb neues Dateisystem ein. Ein Fehler ab hier heißt „teilweise beschrieben“.
             RestoreRegions.ClearStarts(target.Device, [(target.Offset, target.Length)]);
-            var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
+            var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, last, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
             target.Complete(log);
             done = true;
             return Result(written, verified, verifyErrors, sw.Elapsed);
@@ -319,12 +321,13 @@ public sealed class ImageRestoreEngine
         }
     }
 
-    private async Task<(long Written, long Verified, int Errors)> WriteAndVerifyAsync(IRestoreTarget target, List<WriteItem> items,
+    /// <param name="last">Startblöcke von Partitionen mit ausgelassenen Ordnern: erst nach der Prüfung. Fällt vorher der Strom aus, hängt Windows sie nicht ein; ihre Dateien in den noch nicht geleerten Ordnern sähen heil aus.</param>
+    private async Task<(long Written, long Verified, int Errors)> WriteAndVerifyAsync(IRestoreTarget target, List<WriteItem> items, List<WriteItem> last,
         IProgress<RunProgress>? progress, PauseGate pause, IRunLog? log, CancellationToken outer)
     {
         var dev = target.Device;
         long total = items.Sum(i => (long)i.Length);
-        int maxLen = items.Count > 0 ? items.Max(i => i.Length) : dev.SectorSize;
+        int maxLen = items.Concat(last).Select(i => i.Length).DefaultIfEmpty(dev.SectorSize).Max();
         int workers = _o.EffectiveWorkers;
         using var pool = new AlignedBufferPool(workers * 2 + 1, Math.Max(maxLen, dev.SectorSize));
         var channel = Channel.CreateBounded<(WriteItem Item, AlignedBuffer Buffer, Task Fetch)>(new BoundedChannelOptions(workers * 2) { SingleReader = true, SingleWriter = true });
@@ -415,10 +418,13 @@ public sealed class ImageRestoreEngine
         progress?.Report(new RunProgress(RunPhase.Restore, written, total, n, items.Count, target.Name, written / Math.Max(0.001, sw.Elapsed.TotalSeconds)));
         log.Info(L.T($"{Fmt.Bytes(written)} in {n:N0} Blöcken geschrieben.", $"{Fmt.Bytes(written)} written in {n:N0} blocks."));
 
-        if (hashes == null) return (written, 0, 0);
-
         long verified = 0;
         int errors = 0;
+        if (hashes == null)
+        {
+            await WriteLastAsync().ConfigureAwait(false);
+            return (written, 0, 0);
+        }
         var vsw = Stopwatch.StartNew();
         // Eigene Uhr fürs Prüfen: der letzte Stand der Schreib-Uhr würde die Anzeige sonst so lange zurückhalten, wie das Schreiben dauerte
         lastReport = -1000;
@@ -448,8 +454,37 @@ public sealed class ImageRestoreEngine
             }
         }
         finally { pool.Return(buffer); }
+        await WriteLastAsync().ConfigureAwait(false);
         if (errors == 0) log.Info(L.T("Prüfung: alles gleich.", "Verify: all identical."));
         return (written, verified, errors);
+
+        async Task WriteLastAsync()
+        {
+            if (last.Count == 0) return;
+            var buf = await pool.RentAsync(outer).ConfigureAwait(false);
+            try
+            {
+                foreach (var item in last)
+                {
+                    if (item.Chunk is { } c) await _source.ReadAsync(c, buf.Memory[..item.Length], outer).ConfigureAwait(false);
+                    else buf.Span[..item.Length].Clear();
+                    dev.Write(item.Offset, buf.Span[..item.Length]);
+                    written += item.Length;
+                    if (hashes == null) continue;
+                    var want = XxHash128.HashToUInt128(buf.Span[..item.Length]);
+                    dev.Flush();
+                    dev.Read(item.Offset, buf.Span[..item.Length]);
+                    if (XxHash128.HashToUInt128(buf.Span[..item.Length]) != want)
+                    {
+                        errors++;
+                        log.Error(L.T($"Prüfung: Block bei Byte {item.Offset:N0} weicht nach dem Schreiben ab.", $"Verify: block at byte {item.Offset:N0} differs after writing."));
+                    }
+                    verified += item.Length;
+                }
+                dev.Flush();
+            }
+            finally { pool.Return(buf); }
+        }
     }
 }
 

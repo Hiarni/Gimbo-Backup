@@ -249,8 +249,12 @@ public class ImageFolderTests
         bool verifying = false;
         var progress = new Direct(p =>
         {
-            if (p.Phase != RunPhase.Verify) return;
+            if (p.Phase != RunPhase.Verify || verifying) return;
             verifying = true;
+            // Strom weg genau jetzt: mit ausgelassenen Ordnern darf Windows die Partition noch nicht einhängen können
+            var now = new byte[512];
+            target.Read(MiB, now);
+            Assert.Equal(skipped, now.All(x => x == 0));
             cts.Cancel();
         });
         var engine = new ImageRestoreEngine(store, new RestoreOptions { Verify = true });
