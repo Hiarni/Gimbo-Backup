@@ -252,8 +252,9 @@ public sealed class ImageBackupEngine
                     if (d.HasExtendedPartitions)
                     {
                         manifest.Meta[ImageMeta.ExtendedKey(d.Number)] = "1";
-                        log.Warn(L.T($"{d.Display} hat eine erweiterte Partition. Als ganze Platte lässt sich diese Sicherung nicht zurückschreiben, nur Partition für Partition. Auf einer neuen, leeren Platte startet Windows daraus nicht.",
-                                     $"{d.Display} has an extended partition. This backup cannot be restored as a whole disk, only partition by partition. On a new, empty disk Windows will not start from it."));
+                        bool win = di.IsSystem || di.Partitions.Any(p => p.IsWindows);
+                        log.Warn(L.T($"{d.Display} hat eine erweiterte Partition. Als ganze Platte lässt sich diese Sicherung nicht zurückschreiben, nur Partition für Partition." + (win ? " Auf einer neuen, leeren Platte startet Windows daraus nicht." : ""),
+                                     $"{d.Display} has an extended partition. This backup cannot be restored as a whole disk, only partition by partition." + (win ? " On a new, empty disk Windows will not start from it." : "")));
                         warned = true;
                     }
                 }

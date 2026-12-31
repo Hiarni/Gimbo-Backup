@@ -269,6 +269,37 @@ public class ImageFolderTests
         Assert.Equal(skipped, start.All(x => x == 0));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task RestoreWithSkippedFoldersWritesEverythingOverOldContent(bool wholeDisk, bool verify)
+    {
+        const long MiB = 1 << 20;
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, [new() { Offset = MiB, Length = 32 * MiB, UsedFraction = 0.9 }]);
+        var (b, store) = await RoundTripTests.Backup(disk, provider: new SkippingProvider(disk, true, true));
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 40 * MiB, 512);
+        var old = new byte[MiB];
+        Array.Fill(old, (byte)0xEE);
+        for (long o = MiB; o < 33 * MiB; o += MiB) target.Write(o, old);
+        var engine = new ImageRestoreEngine(store, new RestoreOptions { Verify = verify });
+        var img = b.Manifest.Disks[0];
+        Assert.NotEmpty(img.Partitions[0].SkippedFolders!);
+        var r = wholeDisk
+            ? await engine.RestoreDiskAsync(b.Manifest, img, new FileDiskTarget(target))
+            : await engine.RestorePartitionAsync(img, img.Partitions[0], new DeviceRegionTarget(target, MiB, 32 * MiB));
+        Assert.Equal(RunOutcome.Success, r.Outcome);
+        Assert.Equal(verify ? r.BytesWritten : 0, r.VerifiedBytes);
+        byte[] want = new byte[512], got = new byte[512];
+        disk.Device.Read(MiB, want);
+        target.Read(MiB, got);
+        Assert.Contains(want, x => x != 0);
+        Assert.Equal(want, got); // Startsektor steht am Ende da
+        RoundTripTests.AssertRestored(disk, target);
+    }
+
     private sealed class Direct(Action<RunProgress> on) : IProgress<RunProgress>
     {
         public void Report(RunProgress value) => on(value);

@@ -372,8 +372,8 @@ internal sealed class RescueApp(RescueConfig? config)
             Tui.Header(Step(4, L.T("Zielpartition wählen", "Choose target partition")));
             // „Ganze Platte“ geht mit diesem Stand nicht: nicht dorthin zurückschicken
             if (c.Disk!.Partial || Extended(c))
-                Tui.Warn(L.T($"Auf dieser Platte gibt es keine Partition mit mindestens {Fmt.Bytes(src.Length)}. Bitte zuerst eine anlegen: im Hauptmenü „Eingabeaufforderung“ wählen, dort mit diskpart eine Partition mit {(src.Length + (1 << 20) - 1) >> 20} MB erstellen (create partition primary size=…), dann hier weitermachen.",
-                             $"This disk has no partition of at least {Fmt.Bytes(src.Length)}. Please create one first: choose “Command prompt” in the main menu, create a partition of {(src.Length + (1 << 20) - 1) >> 20} MB with diskpart (create partition primary size=…), then continue here."));
+                Tui.Warn(L.T($"Auf dieser Platte gibt es keine Partition mit mindestens {Fmt.Bytes(src.Length)}. Bitte zuerst eine anlegen: im Hauptmenü „Eingabeaufforderung“ wählen, dann diskpart, select disk {c.Target!.Number}, create partition primary size={(src.Length + (1 << 20) - 1) >> 20}. Danach hier weitermachen.",
+                             $"This disk has no partition of at least {Fmt.Bytes(src.Length)}. Please create one first: choose “Command prompt” in the main menu, then diskpart, select disk {c.Target!.Number}, create partition primary size={(src.Length + (1 << 20) - 1) >> 20}. Then continue here."));
             else
                 Tui.Warn(L.T($"Auf dieser Platte gibt es keine Partition mit mindestens {Fmt.Bytes(src.Length)}. Für eine leere oder neue Platte „Ganze Platte zurückschreiben“ wählen.",
                          $"This disk has no partition of at least {Fmt.Bytes(src.Length)}. For an empty or new disk choose “Restore the whole disk”."));
