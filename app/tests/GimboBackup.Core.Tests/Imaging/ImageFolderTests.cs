@@ -59,19 +59,19 @@ public class ImageFolderTests
         VolumeInfo a = Vol("a", @"F:\"), b = Vol("b", @"E:\");
         var problems = new List<string>();
         // beim Wählen war „a“ noch E:, inzwischen sind die Buchstaben getauscht
-        var r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = a.GuidPath }], [a, b], problems);
+        var r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = a.GuidPath }], [a, b], problems, []);
         Assert.Equal(["Fotos"], r[a.GuidPath]);
         Assert.Single(r);
         // Aufgabe nennt ihre Laufwerke einzeln und dieses ist abgesteckt: nicht das nächste mit seinem Buchstaben treffen
-        Assert.Empty(ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = a.GuidPath }], [b], problems, byLetter: false));
+        Assert.Empty(ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = a.GuidPath }], [b], problems, [], byLetter: false));
         Assert.Single(problems);
         problems.Clear();
         // Windows-System und das Volume gibt es nicht mehr (auf neue Platte wiederhergestellt): der Buchstabe zählt
-        r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = @"\\?\Volume{weg}\" }], [a, b], problems);
+        r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = @"\\?\Volume{weg}\" }], [a, b], problems, []);
         Assert.Equal(["Fotos"], r[b.GuidPath]);
         // im Ordner eingehängtes Laufwerk
         var m = Vol("m", @"E:\Daten\Platte\");
-        r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Daten\Platte\Alt" }], [b, m], problems);
+        r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Daten\Platte\Alt" }], [b, m], problems, []);
         Assert.Equal(["Alt"], r[m.GuidPath]);
         Assert.Empty(problems);
     }
@@ -83,7 +83,7 @@ public class ImageFolderTests
         var problems = new List<string>();
         var r = ImageFolders.Resolve([
             new ImageFolder { Path = @"C:\Spiele\A" }, new ImageFolder { Path = @"C:\Spiele" }, new ImageFolder { Path = @"C:\Spiele\B\C" },
-            new ImageFolder { Path = @"C:\Windows\Temp" }, new ImageFolder { Path = @"Q:\Weg" }], [c], problems);
+            new ImageFolder { Path = @"C:\Windows\Temp" }, new ImageFolder { Path = @"Q:\Weg" }], [c], problems, []);
         Assert.Equal(["Spiele"], r[c.GuidPath]);
         Assert.Equal(2, problems.Count);
     }
@@ -214,6 +214,18 @@ public class ImageFolderTests
     [InlineData(@"D:\Spiele", false)]
     public void FolderAroundOrInACloudFolderIsRecognized(string folder, bool cloud) =>
         Assert.Equal(cloud, ImageFolders.TouchesCloud(folder, [@"D:\Daten\Wolke"]));
+
+    [Fact]
+    public void CloudFolderIsFoundAfterTheDriveLetterChanged()
+    {
+        var a = Vol("a", @"E:\");
+        var problems = new List<string>();
+        // gewählt als D:\Daten, das Laufwerk heißt jetzt E: und hat inzwischen einen Cloud-Ordner darin
+        var r = ImageFolders.Resolve([new ImageFolder { Path = @"D:\Daten", VolumeId = a.GuidPath }, new ImageFolder { Path = @"D:\Spiele", VolumeId = a.GuidPath }],
+            [a], problems, [@"E:\Daten\Wolke"]);
+        Assert.Equal(["Spiele"], r[a.GuidPath]);
+        Assert.Single(problems);
+    }
 
     [Fact]
     public void SamePathOnTwoDrivesStaysTwoEntries()

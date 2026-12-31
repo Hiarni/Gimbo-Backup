@@ -135,7 +135,8 @@ public static class ImageFolders
         v.IsWindows && SyncPaths.TryGetRelative(v.Letter + "\\", Environment.GetFolderPath(Environment.SpecialFolder.Windows), out string rel) ? rel : null;
 
     /// <summary>Erlaubte Ordner je Volume (Kennung → relative Pfade, ohne ineinanderliegende); Abgelehntes und nicht Gefundenes steht in <paramref name="problems"/>.</summary>
-    public static Dictionary<string, List<string>> Resolve(IEnumerable<ImageFolder> folders, IReadOnlyList<VolumeInfo> volumes, List<string> problems, bool byLetter = true)
+    /// <param name="cloudRoots">Angemeldete Cloud-Ordner (<see cref="CloudRoots"/>): seit dem Wählen kann einer dazugekommen sein.</param>
+    public static Dictionary<string, List<string>> Resolve(IEnumerable<ImageFolder> folders, IReadOnlyList<VolumeInfo> volumes, List<string> problems, IReadOnlyList<string> cloudRoots, bool byLetter = true)
     {
         var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in folders)
@@ -145,7 +146,9 @@ public static class ImageFolders
                 problems.Add(L.T($"„{f.Path}“ liegt auf keinem angeschlossenen Laufwerk, ausgelassen wird dafür nichts.", $"“{f.Path}” is not on any connected drive, nothing is skipped for it."));
                 continue;
             }
-            if (Problem(f.Path, Judge(at.Relative, WindowsOn(at.Volume))) is { } why)
+            // am heutigen Laufwerksbuchstaben vergleichen, nicht am gespeicherten
+            bool cloud = at.Volume.MountPoints.Any(m => TouchesCloud(SyncPaths.Combine(m, at.Relative), cloudRoots));
+            if (Problem(f.Path, cloud ? Verdict.Cloud : Judge(at.Relative, WindowsOn(at.Volume))) is { } why)
             {
                 problems.Add(why + L.T(" Er wird mitgesichert.", " It is backed up."));
                 continue;
