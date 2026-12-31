@@ -1699,7 +1699,8 @@ public static class SyncExecutor
             {
                 var unsure = UnsureSides();
                 var state = SyncState.Build([.. _plan.StateRecords, .. _conflictRecords], a => _status[a] == Status.Done && !Unsure(_plan.Actions[a]), _plan.LeftKey, _plan.RightKey);
-                bool Unsure(in SyncAction a) => unsure[ToSide(a)] || (a.Kind == SyncActionKind.KeepBoth && (unsure[0] || unsure[1]));
+                // Löschungen vergisst der Stand auch dann: kam sie nicht an, taucht die Datei wieder auf; behielte er sie, löschte der nächste Lauf eine inzwischen zurückgeholte noch einmal
+                bool Unsure(in SyncAction a) => a.Kind is not (SyncActionKind.Delete or SyncActionKind.DeleteDir) && (unsure[ToSide(a)] || (a.Kind == SyncActionKind.KeepBoth && (unsure[0] || unsure[1])));
                 state.Save(_plan.StatePath);
                 if (_c.JobId is { } id) SyncState.DeleteLegacy(Path.GetDirectoryName(_plan.StatePath)!, id, _plan.LeftKey, _plan.RightKey);
             }

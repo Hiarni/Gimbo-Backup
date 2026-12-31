@@ -896,6 +896,30 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Empty((await Engine().PlanAsync(job, Log)).Pairs[0].Describe());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoWay_UncertainDeletion_NeverDeletesARestoredFile(bool arrived)
+    {
+        var job = Job(SyncMode.TwoWay, s => s.Deletion = DeletionHandling.Permanent);
+        Write(Src, "bleibt.txt", "x");
+        Write(Src, "d.txt", "wichtig", T0);
+        await RunAsync(job);
+        File.Delete(P(Src, "d.txt"));
+        var plan = await Engine().PlanAsync(job, Log);
+        await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
+        {
+            Log = Log, Recycler = new NoRecycler(), OpenFlusher = _ => new VolumeFlusher(() => false),
+        });
+        Assert.False(File.Exists(P(Dst, "d.txt")));
+        // angekommen: links aus einer Sicherung zurückgeholt; nicht angekommen: rechts wieder da
+        Write(arrived ? Src : Dst, "d.txt", "wichtig", T0);
+        var r = await RunAsync(job, confirm: true);
+        Assert.Equal(0, r.Deleted);
+        Assert.Equal("wichtig", Read(Src, "d.txt"));
+        Assert.Equal("wichtig", Read(Dst, "d.txt"));
+    }
+
     /// <summary>Legt in den Papierkorb und gibt danach der fertigen Zwischendatei einen zweiten Namen (fester Link).</summary>
     [Theory]
     [InlineData(DeletionHandling.Versioning)]
