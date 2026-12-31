@@ -11,7 +11,7 @@ namespace GimboBackup.Core.Imaging;
 /// Verknüpfungen wird nie gefolgt: weder beim Auslassen noch beim Löschen darf etwas außerhalb des Ordners getroffen werden.</summary>
 internal static unsafe class ImageFolderFiles
 {
-    private readonly record struct Entry(string Name, bool IsFolder, bool IsLink, long Size);
+    private readonly record struct Entry(string Name, bool IsFolder, bool IsLink, bool IsCloud, long Size);
 
     /// <summary>Was in einem Ordner ausgelassen wurde.</summary>
     internal sealed class Skipped
@@ -22,6 +22,8 @@ internal static unsafe class ImageFolderFiles
         public long Linked;
         /// <summary>Nicht abfragbar (Ordner oder Datei), wird mitgesichert.</summary>
         public long Unknown;
+        /// <summary>Darin gleicht ein Cloud-Programm ab: der ganze Ordner darf nicht ausgelassen werden (<see cref="ImageFolders.Verdict.Cloud"/>).</summary>
+        public bool Cloud;
     }
 
     /// <summary>Ist jeder Teil des Pfads ein echter Ordner (keine Verknüpfung)? null = ja, sonst der Win32-Fehler, bei einer Verknüpfung oder Datei ERROR_REQUEST_ABORTED.</summary>
@@ -45,6 +47,27 @@ internal static unsafe class ImageFolderFiles
     private static bool IsLink(in SyncNative.Win32FindData d) =>
         (d.Attributes & (uint)FileAttributes.ReparsePoint) != 0 && SyncScanner.IsLinkLike(d.Reserved0);
 
+    /// <summary>IO_REPARSE_TAG_CLOUD samt den 16 Spielarten: Ordner und Dateien, die ein Cloud-Programm verwaltet.</summary>
+    internal static bool IsCloudTag(uint tag) => (tag & 0xFFFF0FFF) == 0x9000001A;
+
+    private static bool IsCloud(in SyncNative.Win32FindData d) => (d.Attributes & (uint)FileAttributes.ReparsePoint) != 0 && IsCloudTag(d.Reserved0);
+
+    /// <summary>Verwaltet ein Cloud-Programm den Ordner oder einen darüber?</summary>
+    internal static bool OnCloud(string root, string relative)
+    {
+        string at = root.TrimEnd('\\');
+        foreach (var part in relative.Split('\\'))
+        {
+            at += "\\" + part;
+            SyncNative.Win32FindData d;
+            nint h = SyncNative.FindFirstFileEx(at, 1, &d, 0, 0, 0);
+            if (h == -1) return false;
+            SyncNative.FindClose(h);
+            if (IsCloud(d)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Einträge eines Ordners; false, wenn er nicht (ganz) lesbar ist.</summary>
     private static bool List(string folder, List<Entry> output)
     {
@@ -58,7 +81,7 @@ internal static unsafe class ImageFolderFiles
             {
                 string name = new(d.FileName);
                 if (name is "." or "..") continue;
-                output.Add(new Entry(name, (d.Attributes & (uint)FileAttributes.Directory) != 0, IsLink(d), ((long)d.SizeHigh << 32) | d.SizeLow));
+                output.Add(new Entry(name, (d.Attributes & (uint)FileAttributes.Directory) != 0, IsLink(d), IsCloud(d), ((long)d.SizeHigh << 32) | d.SizeLow));
             } while (SyncNative.FindNextFile(h, &d));
             return Marshal.GetLastPInvokeError() == 18; // ERROR_NO_MORE_FILES
         }
@@ -69,7 +92,8 @@ internal static unsafe class ImageFolderFiles
     internal static Skipped Find(string root, string relative, CancellationToken ct)
     {
         Native.EnsureBackupPrivileges();
-        var result = new Skipped();
+        var result = new Skipped { Cloud = OnCloud(root, relative) };
+        if (result.Cloud) return result;
         var folders = new Stack<string>();
         folders.Push(root.TrimEnd('\\') + "\\" + relative);
         var entries = new List<Entry>();
@@ -80,6 +104,11 @@ internal static unsafe class ImageFolderFiles
             if (!List(folder, entries)) result.Unknown++;
             foreach (var e in entries)
             {
+                if (e.IsCloud)
+                {
+                    result.Cloud = true;
+                    return result;
+                }
                 if (e.IsLink) continue;
                 if (e.IsFolder) folders.Push(folder + "\\" + e.Name);
                 else if (e.Size > 0) files.Add(folder + "\\" + e.Name);
@@ -161,7 +190,6 @@ internal static unsafe class ImageFolderFiles
     internal static RestoreResult CleanUp(RestoreResult result, int diskNumber, IReadOnlyList<(PartitionImage Part, long Offset)> parts,
         IProgress<RunProgress>? progress, IRunLog? log, CancellationToken ct = default)
     {
-        if (result.Outcome == RunOutcome.Failed) return result;
         var open = new List<string>();
         foreach (var (part, offset) in parts)
         {

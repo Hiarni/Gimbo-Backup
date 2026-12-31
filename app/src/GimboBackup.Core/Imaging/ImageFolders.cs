@@ -24,6 +24,9 @@ public static class ImageFolders
         "Program Files", "Program Files (x86)", "ProgramData", "Users", @"Users\*", @"Users\*\AppData", @"Users\*\AppData\*",
         @"Users\*\AppData\*\Microsoft", @"Users\*\AppData\Local\Packages");
 
+    /// <summary>Üblicher Ort bekannter Cloud-Programme. Andere erkennt <see cref="IsCloudFolder"/> am Kennzeichen, das Windows ihren Ordnern gibt.</summary>
+    private static readonly string[][] Cloud = Split(@"Users\*\OneDrive*", @"Users\*\Dropbox*", @"Users\*\iCloudDrive*", @"Users\*\Nextcloud*", @"Users\*\ownCloud*");
+
     private static string[][] Split(params string[] paths) => paths.Select(p => p.Split('\\')).ToArray();
 
     public enum Verdict
@@ -37,6 +40,8 @@ public static class ImageFolders
         Locked,
         /// <summary>Nur Ordner darin.</summary>
         OnlyInside,
+        /// <summary>Wird mit einer Cloud abgeglichen: nach dem Wiederherstellen leer, hielte das Cloud-Programm die Dateien für gelöscht und löschte sie auch dort.</summary>
+        Cloud,
     }
 
     /// <summary>Darf dieser Ordner (relativ zur Wurzel des Volumes) fehlen? <paramref name="windows"/>: Windows-Ordner auf diesem Volume, falls er anders heißt.</summary>
@@ -48,6 +53,7 @@ public static class ImageFolders
         if (relative.StartsWith('\\') || parts.Any(p => p.Length == 0 || p.TrimEnd('.', ' ') != p || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) return Verdict.Invalid;
         var own = windows is { Length: > 0 } ? windows.Trim('\\').Split('\\') : null;
         if (Locked.Any(l => Starts(parts, l)) || (own != null && (Starts(parts, own) || Starts(own, parts)))) return Verdict.Locked;
+        if (Cloud.Any(l => Starts(parts, l))) return Verdict.Cloud;
         return OnlyInside.Any(l => l.Length == parts.Length && Starts(parts, l)) ? Verdict.OnlyInside : Verdict.Ok;
     }
 
@@ -66,11 +72,14 @@ public static class ImageFolders
                               $"“{folder}” cannot be skipped: Windows needs this folder to start after a restore."),
         Verdict.OnlyInside => L.T($"„{folder}“ kann nicht als Ganzes ausgelassen werden, Windows braucht Teile davon. Bitte einzelne Ordner darin wählen.",
                                   $"“{folder}” cannot be skipped as a whole, Windows needs parts of it. Please choose individual folders inside it."),
+        Verdict.Cloud => L.T($"„{folder}“ wird mit einer Cloud abgeglichen und kann nicht ausgelassen werden: Nach dem Wiederherstellen wäre der Ordner leer, und das Cloud-Programm könnte die Dateien auch online löschen.",
+                             $"“{folder}” is synced with a cloud and cannot be skipped: after a restore the folder would be empty, and the cloud program could delete the files online as well."),
         _ => L.T($"„{folder}“ ist kein gültiger Ordner.", $"“{folder}” is not a valid folder."),
     };
 
-    /// <summary>Volume und relativer Pfad eines Ordners. Zuerst über die gemerkte Kennung (Buchstaben können getauscht sein); gibt es das Volume nicht mehr (neue Platte, wiederhergestelltes Windows), über den Buchstaben.</summary>
-    public static (VolumeInfo Volume, string Relative)? Locate(ImageFolder folder, IReadOnlyList<VolumeInfo> volumes)
+    /// <summary>Volume und relativer Pfad eines Ordners. Zuerst über die gemerkte Kennung (Buchstaben können getauscht sein); gibt es das Volume nicht mehr, über den Buchstaben.
+    /// <paramref name="byLetter"/> false (Aufgabe nennt ihre Laufwerke einzeln): dann nur über die Kennung, sonst träfe es bei einem abgesteckten Laufwerk das nächste mit seinem Buchstaben.</summary>
+    public static (VolumeInfo Volume, string Relative)? Locate(ImageFolder folder, IReadOnlyList<VolumeInfo> volumes, bool byLetter = true)
     {
         string path = SyncPaths.Plain(folder.Path);
         var known = folder.VolumeId is { Length: > 0 } id ? volumes.FirstOrDefault(v => v.GuidPath.Equals(id, StringComparison.OrdinalIgnoreCase)) : null;
@@ -81,7 +90,7 @@ public static class ImageFolders
             string? mount = byPath.FirstOrDefault(x => x.Volume == known).Mount ?? Path.GetPathRoot(path);
             return mount != null && SyncPaths.TryGetRelative(mount, path, out string r) ? (known, r) : null;
         }
-        if (byPath.Count == 0) return null;
+        if (byPath.Count == 0 || (!byLetter && folder.VolumeId is { Length: > 0 })) return null;
         SyncPaths.TryGetRelative(byPath[0].Mount, path, out string rel);
         return (byPath[0].Volume, rel);
     }
@@ -89,17 +98,24 @@ public static class ImageFolders
     /// <summary>Wirklicher Ort eines gewählten Ordners (Verknüpfungen und kurze Namen aufgelöst); fragt das Laufwerk.</summary>
     public static string RealPath(string folder) => SyncPaths.FinalPath(folder) ?? folder;
 
+    /// <summary>Kennung des Volumes, auf dem der Ordner wirklich liegt (auch bei einem im Ordner eingehängten Laufwerk); null, wenn nicht ermittelbar.</summary>
+    public static string? VolumeOf(string folder) => Native.VolumeGuidForPath(folder);
+
+    /// <summary>Gehört der Ordner oder einer darüber einem Cloud-Programm (OneDrive und andere, die Windows das melden)? Fragt das Laufwerk.</summary>
+    public static bool IsCloudFolder(string folder) =>
+        Path.GetPathRoot(folder) is { Length: > 0 } root && ImageFolderFiles.OnCloud(root, folder[root.Length..].Trim('\\'));
+
     /// <summary>Windows-Ordner auf diesem Volume, wenn das laufende Windows darauf liegt.</summary>
     public static string? WindowsOn(VolumeInfo v) =>
         v.IsWindows && SyncPaths.TryGetRelative(v.Letter + "\\", Environment.GetFolderPath(Environment.SpecialFolder.Windows), out string rel) ? rel : null;
 
     /// <summary>Erlaubte Ordner je Volume (Kennung → relative Pfade, ohne ineinanderliegende); Abgelehntes und nicht Gefundenes steht in <paramref name="problems"/>.</summary>
-    public static Dictionary<string, List<string>> Resolve(IEnumerable<ImageFolder> folders, IReadOnlyList<VolumeInfo> volumes, List<string> problems)
+    public static Dictionary<string, List<string>> Resolve(IEnumerable<ImageFolder> folders, IReadOnlyList<VolumeInfo> volumes, List<string> problems, bool byLetter = true)
     {
         var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in folders)
         {
-            if (Locate(f, volumes) is not { } at)
+            if (Locate(f, volumes, byLetter) is not { } at)
             {
                 problems.Add(L.T($"„{f.Path}“ liegt auf keinem angeschlossenen Laufwerk, ausgelassen wird dafür nichts.", $"“{f.Path}” is not on any connected drive, nothing is skipped for it."));
                 continue;
@@ -137,7 +153,7 @@ public static class ImageFolders
     {
         var result = new List<ImageFolder>();
         foreach (var f in folders ?? [])
-            if (f != null && FolderExclusions.Clean([f.Path]) is [var path] && !result.Exists(r => r.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
+            if (f != null && FolderExclusions.Clean([f.Path]) is [var path] && !result.Exists(r => r.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && string.Equals(r.VolumeId ?? f.VolumeId, f.VolumeId ?? r.VolumeId, StringComparison.OrdinalIgnoreCase)))
                 result.Add(new ImageFolder { Path = path, VolumeId = f.VolumeId });
         return result;
     }

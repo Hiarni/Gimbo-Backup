@@ -17,6 +17,9 @@ public sealed record VolumeChoice(string Id, string Letter, string Label, string
     /// <summary>Länge der Partition unter dem Laufwerk (0 = unbekannt); das Dateisystem ist meist etwas kleiner.</summary>
     public long PartitionLength { get; init; }
 
+    /// <summary>USB-Stick oder Speicherkarte: Windows legt dort keine Schattenkopie an.</summary>
+    public bool NoShadowCopy { get; init; }
+
     public bool HasPageFile { get; init; }
 
     /// <summary>Hier liegt Gimbo Backup selbst bzw. seine Einstellungen und Arbeitsdateien.</summary>

@@ -48,7 +48,7 @@ public sealed class RestoreResult
     /// <summary>Dasselbe Ergebnis als Warnung mit angehängtem Hinweis.</summary>
     internal RestoreResult WithWarning(string note) => new()
     {
-        Outcome = RunOutcome.Warning,
+        Outcome = Outcome == RunOutcome.Failed ? RunOutcome.Failed : RunOutcome.Warning,
         BytesWritten = BytesWritten,
         VerifiedBytes = VerifiedBytes,
         VerifyErrors = VerifyErrors,
@@ -143,13 +143,30 @@ public sealed class ImageRestoreEngine
         log.Info(L.T($"Partitionstabelle geschrieben ({wanted.Style}, {wanted.Partitions.Count} Partitionen).",
                      $"Partition table written ({wanted.Style}, {wanted.Partitions.Count} partitions)."));
 
+        bool done = false;
         try
         {
-            return await WriteDiskAsync(target, lists, mbrCode, sw, progress, pause, log, ct).ConfigureAwait(false);
+            var result = await WriteDiskAsync(target, lists, mbrCode, sw, progress, pause, log, ct).ConfigureAwait(false);
+            done = true;
+            return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not RestoreRefusedException)
         {
             throw PartlyWritten(ex, target.Name);
+        }
+        finally
+        {
+            if (!done) HideUnfinished(target.Device, disk.Partitions.Select(p => (p, p.Offset, p.Length)));
+        }
+    }
+
+    /// <summary>Abgebrochen oder Fehler, auch erst beim Prüfen: Partitionen mit ausgelassenen Ordnern dürfen dann nicht einhängbar sein. Die Ordner sind noch nicht geleert, ihre Dateien sähen heil aus.</summary>
+    private static void HideUnfinished(IBlockDevice device, IEnumerable<(PartitionImage Part, long Offset, long Length)> parts)
+    {
+        try { RestoreRegions.ClearStarts(device, parts.Where(p => p.Part.SkippedFolders is { Count: > 0 }).Select(p => (p.Offset, p.Length))); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or System.ComponentModel.Win32Exception)
+        {
+            // Ziel nicht mehr beschreibbar: der eigentliche Fehler zählt
         }
     }
 
@@ -201,17 +218,23 @@ public sealed class ImageRestoreEngine
         StopUntouched(ct);
         target.Prepare(log);
         StopUntouched(ct);
+        bool done = false;
         try
         {
             // Alten Startsektor löschen: bricht es ab, hängt Windows kein halb altes, halb neues Dateisystem ein. Ein Fehler ab hier heißt „teilweise beschrieben“.
             RestoreRegions.ClearStarts(target.Device, [(target.Offset, target.Length)]);
             var (written, verified, verifyErrors) = await WriteAndVerifyAsync(target, items, progress, pause ?? new PauseGate(), log, ct).ConfigureAwait(false);
             target.Complete(log);
+            done = true;
             return Result(written, verified, verifyErrors, sw.Elapsed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not RestoreRefusedException)
         {
             throw PartlyWritten(ex, target.Name);
+        }
+        finally
+        {
+            if (!done) HideUnfinished(target.Device, [(part, target.Offset, target.Length)]);
         }
     }
 

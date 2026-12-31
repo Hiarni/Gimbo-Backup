@@ -786,7 +786,8 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
             // neue IDs: die Kopie darf neben der Originalplatte eingebunden sein
             var r = await VhdxImaging.RestoreToNewVhdxAsync(partial, new SnapshotManifestRef(m, d), reader,
                 new RestoreOptions { NewIds = true, Verify = false, RepairBoot = false, ForceDismount = false }, progress, null, null, ct);
-            if (r.Outcome == RunOutcome.Failed)
+            // auch eine Warnung: hier heißt sie, dass ausgelassene Ordner nicht geleert sind und darin scheinbar heile Dateien liegen
+            if (r.Outcome != RunOutcome.Success)
             {
                 try { File.Delete(partial); } catch { }
                 throw new IOException(r.Summary);
@@ -970,6 +971,7 @@ internal static class RealDisks
                 Disk = n,
                 PartitionLength = loc?.Partition.Length ?? 0,
                 HasPageFile = info?.HasPageFile == true,
+                NoShadowCopy = loc?.Disk.IsRemovable == true,
                 HoldsProgram = info != null && program.Any(e => info.Extents.Contains(e)),
             });
         }

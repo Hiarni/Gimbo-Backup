@@ -67,7 +67,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 - **Verschlüsselung** mit AES-256. Das Kennwort lässt sich für automatische Läufe speichern, lesbar nur für dein Windows-Konto. Ohne Kennwort kommt niemand mehr an die Daten, auch du nicht.
 - **Aufbewahrung:** wie viele letzte Stände bleiben, dazu je einer pro Tag, Woche, Monat und Jahr. Angeheftete Stände und die anderer PCs im selben Speicher werden nie ausgedünnt.
 - **Prüfung** nach jeder Sicherung und in einstellbarem Abstand für den ganzen Speicher.
-- **Ordner auslassen:** Spiele, Downloads oder andere Ordner samt Unterordnern kommen nicht mit ins Abbild, Windows bleibt vollständig. Nach dem Wiederherstellen sind diese Ordner leer; vorher zeigt Gimbo, welche fehlen. Ordner, die Windows zum Starten braucht, lassen sich nicht wählen.
+- **Ordner auslassen:** Spiele, Downloads oder andere Ordner samt Unterordnern kommen nicht mit ins Abbild, Windows bleibt vollständig. Nach dem Wiederherstellen sind diese Ordner leer; vorher zeigt Gimbo, welche fehlen. Ordner, die Windows zum Starten braucht, und Cloud-Ordner wie OneDrive lassen sich nicht wählen.
 - **Platz sparen:** Auslagerungs- und Ruhezustandsdatei bleiben draußen, Windows legt sie selbst neu an.
 
 </details>
@@ -145,7 +145,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 - Windows 10 ab Version 1809 oder Windows 11, 64 Bit. Auf PCs mit ARM-Prozessor sichert und schreibt Gimbo zurück, eine Rettung kann es dort noch nicht erstellen.
 - Abbilder von GPT- und MBR-Platten mit NTFS, ReFS, FAT32 und exFAT. Dynamische Datenträger und Speicherplätze werden nicht unterstützt.
-- Ordner auslassen geht im Abbild nur auf NTFS-Laufwerken. Dateinamen und sehr kleine Dateien daraus stehen trotzdem in der Sicherung: Es spart Platz, ist aber kein Schutz für Vertrauliches. Solche Stände kennen erst Gimbo und Rettungssticks nach Version 3.2.2, den Stick deshalb einmal neu erstellen.
+- Ordner auslassen geht im Abbild nur auf NTFS-Laufwerken. Dateinamen und sehr kleine Dateien daraus stehen trotzdem in der Sicherung: Es spart Platz, ist aber kein Schutz für Vertrauliches. Einen Ordner, den ein anderes Programm mit einer Cloud abgleicht, nicht auslassen: Leer zurückgeholt, könnte es die Dateien auch online löschen. Solche Stände kennen erst Gimbo und Rettungssticks nach Version 3.2.2, den Stick deshalb einmal neu erstellen.
 - Das laufende Windows wird aus der Rettung zurückgeschrieben, nicht aus sich selbst heraus. Ist Windows mit BitLocker verschlüsselt, den Stick statt des Starteintrags nehmen.
 - Ziele sind lokale und USB-Platten und Netzwerkordner; Cloud-Speicher nur über deren Ordner auf dem PC.
 - Schattenkopien entstehen ohne VSS-Writer: Datenbanken (z. B. SQL Server) und laufende virtuelle Maschinen sind im Abbild wie nach einem Stromausfall gesichert und brauchen danach eventuell eine Reparatur. Für sie die eigene Sicherung des Programms nutzen.

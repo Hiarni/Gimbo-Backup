@@ -93,8 +93,10 @@ public sealed partial class JobEditorViewModel : ObservableObject
         {
             Step = 1;
         }
-        _ = LoadDisksAsync();
+        _disksLoaded = LoadDisksAsync();
     }
+
+    private readonly Task _disksLoaded;
 
     /// <summary>Die übrigen Aufgaben: Name und Ordner dürfen sich nicht mit dieser überschneiden.</summary>
     private readonly List<BackupJob> _others;
@@ -477,17 +479,20 @@ public sealed partial class JobEditorViewModel : ObservableObject
     /// <summary>Volume-Kennung je Eintrag, gemerkt beim Wählen: der Buchstabe kann sich ändern.</summary>
     private readonly Dictionary<string, string?> _imageFolderVolumes = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Laufwerke, die dieses Abbild enthält; beim Windows-System die ganze Systemplatte.</summary>
+    /// <summary>Laufwerke, die dieses Abbild enthält; beim Windows-System die ganze Systemplatte. Aus der Plattenliste: nur dort steht, auf welcher Platte ein Laufwerk liegt.</summary>
     private List<VolumeChoice> ImageVolumes()
     {
         if (!IsSystem) return ImageSources.Where(s => s.IsChecked).Select(s => s.Volume).ToList();
-        int disk = Volumes.FirstOrDefault(v => v.IsSystem)?.Disk ?? -1;
-        return Volumes.Where(v => v.IsSystem || (disk >= 0 && v.Disk == disk)).ToList();
+        var all = ImageSources.Where(s => !s.Missing).Select(s => s.Volume).ToList();
+        int disk = all.FirstOrDefault(v => v.IsSystem)?.Disk ?? -1;
+        return all.Where(v => v.IsSystem || (disk >= 0 && v.Disk == disk)).ToList();
     }
 
     [RelayCommand]
     private async Task AddImageFolderAsync()
     {
+        await _disksLoaded;
+        if (Closed) return;
         if (ImageVolumes().FirstOrDefault(v => v.Letter.Length > 0) is not { } first)
         {
             Error = L.T("Bitte zuerst das Laufwerk zum Sichern wählen.", "Please choose the drive to back up first.");
@@ -495,11 +500,24 @@ public sealed partial class JobEditorViewModel : ObservableObject
         }
         if (await PickFolderAsync(first.Root) is not { } picked) return;
         // „C:\Programme“ und andere Verknüpfungen: gemeint ist der wirkliche Ordner, nur der liegt im Abbild
-        string folder = await Task.Run(() => GimboBackup.Core.Imaging.ImageFolders.RealPath(picked));
+        var (folder, id, cloud) = await Task.Run(() =>
+        {
+            string real = GimboBackup.Core.Imaging.ImageFolders.RealPath(picked);
+            return (real, GimboBackup.Core.Imaging.ImageFolders.VolumeOf(real), GimboBackup.Core.Imaging.ImageFolders.IsCloudFolder(real));
+        });
         if (Closed) return;
-        Error = ImageFolderProblem(folder, null) ?? "";
-        if (Error.Length > 0 || ImageFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) return;
-        _imageFolderVolumes[folder] = VolumeOfFolder(folder, null)?.Id;
+        // im Ordner eingehängtes Laufwerk: gehört nicht zu dem mit dem Buchstaben davor
+        Error = (id != null && !ImageVolumes().Exists(v => v.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ? NotOnSource(folder) : ImageFolderProblem(folder, id))
+                ?? (cloud ? GimboBackup.Core.Imaging.ImageFolders.Problem(folder, GimboBackup.Core.Imaging.ImageFolders.Verdict.Cloud) : null) ?? "";
+        if (Error.Length > 0) return;
+        if (ImageFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+        {
+            if (_imageFolderVolumes.GetValueOrDefault(folder) is { } other && id != null && !other.Equals(id, StringComparison.OrdinalIgnoreCase))
+                Error = L.T($"„{folder}“ steht schon für ein anderes, gerade nicht angeschlossenes Laufwerk in der Liste. Bitte den alten Eintrag zuerst entfernen.",
+                            $"“{folder}” is already in the list for another drive that is not connected right now. Please remove the old entry first.");
+            return;
+        }
+        _imageFolderVolumes[folder] = id ?? VolumeOfFolder(folder, null)?.Id;
         ImageFolders.Add(folder);
     }
 
@@ -510,23 +528,31 @@ public sealed partial class JobEditorViewModel : ObservableObject
         Error = "";
     }
 
-    private VolumeChoice? VolumeOfFolder(string folder, string? id) =>
-        ImageVolumes().Concat(Volumes).FirstOrDefault(v => id != null && v.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
-        ?? Volumes.FirstOrDefault(v => v.Letter.Length > 0 && v.Root.Equals(Root(folder), StringComparison.OrdinalIgnoreCase));
+    /// <summary>Wie <see cref="GimboBackup.Core.Imaging.ImageFolders.Locate"/>: über den Buchstaben nur ohne Kennung oder beim Windows-System.</summary>
+    private VolumeChoice? VolumeOfFolder(string folder, string? id)
+    {
+        var all = ImageSources.Select(s => s.Volume).ToList();
+        return all.Find(v => id != null && v.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+            ?? (id == null || IsSystem ? all.Find(v => v.Letter.Length > 0 && v.Root.Equals(Root(folder), StringComparison.OrdinalIgnoreCase)) : null);
+    }
+
+    private static string NotOnSource(string folder) =>
+        L.T($"„{folder}“ liegt auf keinem Laufwerk, das diese Aufgabe sichert.", $"“{folder}” is not on a drive this task backs up.");
 
     private string? ImageFolderProblem(string folder, string? id)
     {
-        var sources = ImageVolumes();
+        if (ImageSources.Count == 0) return null; // Plattenliste lädt noch; der Lauf prüft dasselbe noch einmal
         var volume = VolumeOfFolder(folder, id);
-        if (volume == null || !sources.Any(v => v.Id.Equals(volume.Id, StringComparison.OrdinalIgnoreCase)))
-            return L.T($"„{folder}“ liegt auf keinem Laufwerk, das diese Aufgabe sichert.", $"“{folder}” is not on a drive this task backs up.");
+        if (volume == null || !ImageVolumes().Exists(v => v.Id.Equals(volume.Id, StringComparison.OrdinalIgnoreCase))) return NotOnSource(folder);
         if (volume.FileSystem.Length > 0 && !volume.FileSystem.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
             return L.T($"Ordner auslassen geht nur auf NTFS-Laufwerken. {volume.Display} ist mit {volume.FileSystem} formatiert.", $"Skipping folders only works on NTFS drives. {volume.Display} is formatted with {volume.FileSystem}.");
+        if (volume.NoShadowCopy)
+            return L.T($"Auf USB-Sticks und Speicherkarten wie {volume.Display} lassen sich keine Ordner auslassen.", $"Folders cannot be skipped on USB sticks and memory cards such as {volume.Display}.");
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         return GimboBackup.Core.Imaging.ImageFolders.Problem(folder, GimboBackup.Core.Imaging.ImageFolders.Judge(Below(folder), volume.IsSystem ? Below(windows) : null));
-
-        static string Below(string path) => path[(Root(path)?.Length ?? 0)..];
     }
+
+    private static string Below(string path) => path[(Root(path)?.Length ?? 0)..];
 
     private List<(string Source, string Target)> ValidPairs() =>
         Pairs.Where(p => IsValidPath(p.Source)).Select(p => (Source: Full(p.Source), Target: IsValidPath(p.Target) ? Full(p.Target) : "")).ToList();
@@ -671,8 +697,12 @@ public sealed partial class JobEditorViewModel : ObservableObject
         SkipPageFiles = i.SkipPageFiles;
         foreach (var f in i.SkipFolders)
         {
-            ImageFolders.Add(f.Path);
-            _imageFolderVolumes[f.Path] = f.VolumeId;
+            // Laufwerk hat inzwischen einen anderen Buchstaben: den heutigen zeigen
+            var now = Volumes.FirstOrDefault(v => v.Letter.Length > 0 && v.Id.Equals(f.VolumeId, StringComparison.OrdinalIgnoreCase));
+            string path = now != null ? now.Root + Below(f.Path) : f.Path;
+            if (ImageFolders.Contains(path, StringComparer.OrdinalIgnoreCase)) path = f.Path;
+            if (!ImageFolders.Contains(path, StringComparer.OrdinalIgnoreCase)) ImageFolders.Add(path);
+            _imageFolderVolumes[path] = f.VolumeId;
         }
         DeepVerifyWeeks = i.DeepVerifyWeeks;
         (KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly) = (i.Retention.KeepLast, i.Retention.KeepDaily, i.Retention.KeepWeekly, i.Retention.KeepMonthly, i.Retention.KeepYearly);

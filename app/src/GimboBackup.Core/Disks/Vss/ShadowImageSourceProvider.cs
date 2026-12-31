@@ -13,8 +13,12 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
 
     private ShadowCopySet? _set;
 
+    /// <summary>Abbruch des Laufs, auch für das Durchsuchen ausgelassener Ordner in <see cref="Open"/>.</summary>
+    private CancellationToken _ct;
+
     public override async Task PrepareAsync(ImagePlan plan, ImageBackupOptions options, IRunLog? log, CancellationToken ct)
     {
+        _ct = ct;
         ShadowCopySet.CleanupStale(workDir, log);
         var volumes = plan.ShadowVolumes.ToList();
         if (volumes.Count > 0) _set = await ShadowCopySet.CreateAsync(volumes, workDir, log, ct).ConfigureAwait(false);
@@ -56,7 +60,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             src.Allocation = alloc;
             if (options.SkipPageFiles) ExcludePageFiles(p, shadow, alloc, src);
             ExcludeShadowStorage(p, shadow, alloc, src);
-            ExcludeFolders(p, options, shadow.DeviceObject, alloc.ClusterSize, src);
+            ExcludeFolders(p, options, shadow.DeviceObject, alloc.ClusterSize, src, _ct);
             return src;
         }
         catch
@@ -177,6 +181,11 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
                 continue;
             }
             var found = ImageFolderFiles.Find(root, folder, ct);
+            if (found.Cloud)
+            {
+                src.Warnings.Add(ImageFolders.Problem(name, ImageFolders.Verdict.Cloud) + L.T(" Er wird mitgesichert.", " It is backed up."));
+                continue;
+            }
             long bytes = found.Extents.Sum(e => e.Count) * clusterSize;
             src.Excluded.AddRange(found.Extents);
             src.SkippedFolders.Add(new SkippedFolder { Path = folder, Bytes = bytes });
@@ -208,7 +217,7 @@ public static class LiveImageBackup
         catalog ??= DiskCatalog.Read();
         var plan = ImagePlanner.Plan(settings, catalog);
         foreach (var note in plan.Notes) log.Info(note);
-        options.SkipFolders = ImageFolders.Resolve(settings.SkipFolders, catalog.Volumes, plan.Problems);
+        options.SkipFolders = ImageFolders.Resolve(settings.SkipFolders, catalog.Volumes, plan.Problems, byLetter: settings.Sources.Any(s => s.Kind != ImageSourceKind.Volume));
         foreach (var problem in plan.Problems) log.Warn(problem);
         if (plan.IsEmpty)
             throw new InvalidOperationException(plan.Problems.Count > 0 ? string.Join(Environment.NewLine, plan.Problems) : L.T("Nichts zu sichern.", "Nothing to back up."));

@@ -27,6 +27,8 @@ public class ImageFolderTests
     [InlineData("$Recycle.Bin", ImageFolders.Verdict.Locked)]
     [InlineData(@"ProgramData\Microsoft\Windows", ImageFolders.Verdict.Locked)]
     [InlineData(@"Users\Alex\AppData\Local\Microsoft\Windows", ImageFolders.Verdict.Locked)]
+    [InlineData(@"Users\Alex\OneDrive", ImageFolders.Verdict.Cloud)]
+    [InlineData(@"Users\Alex\OneDrive - Firma\Videos", ImageFolders.Verdict.Cloud)]
     [InlineData("Program Files", ImageFolders.Verdict.OnlyInside)]
     [InlineData("Users", ImageFolders.Verdict.OnlyInside)]
     [InlineData(@"Users\Alex", ImageFolders.Verdict.OnlyInside)]
@@ -60,7 +62,11 @@ public class ImageFolderTests
         var r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = a.GuidPath }], [a, b], problems);
         Assert.Equal(["Fotos"], r[a.GuidPath]);
         Assert.Single(r);
-        // Volume gibt es nicht mehr (auf neue Platte wiederhergestellt): der Buchstabe zählt
+        // Aufgabe nennt ihre Laufwerke einzeln und dieses ist abgesteckt: nicht das nächste mit seinem Buchstaben treffen
+        Assert.Empty(ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = a.GuidPath }], [b], problems, byLetter: false));
+        Assert.Single(problems);
+        problems.Clear();
+        // Windows-System und das Volume gibt es nicht mehr (auf neue Platte wiederhergestellt): der Buchstabe zählt
         r = ImageFolders.Resolve([new ImageFolder { Path = @"E:\Fotos", VolumeId = @"\\?\Volume{weg}\" }], [a, b], problems);
         Assert.Equal(["Fotos"], r[b.GuidPath]);
         // im Ordner eingehängtes Laufwerk
@@ -191,6 +197,66 @@ public class ImageFolderTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(skip));
         Assert.Equal(data, File.ReadAllBytes(Path.Combine(keep, "wichtig.bin")));
         Assert.Equal(data, File.ReadAllBytes(Path.Combine(keep, "zwei-namen.bin")));
+    }
+
+    [Theory]
+    [InlineData(0x9000001Au, true)]
+    [InlineData(0x9000701Au, true)]
+    [InlineData(0xA0000003u, false)] // Junction
+    [InlineData(0x80000017u, false)] // WOF
+    public void CloudTagIsRecognized(uint tag, bool cloud) => Assert.Equal(cloud, ImageFolderFiles.IsCloudTag(tag));
+
+    [Fact]
+    public void SamePathOnTwoDrivesStaysTwoEntries()
+    {
+        Assert.Equal(2, ImageFolders.Clean([new ImageFolder { Path = @"E:\Fotos", VolumeId = "a" }, new ImageFolder { Path = @"E:\Fotos", VolumeId = "b" }]).Count);
+        Assert.Single(ImageFolders.Clean([new ImageFolder { Path = @"E:\Fotos", VolumeId = "a" }, new ImageFolder { Path = @"E:\Fotos" }]));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task CancelWhileVerifyingLeavesNoMountableVolume(bool skipped, bool wholeDisk)
+    {
+        const long MiB = 1 << 20;
+        using var tmp = new TempDir();
+        using var disk = new TestDisk(tmp.File("src.img"), 40 * MiB, 512, [new() { Offset = MiB, Length = 32 * MiB, UsedFraction = 0.9 }]);
+        var (b, store) = await RoundTripTests.Backup(disk, provider: new SkippingProvider(disk, skipped, true));
+        using var target = FileBlockDevice.Create(tmp.File("dst.img"), 40 * MiB, 512);
+        using var cts = new CancellationTokenSource();
+        bool verifying = false;
+        var progress = new Direct(p =>
+        {
+            if (p.Phase != RunPhase.Verify) return;
+            verifying = true;
+            cts.Cancel();
+        });
+        var engine = new ImageRestoreEngine(store, new RestoreOptions { Verify = true });
+        var img = b.Manifest.Disks[0];
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wholeDisk
+            ? engine.RestoreDiskAsync(b.Manifest, img, new FileDiskTarget(target), progress, ct: cts.Token)
+            : engine.RestorePartitionAsync(img, img.Partitions[0], new DeviceRegionTarget(target, MiB, 32 * MiB), progress, ct: cts.Token));
+        Assert.True(verifying);
+        var start = new byte[512];
+        target.Read(MiB, start);
+        // ohne ausgelassene Ordner ist zu diesem Zeitpunkt alles richtig geschrieben und bleibt
+        Assert.Equal(skipped, start.All(x => x == 0));
+    }
+
+    private sealed class Direct(Action<RunProgress> on) : IProgress<RunProgress>
+    {
+        public void Report(RunProgress value) => on(value);
+    }
+
+    [Fact]
+    public void FailedVerifyStaysFailedAndNamesTheFolder()
+    {
+        var part = new PartitionImage { Number = 1, Letter = "D:", SkippedFolders = [new SkippedFolder { Path = "Spiele" }] };
+        using var cts = new CancellationTokenSource();
+        var r = ImageFolderFiles.CleanUp(new RestoreResult { Outcome = RunOutcome.Failed, Summary = "1 Block weicht ab" }, 9999, [(part, 0)], null, null, cts.Token);
+        Assert.Equal(RunOutcome.Failed, r.Outcome);
+        Assert.Contains(@"D:\Spiele", r.Summary);
     }
 
     [Fact]
