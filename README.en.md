@@ -123,7 +123,8 @@ Image of the running Windows · only new data is stored · mirror, update or two
 <summary><b>Notices and notification area</b></summary>
 
 - **Notice cards** at the bottom right, always or only on problems. They wait until you are back at the PC and do not disturb full screen.
-- **To your phone:** the result also goes to an address of your choice, meant for ntfy, also on your own NAS.
+- **Reminder:** if a task has not succeeded for too long, for example because the external drive was missing, Gimbo reminds you at most once a day; this can be turned off.
+- **To your phone:** results and reminders also go to an address of your choice, meant for ntfy, also on your own NAS.
 - **Notification area:** a click shows the quick view, a right-click the menu with back up, pause, stop, latest report and *Afterwards*.
 
 </details>

@@ -178,9 +178,10 @@ public sealed partial class JobViewModel : ObservableObject
     public string LastSuccessDetail => Job.LastSuccess != default && Job.LastSuccess == Job.LastRun ? Job.LastSummary ?? "" : "";
 
     /// <summary>Ist die letzte erfolgreiche Sicherung zu alt (Warnschwelle der Aufgabe)?</summary>
-    public bool IsStale => Job.Enabled && Job.WarnAfterDays > 0 && (Job.LastSuccess == default
-        ? DateTime.Now - Job.Created > TimeSpan.FromDays(Job.WarnAfterDays)
-        : DateTime.Now - Job.LastSuccess > TimeSpan.FromDays(Job.WarnAfterDays));
+    public bool IsStale => Overdue.Is(Job, DateTime.Now);
+
+    /// <summary>Zeile für Übersicht und Hinweis.</summary>
+    public string StaleLine => Job.LastSuccess == default ? L.T($"{Name}: noch nie gesichert", $"{Name}: never backed up") : L.T($"{Name}: zuletzt {LastSuccessText}", $"{Name}: last {LastSuccessText}");
 
     private UiTone LastTone => Job.LastOutcome switch
     {

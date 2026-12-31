@@ -123,7 +123,8 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 <summary><b>Hinweise und Infobereich</b></summary>
 
 - **Hinweiskarten** unten rechts, immer oder nur bei Problemen. Sie warten, bis du wieder am PC bist, und stören nicht im Vollbild.
-- **Aufs Handy:** das Ergebnis geht zusätzlich an eine Adresse deiner Wahl, gedacht für ntfy, auch auf dem eigenen NAS.
+- **Erinnerung:** lief eine Aufgabe zu lange nicht erfolgreich, etwa weil die externe Platte fehlte, erinnert dich Gimbo höchstens einmal am Tag daran, abschaltbar.
+- **Aufs Handy:** Ergebnisse und Erinnerungen gehen zusätzlich an eine Adresse deiner Wahl, gedacht für ntfy, auch auf dem eigenen NAS.
 - **Infobereich:** ein Klick zeigt die Kurzübersicht, der Rechtsklick das Menü mit Sichern, Pausieren, Anhalten, letztem Bericht und *Danach*.
 
 </details>

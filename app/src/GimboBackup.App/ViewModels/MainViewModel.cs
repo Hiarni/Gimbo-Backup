@@ -123,6 +123,7 @@ public sealed partial class MainViewModel : ObservableObject
         job.LastSuccess = j.Job.LastSuccess;
         job.LastOutcome = j.Job.LastOutcome;
         job.LastSummary = j.Job.LastSummary;
+        job.OverdueNotified = j.Job.OverdueNotified;
         // anderes Ziel: die Zahlen des alten gelten nicht mehr, auch wenn das neue gerade nicht lesbar ist
         if (!job.Image.Target.Equals(j.Job.Image.Target, StringComparison.OrdinalIgnoreCase) || job.Image.TargetVolumeId != j.Job.Image.TargetVolumeId)
             (j.SnapshotCount, j.StoredBytes, j.StatsProblem) = (0, 0, null);
@@ -149,6 +150,7 @@ public sealed partial class MainViewModel : ObservableObject
         copy.LastSuccess = default;
         copy.LastOutcome = null;
         copy.LastSummary = "";
+        copy.OverdueNotified = default;
         var vm = new JobViewModel(this, copy);
         Jobs.Insert(Jobs.IndexOf(j) + 1, vm);
         SaveJobs();
@@ -706,6 +708,26 @@ public sealed partial class MainViewModel : ObservableObject
             _ = Push.SendAsync(Settings.PushUrl, title, summary, problem);
     }
 
+    private static string StaleTitle(int count) => count == 1 ? L.T("Eine Sicherung ist überfällig", "A backup is overdue")
+        : L.T($"{count} Sicherungen sind überfällig", $"{count} backups are overdue");
+
+    /// <summary>An überfällige Sicherungen erinnern, wenn es wieder an der Zeit ist (Takt der Auslöser).</summary>
+    public void RemindStale(DateTime now)
+    {
+        if (!Settings.WarnStale) return;
+        var due = Overdue.ToRemind(Jobs.Where(j => !j.IsBusy).Select(j => j.Job), now);
+        if (due.Count == 0) return;
+        foreach (var job in due) job.OverdueNotified = now;
+        SaveJobs();
+        var stale = Jobs.Where(j => due.Contains(j.Job)).ToList();
+        string title = StaleTitle(stale.Count);
+        string text = string.Join("\n", stale.Take(3).Select(j => j.StaleLine));
+        if (stale.Count > 3) text += "\n" + L.T($"und {stale.Count - 3} weitere", $"and {stale.Count - 3} more");
+        Raise(new Notice(NoticeKind.Warning, title, text) { ReplaceKey = "stale" });
+        if (!Demo && Settings.PushUrl.Length > 0) _ = Push.SendAsync(Settings.PushUrl, title, text, true);
+        RefreshOverview();
+    }
+
     public void StopJob(JobViewModel j)
     {
         j.Cts?.Cancel();
@@ -863,9 +885,8 @@ public sealed partial class MainViewModel : ObservableObject
         else if (stale.Count > 0 && Settings.WarnStale)
         {
             (ProtectionTone, ProtectionCaption) = (UiTone.Warn, L.T("Überfällig", "Overdue"));
-            ProtectionTitle = L.T("Eine Sicherung ist überfällig", "A backup is overdue");
-            if (stale.Count > 1) ProtectionTitle = L.T($"{stale.Count} Sicherungen sind überfällig", $"{stale.Count} backups are overdue");
-            ProtectionText = string.Join("\n", stale.Select(j => L.T($"{j.Name}: zuletzt {j.LastSuccessText}", $"{j.Name}: last {j.LastSuccessText}")));
+            ProtectionTitle = StaleTitle(stale.Count);
+            ProtectionText = string.Join("\n", stale.Select(j => j.StaleLine));
         }
         else if (running.Count > 0)
         {

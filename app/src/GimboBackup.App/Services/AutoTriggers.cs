@@ -113,7 +113,7 @@ public sealed class AutoTriggers : IDisposable
             }
             else if (s.Kind == TriggerKind.RealTime && _watches.TryGetValue(job.Id, out var w))
             {
-                w.TickPending();
+                w.TickPending(Overdue.Is(job, now));
             }
             else if (s.Kind == TriggerKind.DriveConnected)
             {
@@ -121,6 +121,8 @@ public sealed class AutoTriggers : IDisposable
                 if (DriveDue(job.Id, _targetPresent.GetValueOrDefault(job.Id), TargetPresent(job), CanDriveRun(j))) _ = RunDriveAsync(j);
             }
         }
+        // erst nach den Auslösern: was gerade nachgeholt wird, ist nicht überfällig
+        if (now - _started >= TimeSpan.FromMinutes(2)) _vm.RemindStale(now);
     }
 
     /// <summary>Laufwerke kamen dazu oder fielen weg: Aufgaben „wenn das Ziel angeschlossen wird“ starten.</summary>
@@ -265,6 +267,9 @@ public sealed class AutoTriggers : IDisposable
 
         /// <summary>Nach einem Fehlschlag: nicht vor diesem Zeitpunkt erneut (neue Änderungen schieben die Wiederholung nicht auf).</summary>
         private DateTime _retryAt;
+
+        /// <summary>Wann zuletzt nur wegen der Überfälligkeit verglichen wurde (höchstens einmal am Tag, sonst startete ein abgebrochener Lauf gleich wieder).</summary>
+        private DateTime _overdueCheck;
 
         /// <summary>Wiederholungen nach Läufen mit Warnungen (gesperrte Dateien): höchstens ein paar, sonst läuft es endlos.</summary>
         private int _warnRetries;
@@ -500,10 +505,16 @@ public sealed class AutoTriggers : IDisposable
         });
 
         /// <summary>Alle 30 Sekunden: ausgefallene Beobachter neu verbinden, nach einem Lauf liegengebliebene Änderungen abgleichen.</summary>
-        public void TickPending()
+        public void TickPending(bool overdue)
         {
             if (_disposed) return;
             Connect(initial: false);
+            // lange nichts geändert, also auch lange kein Lauf: einmal alles vergleichen, statt grundlos als überfällig zu gelten
+            if (overdue && !_startRun && DateTime.UtcNow - _overdueCheck >= Overdue.RemindEvery)
+            {
+                _overdueCheck = DateTime.UtcNow;
+                _pending = true;
+            }
             if (_pending && DateTime.UtcNow >= _retryAt) Fire(); // nach einem Fehlschlag die fünf Minuten abwarten
         }
 

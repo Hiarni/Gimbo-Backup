@@ -254,4 +254,7 @@ public sealed class BackupJob
     public Runs.RunOutcome? LastOutcome { get; set; }
 
     public string LastSummary { get; set; } = "";
+
+    /// <summary>Wann zuletzt daran erinnert wurde, dass die Aufgabe überfällig ist.</summary>
+    public DateTime OverdueNotified { get; set; }
 }
