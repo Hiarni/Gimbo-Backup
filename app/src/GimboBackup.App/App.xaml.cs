@@ -1091,6 +1091,19 @@ public partial class App
                 OfferUpdateAgain(vm, release);
                 return;
             }
+            // während des Downloads ein Fenster geöffnet (Aufgabe bearbeiten, Wiederherstellen): der Neustart verwürfe die Eingaben
+            if (ComponentDispatcher.IsThreadModal)
+            {
+                AppUpdate.Discard(files);
+                OfferUpdateAgain(vm, release);
+                ShowNotice(new Notice(NoticeKind.Update, L.T("Update wartet", "Update is waiting"),
+                    L.T("Es ist noch ein Fenster offen. Bitte erst schließen, dann das Update erneut starten.", "A window is still open. Please close it first, then start the update again."))
+                {
+                    CanInstallUpdate = true,
+                    ReplaceKey = Notice.ReplaceUpdate,
+                });
+                return;
+            }
             AppUpdate.Swap(files);
             // das Fenster nur zeigen, wenn es gerade offen ist: ein Auto-Update um drei Uhr holte es sonst nach vorn
             if (!await RestartAsync([_win is { IsVisible: true, WindowState: not WindowState.Minimized } ? "" : "--tray"]))
@@ -1132,10 +1145,11 @@ public partial class App
         return true;
     }
 
-    /// <summary>Für das automatische Update zu beschäftigt: Läufe, Wiederherstellen/Rettung, ein offener Dialog, eine ungesehene Fehlermeldung (der Neustart verwürfe sie) oder ein anstehendes Beenden (ein Skript bekäme den falschen Exitcode).</summary>
+    /// <summary>Für das automatische Update zu beschäftigt: Läufe, Wiederherstellen/Rettung, ein offener Dialog, eine ungesehene Fehlermeldung oder ein nur bis zum Beenden gemerktes Kennwort (der Neustart verwürfe beides) oder ein anstehendes Beenden (ein Skript bekäme den falschen Exitcode).</summary>
     private bool BusyForAutoUpdate(MainViewModel vm) =>
         vm.AnyRunning || vm.RestoreBusy || vm.ExclusiveWork || ComponentDispatcher.IsThreadModal
-        || _exit.Pending || _notifier?.HasProblem == true;
+        || _exit.Pending || _notifier?.HasProblem == true
+        || (_engines?.Passwords is { } pw && vm.Jobs.Any(j => pw.OnlyInSession(j.Job)));
 
     private void OfferUpdateAgain(MainViewModel vm, AppRelease release)
     {

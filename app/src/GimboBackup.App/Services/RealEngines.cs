@@ -637,6 +637,14 @@ internal sealed class PasswordCache
         return entered;
     }
 
+    /// <summary>Nach einem Neustart müsste jemand das Kennwort neu eingeben, vorher scheitert jeder automatische Lauf.</summary>
+    public bool OnlyInSession(BackupJob job)
+    {
+        lock (_session)
+            if (!_session.ContainsKey(job.Id)) return false;
+        return job.Enabled && string.IsNullOrEmpty(job.Image.ProtectedPassword);
+    }
+
     public void Remember(Guid id, string password)
     {
         lock (_session) _session[id] = password;

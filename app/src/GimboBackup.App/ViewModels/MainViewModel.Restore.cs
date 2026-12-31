@@ -274,7 +274,8 @@ public sealed partial class MainViewModel
     /// <summary>Lässt eine Aktion mit Fortschritt auf der Seite laufen (eine zur Zeit). writesDisk: siehe <see cref="RestoreWriting"/>.</summary>
     private async Task<RunResult?> RestoreActionAsync(string text, Func<IProgress<RunProgress>, CancellationToken, Task<RunResult>> action, bool writesDisk = false)
     {
-        if (RefuseWhileRestoreBusy()) return null;
+        // Beenden oder Neustart läuft schon: eine jetzt noch bestätigte Wiederherstellung bräche mittendrin ab
+        if (ShuttingDown || RefuseWhileRestoreBusy()) return null;
         RestoreBusy = true;
         RestoreWriting = writesDisk;
         RestoreBusyText = text;
