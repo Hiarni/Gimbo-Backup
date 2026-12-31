@@ -87,6 +87,7 @@ public static class ImageFolders
             .Where(x => SyncPaths.TryGetRelative(x.Mount, path, out _)).OrderByDescending(x => x.Mount.Length).ToList();
         if (known != null)
         {
+            if (folder.InVolume is { Length: > 0 } inside) return (known, inside);
             string? mount = byPath.FirstOrDefault(x => x.Volume == known).Mount ?? Path.GetPathRoot(path);
             return mount != null && SyncPaths.TryGetRelative(mount, path, out string r) ? (known, r) : null;
         }
@@ -100,6 +101,10 @@ public static class ImageFolders
 
     /// <summary>Kennung des Volumes, auf dem der Ordner wirklich liegt (auch bei einem im Ordner eingehängten Laufwerk); null, wenn nicht ermittelbar.</summary>
     public static string? VolumeOf(string folder) => Native.VolumeGuidForPath(folder);
+
+    /// <summary>Pfad ab dem Einhängepunkt des Volumes; null, wenn nicht ermittelbar.</summary>
+    public static string? InVolume(string folder) =>
+        Native.VolumeRootForPath(folder) is { } mount && SyncPaths.TryGetRelative(mount, folder, out string rel) && rel.Length > 0 ? rel : null;
 
     /// <summary>Gleicht ein Cloud-Programm den Ordner, einen darüber oder einen darin ab? Fragt Windows nach den angemeldeten Cloud-Ordnern und das Laufwerk nach dem Kennzeichen.</summary>
     public static bool IsCloudFolder(string folder) =>
@@ -182,7 +187,11 @@ public static class ImageFolders
         var result = new List<ImageFolder>();
         foreach (var f in folders ?? [])
             if (f != null && FolderExclusions.Clean([f.Path]) is [var path] && !result.Exists(r => r.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && string.Equals(r.VolumeId ?? f.VolumeId, f.VolumeId ?? r.VolumeId, StringComparison.OrdinalIgnoreCase)))
-                result.Add(new ImageFolder { Path = path, VolumeId = f.VolumeId });
+                result.Add(new ImageFolder
+                {
+                    Path = path, VolumeId = f.VolumeId,
+                    InVolume = f.InVolume is { Length: > 0 } inside && FolderExclusions.Clean([@"C:\" + inside]) is [var full] ? full[3..] : null,
+                });
         return result;
     }
 }

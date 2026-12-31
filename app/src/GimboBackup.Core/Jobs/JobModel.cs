@@ -153,6 +153,9 @@ public sealed class ImageFolder
 
     /// <summary>„\\?\Volume{…}\“ beim Wählen: getauschte Laufwerksbuchstaben lassen sonst einen gleichnamigen Ordner auf einem anderen Laufwerk aus.</summary>
     public string? VolumeId { get; set; }
+
+    /// <summary>Pfad innerhalb des Volumes: war es beim Wählen in einen Ordner eingehängt und hat später einen Buchstaben, lässt er sich aus <see cref="Path"/> nicht mehr ableiten.</summary>
+    public string? InVolume { get; set; }
 }
 
 public sealed class ImageSettings

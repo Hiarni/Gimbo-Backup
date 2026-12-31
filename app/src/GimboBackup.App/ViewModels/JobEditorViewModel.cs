@@ -478,6 +478,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
 
     /// <summary>Volume-Kennung je Eintrag, gemerkt beim Wählen: der Buchstabe kann sich ändern.</summary>
     private readonly Dictionary<string, string?> _imageFolderVolumes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string?> _imageFolderInVolume = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Laufwerke, die dieses Abbild enthält; beim Windows-System die ganze Systemplatte. Aus der Plattenliste: nur dort steht, auf welcher Platte ein Laufwerk liegt.</summary>
     private List<VolumeChoice> ImageVolumes()
@@ -500,10 +501,10 @@ public sealed partial class JobEditorViewModel : ObservableObject
         }
         if (await PickFolderAsync(first.Root) is not { } picked) return;
         // „C:\Programme“ und andere Verknüpfungen: gemeint ist der wirkliche Ordner, nur der liegt im Abbild
-        var (folder, id, cloud) = await Task.Run(() =>
+        var (folder, id, inVolume, cloud) = await Task.Run(() =>
         {
             string real = GimboBackup.Core.Imaging.ImageFolders.RealPath(picked);
-            return (real, GimboBackup.Core.Imaging.ImageFolders.VolumeOf(real), GimboBackup.Core.Imaging.ImageFolders.IsCloudFolder(real));
+            return (real, GimboBackup.Core.Imaging.ImageFolders.VolumeOf(real), GimboBackup.Core.Imaging.ImageFolders.InVolume(real), GimboBackup.Core.Imaging.ImageFolders.IsCloudFolder(real));
         });
         if (Closed) return;
         // im Ordner eingehängtes Laufwerk: gehört nicht zu dem mit dem Buchstaben davor
@@ -518,6 +519,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
             return;
         }
         _imageFolderVolumes[folder] = id ?? VolumeOfFolder(folder, null)?.Id;
+        _imageFolderInVolume[folder] = inVolume;
         ImageFolders.Add(folder);
     }
 
@@ -696,10 +698,14 @@ public sealed partial class JobEditorViewModel : ObservableObject
         VerifyAfterBackup = i.VerifyAfterBackup;
         SkipPageFiles = i.SkipPageFiles;
         // Laufwerk hat inzwischen einen anderen Buchstaben: den heutigen zeigen, außer er macht zwei Einträge gleich (das andere Laufwerk ist gerade nicht da)
-        var paths = i.SkipFolders.Select(f => Volumes.FirstOrDefault(v => v.Letter.Length > 0 && v.Id.Equals(f.VolumeId, StringComparison.OrdinalIgnoreCase)) is { } now ? now.Root + Below(f.Path) : f.Path).ToList();
+        var paths = i.SkipFolders.Select(f => Volumes.FirstOrDefault(v => v.Letter.Length > 0 && v.Id.Equals(f.VolumeId, StringComparison.OrdinalIgnoreCase)) is { } now ? now.Root + (f.InVolume ?? Below(f.Path)) : f.Path).ToList();
         if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() < paths.Count) paths = i.SkipFolders.Select(f => f.Path).ToList();
         foreach (var (f, path) in i.SkipFolders.Zip(paths))
-            if (_imageFolderVolumes.TryAdd(path, f.VolumeId)) ImageFolders.Add(path);
+            if (_imageFolderVolumes.TryAdd(path, f.VolumeId))
+            {
+                _imageFolderInVolume[path] = f.InVolume;
+                ImageFolders.Add(path);
+            }
         DeepVerifyWeeks = i.DeepVerifyWeeks;
         (KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly) = (i.Retention.KeepLast, i.Retention.KeepDaily, i.Retention.KeepWeekly, i.Retention.KeepMonthly, i.Retention.KeepYearly);
 
@@ -977,7 +983,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
             else if (!SavePassword) i.ProtectedPassword = null;
             i.VerifyAfterBackup = VerifyAfterBackup;
             i.SkipPageFiles = SkipPageFiles;
-            i.SkipFolders = ImageFolders.Select(f => new ImageFolder { Path = f, VolumeId = _imageFolderVolumes.GetValueOrDefault(f) }).ToList();
+            i.SkipFolders = ImageFolders.Select(f => new ImageFolder { Path = f, VolumeId = _imageFolderVolumes.GetValueOrDefault(f), InVolume = _imageFolderInVolume.GetValueOrDefault(f) }).ToList();
             i.DeepVerifyWeeks = Math.Clamp(DeepVerifyWeeks, 0, 52);
             i.Retention = new RetentionPolicy
             {

@@ -228,6 +228,20 @@ public class ImageFolderTests
     }
 
     [Fact]
+    public void FolderOnAMountedDriveIsFoundAfterItGetsALetter()
+    {
+        // gewählt, als das Laufwerk unter C:\Mount hing, jetzt ist es E:
+        var c = Vol("c", @"C:\");
+        var e = Vol("e", @"E:\");
+        var chosen = Assert.Single(ImageFolders.Clean([new ImageFolder { Path = @"C:\Mount\Foo", VolumeId = e.GuidPath, InVolume = "Foo" }]));
+        var problems = new List<string>();
+        Assert.Equal(["Foo"], ImageFolders.Resolve([chosen], [c, e], problems, [])[e.GuidPath]);
+        Assert.Empty(problems);
+        string temp = Path.GetTempPath().TrimEnd('\\');
+        Assert.EndsWith(ImageFolders.InVolume(temp)!, temp);
+    }
+
+    [Fact]
     public void SamePathOnTwoDrivesStaysTwoEntries()
     {
         Assert.Equal(2, ImageFolders.Clean([new ImageFolder { Path = @"E:\Fotos", VolumeId = "a" }, new ImageFolder { Path = @"E:\Fotos", VolumeId = "b" }]).Count);
