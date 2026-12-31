@@ -182,6 +182,7 @@
                                                         <TextBlock FontWeight="SemiBold" Style="{StaticResource Body}" Text="{Binding Display}" />
                                                         <TextBlock Margin="0,2,0,4" Style="{StaticResource Faint}" Text="{Binding Detail}" />
                                                         <ProgressBar Height="3" MaxWidth="320" HorizontalAlignment="Left" Maximum="1" Value="{Binding UsedFraction, Mode=OneWay}" Width="220" />
+                                                        <TextBlock Margin="0,5,0,0" Style="{StaticResource Faint}" Text="{Binding SkippedText}" ToolTip="{Binding SkippedList}" Visibility="{Binding SkippedText, Converter={x:Static c:UiConverters.NotEmptyVisible}}" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
                                                         <ui:Button Margin="0,0,6,0" Command="{Binding DataContext.BrowseSnapshotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Content="{l:T 'Durchsuchen', 'Browse'}" IsEnabled="{Binding DataContext.RestoreBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Not}}" Icon="{ui:SymbolIcon FolderOpen24}" Visibility="{Binding CanBrowse, Converter={StaticResource Vis}}" />

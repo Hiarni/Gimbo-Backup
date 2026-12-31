@@ -82,6 +82,8 @@ internal static class Screenshots
             ew.Close();
 
             var image = new JobEditorViewModel(null, "system", vm.Machine, vm.Jobs.Select(j => j.Job).ToList()) { ImageTarget = @"E:\Gimbo Backup" };
+            image.ImageFolders.Add(@"C:\Users\Alex\Downloads");
+            image.ImageFolders.Add(@"C:\Program Files (x86)\Steam\steamapps\common");
             var iw = Offscreen(new Views.JobEditorWindow(image));
             await Task.Delay(800);
             App.Save(iw, F("editor-system.png"));

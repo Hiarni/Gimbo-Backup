@@ -283,6 +283,7 @@ public static class JobStore
         if (j.Image.Sources.RemoveAll(s => !Enum.IsDefined(s.Kind)) > 0) j.Enabled = false;
         j.Image.Target = DriveRoot(j.Image.Target);
         j.Image.Retention ??= new Repo.RetentionPolicy();
+        j.Image.SkipFolders = Imaging.ImageFolders.Clean(j.Image.SkipFolders);
         j.Image.Compression = Math.Clamp(j.Image.Compression, 0, 2);
         var s = j.Schedule;
         s.Days ??= new();

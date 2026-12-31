@@ -30,6 +30,9 @@ public sealed class PartitionSource : IDisposable
     /// <summary>Byte-Offsets in der Partition, deren Block immer gesichert wird (Anfang ausgelassener Dateien, dann genullt).</summary>
     public List<long> ForcedOffsets { get; } = new();
 
+    /// <summary>Ausgelassene Ordner: ihre Dateien stehen im Abbild noch als Einträge ohne Inhalt und werden nach dem Zurückschreiben gelöscht.</summary>
+    public List<Repo.SkippedFolder> SkippedFolders { get; } = new();
+
     public IBlockDevice? TailDevice { get; set; }
 
     public long TailDeviceOffset { get; set; }

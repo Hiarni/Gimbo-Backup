@@ -416,8 +416,12 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
         if (journal != null)
             foreach (var d in backup.Manifest.Disks)
                 foreach (var p in d.Partitions)
+                {
+                    foreach (var f in p.SkippedFolders ?? [])
+                        journal.Skipped.Add(((p.Letter?.TrimEnd('\\') ?? p.Label) + "\\" + f.Path, f.Bytes));
                     journal.Parts.Add(new ImageJournal.Part(L.T($"Datenträger {d.Number}", $"Disk {d.Number}") + (d.Model.Length > 0 ? " · " + d.Model : ""),
                         p.Label is { Length: > 0 } lbl ? lbl : p.Name, p.Letter, p.FileSystem, p.Length, p.Role));
+                }
 
         // überzählige Stände löschen (nach gescheitertem Lauf auch ohne gelöschte Stände, dessen Reste sind dann alt genug)
         try
@@ -835,7 +839,8 @@ internal sealed class RealCatalog(EngineUi ui, PasswordCache passwords) : IBacku
                 if (!Directory.Exists(dir)) return ["!" + L.T($"Ordner {dir} gibt es nicht.", $"Folder {dir} does not exist.")];
                 if (File.Exists(request.Target)) return ["!" + L.T("Die Datei gibt es schon.", "The file already exists.")];
                 var partial = new FileInfo(VhdxImaging.PartialPath(request.Target));
-                return VhdxImaging.TargetProblem(dir, VhdxImaging.SpaceNeeded(src.Disk), partial.Exists ? partial.Length : 0) is { } why ? ["!" + why] : [];
+                return VhdxImaging.TargetProblem(dir, VhdxImaging.SpaceNeeded(src.Disk), partial.Exists ? partial.Length : 0) is { } why ? ["!" + why]
+                    : GimboBackup.Core.Imaging.ImageFolders.Notice(src.Disk, null) is { } missing ? [missing] : [];
             }
             return await Task.Run(() =>
             {

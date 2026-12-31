@@ -52,6 +52,15 @@ public sealed class PartitionRow(DiskImage disk, PartitionImage p)
 
     public string Detail => $"{Partition.FileSystem ?? L.T("roh", "raw")} · {Fmt.Bytes(Partition.Length)} · " + L.T($"{Fmt.Bytes(Partition.UsedBytes)} belegt", $"{Fmt.Bytes(Partition.UsedBytes)} used");
 
+    /// <summary>Ausgelassene Ordner, leer ohne: beim Durchsuchen und Zurückschreiben fehlen sie.</summary>
+    public string SkippedText => Partition.SkippedFolders is { Count: > 0 } f
+        ? f.Count == 1
+            ? L.T($"1 Ordner ausgelassen ({Fmt.Bytes(f[0].Bytes)})", $"1 folder skipped ({Fmt.Bytes(f[0].Bytes)})")
+            : L.T($"{f.Count} Ordner ausgelassen ({Fmt.Bytes(f.Sum(x => x.Bytes))})", $"{f.Count} folders skipped ({Fmt.Bytes(f.Sum(x => x.Bytes))})")
+        : "";
+
+    public string SkippedList => string.Join(Environment.NewLine, Core.Imaging.ImageFolders.Names([Partition]));
+
     public double UsedFraction => Partition.Length <= 0 ? 0 : Math.Clamp(Partition.UsedBytes / (double)Partition.Length, 0, 1);
 
     public SymbolRegular Symbol => Partition.IsWindows ? SymbolRegular.Desktop24 : Partition.Role switch
@@ -389,7 +398,11 @@ public sealed partial class MainViewModel
             return;
         }
         // Letzte Bestätigung mit allem, was die Prüfung festgestellt hat (welche Partitionen und Daten überschrieben werden …)
-        if (request.Kind != RestoreKind.Vhdx && notes.Count > 0
+        if (request.Kind == RestoreKind.Vhdx)
+        {
+            if (notes.Count > 0 && !Dialog.Ask(string.Join("\n\n", notes) + "\n\n" + L.T("Trotzdem ausgeben?", "Export anyway?"), DialogKind.Question)) return;
+        }
+        else if (notes.Count > 0
             && !Dialog.Ask(string.Join("\n\n", notes) + "\n\n" + L.T("Jetzt wiederherstellen? Das lässt sich nicht rückgängig machen.", "Restore now? This cannot be undone."),
                            DialogKind.Warning, defaultNo: true))
             return;

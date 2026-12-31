@@ -466,7 +466,8 @@ public static class WindowsRestore
             result = await new ImageRestoreEngine(source, options).RestoreDiskAsync(src.Snapshot, src.Disk, t, progress, pause, log, ct).ConfigureAwait(false);
         if (options.NewIds && options.RepairBoot && result.Outcome == RunOutcome.Success)
             result = BootRepair.Apply(result, BootRepair.TryRepair(target.Number, src.Disk, log));
-        return result;
+        // ohne Abbruch: ab hier ist alles geschrieben, und bis zum Leeren stehen dort Dateien mit falschem Inhalt
+        return ImageFolderFiles.CleanUp(result, target.Number, src.Disk.Partitions.Select(p => (p, p.Offset)).ToList(), progress, log);
     }
 
     /// <summary>Eine Partition in eine bestehende Partition (gleich groß oder größer) wiederherstellen.</summary>
@@ -480,8 +481,10 @@ public static class WindowsRestore
         var issues = RestoreSafety.Check(req, catalog);
         if (!RestoreSafety.IsAllowed(issues)) throw new RestoreRefusedException(issues);
         var tp = req.TargetPartition!;
-        using var t = PhysicalPartitionTarget.Open(target, tp.Offset, tp.Length, options.ForceDismount);
-        var result = await new ImageRestoreEngine(source, options).RestorePartitionAsync(src.Disk, src.Partition, t, progress, pause, log, ct).ConfigureAwait(false);
+        RestoreResult result;
+        using (var t = PhysicalPartitionTarget.Open(target, tp.Offset, tp.Length, options.ForceDismount))
+            result = await new ImageRestoreEngine(source, options).RestorePartitionAsync(src.Disk, src.Partition, t, progress, pause, log, ct).ConfigureAwait(false);
+        result = ImageFolderFiles.CleanUp(result, target.Number, [(src.Partition, tp.Offset)], progress, log);
         return req.TargetBitLocker && result.Outcome == RunOutcome.Success
             ? result.WithWarning(L.T(" · Das Laufwerk war mit BitLocker verschlüsselt und ist jetzt unverschlüsselt. Zeigt Windows es als „nicht formatiert“ an: nicht formatieren, sondern den PC neu starten.",
                                      " · The drive was encrypted with BitLocker and is now unencrypted. If Windows shows it as “not formatted”, do not format it, restart the PC."))

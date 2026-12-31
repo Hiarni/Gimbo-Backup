@@ -49,6 +49,7 @@ public static class Demo
                 Target = @"E:\Gimbo Backup",
                 Compression = 1,
                 VerifyAfterBackup = true,
+                SkipFolders = [new ImageFolder { Path = @"C:\Users\Alex\Downloads" }, new ImageFolder { Path = @"C:\Program Files (x86)\Steam\steamapps\common" }],
             },
             Schedule = new JobSchedule { Kind = TriggerKind.Weekly, Time = "12:30", Days = [1, 2, 3, 4, 5], WakeToRun = false },
             Created = Now.AddDays(-90),
@@ -279,7 +280,8 @@ public static class Demo
                     [
                         new PartitionImage { Number = 1, Offset = M, Length = 100 * M, Role = "Efi", FileSystem = "FAT32", Label = L.T("EFI-Systempartition", "EFI system partition"), UsedBytes = 34 * M },
                         new PartitionImage { Number = 2, Offset = 101 * M, Length = 16 * M, Role = "Msr", Label = L.T("Reserviert (MSR)", "Reserved (MSR)"), UsedBytes = 16 * M },
-                        new PartitionImage { Number = 3, Offset = 117 * M, Length = 930 * G, Letter = "C:", Label = "Windows", FileSystem = "NTFS", IsWindows = true, UsedBytes = s.TotalBytes - 700 * M },
+                        new PartitionImage { Number = 3, Offset = 117 * M, Length = 930 * G, Letter = "C:", Label = "Windows", FileSystem = "NTFS", IsWindows = true, UsedBytes = s.TotalBytes - 700 * M,
+                            SkippedFolders = [new SkippedFolder { Path = @"Users\Alex\Downloads", Bytes = 38 * G }, new SkippedFolder { Path = @"Program Files (x86)\Steam\steamapps\common", Bytes = 214 * G }] },
                         new PartitionImage { Number = 4, Offset = 931 * G, Length = 700 * M, Role = "Recovery", FileSystem = "NTFS", Label = L.T("Windows-Wiederherstellung", "Windows recovery"), UsedBytes = 590 * M },
                     ],
                 }

@@ -389,7 +389,7 @@ public sealed partial class Repository : IDisposable
         if (m.Disks == null || m.Disks.Any(d => d?.Partitions == null || d.Partitions.Any(p => p?.BlockList == null)))
             throw new InvalidDataException(L.T("Stand ist unvollständig", "Snapshot is incomplete"));
         // neueres Format verstünden wir vielleicht falsch: lieber unlesbar (das Aufräumen bricht dann ab) als Blöcke falsch zählen
-        if (m.Format > RepoFormat.Version)
+        if (m.Format > SnapshotManifest.FormatWithSkippedFolders)
             throw new InvalidDataException(L.T("Stand stammt von einer neueren Version von Gimbo Backup", "Snapshot was made by a newer version of Gimbo Backup"));
         if (m.Disks.Any(d => d.Partitions.Any(p => p.BlockSize <= 0)))
             throw new InvalidDataException(L.T("Stand ist beschädigt (Blockgröße)", "Snapshot is damaged (block size)"));

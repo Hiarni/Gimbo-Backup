@@ -22,6 +22,9 @@ public sealed class ImageBackupOptions
     /// <summary>Auslagerungs-, Ruhezustands- und swapfile als frei behandeln.</summary>
     public bool SkipPageFiles { get; set; } = true;
 
+    /// <summary>Auszulassende Ordner je Volume-Kennung, relativ zur Wurzel (<see cref="ImageFolders.Resolve"/>).</summary>
+    public IReadOnlyDictionary<string, List<string>> SkipFolders { get; set; } = new Dictionary<string, List<string>>();
+
     public string JobId { get; set; } = "";
 
     public string JobName { get; set; } = "";
@@ -230,6 +233,8 @@ public sealed class ImageBackupEngine
                         BlockCount = w.Refs.Count,
                         BlockList = list.ToList(),
                         UsedOnly = w.Allocation != null,
+                        // ohne Belegung wurde jeder Sektor gesichert, dann fehlt nichts
+                        SkippedFolders = w.Allocation != null && w.Source.SkippedFolders.Count > 0 ? w.Source.SkippedFolders : null,
                     });
                 }
                 manifest.Disks.Add(di);
@@ -249,12 +254,17 @@ public sealed class ImageBackupEngine
             }
             if (errors.Ranges > 0)
                 manifest.Meta[ImageMeta.UnreadableKey] = $"{errors.Ranges};{errors.Bytes}";
+            var skipped = manifest.Disks.SelectMany(d => d.Partitions).SelectMany(p => p.SkippedFolders ?? []).ToList();
+            if (skipped.Count > 0) manifest.Format = SnapshotManifest.FormatWithSkippedFolders;
             manifest.Seconds = sw.Elapsed.TotalSeconds;
 
             var outcome = errors.Ranges > 0 || degraded || warned ? RunOutcome.Warning : RunOutcome.Success;
             double speed = sw.Elapsed.TotalSeconds > 0 ? done / sw.Elapsed.TotalSeconds : 0;
             string summary = L.T($"{work.Count} Partitionen · {Fmt.Bytes(done)} gesichert · {Fmt.Speed(speed)}",
                                  $"{work.Count} partitions · {Fmt.Bytes(done)} backed up · {Fmt.Speed(speed)}");
+            if (skipped.Count > 0)
+                summary += L.T($" · {skipped.Count} Ordner ausgelassen ({Fmt.Bytes(skipped.Sum(f => f.Bytes))})",
+                               $" · {skipped.Count} folder{(skipped.Count == 1 ? "" : "s")} skipped ({Fmt.Bytes(skipped.Sum(f => f.Bytes))})");
             if (errors.Ranges > 0)
                 summary += L.T($" · {errors.Ranges} unlesbare Stellen ({Fmt.Bytes(errors.Bytes)}) mit Nullen gefüllt",
                                $" · {errors.Ranges} unreadable areas ({Fmt.Bytes(errors.Bytes)}) filled with zeros");

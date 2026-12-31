@@ -117,6 +117,14 @@ public static class RestoreSafety
 
         if (r.Partition == null) CheckDisk(r, catalog, t, name, nameEn, list, Block, Warn, Info);
         else CheckPartition(r, t, name, nameEn, Block, Warn);
+        if (ImageFolders.Notice(r.Image, r.Partition) is { } missing)
+        {
+            list.Add(new SafetyIssue("skipped-folders", SafetySeverity.Warning, missing));
+            // nach dem Zurückschreiben auf ein BitLocker-Laufwerk ist es erst nach einem Neustart lesbar: die Ordner blieben ungeleert
+            if (r.TargetBitLocker)
+                Block("skipped-folders-bitlocker", "In dieser Sicherung wurden Ordner ausgelassen. Auf ein BitLocker-Laufwerk lässt sie sich nicht zurückschreiben. Bitte BitLocker dort zuerst ausschalten oder ein anderes Ziel wählen.",
+                      "Folders were skipped in this backup. It cannot be restored to a BitLocker drive. Please turn off BitLocker there first or choose another target.");
+        }
         return list;
     }
 

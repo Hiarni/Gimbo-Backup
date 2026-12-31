@@ -96,6 +96,9 @@ public sealed class RepoLockedException(string message) : RepoException(message)
 /// <summary>Ein Sicherungsstand. Wird als JSON in snapshots\&lt;Id&gt;.json gespeichert (Source Generator: GimboJson).</summary>
 public sealed class SnapshotManifest
 {
+    /// <summary>Stand mit ausgelassenen Ordnern: Versionen, die das Leeren nach dem Zurückschreiben nicht kennen, lehnen ihn ab.</summary>
+    public const int FormatWithSkippedFolders = 2;
+
     public int Format { get; set; } = 1;
 
     /// <summary>Eindeutig und sortierbar: „20261207-031500-ab12“.</summary>
@@ -222,6 +225,18 @@ public sealed class PartitionImage
 
     /// <summary>Nur belegte Cluster gesichert (false: jeder Sektor, z. B. ohne lesbares Dateisystem).</summary>
     public bool UsedOnly { get; set; } = true;
+
+    /// <summary>Ausgelassene Ordner, null = keine. Ihre Dateien haben im Abbild keinen gültigen Inhalt: nach dem Zurückschreiben müssen die Ordner geleert werden (Stand hat dann <see cref="SnapshotManifest.FormatWithSkippedFolders"/>).</summary>
+    public List<SkippedFolder>? SkippedFolders { get; set; }
+}
+
+public sealed class SkippedFolder
+{
+    /// <summary>Ab der Wurzel des Volumes, z. B. „Users\Alex\Downloads“.</summary>
+    public string Path { get; set; } = "";
+
+    /// <summary>So viel wurde nicht gesichert.</summary>
+    public long Bytes { get; set; }
 }
 
 /// <summary>Kurzinfo eines Sicherungsstands für Listen (ohne Blocklisten zu laden).</summary>

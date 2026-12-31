@@ -36,7 +36,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 | Area | What it does |
 |---|---|
-| **System image** | Windows while it runs, via shadow copies, optionally more drives or whole disks; used areas only |
+| **System image** | Windows while it runs, via shadow copies, optionally more drives or whole disks; used areas only, folders you pick are left out |
 | **Backup store** | Every snapshot complete, only new data is stored; compressed, optionally encrypted (AES); retention by rules, verified after every backup |
 | **Folder sync** | Mirror, update or two-way; old versions go to the versions folder; detects moved files, reads open files via a shadow copy; skips folders you pick, per task or for all; chains of several folder pairs in one run, goes easy on hard disks with a read head |
 | **Restore** | Mount a snapshot as a drive, copy single files, write back a partition or disk, export as VHDX |
@@ -67,6 +67,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 - **Encryption** with AES-256. The password can be stored for automatic runs, readable only by your Windows account. Without the password nobody can get at the data, not even you.
 - **Retention:** how many latest snapshots stay, plus one per day, week, month and year. Pinned snapshots and those of other PCs in the same store are never thinned out.
 - **Verification** after every backup and, at an interval you choose, for the whole store.
+- **Skip folders:** games, downloads or other folders including subfolders stay out of the image, Windows stays complete. After a restore these folders are empty; Gimbo shows beforehand which ones are missing. Folders Windows needs to start cannot be picked.
 - **Saving space:** page and hibernation files are left out, Windows recreates them itself.
 
 </details>
@@ -144,6 +145,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 - Windows 10 version 1809 or later, or Windows 11, 64-bit. On PCs with an ARM processor Gimbo backs up and restores, but cannot create a rescue there yet.
 - Images of GPT and MBR disks with NTFS, ReFS, FAT32 and exFAT. Dynamic disks and Storage Spaces are not supported.
+- Skipping folders in an image only works on NTFS drives. File names and very small files from them are still in the backup: it saves space but does not protect confidential data. Only Gimbo and rescue sticks later than version 3.2.2 can read such snapshots, so create the stick again once.
 - The running Windows is restored from the rescue environment, not from within itself. If Windows is encrypted with BitLocker, use the stick instead of the boot entry.
 - Targets are local and USB drives and network folders; cloud storage only through its folder on the PC.
 - Shadow copies are made without VSS writers: databases (e.g. SQL Server) and running virtual machines are captured as after a power cut and may need a repair after restoring. Use the program's own backup for them.

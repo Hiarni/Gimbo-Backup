@@ -214,6 +214,8 @@ public sealed partial class JobViewModel : ObservableObject
                 list.Add(i.Compression switch { 0 => L.T("Ohne Komprimierung", "No compression"), 2 => L.T("Starke Komprimierung", "Strong compression"), _ => L.T("Schnelle Komprimierung", "Fast compression") });
                 if (i.Encrypt) list.Add(L.T("Verschlüsselt (AES-256)", "Encrypted (AES-256)"));
                 list.Add(RetentionText(i.Retention));
+                if (i.SkipFolders.Count is > 0 and var skipped)
+                    list.Add(skipped == 1 ? L.T("1 Ordner ausgelassen", "1 folder skipped") : L.T($"{skipped} Ordner ausgelassen", $"{skipped} folders skipped"));
                 if (i.VerifyAfterBackup) list.Add(L.T("Nach jeder Sicherung prüfen", "Verify after every backup"));
             }
             else

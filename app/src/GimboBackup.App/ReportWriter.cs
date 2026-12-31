@@ -268,6 +268,13 @@ public static class ReportWriter
                 sb.Append($"<tr><td>{E(p.Disk)}</td><td>{E(p.Name)}</td><td>{E(p.Letter is { Length: > 0 } l ? l.TrimEnd('\\') : "–")}</td><td>{E(p.FileSystem ?? "–")}</td><td>{E(RoleText(p.Role))}</td><td class=\"r\">{E(Fmt.Bytes(p.Size))}</td></tr>");
             sb.Append("</table></div>");
         }
+        if (im.Skipped.Count > 0)
+        {
+            sb.Append($"<div class=\"card\"><h2>{E(L.T("Ausgelassene Ordner", "Skipped folders"))}</h2><table><tr><th>{E(L.T("Ordner", "Folder"))}</th><th class=\"r\">{E(L.T("Nicht gesichert", "Not backed up"))}</th></tr>");
+            foreach (var (folder, bytes) in im.Skipped)
+                sb.Append($"<tr><td class=\"path\">{E(folder)}</td><td class=\"r\">{E(Fmt.Bytes(bytes))}</td></tr>");
+            sb.Append("</table></div>");
+        }
         sb.Append($"<div class=\"card\"><h2>{E(L.T("Sicherungsstand", "Backup"))}</h2><table>");
         Line(L.T("Kennung", "ID"), im.SnapshotId ?? "–");
         Line(L.T("Gespeichert in", "Stored in"), im.Target ?? "–");

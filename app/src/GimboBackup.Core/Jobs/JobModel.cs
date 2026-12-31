@@ -146,6 +146,15 @@ public sealed class ImageSource
     public string Label { get; set; } = "";
 }
 
+public sealed class ImageFolder
+{
+    /// <summary>Vollständiger Pfad, wie gewählt.</summary>
+    public string Path { get; set; } = "";
+
+    /// <summary>„\\?\Volume{…}\“ beim Wählen: getauschte Laufwerksbuchstaben lassen sonst einen gleichnamigen Ordner auf einem anderen Laufwerk aus.</summary>
+    public string? VolumeId { get; set; }
+}
+
 public sealed class ImageSettings
 {
     public List<ImageSource> Sources { get; set; } = new() { new ImageSource() };
@@ -169,6 +178,9 @@ public sealed class ImageSettings
 
     /// <summary>Auslagerungs-, Ruhezustands- und swapfile: Windows legt sie neu an.</summary>
     public bool SkipPageFiles { get; set; } = true;
+
+    /// <summary>Ordner, deren Inhalt nicht ins Abbild kommt.</summary>
+    public List<ImageFolder> SkipFolders { get; set; } = new();
 
     /// <summary>0 = nie.</summary>
     public int DeepVerifyWeeks { get; set; } = 4;

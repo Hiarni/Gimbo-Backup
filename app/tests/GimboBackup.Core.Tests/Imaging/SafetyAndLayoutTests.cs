@@ -381,6 +381,16 @@ public class RestoreSafetyTests
             Image = img, Partition = img.Partitions[1], TargetDisk = disk, TargetPartition = disk.Partitions[0], TargetBitLocker = true,
         }, Catalog(Disk(0), disk));
         Assert.Contains(issues, i => i.Code == "target-bitlocker" && i.Severity == SafetySeverity.Warning);
+        Assert.DoesNotContain(issues, i => i.Code.StartsWith("skipped-folders", StringComparison.Ordinal));
+
+        // mit ausgelassenen Ordnern verboten: vor dem Neustart ließen sie sich nicht leeren
+        img.Partitions[1].SkippedFolders = [new SkippedFolder { Path = "Spiele" }];
+        issues = RestoreSafety.Check(new RestoreSafetyRequest
+        {
+            Image = img, Partition = img.Partitions[1], TargetDisk = disk, TargetPartition = disk.Partitions[0], TargetBitLocker = true,
+        }, Catalog(Disk(0), disk));
+        Assert.Contains(issues, i => i.Code == "skipped-folders-bitlocker" && i.Severity == SafetySeverity.Blocker);
+        Assert.Contains(Check(disk, Catalog(Disk(0), disk), img), i => i.Code == "skipped-folders" && i.Severity == SafetySeverity.Warning);
     }
 
     [Fact]

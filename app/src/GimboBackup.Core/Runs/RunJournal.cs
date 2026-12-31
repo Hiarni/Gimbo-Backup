@@ -45,6 +45,9 @@ public sealed class ImageJournal
 
     public List<Part> Parts { get; } = new();
 
+    /// <summary>Ausgelassene Ordner und wie viel dadurch fehlt.</summary>
+    public List<(string Folder, long Bytes)> Skipped { get; } = new();
+
     public long BytesRead { get; set; }
 
     public long StoredBytes { get; set; }

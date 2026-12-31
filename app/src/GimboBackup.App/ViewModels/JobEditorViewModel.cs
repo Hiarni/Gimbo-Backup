@@ -119,7 +119,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
 
     /// <summary>Art: 0 System-Abbild, 1 Laufwerk-Abbild, 2 Ordner spiegeln, 3 Ordner mit Versionen.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsImage), nameof(IsSync), nameof(IsSystem), nameof(KindTitle), nameof(KindHint), nameof(CanRealTime), nameof(BitLockerWarning))]
+    [NotifyPropertyChangedFor(nameof(IsImage), nameof(IsSync), nameof(IsSystem), nameof(KindTitle), nameof(KindHint), nameof(CanRealTime), nameof(BitLockerWarning), nameof(ImageFoldersHint))]
     private int _kindIndex;
 
     partial void OnKindIndexChanged(int value)
@@ -467,6 +467,67 @@ public sealed partial class JobEditorViewModel : ObservableObject
         if (Error.Length == 0 && !ExcludedFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) ExcludedFolders.Add(folder);
     }
 
+    /// <summary>Im Abbild ausgelassene Ordner (vollständige Pfade).</summary>
+    public ObservableCollection<string> ImageFolders { get; } = new();
+
+    public string ImageFoldersHint => IsSystem
+        ? L.T("Samt allen Unterordnern. Windows bleibt vollständig, diese Ordner sind nach dem Wiederherstellen leer.", "Including all subfolders. Windows stays complete, these folders are empty after a restore.")
+        : L.T("Samt allen Unterordnern. Nach dem Wiederherstellen sind diese Ordner leer.", "Including all subfolders. These folders are empty after a restore.");
+
+    /// <summary>Volume-Kennung je Eintrag, gemerkt beim Wählen: der Buchstabe kann sich ändern.</summary>
+    private readonly Dictionary<string, string?> _imageFolderVolumes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Laufwerke, die dieses Abbild enthält; beim Windows-System die ganze Systemplatte.</summary>
+    private List<VolumeChoice> ImageVolumes()
+    {
+        if (!IsSystem) return ImageSources.Where(s => s.IsChecked).Select(s => s.Volume).ToList();
+        int disk = Volumes.FirstOrDefault(v => v.IsSystem)?.Disk ?? -1;
+        return Volumes.Where(v => v.IsSystem || (disk >= 0 && v.Disk == disk)).ToList();
+    }
+
+    [RelayCommand]
+    private async Task AddImageFolderAsync()
+    {
+        if (ImageVolumes().FirstOrDefault(v => v.Letter.Length > 0) is not { } first)
+        {
+            Error = L.T("Bitte zuerst das Laufwerk zum Sichern wählen.", "Please choose the drive to back up first.");
+            return;
+        }
+        if (await PickFolderAsync(first.Root) is not { } picked) return;
+        // „C:\Programme“ und andere Verknüpfungen: gemeint ist der wirkliche Ordner, nur der liegt im Abbild
+        string folder = await Task.Run(() => GimboBackup.Core.Imaging.ImageFolders.RealPath(picked));
+        if (Closed) return;
+        Error = ImageFolderProblem(folder, null) ?? "";
+        if (Error.Length > 0 || ImageFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) return;
+        _imageFolderVolumes[folder] = VolumeOfFolder(folder, null)?.Id;
+        ImageFolders.Add(folder);
+    }
+
+    [RelayCommand]
+    private void RemoveImageFolder(string? folder)
+    {
+        if (folder != null) ImageFolders.Remove(folder);
+        Error = "";
+    }
+
+    private VolumeChoice? VolumeOfFolder(string folder, string? id) =>
+        ImageVolumes().Concat(Volumes).FirstOrDefault(v => id != null && v.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+        ?? Volumes.FirstOrDefault(v => v.Letter.Length > 0 && v.Root.Equals(Root(folder), StringComparison.OrdinalIgnoreCase));
+
+    private string? ImageFolderProblem(string folder, string? id)
+    {
+        var sources = ImageVolumes();
+        var volume = VolumeOfFolder(folder, id);
+        if (volume == null || !sources.Any(v => v.Id.Equals(volume.Id, StringComparison.OrdinalIgnoreCase)))
+            return L.T($"„{folder}“ liegt auf keinem Laufwerk, das diese Aufgabe sichert.", $"“{folder}” is not on a drive this task backs up.");
+        if (volume.FileSystem.Length > 0 && !volume.FileSystem.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
+            return L.T($"Ordner auslassen geht nur auf NTFS-Laufwerken. {volume.Display} ist mit {volume.FileSystem} formatiert.", $"Skipping folders only works on NTFS drives. {volume.Display} is formatted with {volume.FileSystem}.");
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        return GimboBackup.Core.Imaging.ImageFolders.Problem(folder, GimboBackup.Core.Imaging.ImageFolders.Judge(Below(folder), volume.IsSystem ? Below(windows) : null));
+
+        static string Below(string path) => path[(Root(path)?.Length ?? 0)..];
+    }
+
     private List<(string Source, string Target)> ValidPairs() =>
         Pairs.Where(p => IsValidPath(p.Source)).Select(p => (Source: Full(p.Source), Target: IsValidPath(p.Target) ? Full(p.Target) : "")).ToList();
 
@@ -608,6 +669,11 @@ public sealed partial class JobEditorViewModel : ObservableObject
         SavePassword = !i.Encrypt || i.ProtectedPassword != null;
         VerifyAfterBackup = i.VerifyAfterBackup;
         SkipPageFiles = i.SkipPageFiles;
+        foreach (var f in i.SkipFolders)
+        {
+            ImageFolders.Add(f.Path);
+            _imageFolderVolumes[f.Path] = f.VolumeId;
+        }
         DeepVerifyWeeks = i.DeepVerifyWeeks;
         (KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly) = (i.Retention.KeepLast, i.Retention.KeepDaily, i.Retention.KeepWeekly, i.Retention.KeepMonthly, i.Retention.KeepYearly);
 
@@ -692,6 +758,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
                     string? targetVolume = RunOverlap.VolumeOf(ImageTarget);
                     if (sources.Any(v => targetRoot != null && v.Root.Equals(targetRoot, StringComparison.OrdinalIgnoreCase) || v.Id.Equals(targetVolume, StringComparison.OrdinalIgnoreCase)))
                         return L.T("Das Ziel darf nicht auf einem Laufwerk liegen, das gesichert wird. Nimm am besten eine zweite oder externe Platte.", "The target must not be on a drive that is being backed up. Ideally use a second or external drive.");
+                    if (ImageFolders.Select(f => ImageFolderProblem(f, _imageFolderVolumes.GetValueOrDefault(f))).FirstOrDefault(e => e != null) is { } folder) return folder;
                     return Clash([(RunOverlap.ImageFolder(Full(ImageTarget), Name), ImageTargetVolume(Volumes))]);
                 }
                 else
@@ -884,6 +951,7 @@ public sealed partial class JobEditorViewModel : ObservableObject
             else if (!SavePassword) i.ProtectedPassword = null;
             i.VerifyAfterBackup = VerifyAfterBackup;
             i.SkipPageFiles = SkipPageFiles;
+            i.SkipFolders = ImageFolders.Select(f => new ImageFolder { Path = f, VolumeId = _imageFolderVolumes.GetValueOrDefault(f) }).ToList();
             i.DeepVerifyWeeks = Math.Clamp(DeepVerifyWeeks, 0, 52);
             i.Retention = new RetentionPolicy
             {

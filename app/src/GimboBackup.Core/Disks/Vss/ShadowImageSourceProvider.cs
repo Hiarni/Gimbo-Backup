@@ -22,7 +22,14 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
 
     public override PartitionSource Open(PlannedPartition p, ImageBackupOptions options, IRunLog? log)
     {
-        if (p.Method != ReadMethod.ShadowCopy || p.Partition.Volume == null) return base.Open(p, options, log);
+        if (p.Method != ReadMethod.ShadowCopy || p.Partition.Volume == null)
+        {
+            var direct = base.Open(p, options, log);
+            if (FoldersOf(p, options) is { Count: > 0 })
+                direct.Warnings.Add(L.T($"{p.Display}: Ordner auslassen geht hier nicht (nur NTFS, keine USB-Sticks und Speicherkarten), es wird alles gesichert.",
+                                        $"{p.Display}: skipping folders is not possible here (NTFS only, no USB sticks or memory cards), everything is backed up."));
+            return direct;
+        }
         var shadow = _set?.For(p.Partition.Volume.GuidPath)
             ?? throw new InvalidOperationException(L.T($"{p.Display}: keine Schattenkopie vorhanden.", $"{p.Display}: no shadow copy available."));
         var dev = WindowsBlockDevice.OpenRead(shadow.DeviceObject, p.Disk.SectorSize);
@@ -49,6 +56,7 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
             src.Allocation = alloc;
             if (options.SkipPageFiles) ExcludePageFiles(p, shadow, alloc, src);
             ExcludeShadowStorage(p, shadow, alloc, src);
+            ExcludeFolders(p, options, shadow.DeviceObject, alloc.ClusterSize, src);
             return src;
         }
         catch
@@ -145,6 +153,39 @@ public sealed class ShadowImageSourceProvider(string workDir) : DirectImageSourc
                               $"{p.Display}: restore points and “Previous Versions” skipped ({Fmt.Bytes(clusters * alloc.ClusterSize)}), they are gone after a restore."));
     }
 
+    private static List<string>? FoldersOf(PlannedPartition p, ImageBackupOptions options) =>
+        p.Partition.Volume is { } v && options.SkipFolders.TryGetValue(v.GuidPath, out var list) ? list : null;
+
+    /// <summary>Gewählte Ordner auslassen: ihre Dateien gelten als frei, die Einträge löscht <see cref="ImageFolderFiles.CleanUp"/> nach dem Zurückschreiben.</summary>
+    internal static void ExcludeFolders(PlannedPartition p, ImageBackupOptions options, string root, int clusterSize, PartitionSource src, CancellationToken ct = default)
+    {
+        foreach (var folder in FoldersOf(p, options) ?? [])
+        {
+            string name = (p.Partition.Volume!.Letter ?? p.Partition.Volume.Label) + "\\" + folder;
+            // ReFS kann sich Cluster zwischen Dateien teilen (Blockklone): dort fehlte sonst Inhalt außerhalb des Ordners
+            if (!p.Partition.Volume.FileSystem.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
+            {
+                src.Warnings.Add(L.T($"{name} wird mitgesichert: Ordner auslassen geht nur auf NTFS-Laufwerken.", $"{name} is backed up as well: skipping folders only works on NTFS drives."));
+                continue;
+            }
+            if (ImageFolderFiles.Unusable(root, folder) is int error)
+            {
+                if (error is Native.ERROR_FILE_NOT_FOUND or Native.ERROR_PATH_NOT_FOUND)
+                    src.Notes.Add(L.T($"{name} gibt es nicht (mehr), ausgelassen wird dafür nichts.", $"{name} does not exist (any more), nothing is skipped for it."));
+                else
+                    src.Warnings.Add(L.T($"{name} wird mitgesichert: Der Ordner ist eine Verknüpfung oder nicht lesbar (Fehler {error}).", $"{name} is backed up as well: the folder is a link or not readable (error {error})."));
+                continue;
+            }
+            var found = ImageFolderFiles.Find(root, folder, ct);
+            long bytes = found.Extents.Sum(e => e.Count) * clusterSize;
+            src.Excluded.AddRange(found.Extents);
+            src.SkippedFolders.Add(new SkippedFolder { Path = folder, Bytes = bytes });
+            src.Notes.Add(L.T($"{name} ausgelassen: {found.Files:N0} Dateien, {Fmt.Bytes(bytes)}.", $"{name} skipped: {found.Files:N0} files, {Fmt.Bytes(bytes)}.")
+                + (found.Linked > 0 ? L.T($" {found.Linked:N0} Dateien mit weiteren Namen (feste Verknüpfungen) bleiben im Abbild.", $" {found.Linked:N0} files with further names (hard links) stay in the image.") : "")
+                + (found.Unknown > 0 ? L.T($" {found.Unknown:N0} Einträge waren nicht abfragbar und bleiben im Abbild.", $" {found.Unknown:N0} entries could not be queried and stay in the image.") : ""));
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         _set?.Dispose();
@@ -167,6 +208,7 @@ public static class LiveImageBackup
         catalog ??= DiskCatalog.Read();
         var plan = ImagePlanner.Plan(settings, catalog);
         foreach (var note in plan.Notes) log.Info(note);
+        options.SkipFolders = ImageFolders.Resolve(settings.SkipFolders, catalog.Volumes, plan.Problems);
         foreach (var problem in plan.Problems) log.Warn(problem);
         if (plan.IsEmpty)
             throw new InvalidOperationException(plan.Problems.Count > 0 ? string.Join(Environment.NewLine, plan.Problems) : L.T("Nichts zu sichern.", "Nothing to back up."));

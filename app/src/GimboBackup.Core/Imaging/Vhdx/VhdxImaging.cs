@@ -110,6 +110,7 @@ public static class VhdxImaging
                 result = await new ImageRestoreEngine(source, options).RestoreDiskAsync(src.Snapshot, img, t, progress, pause, log, ct).ConfigureAwait(false);
             if (options.NewIds && options.RepairBoot && result.Outcome == RunOutcome.Success)
                 result = BootRepair.Apply(result, BootRepair.TryRepair(n, img, log), vhdx: true);
+            result = ImageFolderFiles.CleanUp(result, n, img.Partitions.Select(p => (p, p.Offset)).ToList(), progress, log, ct);
             ok = result.Outcome != RunOutcome.Failed;
             return result;
         }

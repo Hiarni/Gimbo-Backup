@@ -218,6 +218,10 @@ internal static unsafe partial class SyncNative
     [LibraryImport("kernel32.dll", EntryPoint = "FindFirstFileExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial nint FindFirstFileEx(string fileName, int infoLevel, Win32FindData* data, int searchOp, nint filter, uint flags);
 
+    [LibraryImport("kernel32.dll", EntryPoint = "FindNextFileW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FindNextFile(nint handle, Win32FindData* data);
+
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool FindClose(nint handle);

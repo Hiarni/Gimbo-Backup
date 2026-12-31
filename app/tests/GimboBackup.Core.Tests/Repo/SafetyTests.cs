@@ -668,7 +668,8 @@ public class SafetyTests
         string path = RepoFormat.PackPath(tmp.Path, repo.Index.GetPack(loc.Pack).Name);
         var block = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
         int rereads = 0;
-        repo.BeforeReread = () => { Interlocked.Increment(ref rereads); block.Dispose(); };
+        // mehrere Leser scheitern zugleich: jeder wartet, bis die Datei wirklich zu ist
+        repo.BeforeReread = () => { Interlocked.Increment(ref rereads); lock (block) block.Dispose(); };
         try
         {
             await Kit.AssertRestoresAsync(repo, idA, a);
@@ -767,7 +768,7 @@ public class SafetyTests
         var idA = await Kit.BackupAsync(repo, Kit.MixedBlocks(10, 71), parallel: 1, created: DateTime.UtcNow.AddDays(-30));
         var idB = await Kit.BackupAsync(repo, Kit.MixedBlocks(10, 72), parallel: 1);
         var m = repo.LoadSnapshot(idA);
-        m.Format = 2;
+        m.Format = SnapshotManifest.FormatWithSkippedFolders + 1;
         File.WriteAllBytes(RepoFormat.SnapshotPath(tmp.Path, idA), repo.SerializeManifest(m));
         await repo.DeleteSnapshotsAsync([idB]);
         int packs = Kit.PackFiles(tmp.Path).Length;

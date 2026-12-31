@@ -297,8 +297,14 @@ public enum LiveVolumeState
 public static unsafe class FileExtents
 {
     /// <summary>Cluster-Bereiche der Datei; null: gibt es nicht, leer: ohne eigene Cluster (leer/resident); wirft bei anderen Fehlern.</summary>
-    public static List<ClusterRange>? Query(string path)
+    public static List<ClusterRange>? Query(string path) => Query(path, skipLinked: false, out _);
+
+    /// <summary>Wie <see cref="Query(string)"/>; hat die Datei weitere Namen (feste Verknüpfungen), nur <paramref name="linked"/> und null.</summary>
+    public static List<ClusterRange>? QueryUnlinked(string path, out bool linked) => Query(path, skipLinked: true, out linked);
+
+    private static List<ClusterRange>? Query(string path, bool skipLinked, out bool linked)
     {
+        linked = false;
         Native.EnsureBackupPrivileges();
         using var h = Native.CreateFile(path, Native.FILE_READ_ATTRIBUTES | Native.SYNCHRONIZE,
             Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE | Native.FILE_SHARE_DELETE, 0, Native.OPEN_EXISTING,
@@ -308,6 +314,12 @@ public static unsafe class FileExtents
             int e = Marshal.GetLastPInvokeError();
             if (e is Native.ERROR_FILE_NOT_FOUND or Native.ERROR_PATH_NOT_FOUND) return null;
             throw Native.Error(e, path);
+        }
+        if (skipLinked)
+        {
+            if (!Sync.SyncNative.GetFileInformationByHandle(h, out var info)) throw Native.Error(path);
+            linked = info.NumberOfLinks > 1;
+            if (linked) return null;
         }
         var list = new List<ClusterRange>();
         const int outSize = 64 * 1024;
