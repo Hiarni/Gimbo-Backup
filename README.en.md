@@ -225,7 +225,10 @@ On its own, Gimbo only talks to **GitHub**: `api.github.com` for the update chec
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/screenshots/en/hinweis-fertig.png" width="380" alt="Notice card"><br><sub><b>Notice card after a run</b></sub></td>
-<td width="50%" align="center"><img src="docs/screenshots/en/dialog-loeschen.png" width="380" alt="Confirmation"><br><sub><b>Delete all reports · confirmation without recycle bin</b></sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/en/hinweis-warnung.png" width="380" alt="Reminder"><br><sub><b>Reminder about an overdue backup</b></sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/screenshots/en/dialog-loeschen.png" width="380" alt="Confirmation"><br><sub><b>Delete all reports · confirmation without recycle bin</b></sub></td>
 </tr>
 </table>
 

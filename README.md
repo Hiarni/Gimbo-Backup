@@ -225,7 +225,10 @@ Gimbo spricht von sich aus nur mit **GitHub**: `api.github.com` für die Update-
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/screenshots/hinweis-fertig.png" width="380" alt="Hinweiskarte"><br><sub><b>Hinweiskarte nach einem Lauf</b></sub></td>
-<td width="50%" align="center"><img src="docs/screenshots/dialog-loeschen.png" width="380" alt="Rückfrage"><br><sub><b>Alle Berichte löschen · Rückfrage ohne Papierkorb</b></sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/hinweis-warnung.png" width="380" alt="Erinnerung"><br><sub><b>Erinnerung an eine überfällige Sicherung</b></sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/screenshots/dialog-loeschen.png" width="380" alt="Rückfrage"><br><sub><b>Alle Berichte löschen · Rückfrage ohne Papierkorb</b></sub></td>
 </tr>
 </table>
 

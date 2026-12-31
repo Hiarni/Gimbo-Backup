@@ -238,7 +238,7 @@ internal static class Screenshots
         foreach (var (kind, name, title, text) in new[]
         {
             (NoticeKind.Done, "fertig", L.T("Sicherung fertig", "Backup done"), L.T($"Windows-System: 3,2 GB neu gespeichert in {Fmt.Duration(TimeSpan.FromSeconds(412))}", $"Windows system: 3.2 GB newly stored in {Fmt.Duration(TimeSpan.FromSeconds(412))}")),
-            (NoticeKind.Warning, "warnung", L.T("Sicherung überfällig", "Backup overdue"), L.T("Musik auf USB-Stick: zuletzt vor 11 Tagen", "Music on USB stick: last 11 days ago")),
+            (NoticeKind.Warning, "warnung", L.T("Eine Sicherung ist überfällig", "A backup is overdue"), L.T("Musik auf USB-Stick: zuletzt vor 11 Tagen", "Music on USB stick: last 11 days ago")),
             (NoticeKind.Error, "fehler", L.T("Sicherung fehlgeschlagen", "Backup failed"), L.T("Dokumente und Bilder: Laufwerk E: ist nicht angeschlossen", "Documents and pictures: drive E: is not connected")),
             (NoticeKind.Update, "update", L.T("Update verfügbar", "Update available"), "Gimbo Backup"),
             (NoticeKind.Info, "info", L.T("Einstellungen", "Settings"), L.T("Wirken nach einem Neustart von Gimbo Backup", "Take effect after restarting Gimbo Backup")),

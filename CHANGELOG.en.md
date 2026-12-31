@@ -12,6 +12,11 @@
 
 </div>
 
+## 3.2.2
+
+- Overdue backups: the reminder now comes as a notice and optionally to your phone, at most once a day, before it only appeared in the overview
+- Real time: tasks no longer count as overdue just because nothing has changed for a long time
+
 ## 3.2.1
 
 - Reports: “Delete all” also works when the recycle bin is turned off in Windows, reports are then deleted permanently after you confirm

@@ -12,6 +12,11 @@
 
 </div>
 
+## 3.2.2
+
+- Überfällige Sicherungen: Die Erinnerung kommt jetzt als Hinweis und auf Wunsch aufs Handy, höchstens einmal am Tag, bisher stand sie nur in der Übersicht
+- Echtzeit: Aufgaben gelten nicht mehr als überfällig, nur weil sich lange nichts geändert hat
+
 ## 3.2.1
 
 - Berichte: „Alle löschen“ funktioniert auch, wenn der Papierkorb in Windows abgeschaltet ist, nach einer Rückfrage wird endgültig gelöscht
