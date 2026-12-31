@@ -45,6 +45,9 @@ public sealed class ChunkReader : IChunkSource, IDisposable
         return true;
     }
 
+    /// <summary>Gibt es einen neueren Index als den eben benutzten? Auch, wenn ihn ein gleichzeitiger Leser geladen hat: der bekommt „neu geladen“, die übrigen nicht.</summary>
+    private bool NewerThan(ChunkIndex used) => _repo.RefreshIndexIfChanged() || !ReferenceEquals(used, _repo.Index);
+
     public bool Has(ChunkId id)
     {
         for (int attempt = 0; ; attempt++)
@@ -52,7 +55,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
             var idx = _fixedIndex ?? _repo.Index;
             if (idx.TryGet(id, out var loc) && PackExists(idx.GetPack(loc.Pack).Name)) return true;
             // vielleicht inzwischen umgepackt: einmal mit neuem Index
-            if (attempt > 0 || _fixedIndex != null || !_repo.RefreshIndexIfChanged()) return false;
+            if (attempt > 0 || _fixedIndex != null || !NewerThan(idx)) return false;
         }
     }
 
@@ -65,7 +68,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
             var idx = _fixedIndex ?? _repo.Index;
             if (!idx.TryGet(chunk.Id, out var loc))
             {
-                if (attempt == 0 && _fixedIndex == null && _repo.RefreshIndexIfChanged()) continue;
+                if (attempt == 0 && _fixedIndex == null && NewerThan(idx)) continue;
                 throw new RepoCorruptException(L.T("Block fehlt in der Sicherung: ", "Block is missing from the backup: ") + chunk.Id
                     + L.T(" (Sicherung prüfen)", " (verify the backup)"));
             }
@@ -77,7 +80,7 @@ public sealed class ChunkReader : IChunkSource, IDisposable
                 await ReadLocatedAsync(pack.Name, loc, chunk.Id, dest, ct).ConfigureAwait(false);
                 return;
             }
-            catch (PackMissingException) when (attempt == 0 && _fixedIndex == null && _repo.RefreshIndexIfChanged())
+            catch (PackMissingException) when (attempt == 0 && _fixedIndex == null && NewerThan(idx))
             {
                 // umgepackt: mit neuem Index erneut
             }

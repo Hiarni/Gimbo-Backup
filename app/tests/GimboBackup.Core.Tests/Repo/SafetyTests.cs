@@ -543,6 +543,47 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task AllParallelReadersFollowARepackedPack()
+    {
+        using var tmp = new TempDir();
+        using var repo = Kit.Create(tmp.Path, packSize: 128 * 1024);
+        var shared = Enumerable.Range(0, 4).Select(i => Kit.RandomBytes(10_000, i)).ToList();
+        var big = shared.Concat(Enumerable.Range(0, 40).Select(i => Kit.RandomBytes(10_000, 100 + i))).ToList();
+        var a = await Kit.BackupAsync(repo, big, parallel: 1);
+        await Kit.BackupAsync(repo, shared);
+        await repo.DeleteSnapshotsAsync([a]);
+        // Lesemarke nicht möglich (Zugang nur zum Lesen): der andere PC packt um, während dieser liest
+        File.WriteAllText(Path.Combine(tmp.Path, "locks"), "kein Ordner");
+        using var reading = Kit.Open(tmp.Path);
+        using var reader = reading.OpenReader();
+        var ids = shared.Select(b => new ChunkRef(reading.Codec.Hash(b), b.Length)).ToList();
+        Assert.True(reading.Index.TryGet(ids[0].Id, out _)); // alter Index ist geladen
+        using (var other = Kit.Open(tmp.Path))
+        {
+            var pr = await other.PruneAsync();
+            Assert.True(pr.PacksRepacked + pr.PacksDeleted > 0);
+        }
+        using var start = new Barrier(16);
+        var reads = Enumerable.Range(0, 16).Select(i => Task.Factory.StartNew(() =>
+        {
+            var dest = new byte[10_000];
+            start.SignalAndWait();
+            reader.ReadAsync(ids[i % 4], dest).AsTask().GetAwaiter().GetResult();
+            Assert.Equal(shared[i % 4], dest);
+        }, TaskCreationOptions.LongRunning)).ToArray();
+        await Task.WhenAll(reads);
+    }
+
+    [Fact]
+    public void CancelAfterTheSnapshotCountsAsBackedUp()
+    {
+        Assert.True((RunResult.Cancelled() with { SnapshotId = "20261231-200000" }).BackedUp);
+        Assert.False(RunResult.Cancelled().BackedUp);
+        Assert.False((RunResult.Failed("x") with { SnapshotId = "20261231-200000" }).BackedUp);
+        Assert.True(new RunResult(RunOutcome.Warning, "").BackedUp);
+    }
+
+    [Fact]
     public async Task RestoreReadsBlockWrongOnlyOnceAgain()
     {
         // wackelige NAS-Verbindung beim Wiederherstellen: ein Block kommt einmal falsch, beim zweiten (ungepufferten) Lesen richtig
