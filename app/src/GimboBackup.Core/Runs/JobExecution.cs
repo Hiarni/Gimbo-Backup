@@ -16,6 +16,9 @@ public sealed record RunResult(RunOutcome Outcome, string Summary)
     /// <summary>Abbild: Id des neuen Sicherungsstands.</summary>
     public string? SnapshotId { get; init; }
 
+    /// <summary>Zählt als gesichert: auch, wenn erst das Aufräumen oder Prüfen nach dem Speichern abgebrochen wurde.</summary>
+    public bool BackedUp => Outcome.IsOk() || (Outcome == RunOutcome.Cancelled && !string.IsNullOrEmpty(SnapshotId));
+
     public static RunResult Cancelled(string? summary = null) =>
         new(RunOutcome.Cancelled, summary ?? L.T("Abgebrochen", "Cancelled"));
 

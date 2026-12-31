@@ -511,7 +511,7 @@ public sealed partial class MainViewModel : ObservableObject
         current.LastRun = start;
         current.LastOutcome = result.Outcome;
         current.LastSummary = result.Summary;
-        if (result.Outcome.IsOk()) current.LastSuccess = start;
+        if (result.BackedUp) current.LastSuccess = start;
         SaveJobs();
         var problems = log?.Problems.Take(10).ToList() ?? new List<string>();
         // Echtzeit-Lauf ohne Änderung: weder Protokoll noch Verlauf, sonst täglich tausende Einträge, die die Abbild-Sicherungen verdrängen

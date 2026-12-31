@@ -423,6 +423,8 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                         p.Label is { Length: > 0 } lbl ? lbl : p.Name, p.Letter, p.FileSystem, p.Length, p.Role));
                 }
 
+        // der Stand ist gespeichert: ein Abbruch ab hier lässt nur Aufräumen und Prüfung aus
+        bool cancelled = false;
         // überzählige Stände löschen (nach gescheitertem Lauf auch ohne gelöschte Stände, dessen Reste sind dann alt genug)
         try
         {
@@ -453,14 +455,19 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                 }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+            notes.Add(L.T("Aufräumen abgebrochen", "cleanup cancelled"));
+        }
+        catch (Exception ex)
         {
             c.Log.Warn(L.T("Aufbewahrung nicht angewendet: ", "Retention not applied: ") + ex.Message);
             outcome = Worse(outcome, RunOutcome.Warning);
         }
 
         // Prüfung: neue Blöcke nach jeder Sicherung, alles in größeren Abständen
-        if (img.VerifyAfterBackup || img.DeepVerifyWeeks > 0)
+        if (!cancelled && (img.VerifyAfterBackup || img.DeepVerifyWeeks > 0))
         {
             bool deep = img.DeepVerifyWeeks > 0 && DeepDue(repo, img.DeepVerifyWeeks);
             if (deep || img.VerifyAfterBackup)
@@ -472,6 +479,11 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                     v = deep
                         ? await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token)
                         : await repo.VerifyAsync(VerifyLevel.Full, c.Progress, c.Token, onlySnapshotId: id, onlyNewSinceLastFullVerify: true);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                    notes.Add(L.T("Prüfung abgebrochen", "verification cancelled"));
                 }
                 catch (Exception ex) when (ex is RepoException or IOException or UnauthorizedAccessException)
                 {
@@ -502,6 +514,7 @@ internal sealed class RealExecutor(EngineUi ui, PasswordCache passwords) : IJobE
                          + (notes.Count > 0 ? " · " + string.Join(" · ", notes) : "");
         if (backup.UnreadableRanges > 0)
             summary += L.T($" · {backup.UnreadableRanges} unlesbare Stellen", $" · {backup.UnreadableRanges} unreadable areas");
+        if (cancelled) outcome = Worse(outcome, RunOutcome.Cancelled);
         return new RunResult(outcome, summary) { BytesTotal = backup.BytesRead, BytesWritten = stored, SnapshotId = id };
     }
 
