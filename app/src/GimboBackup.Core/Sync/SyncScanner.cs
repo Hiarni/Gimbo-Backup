@@ -66,7 +66,7 @@ public static class SyncScanner
         }
         if (filter.HasIncludes) tree.Items[0].Flags &= ~ScanFlags.InScope;
         tree.LocalTimes = SyncPaths.HasLocalTimes(root);
-        tree.TimesFollowZone = tree.LocalTimes && SyncPaths.FileSystemName(root)!.StartsWith("FAT", StringComparison.OrdinalIgnoreCase);
+        tree.TimesFollowZone = tree.LocalTimes && !SyncPaths.IsNetwork(root) && SyncPaths.FileSystemName(root)!.StartsWith("FAT", StringComparison.OrdinalIgnoreCase);
 
         int workers = options.Parallelism > 0 ? options.Parallelism : SyncPaths.IsNetwork(root) ? 8 : 4;
         var state = new ScanState(tree, filter, options, ct);

@@ -642,7 +642,7 @@ internal sealed class PasswordCache
     {
         lock (_session)
             if (!_session.ContainsKey(job.Id)) return false;
-        return job.Enabled && string.IsNullOrEmpty(job.Image.ProtectedPassword);
+        return job.Enabled && Dpapi.Unprotect(job.Image.ProtectedPassword) is not { Length: > 0 }; // gespeichert, aber hier nicht lesbar, zählt nicht
     }
 
     public void Remember(Guid id, string password)

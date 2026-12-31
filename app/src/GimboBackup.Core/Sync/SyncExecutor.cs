@@ -1685,9 +1685,10 @@ public static class SyncExecutor
                     unsure[side] = flusher != null && !flusher.FlushAll();
                 // danach nachsehen: ist das Laufwerk weg, ließ es sich gar nicht erst öffnen
                 if (!SyncNative.TryStat(SyncPaths.Long(root), out _, out _)) unsure[side] = true;
-                if (unsure[side])
-                    _log.Warn(L.T($"{root}: nicht sicher, ob alles angekommen ist. Der nächste Abgleich prüft diese Dateien noch einmal.",
-                                  $"{root}: not certain that everything arrived. The next sync checks these files again."));
+                if (!unsure[side]) continue;
+                string text = L.T("Nicht sicher, ob alles angekommen ist. Der nächste Abgleich prüft diese Dateien noch einmal.", "Not certain that everything arrived. The next sync checks these files again.");
+                _log.Warn($"{root}: {text}");
+                _r.AddError(SyncPaths.Plain(root), text); // Ergebnis „mit Hinweisen“ statt „fertig“
             }
             return unsure;
         }

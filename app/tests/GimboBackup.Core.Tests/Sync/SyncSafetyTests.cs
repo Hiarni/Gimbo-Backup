@@ -880,10 +880,11 @@ public class SyncSafetyTests : SyncTestBase
         Write(Src, "a.docx", "neue Fassung", T0.AddHours(2));
         var plan = await Engine().PlanAsync(job, Log);
         // das Laufwerk bestätigt das letzte Leeren nicht (Kabel ab, Strom weg)
-        await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
+        var first = await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
         {
             Log = Log, Recycler = new NoRecycler(), OpenFlusher = _ => new VolumeFlusher(() => false),
         });
+        Assert.Equal(RunOutcome.Warning, first.Outcome); // nicht „fertig“ melden
         // und beim nächsten Anstecken ist das Umbenennen dort nie passiert
         if (update) Write(Dst, "a.docx", "alt", T0);
         else File.Delete(P(Dst, "a.docx"));
