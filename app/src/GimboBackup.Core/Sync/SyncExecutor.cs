@@ -561,16 +561,18 @@ public static class SyncExecutor
         /// <summary>Zwei-Wege auf einem NAS, das seine Schreibweise erzwingt: der Name im Stand gilt dann nicht als bestätigt, sonst benennt der nächste Lauf die andere Seite um. Sobald ein gemischter Name so ankam wie geschrieben, wird nicht mehr nachgesehen.</summary>
         private void CheckStoredCase(int i, in SyncAction a, string full)
         {
-            int side = ToSide(a);
-            if (_plan.StateRecords == null || !SyncPaths.IsNetwork(Tree(side).Root)) return;
+            if (StoredCaseDiffers(ToSide(a), full)) MarkNameUnconfirmed(i, a);
+        }
+
+        private bool StoredCaseDiffers(int side, string full)
+        {
+            if (_plan.StateRecords == null || !SyncPaths.IsNetwork(Tree(side).Root)) return false;
             string name = SyncPaths.NameOf(full);
-            if (_keepsCase[side] && name.Any(char.IsLower)) return;
-            if (SyncScanner.StoredName(full) is not string stored) return;
-            if (stored != name)
-            {
-                if (stored.Equals(name, StringComparison.OrdinalIgnoreCase)) MarkNameUnconfirmed(i, a);
-            }
-            else if (name.Any(char.IsLower) && name.Any(char.IsUpper)) _keepsCase[side] = true;
+            if (_keepsCase[side] && name.Any(char.IsLower)) return false;
+            if (SyncScanner.StoredName(full) is not string stored) return false;
+            if (stored != name) return stored.Equals(name, StringComparison.OrdinalIgnoreCase);
+            if (name.Any(char.IsLower) && name.Any(char.IsUpper)) _keepsCase[side] = true;
+            return false;
         }
 
         private void MarkNameUnconfirmed(int i, in SyncAction a)
@@ -1289,6 +1291,7 @@ public static class SyncExecutor
             Interlocked.Increment(ref _r.ConflictsN);
             Interlocked.Increment(ref _r.CopiedN);
             UpdateRecord(a, res.Size, res.SourceWrite, res.TargetWrite);
+            CheckStoredCase(i, a, rNew);
             if (Transfer(rConf, right.Root, SyncPaths.Combine(left.Root, confRel), null, 0, confRel) is { } conf)
             {
                 Interlocked.Increment(ref _r.CopiedN);
@@ -1298,6 +1301,7 @@ public static class SyncExecutor
                     {
                         Parent = records[a.StateRecord].Parent, Name = conflictName, Action = i, NameAction = -1,
                         NewExists = true, NewSize = conf.Size, NewLeft = conf.TargetWrite, NewRight = conf.SourceWrite,
+                        NameUnconfirmed = StoredCaseDiffers(1, rConf) | StoredCaseDiffers(0, SyncPaths.Combine(left.Root, confRel)),
                     });
             }
             else _log.Warn(L.T($"Konflikt-Fassung nicht nach links kopiert (Name dort inzwischen belegt), folgt beim nächsten Abgleich: {confRel}",
