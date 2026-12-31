@@ -45,19 +45,117 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 | **Berichte und Hinweise** | Nach jedem Lauf eine Seite mit allen Änderungen, einzeln oder alle auf einmal zu löschen; Lauf-Feld mit Tempo, Dateien pro Sekunde und voraussichtlichem Ende, Verlauf, Hinweise unten rechts am Bildschirm, auf Wunsch auch aufs Handy |
 | **Mehr** | Infobereich mit Kurzübersicht, Seitenleiste mit Namen oder nur Symbolen, Updates mit Changelog in der App, Einstellungen in einer Datei sichern, Befehle davor und danach, Befehlszeile (`--run "Name"`, `--run-all`, `--list`) |
 
+### Im Einzelnen
+
+<details>
+<summary><b>Aufgaben und wann sie laufen</b></summary>
+
+- **Vier Arten:** *Windows-System*, *Laufwerk oder Platte*, *Ordner spiegeln*, *Ordner mit Versionen*; jede bringt passende Vorgaben mit. Aufgaben lassen sich kopieren und einzeln ausschalten.
+- **Neun Auslöser:** täglich, an Wochentagen, monatlich, alle paar Stunden, beim Anmelden, im Leerlauf, sobald das Ziel angeschlossen wird, in Echtzeit oder nur von Hand.
+- **Rücksicht:** automatische Läufe arbeiten schonend im Hintergrund, pausieren bei Vollbild, Akku oder auf Wunsch während der Arbeit am PC und machen von selbst weiter. Fortsetzen von Hand geht jederzeit.
+- **Reihenfolge:** Aufgaben laufen nacheinander, auf Wunsch mehrere mit verschiedenen Zielen gleichzeitig. Zwei Aufgaben schreiben nie in dieselben Ordner.
+- **Nach dem Lauf:** Gimbo beenden, Energie sparen, Ruhezustand oder Herunterfahren, als feste Einstellung oder nur für die laufenden Sicherungen. Wird der PC gerade benutzt, bleibt er an.
+- **Befehle davor und danach:** etwa um einen Dienst anzuhalten. Scheitert der Befehl davor, startet der Lauf nicht.
+- **Eigene Liste je Konto:** jedes Windows-Konto hat seine eigenen Aufgaben.
+
+</details>
+
+<details>
+<summary><b>System-Abbild und Sicherungsspeicher</b></summary>
+
+- **Komprimierung** aus, schnell oder stark; schon gepackte Dateien erkennt Gimbo und lässt sie, wie sie sind.
+- **Verschlüsselung** mit AES-256. Das Kennwort lässt sich für automatische Läufe speichern, lesbar nur für dein Windows-Konto. Ohne Kennwort kommt niemand mehr an die Daten, auch du nicht.
+- **Aufbewahrung:** wie viele letzte Stände bleiben, dazu je einer pro Tag, Woche, Monat und Jahr. Angeheftete Stände und die anderer PCs im selben Speicher werden nie ausgedünnt.
+- **Prüfung** nach jeder Sicherung und in einstellbarem Abstand für den ganzen Speicher.
+- **Platz sparen:** Auslagerungs- und Ruhezustandsdatei bleiben draußen, Windows legt sie selbst neu an.
+
+</details>
+
+<details>
+<summary><b>Ordner-Abgleich</b></summary>
+
+- **Richtung:** *Spiegeln* macht das Ziel zur genauen Kopie, *Ergänzen* löscht dort nie etwas, *In beide Richtungen* gleicht beide Ordner an.
+- **Konflikte** bei Änderungen auf beiden Seiten: beide behalten, die neuere, die linke oder die rechte Fassung nehmen.
+- **Vergleich** nach Zeit und Größe oder nach Inhalt; Kopien lassen sich zusätzlich nachlesen und vergleichen.
+- **Alte Fassungen** in den Versionsordner, begrenzt nach Tagen und Anzahl je Datei, in den Papierkorb oder endgültig weg.
+- **Ordner auslassen:** per Auswahl samt Unterordnern, für eine Aufgabe oder in den Einstellungen für alle. Der Pfad der Quelle darf mit Anführungszeichen eingefügt sein oder über einen anderen Weg zum selben Ordner führen.
+- **Filter:** Muster wie `*.tmp` oder `node_modules\` auslassen oder nur bestimmte Dateien nehmen; Datenmüll und Systemdateien bleiben von selbst draußen.
+- **Tempo-Grenze** in MB/s, etwa für ein NAS im WLAN, und auf Wunsch NTFS-Berechtigungen mitkopieren.
+- **Löschbremse:** Würde ein Lauf mehr als den eingestellten Anteil löschen oder ist die Quelle plötzlich leer, fragt Gimbo nach; automatische Läufe ändern dann nichts.
+- **Ausfälle:** Verschwindet ein Laufwerk oder NAS mitten im Lauf, hält er sofort an. Eine zu große Datei auf FAT32 stoppt nicht den ganzen Lauf.
+
+</details>
+
+<details>
+<summary><b>Zurückholen</b></summary>
+
+- **Dateien durchsuchen:** ein Stand erscheint schreibgeschützt als Laufwerk im Explorer, von dort einfach herauskopieren.
+- **Zurückschreiben:** einzelne Partition oder ganze Platte, auch auf eine andere; bei Ständen mit mehreren Platten wählst du die richtige. Die Liste sagt bei gesperrten Zielen, warum.
+- **Als VHDX-Datei speichern**, etwa für eine virtuelle Maschine.
+- **Stände verwalten:** anheften, prüfen, löschen.
+- **Ältere Fassungen von Ordnern:** der Versionsordner jeder Aufgabe öffnet sich mit einem Klick im Explorer.
+
+</details>
+
+<details>
+<summary><b>Rettung</b></summary>
+
+- **Stick:** wird nach dem Schreiben zurückgelesen und Block für Block verglichen; speichert er falsch, sagt Gimbo, ab welcher Stelle. Ist er veraltet, kommt ein Hinweis.
+- **Starteintrag:** eine Auswahl beim Einschalten, ganz ohne Stick.
+- **Im Rettungsmenü:** Sicherungen suchen (mit PC-Name und Datum des neuesten Stands), Netzwerkordner verbinden, BitLocker-Laufwerk mit dem Wiederherstellungsschlüssel entsperren, ganze Platte oder eine Partition zurückschreiben, Windows-Reparatur und Eingabeaufforderung öffnen.
+- **Sicher bedient:** Vor dem Überschreiben zeigt eine Zusammenfassung alles noch einmal, bestätigt wird mit der Nummer der Platte.
+
+</details>
+
+<details>
+<summary><b>Übersicht, Verlauf und Berichte</b></summary>
+
+- **Übersicht:** auf einen Blick, ob alles gesichert ist, was als Nächstes läuft, wie viel Platz frei ist und welche Sicherung überfällig ist. Ab wann, stellst du je Aufgabe ein.
+- **Lauf-Feld:** aktuelle Datei, Tempo jetzt, im Durchschnitt und in der Spitze, Kurve der letzten Minute, Dateien pro Sekunde und voraussichtliches Ende; jeder Lauf lässt sich pausieren und anhalten.
+- **Verlauf:** alle Läufe, gefiltert nach Aufgabe, Zeitraum, automatisch oder mit Problemen; ein Doppelklick öffnet den Bericht oder das Protokoll.
+- **Berichte:** eine HTML-Seite je Lauf im eigenen Fenster mit Suche, Zoom, Druck und PDF, auf Wunsch im Browser. Speicherort und Aufbewahrung sind einstellbar.
+- **Berichte löschen:** einzeln oder alle angezeigten auf einmal, normal in den Papierkorb. Ist der in Windows abgeschaltet, sagt Gimbo das und löscht erst nach einer Rückfrage endgültig.
+- **Ausnahmen:** Dateien in Benutzung, verweigerter Zugriff und Ähnliches müssen nicht als Fehler zählen; im Bericht stehen sie trotzdem.
+
+</details>
+
+<details>
+<summary><b>Hinweise und Infobereich</b></summary>
+
+- **Hinweiskarten** unten rechts, immer oder nur bei Problemen. Sie warten, bis du wieder am PC bist, und stören nicht im Vollbild.
+- **Aufs Handy:** das Ergebnis geht zusätzlich an eine Adresse deiner Wahl, gedacht für ntfy, auch auf dem eigenen NAS.
+- **Infobereich:** ein Klick zeigt die Kurzübersicht, der Rechtsklick das Menü mit Sichern, Pausieren, Anhalten, letztem Bericht und *Danach*.
+
+</details>
+
+<details>
+<summary><b>Einstellungen, Updates und Befehlszeile</b></summary>
+
+- **Darstellung:** Design hell, warm, dunkel oder wie Windows; Seitenleiste mit Namen oder nur Symbolen; Deutsch oder Englisch. Größe und Lage des Fensters bleiben gemerkt und lassen sich zurücksetzen.
+- **Einstellungen sichern:** alle Einstellungen und Aufgaben als ZIP, etwa für einen neuen PC. Kennwörter sind nicht enthalten, und Aufgaben sind nach dem Einspielen erst einmal ausgeschaltet.
+- **Updates:** Gimbo sucht einmal am Tag, zeigt die Neuerungen vor der Installation und installiert auf Wunsch von selbst, sobald nichts läuft. Der Changelog ist auch ohne Internet lesbar.
+- **Befehlszeile:** `gimbo-backup --run "Name"`, `--run-all`, `--list`, `--exit` und `--help`. Ein Lauf endet mit 0, wenn alles geklappt hat, sonst mit 1; eine falsche Angabe mit 2. Der kurze Name gilt nach dem Setup unter *Ausführen* (Win+R) und mit `Start-Process`, sonst den Pfad zu `Gimbo Backup.exe` nehmen.
+- **Berichtsfenster per Tastatur:** Strg+F sucht, F3 springt weiter, Strg+Plus und Strg+Minus zoomen, Strg+P druckt, Strg+S speichert als PDF.
+
+</details>
+
 ## Was geht und was nicht
 
+- Windows 10 ab Version 1809 oder Windows 11, 64 Bit. Auf PCs mit ARM-Prozessor sichert und schreibt Gimbo zurück, eine Rettung kann es dort noch nicht erstellen.
 - Abbilder von GPT- und MBR-Platten mit NTFS, ReFS, FAT32 und exFAT. Dynamische Datenträger und Speicherplätze werden nicht unterstützt.
 - Das laufende Windows wird aus der Rettung zurückgeschrieben, nicht aus sich selbst heraus. Ist Windows mit BitLocker verschlüsselt, den Stick statt des Starteintrags nehmen.
 - Ziele sind lokale und USB-Platten und Netzwerkordner; Cloud-Speicher nur über deren Ordner auf dem PC.
 - Schattenkopien entstehen ohne VSS-Writer: Datenbanken (z. B. SQL Server) und laufende virtuelle Maschinen sind im Abbild wie nach einem Stromausfall gesichert und brauchen danach eventuell eine Reparatur. Für sie die eigene Sicherung des Programms nutzen.
+- Echtzeit, Leerlauf und *Ziel angeschlossen* brauchen ein laufendes Gimbo (Infobereich genügt). Feste Termine startet die Windows-Aufgabenplanung, solange du angemeldet bist.
+- Netzwerkordner als `\\Server\Freigabe` eintragen, verbundene Laufwerksbuchstaben sieht Gimbo mit Administratorrechten nicht.
+- Beim Abgleich bleiben Verknüpfungen (Symlinks, Junctions) und Dateien, die nur online liegen (z. B. OneDrive), außen vor.
 - Abbilder, Schattenkopien und die Rettung brauchen Administratorrechte.
 
 ## Darauf ist Verlass
 
 - **Erst geschrieben, dann gültig:** Neue Daten kommen auf die Platte, bevor ein Stand sie verwendet; eine abgebrochene Sicherung hinterlässt keinen halben Stand und macht beim nächsten Mal weiter.
 - **Geprüft:** Nach jeder Sicherung werden die neuen Daten gelesen und geprüft, in einstellbarem Abstand der ganze Speicher. Ein einmal falsch gelesener Block wird ein zweites Mal gelesen, bevor er als beschädigt gilt; die Meldung nennt die betroffenen Stände, fehlende Daten speichert die nächste Sicherung neu. Ein beschädigter Stand macht die anderen nicht unbrauchbar.
-- **Nichts geht verloren:** Der Abgleich ersetzt eine Datei erst, wenn die neue Fassung vollständig ist; Altes kommt in den Papierkorb oder Versionsordner; ist der Papierkorb abgeschaltet oder eine Datei zu groß dafür, nimmt Gimbo den Versionsordner. Nur mit der Wahl *Endgültig löschen* bleibt nichts Altes übrig. Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach.
+- **Nichts geht verloren:** Der Abgleich ersetzt eine Datei erst, wenn die neue Fassung vollständig ist; Altes kommt in den Papierkorb oder Versionsordner; ist der Papierkorb abgeschaltet oder eine Datei zu groß dafür, nimmt Gimbo den Versionsordner. Nur mit der Wahl *Endgültig löschen* bleibt nichts Altes übrig. Würde ein Lauf ungewöhnlich viel löschen, fragt Gimbo nach, automatische Läufe ändern dann nichts.
 - **Geschützt:** Einstellungen und Aufgaben liegen in einem Ordner nur für Administratoren; Befehle aus Ordnern, die jedes Konto ändern darf, laufen nie automatisch mit vollen Rechten. Wiederherstellen überschreibt nie die Sicherung, aus der es liest, das laufende Windows oder die Platte, von der Gimbo läuft; andere Platten nach Rückfrage, auch wenn dort weitere Sicherungen liegen. Für den Rettungsstick wird keine Platte gelöscht, die eine Aufgabe benutzt oder auf der Gimbo Abbilder oder einen Versionsordner findet; nur einen Spiegel ohne Aufgabe und ohne Versionen erkennt es nicht.
 - **Nur echte Updates:** Jedes Release ist signiert; Gimbo installiert nur, wenn Signatur und Prüfsumme passen.
 
@@ -98,7 +196,39 @@ Gimbo spricht von sich aus nur mit **GitHub**: `api.github.com` für die Update-
 <td width="50%"><img src="docs/screenshots/bericht-fenster.png" alt="Bericht im eigenen Fenster"><br><sub><b>Bericht im eigenen Fenster · Suche, Zoom, Drucken, PDF</b></sub></td>
 <td width="50%"><img src="docs/screenshots/einstellungen-aenderungen.png" alt="Changelog"><br><sub><b>Eingebauter Changelog · alle Versionen, auch offline</b></sub></td>
 </tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/rettung.png" alt="Rettung"><br><sub><b>Rettung · Stick und Starteintrag</b></sub></td>
+<td width="50%"><img src="docs/screenshots/wiederherstellen.png" alt="Wiederherstellen"><br><sub><b>Platte zurückschreiben oder als VHDX speichern</b></sub></td>
+</tr>
 </table>
+
+<details>
+<summary><b>Weitere Ansichten</b></summary>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/editor-art.png" alt="Art der Aufgabe"><br><sub><b>Neue Aufgabe · die vier Arten</b></sub></td>
+<td width="50%"><img src="docs/screenshots/editor-optionen.png" alt="Optionen"><br><sub><b>Neue Aufgabe · Optionen</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/zurueckholen-fassungen.png" alt="Ältere Fassungen"><br><sub><b>Zurückholen · ältere Fassungen von Ordnern</b></sub></td>
+<td width="50%"><img src="docs/screenshots/uebersicht-symbole.png" alt="Schmale Seitenleiste"><br><sub><b>Seitenleiste nur mit Symbolen</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/einstellungen-laeufe.png" alt="Arbeitsweise"><br><sub><b>Einstellungen · Arbeitsweise</b></sub></td>
+<td width="50%"><img src="docs/screenshots/einstellungen-berichte.png" alt="Berichte und Ausnahmen"><br><sub><b>Einstellungen · Berichte und Ausnahmen</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/einstellungen-hinweise.png" alt="Hinweise und Darstellung"><br><sub><b>Einstellungen · Hinweise und Darstellung</b></sub></td>
+<td width="50%"><img src="docs/screenshots/lizenzen.png" alt="Lizenzen"><br><sub><b>Lizenzen und Hinweise</b></sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/screenshots/hinweis-fertig.png" width="380" alt="Hinweiskarte"><br><sub><b>Hinweiskarte nach einem Lauf</b></sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/dialog-loeschen.png" width="380" alt="Rückfrage"><br><sub><b>Alle Berichte löschen · Rückfrage ohne Papierkorb</b></sub></td>
+</tr>
+</table>
+
+</details>
 
 <p align="center"><img src="docs/banner.png" width="760" alt="Gimbo Backup"></p>
 

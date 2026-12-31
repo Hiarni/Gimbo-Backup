@@ -308,7 +308,7 @@ public sealed partial class MainViewModel
         LoadReports();
     }
 
-    private static string NoBinText(bool turnedOff) => turnedOff
+    internal static string NoBinText(bool turnedOff) => turnedOff
         ? L.T("Der Papierkorb ist für dieses Laufwerk in Windows abgeschaltet.", "The recycle bin is turned off for this drive in Windows.")
         : L.T("Am Speicherort der Berichte gibt es keinen Papierkorb.", "There is no recycle bin where the reports are stored.");
 

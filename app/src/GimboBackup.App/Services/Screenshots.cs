@@ -163,6 +163,10 @@ internal static class Screenshots
             win.SettingsPage.ExpandChangelogForScreenshot();
             await Task.Delay(600);
             App.Save(win, F("einstellungen-aenderungen.png"));
+            var licenses = Offscreen(new Views.LicensesWindow());
+            await Task.Delay(500);
+            App.Save(licenses, F("lizenzen.png"));
+            licenses.Close();
             vm.SettingsTab = 1;
             // Breitbild (21:9) und schmales Fenster: die Spalte bleibt mittig und lesbar breit
             win.Width = 2400;
@@ -244,6 +248,8 @@ internal static class Screenshots
         foreach (var (name, window) in new[]
         {
             ("frage", new DialogWindow(L.T("Verlauf wirklich leeren?", "Really clear the history?"), DialogKind.Question, L.T("Leeren", "Clear"), L.T("Abbrechen", "Cancel"), true)),
+            ("loeschen", new DialogWindow(L.T("11 Berichte endgültig löschen? ", "Permanently delete 11 reports? ") + MainViewModel.NoBinText(true) + "\n\n" + L.T("Sicherungen, Verlauf und Protokolle bleiben.", "Backups, history and logs are kept."),
+                DialogKind.Warning, L.T("Alle löschen", "Delete all"), L.T("Abbrechen", "Cancel"), true)),
             ("warnung", new DialogWindow(L.T("Das Ziel ist nicht erreichbar.", "The target cannot be reached."), DialogKind.Warning, "OK", null, false)),
         })
         {
