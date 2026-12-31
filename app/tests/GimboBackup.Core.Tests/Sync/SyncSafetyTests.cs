@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using GimboBackup.Core.Jobs;
@@ -15,6 +16,7 @@ internal sealed class AccessDenier : IDisposable
 
     private AccessDenier(string path)
     {
+        BackupRight.Suspend();
         _dir = new DirectoryInfo(path);
         _rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
         var acl = _dir.GetAccessControl();
@@ -29,6 +31,63 @@ internal sealed class AccessDenier : IDisposable
         var acl = _dir.GetAccessControl();
         acl.RemoveAccessRule(_rule);
         _dir.SetAccessControl(acl);
+        BackupRight.Resume();
+    }
+
+    /// <summary>Erhöht (GitHub) schaltet irgendein Test vorher das Sicherungsrecht für den ganzen Prozess ein, damit listet Windows auch gesperrte Ordner. Solange einer gesperrt ist, ist es aus.</summary>
+    private static class BackupRight
+    {
+        private static readonly Lock Gate = new();
+        private static int _suspended;
+
+        public static void Suspend()
+        {
+            lock (Gate)
+            {
+                if (_suspended++ > 0) return;
+                Core.Disks.Native.EnsureBackupPrivileges(); // schaltet nur einmal je Prozess ein, danach kommt keiner mehr dazwischen
+                Set(on: false);
+            }
+        }
+
+        public static void Resume()
+        {
+            lock (Gate)
+                if (--_suspended == 0) Set(on: true);
+        }
+
+        private static void Set(bool on)
+        {
+            using var me = Process.GetCurrentProcess();
+            Assert.True(OpenProcessToken(me.Handle, 0x20 | 0x8, out nint token));
+            try
+            {
+                Assert.True(LookupPrivilegeValue(null, "SeBackupPrivilege", out long luid));
+                var state = new Privileges { Count = 1, Luid = luid, Attributes = on ? 2u : 0u };
+                Assert.True(AdjustTokenPrivileges(token, false, ref state, 0, 0, 0)); // ohne Adminrechte gibt es das Recht nicht: auch dann true
+            }
+            finally { CloseHandle(token); }
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        private struct Privileges
+        {
+            public uint Count;
+            public long Luid;
+            public uint Attributes;
+        }
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool OpenProcessToken(nint process, uint access, out nint token);
+
+        [DllImport("advapi32.dll", EntryPoint = "LookupPrivilegeValueW", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool LookupPrivilegeValue(string? system, string name, out long luid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool AdjustTokenPrivileges(nint token, bool disableAll, ref Privileges state, int length, nint previous, nint returned);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(nint handle);
     }
 }
 

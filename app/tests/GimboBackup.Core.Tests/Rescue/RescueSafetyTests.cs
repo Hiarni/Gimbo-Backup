@@ -534,23 +534,15 @@ public class RescueSafetyTests
         string root = Path.Combine(Path.GetTempPath(), "gimbo-unlesbar-" + Guid.NewGuid().ToString("N"));
         string locked = Path.Combine(root, "Fremd");
         Directory.CreateDirectory(Path.Combine(locked, "innen"));
-        var dir = new DirectoryInfo(locked);
-        var acl = dir.GetAccessControl();
-        var everyone = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.WorldSid, null);
-        var deny = new System.Security.AccessControl.FileSystemAccessRule(everyone, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
-        acl.AddAccessRule(deny);
-        dir.SetAccessControl(acl);
         try
         {
-            Assert.True(StoreFinder.HasStore(root, out string? unreadable));
-            Assert.Equal(locked, unreadable);
+            using (Sync.AccessDenier.Deny(locked))
+            {
+                Assert.True(StoreFinder.HasStore(root, out string? unreadable));
+                Assert.Equal(locked, unreadable);
+            }
         }
-        finally
-        {
-            acl.RemoveAccessRule(deny);
-            dir.SetAccessControl(acl);
-            Directory.Delete(root, true);
-        }
+        finally { Directory.Delete(root, true); }
     }
 
     [Fact]
