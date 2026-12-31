@@ -842,6 +842,7 @@ public class SyncSafetyTests : SyncTestBase
         {
             var names = Directory.GetFiles(to).Select(f => Path.GetFileName(f)).ToList();
             int temps = names.Count(f => f.EndsWith(SyncPaths.TempSuffix));
+            if (temps == 0 && names.Count == n) return true; // letztes Leeren, bevor der Stand gespeichert wird
             // die gerade fertige Kopie steht noch unter ihrem Zwischennamen: erst nach dem Leeren wird umbenannt
             if (temps != 1 || names.Count - temps != receiving!.VolumeFlushes) problems.Add(string.Join(", ", names));
             return true;
@@ -865,6 +866,34 @@ public class SyncSafetyTests : SyncTestBase
         Assert.Equal(0, sending.VolumeFlushes);
         for (int k = 0; k < n; k++) Assert.Equal($"inhalt {k}", Read(to, $"d{k}.txt"));
         Assert.DoesNotContain(Directory.GetFiles(to), f => f.EndsWith(SyncPaths.TempSuffix));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoWay_CopyThatNeverReachedTheDrive_IsCopiedAgainNotDeleted(bool update)
+    {
+        var job = Job(SyncMode.TwoWay);
+        Write(Src, "bleibt.txt", "x");
+        if (update) Write(Src, "a.docx", "alt", T0);
+        await RunAsync(job);
+        Write(Src, "a.docx", "neue Fassung", T0.AddHours(2));
+        var plan = await Engine().PlanAsync(job, Log);
+        // das Laufwerk bestätigt das letzte Leeren nicht (Kabel ab, Strom weg)
+        await SyncExecutor.ExecuteAsync(plan.Pairs[0], job.Sync!, new SyncRunContext
+        {
+            Log = Log, Recycler = new NoRecycler(), OpenFlusher = _ => new VolumeFlusher(() => false),
+        });
+        // und beim nächsten Anstecken ist das Umbenennen dort nie passiert
+        if (update) Write(Dst, "a.docx", "alt", T0);
+        else File.Delete(P(Dst, "a.docx"));
+
+        var r = await RunAsync(job, confirm: true);
+        Assert.Equal(0, r.Deleted);
+        Assert.Equal("neue Fassung", Read(Src, "a.docx"));
+        Assert.Equal("neue Fassung", Read(Dst, "a.docx"));
+        // kam doch alles an, ist danach nichts mehr zu tun
+        Assert.Empty((await Engine().PlanAsync(job, Log)).Pairs[0].Describe());
     }
 
     /// <summary>Legt in den Papierkorb und gibt danach der fertigen Zwischendatei einen zweiten Namen (fester Link).</summary>

@@ -49,6 +49,20 @@ internal sealed class VolumeFlusher : IDisposable
         }
     }
 
+    /// <summary>Einmal alles bisher Geschriebene samt Umbenennungen auf das Laufwerk bringen. Laufwerke, die das nicht kennen, gelten als erledigt.</summary>
+    public bool FlushAll()
+    {
+        try
+        {
+            System.Runtime.InteropServices.Marshal.SetLastPInvokeError(0);
+            return _flush() || System.Runtime.InteropServices.Marshal.GetLastPInvokeError() is 1 or 50; // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Kehrt zurück, wenn ein nach diesem Aufruf begonnenes Leeren fertig ist; <paramref name="file"/>: offener Griff für das Leeren je Datei, falls das Laufwerk nicht geht. 0 oder Win32-Fehler.</summary>
     public int Flush(nint file)
     {

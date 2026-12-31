@@ -555,6 +555,47 @@ public static class SyncExecutor
             r.NewRight = rightTicks;
         }
 
+        private readonly bool[] _keepsCase = new bool[2];
+        private Dictionary<int, int>? _recordOf;
+
+        /// <summary>Zwei-Wege auf einem NAS, das seine Schreibweise erzwingt: der Name im Stand gilt dann nicht als bestätigt, sonst benennt der nächste Lauf die andere Seite um. Sobald ein gemischter Name so ankam wie geschrieben, wird nicht mehr nachgesehen.</summary>
+        private void CheckStoredCase(int i, in SyncAction a, string full)
+        {
+            int side = ToSide(a);
+            if (_plan.StateRecords == null || !SyncPaths.IsNetwork(Tree(side).Root)) return;
+            string name = SyncPaths.NameOf(full);
+            if (_keepsCase[side] && name.Any(char.IsLower)) return;
+            if (SyncScanner.StoredName(full) is not string stored) return;
+            if (stored != name)
+            {
+                if (stored.Equals(name, StringComparison.OrdinalIgnoreCase)) MarkNameUnconfirmed(i, a);
+            }
+            else if (name.Any(char.IsLower) && name.Any(char.IsUpper)) _keepsCase[side] = true;
+        }
+
+        private void MarkNameUnconfirmed(int i, in SyncAction a)
+        {
+            if (_plan.StateRecords is not { } recs) return;
+            int rec = a.StateRecord;
+            if (rec < 0)
+            {
+                lock (_keepsCase)
+                {
+                    if (_recordOf == null)
+                    {
+                        _recordOf = [];
+                        for (int r = 0; r < recs.Length; r++)
+                        {
+                            if (recs[r].Action >= 0) _recordOf.TryAdd(recs[r].Action, r);
+                            if (recs[r].NameAction >= 0) _recordOf.TryAdd(recs[r].NameAction, r);
+                        }
+                    }
+                    if (!_recordOf.TryGetValue(i, out rec)) return;
+                }
+            }
+            recs[rec].NameUnconfirmed = true;
+        }
+
         private void Report(string phase, string? current, bool force = false)
         {
             var p = _c.Progress;
@@ -654,6 +695,7 @@ public static class SyncExecutor
                 {
                     // manche NAS (Samba ohne Groß/klein-Erhalt) erzwingen ihre Schreibweise: ehrlich melden statt bei jedem Lauf erneut „angeglichen“
                     _log.Warn(L.T($"Das Ziel-Dateisystem behält die Schreibweise „{still}“ statt „{name}“.", $"The target file system keeps the letter case \"{still}\" instead of \"{name}\"."));
+                    MarkNameUnconfirmed(i, a);
                     Ok(i);
                     return;
                 }
@@ -970,6 +1012,7 @@ public static class SyncExecutor
             var attr = from[a.From].Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly | FileAttributes.NotContentIndexed);
             if (attr != 0 && a.From != 0 && SyncNative.TryStat(lp, out d, out _)) SyncNative.SetFileAttributes(lp, d.Attributes | (uint)attr);
             Interlocked.Increment(ref _r.DirsCreatedN);
+            if (a.From != 0) CheckStoredCase(i, a, full);
             Ok(i);
         }
 
@@ -1046,6 +1089,7 @@ public static class SyncExecutor
                 {
                     Interlocked.Increment(ref _r.MovedN);
                     Note(i, JournalKind.Moved, newRel, oldRel, size);
+                    CheckStoredCase(i, a, newFull);
                     Ok(i);
                     long fw = from[a.From].WriteTicks, tw = to[a.To].WriteTicks;
                     UpdateRecord(a, from[a.From].Size, side == 1 ? fw : tw, side == 1 ? tw : fw);
@@ -1192,6 +1236,7 @@ public static class SyncExecutor
             {
                 Interlocked.Increment(ref _r.CopiedN);
                 Note(i, JournalKind.Copied, rel, bytes: size);
+                CheckStoredCase(i, a, toFull);
             }
             Ok(i);
         }
@@ -1620,12 +1665,41 @@ public static class SyncExecutor
             }
         }
 
+        /// <summary>Seiten, auf denen das eben Geschriebene vielleicht nicht angekommen ist. Umbenennungen stehen erst nach einem Leeren sicher auf dem Laufwerk; ohne das stünde
+        /// eine Datei nach Abziehen oder Stromausfall im Stand, fehlte drüben, und der nächste Lauf löschte das Original. Für diese Seiten bleibt der alte Stand.</summary>
+        private bool[] UnsureSides()
+        {
+            var unsure = new bool[2];
+            var written = new bool[2];
+            for (int i = 0; i < _plan.Actions.Count; i++)
+            {
+                if (_status[i] != Status.Done) continue;
+                written[ToSide(_plan.Actions[i])] = true;
+                if (_plan.Actions[i].Kind == SyncActionKind.KeepBoth) written[0] = written[1] = true;
+            }
+            for (int side = 0; side < 2; side++)
+            {
+                if (!written[side]) continue;
+                string root = Tree(side).Root;
+                using (var flusher = (_c.OpenFlusher ?? VolumeFlusher.TryOpen)(root))
+                    unsure[side] = flusher != null && !flusher.FlushAll();
+                // danach nachsehen: ist das Laufwerk weg, ließ es sich gar nicht erst öffnen
+                if (!SyncNative.TryStat(SyncPaths.Long(root), out _, out _)) unsure[side] = true;
+                if (unsure[side])
+                    _log.Warn(L.T($"{root}: nicht sicher, ob alles angekommen ist. Der nächste Abgleich prüft diese Dateien noch einmal.",
+                                  $"{root}: not certain that everything arrived. The next sync checks these files again."));
+            }
+            return unsure;
+        }
+
         private void SaveState()
         {
             if (_plan.Mode != SyncMode.TwoWay || _plan.StateRecords == null || _plan.StatePath == null || _plan.HasError) return;
             try
             {
-                var state = SyncState.Build([.. _plan.StateRecords, .. _conflictRecords], a => _status[a] == Status.Done, _plan.LeftKey, _plan.RightKey);
+                var unsure = UnsureSides();
+                var state = SyncState.Build([.. _plan.StateRecords, .. _conflictRecords], a => _status[a] == Status.Done && !Unsure(_plan.Actions[a]), _plan.LeftKey, _plan.RightKey);
+                bool Unsure(in SyncAction a) => unsure[ToSide(a)] || (a.Kind == SyncActionKind.KeepBoth && (unsure[0] || unsure[1]));
                 state.Save(_plan.StatePath);
                 if (_c.JobId is { } id) SyncState.DeleteLegacy(Path.GetDirectoryName(_plan.StatePath)!, id, _plan.LeftKey, _plan.RightKey);
             }
