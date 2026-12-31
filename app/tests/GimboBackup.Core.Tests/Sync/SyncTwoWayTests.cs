@@ -545,6 +545,53 @@ public class SyncTwoWayTests : SyncTestBase
     }
 
     [Fact]
+    public void FatStickInAnotherTimeZone_NothingLooksChanged()
+    {
+        // in UTC+1 abgeglichen, jetzt UTC-5: Windows liest dieselben Zeiten auf FAT32 6 Stunden später
+        static ScanTree Side(string root, double shift, double edit = 0) =>
+            ScanTree.FromEntries(root, [ScanItem.File("a.txt", 5, T0.AddHours(shift)), ScanItem.File("b.txt", 7, T0.AddHours(shift + edit))]);
+        SyncState State(TimeSpan? offset)
+        {
+            var tree = Side("", 0);
+            for (int i = 1; i < tree.Count; i++) tree.Items[i].CreateTicks = tree.Items[i].WriteTicks;
+            var st = new SyncState(tree, "L", "R", DateTime.UtcNow) { Offset = offset };
+            string path = P(StateDir, "fat.state");
+            st.Save(path);
+            return SyncState.Load(path, "L", "R", Log, out _)!;
+        }
+        List<SyncActionInfo> Plan(SyncState st, double edit)
+        {
+            var right = Side("E:", 6);
+            right.LocalTimes = right.TimesFollowZone = true;
+            st.FollowZone(false, true, TimeSpan.FromHours(-5));
+            return SyncPlanner.Plan(Side("C:", 0, edit), right, Job(SyncMode.TwoWay).Sync!, new SyncPlanInput { State = st }).Describe().ToList();
+        }
+        Assert.Empty(Plan(State(TimeSpan.FromHours(1)), 0));
+        var one = Assert.Single(Plan(State(TimeSpan.FromHours(1)), 3)); // links bearbeitet
+        Assert.Equal(SyncActionKind.Update, one.Kind);
+        Assert.Equal(SyncDirection.LeftToRight, one.Direction);
+        Assert.Equal(TimeSpan.FromHours(1), State(TimeSpan.FromHours(1)).Offset);
+    }
+
+    [Fact]
+    public void ForcedLetterCaseOnTheTarget_DoesNotRenameTheSourceBack()
+    {
+        StateRecord[] Records(bool unconfirmed) =>
+        [
+            new() { Parent = -1, Name = "", IsDirectory = true, Action = -1, NameAction = -1, NewExists = true, OldExists = true, OldIsDirectory = true },
+            new() { Parent = 0, Name = "Bericht.docx", OldName = "bericht.docx", Action = -1, NameAction = 0, NameUnconfirmed = unconfirmed,
+                    NewExists = true, NewSize = 5, NewLeft = T0.Ticks, NewRight = T0.Ticks },
+        ];
+        // links umbenannt, das NAS behielt seine Schreibweise
+        var left = ScanTree.FromEntries("C:", [ScanItem.File("Bericht.docx", 5, T0)]);
+        var right = ScanTree.FromEntries("D:", [ScanItem.File("bericht.docx", 5, T0)]);
+        List<SyncActionInfo> Plan(bool unconfirmed) => SyncPlanner.Plan(left, right, Job(SyncMode.TwoWay).Sync!,
+            new SyncPlanInput { State = SyncState.Build(Records(unconfirmed), _ => true, "L", "R") }).Describe().ToList();
+        Assert.Empty(Plan(true));
+        Assert.Single(Plan(false)); // Gegenprobe: bestätigt heißt rechts umbenannt
+    }
+
+    [Fact]
     public void StateRoundTrip()
     {
         var tree = ScanTree.FromEntries("", [ScanItem.File("a\\b.txt", 5, T0), ScanItem.File("c.txt", 7, T0.AddDays(1)), ScanItem.Dir("leer")]);

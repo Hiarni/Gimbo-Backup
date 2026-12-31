@@ -29,6 +29,31 @@ public sealed class SyncState
 
     public DateTime SavedUtc { get; }
 
+    /// <summary>Abstand zur Weltzeit beim Speichern; null: Stand einer Fassung, die ihn noch nicht gemerkt hat.</summary>
+    internal TimeSpan? Offset { get; set; } = CurrentOffset();
+
+    /// <summary>Frisch von Windows: nach einer Reise kennt ein lange laufendes Programm sonst nur die alte Zeitzone.</summary>
+    internal static TimeSpan CurrentOffset()
+    {
+        TimeZoneInfo.ClearCachedData();
+        return TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow);
+    }
+
+    /// <summary>Gemerkte Zeiten der FAT-Seiten so verschieben, wie Windows sie in der heutigen Zeitzone liest; sonst gälte dort jede Datei als geändert.</summary>
+    internal void FollowZone(bool left, bool right, TimeSpan now)
+    {
+        long shift = ((Offset ?? now) - now).Ticks;
+        Offset = now;
+        if (shift == 0 || (!left && !right)) return;
+        for (int i = 1; i < Tree.Count; i++)
+        {
+            ref var e = ref Tree.Items[i];
+            if (e.IsDirectory) continue;
+            if (left) e.WriteTicks += shift;
+            if (right) e.CreateTicks += shift;
+        }
+    }
+
     public long FileCount => Tree.FileCount;
 
     /// <summary>Standardordner: state im Datenordner der App (nur Administratoren: der Stand entscheidet über Löschungen).</summary>
@@ -220,9 +245,20 @@ public sealed class SyncState
             tree.Items[i] = e;
         }
         if (r.ReadUInt32() != Magic) throw new InvalidDataException("end");
+        // hinter der Endmarke, ältere Fassungen lesen nicht so weit
+        TimeSpan? offset = null;
+        try
+        {
+            int minutes = r.ReadInt32();
+            if (Math.Abs((long)minutes) <= 24 * 60) offset = TimeSpan.FromMinutes(minutes);
+        }
+        catch (EndOfStreamException)
+        {
+            // Stand einer älteren Fassung
+        }
         tree.ItemCount = count;
         tree.FileCount = files;
-        return new SyncState(tree, left, right, saved);
+        return new SyncState(tree, left, right, saved) { Offset = offset };
     }
 
     /// <summary>Atomar speichern (erst vollständig schreiben, dann ersetzen; die vorige Fassung bleibt als „.bak“).</summary>
@@ -258,6 +294,7 @@ public sealed class SyncState
                     w.Write(e.ChildCount);
                 }
                 w.Write(Magic);
+                w.Write((int)(Offset ?? CurrentOffset()).TotalMinutes);
             }
             fs.Flush(true);
         }

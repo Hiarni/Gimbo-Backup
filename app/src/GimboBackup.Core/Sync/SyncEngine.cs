@@ -279,6 +279,7 @@ public sealed class SyncEngine
                 state = SyncState.Load(legacy, leftKey, rightKey, log, out damaged);
             }
             else state = SyncState.Load(statePath, leftKey, rightKey, log, out damaged);
+            state?.FollowZone(left.TimesFollowZone, right.TimesFollowZone, SyncState.CurrentOffset());
             if (damaged)
                 log.Warn(L.T("Abgleich-Stand beschädigt – dieser Lauf vereinigt nur und löscht nichts; überschriebene ältere Fassungen kommen in den Versionsordner.",
                              "Sync state damaged – this run only merges and deletes nothing; overwritten older versions go to the version folder."));

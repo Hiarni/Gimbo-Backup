@@ -78,6 +78,9 @@ public sealed class ScanTree
     /// <summary>Dateisystem speichert Ortszeit (FAT/exFAT): Abweichung von genau 1 h gilt als gleich (Sommerzeit).</summary>
     public bool LocalTimes { get; set; }
 
+    /// <summary>FAT/FAT32 (nicht exFAT) merkt sich zur Ortszeit keine Zeitzone: in einer anderen wirken alle Dateien verschoben.</summary>
+    internal bool TimesFollowZone { get; set; }
+
     /// <summary>Win32-Fehlercode, wenn die Wurzel fehlt oder nicht lesbar ist.</summary>
     public int RootError { get; internal set; }
 
