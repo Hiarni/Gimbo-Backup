@@ -76,6 +76,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 <summary><b>Folder sync</b></summary>
 
 - **Direction:** *Mirror* turns the target into an exact copy, *Update* never deletes anything there, *Two-way* brings both folders in line.
+- **Drive unplugged, power lost:** two-way sync only remembers a file once it has safely arrived. If it is then missing on one side, it is copied again and not deleted on the other.
 - **Conflicts** when both sides changed: keep both, or take the newer, the left or the right version.
 - **Comparison** by time and size or by content; copies can also be read back and compared.
 - **Old versions** to the versions folder, limited by days and number per file, to the recycle bin or gone for good.
@@ -104,6 +105,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 - **Stick:** read back after writing and compared block by block; if it stores wrongly, Gimbo tells you from which point. If it is out of date, you get a notice.
 - **Boot entry:** a choice when the PC starts, no stick needed.
 - **In the rescue menu:** find backups (with PC name and date of the newest snapshot), connect a network folder, unlock a BitLocker drive with the recovery key, write back a whole disk or one partition, open Windows repair and the command prompt.
+- **Notices before restoring:** Gimbo warns if the original disk is still connected or the stick runs in the wrong boot mode, and explains step by step what to do on an empty disk.
 - **Safe to use:** before overwriting, a summary shows everything once more, and you confirm with the number of the disk.
 
 </details>
@@ -145,7 +147,7 @@ Image of the running Windows · only new data is stored · mirror, update or two
 
 - Windows 10 version 1809 or later, or Windows 11, 64-bit. On PCs with an ARM processor Gimbo backs up and restores, but cannot create a rescue there yet.
 - Images of GPT and MBR disks with NTFS, ReFS, FAT32 and exFAT. Dynamic disks and Storage Spaces are not supported. MBR disks with an extended partition can only be restored partition by partition, not as a whole disk; the backup points this out.
-- Skipping folders in an image only works on NTFS drives. File names and very small files from them are still in the backup: it saves space but does not protect confidential data. Do not skip a folder that another program syncs with a cloud: restored empty, it could delete the files online as well. Only Gimbo and rescue sticks later than version 3.2.2 can read such snapshots, so create the stick again once.
+- Skipping folders in an image only works on NTFS drives. File names and very small files from them are still in the backup: it saves space but does not protect confidential data. Do not skip a folder that another program syncs with a cloud: restored empty, it could delete the files online as well. Only Gimbo and rescue sticks from version 3.3.0 on can read such snapshots, so create the stick again once.
 - The running Windows is restored from the rescue environment, not from within itself. If Windows is encrypted with BitLocker, use the stick instead of the boot entry.
 - Targets are local and USB drives and network folders; cloud storage only through its folder on the PC.
 - Shadow copies are made without VSS writers: databases (e.g. SQL Server) and running virtual machines are captured as after a power cut and may need a repair after restoring. Use the program's own backup for them.

@@ -12,6 +12,34 @@
 
 </div>
 
+## 3.3.0
+
+- Windows image: skip folders such as games or downloads while Windows itself stays complete; after a restore these folders are empty
+- Two-way sync: if the drive is unplugged right after copying or the power fails, the next run no longer deletes the original
+- Rescue: clear steps on empty disks and notices before something goes wrong, for example when the original disk is still connected
+- Please create the rescue stick once more: older sticks cannot read images with skipped folders
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-en-11.svg" alt="11 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If a NAS enforces its own letter case, your files on the PC are no longer renamed back |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | A FAT32 stick used in another time zone no longer counts as completely changed in two-way sync |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | If it is not certain after a two-way sync that everything arrived, Gimbo reports a notice instead of “done” |
+| <picture><img src="https://img.shields.io/badge/Folder_sync-3B82F6?style=flat-square" alt="Folder sync"></picture> | Conflict copies keep their name even if a NAS enforces its own letter case |
+| <picture><img src="https://img.shields.io/badge/Image-0EA5E9?style=flat-square" alt="Image"></picture> | If you only cancel the cleanup or verification after a backup, the backup still counts and is no longer reported as overdue |
+| <picture><img src="https://img.shields.io/badge/Image-0EA5E9?style=flat-square" alt="Image"></picture> | If an MBR disk has an extended partition, the backup already tells you it cannot be restored as a whole disk |
+| <picture><img src="https://img.shields.io/badge/Restore-EF4444?style=flat-square" alt="Restore"></picture> | If another PC cleans up the same store while you restore, the restore no longer stops with “Pack file is missing” |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | On an empty disk, the rescue tool now explains what to do instead of sending you in circles |
+| <picture><img src="https://img.shields.io/badge/Rescue-EC4899?style=flat-square" alt="Rescue"></picture> | Notice if the original disk is still connected when moving, or if Windows is restored in the wrong boot mode |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | “Update now” no longer restarts while a window with your entries is still open |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | An automatic update waits if a password is only kept until exit, so scheduled backups no longer fail afterwards |
+
+</details>
+
 ## 3.2.2
 
 - Overdue backups: the reminder now comes as a notice and optionally to your phone, at most once a day, before it only appeared in the overview

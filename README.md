@@ -76,6 +76,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 <summary><b>Ordner-Abgleich</b></summary>
 
 - **Richtung:** *Spiegeln* macht das Ziel zur genauen Kopie, *Ergänzen* löscht dort nie etwas, *In beide Richtungen* gleicht beide Ordner an.
+- **Laufwerk abgezogen, Strom weg:** Der Abgleich in beide Richtungen merkt sich eine Datei erst, wenn sie sicher angekommen ist. Fehlt sie danach auf einer Seite, wird sie noch einmal kopiert und nicht auf der anderen gelöscht.
 - **Konflikte** bei Änderungen auf beiden Seiten: beide behalten, die neuere, die linke oder die rechte Fassung nehmen.
 - **Vergleich** nach Zeit und Größe oder nach Inhalt; Kopien lassen sich zusätzlich nachlesen und vergleichen.
 - **Alte Fassungen** in den Versionsordner, begrenzt nach Tagen und Anzahl je Datei, in den Papierkorb oder endgültig weg.
@@ -104,6 +105,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 - **Stick:** wird nach dem Schreiben zurückgelesen und Block für Block verglichen; speichert er falsch, sagt Gimbo, ab welcher Stelle. Ist er veraltet, kommt ein Hinweis.
 - **Starteintrag:** eine Auswahl beim Einschalten, ganz ohne Stick.
 - **Im Rettungsmenü:** Sicherungen suchen (mit PC-Name und Datum des neuesten Stands), Netzwerkordner verbinden, BitLocker-Laufwerk mit dem Wiederherstellungsschlüssel entsperren, ganze Platte oder eine Partition zurückschreiben, Windows-Reparatur und Eingabeaufforderung öffnen.
+- **Hinweise vor dem Zurückschreiben:** Gimbo warnt, wenn die Originalplatte noch angeschlossen ist oder der Stick im falschen Startmodus läuft, und erklärt auf einer leeren Platte Schritt für Schritt, wie es weitergeht.
 - **Sicher bedient:** Vor dem Überschreiben zeigt eine Zusammenfassung alles noch einmal, bestätigt wird mit der Nummer der Platte.
 
 </details>
@@ -145,7 +147,7 @@ Abbild im laufenden Windows · nur Neues wird gespeichert · Ordner spiegeln, er
 
 - Windows 10 ab Version 1809 oder Windows 11, 64 Bit. Auf PCs mit ARM-Prozessor sichert und schreibt Gimbo zurück, eine Rettung kann es dort noch nicht erstellen.
 - Abbilder von GPT- und MBR-Platten mit NTFS, ReFS, FAT32 und exFAT. Dynamische Datenträger und Speicherplätze werden nicht unterstützt. MBR-Platten mit erweiterter Partition lassen sich nur Partition für Partition zurückschreiben, nicht als ganze Platte; die Sicherung weist darauf hin.
-- Ordner auslassen geht im Abbild nur auf NTFS-Laufwerken. Dateinamen und sehr kleine Dateien daraus stehen trotzdem in der Sicherung: Es spart Platz, ist aber kein Schutz für Vertrauliches. Einen Ordner, den ein anderes Programm mit einer Cloud abgleicht, nicht auslassen: Leer zurückgeholt, könnte es die Dateien auch online löschen. Solche Stände kennen erst Gimbo und Rettungssticks nach Version 3.2.2, den Stick deshalb einmal neu erstellen.
+- Ordner auslassen geht im Abbild nur auf NTFS-Laufwerken. Dateinamen und sehr kleine Dateien daraus stehen trotzdem in der Sicherung: Es spart Platz, ist aber kein Schutz für Vertrauliches. Einen Ordner, den ein anderes Programm mit einer Cloud abgleicht, nicht auslassen: Leer zurückgeholt, könnte es die Dateien auch online löschen. Solche Stände kennen erst Gimbo und Rettungssticks ab Version 3.3.0, den Stick deshalb einmal neu erstellen.
 - Das laufende Windows wird aus der Rettung zurückgeschrieben, nicht aus sich selbst heraus. Ist Windows mit BitLocker verschlüsselt, den Stick statt des Starteintrags nehmen.
 - Ziele sind lokale und USB-Platten und Netzwerkordner; Cloud-Speicher nur über deren Ordner auf dem PC.
 - Schattenkopien entstehen ohne VSS-Writer: Datenbanken (z. B. SQL Server) und laufende virtuelle Maschinen sind im Abbild wie nach einem Stromausfall gesichert und brauchen danach eventuell eine Reparatur. Für sie die eigene Sicherung des Programms nutzen.

@@ -12,6 +12,34 @@
 
 </div>
 
+## 3.3.0
+
+- Windows-Abbild: Ordner auslassen, zum Beispiel Spiele oder Downloads, Windows selbst bleibt vollständig; nach dem Wiederherstellen sind diese Ordner leer
+- Abgleich in beide Richtungen: Wird das Laufwerk direkt nach dem Kopieren abgezogen oder fällt der Strom aus, löscht der nächste Lauf nicht mehr das Original
+- Rettung: klare Schritte auf leeren Platten und Hinweise, bevor etwas schiefgeht, zum Beispiel bei noch angeschlossener Originalplatte
+- Rettungsstick bitte einmal neu erstellen: Ältere Sticks können Abbilder mit ausgelassenen Ordnern nicht lesen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Backup@main/docs/badges/fix-de-11.svg" alt="11 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Erzwingt ein NAS seine Groß- und Kleinschreibung, werden deine Dateien am PC nicht mehr zurückbenannt |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ein FAT32-Stick in einer anderen Zeitzone gilt beim Abgleich in beide Richtungen nicht mehr als komplett geändert |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Ist nach dem Abgleich in beide Richtungen nicht sicher, ob alles angekommen ist, meldet Gimbo das als Hinweis statt „fertig“ |
+| <picture><img src="https://img.shields.io/badge/Ordner--Abgleich-3B82F6?style=flat-square" alt="Ordner-Abgleich"></picture> | Konfliktkopien behalten ihren Namen, auch wenn ein NAS seine Groß- und Kleinschreibung erzwingt |
+| <picture><img src="https://img.shields.io/badge/Abbild-0EA5E9?style=flat-square" alt="Abbild"></picture> | Brichst du nur das Aufräumen oder die Prüfung nach dem Sichern ab, gilt die Sicherung trotzdem als gemacht und wird nicht mehr als überfällig gemeldet |
+| <picture><img src="https://img.shields.io/badge/Abbild-0EA5E9?style=flat-square" alt="Abbild"></picture> | Hat eine MBR-Platte eine erweiterte Partition, sagt schon die Sicherung, dass sie nicht als ganze Platte zurückgeschrieben werden kann |
+| <picture><img src="https://img.shields.io/badge/Wiederherstellen-EF4444?style=flat-square" alt="Wiederherstellen"></picture> | Räumt ein anderer PC denselben Speicher auf, während du wiederherstellst, bricht das Wiederherstellen nicht mehr mit „Pack-Datei fehlt“ ab |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Auf einer leeren Platte erklärt die Rettung jetzt, wie es weitergeht, statt im Kreis zu verweisen |
+| <picture><img src="https://img.shields.io/badge/Rettung-EC4899?style=flat-square" alt="Rettung"></picture> | Hinweis, wenn die Originalplatte beim Umzug noch angeschlossen ist oder Windows im falschen Startmodus zurückgeschrieben wird |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | „Jetzt aktualisieren“ startet nicht mehr neu, solange noch ein Fenster mit deinen Eingaben offen ist |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Ein automatisches Update wartet, wenn ein Kennwort nur bis zum Beenden gemerkt ist; geplante Sicherungen scheitern danach nicht mehr |
+
+</details>
+
 ## 3.2.2
 
 - Überfällige Sicherungen: Die Erinnerung kommt jetzt als Hinweis und auf Wunsch aufs Handy, höchstens einmal am Tag, bisher stand sie nur in der Übersicht
