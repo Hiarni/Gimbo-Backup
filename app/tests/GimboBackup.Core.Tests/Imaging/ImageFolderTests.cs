@@ -206,6 +206,15 @@ public class ImageFolderTests
     [InlineData(0x80000017u, false)] // WOF
     public void CloudTagIsRecognized(uint tag, bool cloud) => Assert.Equal(cloud, ImageFolderFiles.IsCloudTag(tag));
 
+    [Theory]
+    [InlineData(@"D:\Daten\Wolke", true)]
+    [InlineData(@"d:\daten\wolke\Videos", true)]
+    [InlineData(@"D:\Daten", true)] // Cloud-Ordner liegt darin
+    [InlineData(@"D:\Daten\Wolken", false)]
+    [InlineData(@"D:\Spiele", false)]
+    public void FolderAroundOrInACloudFolderIsRecognized(string folder, bool cloud) =>
+        Assert.Equal(cloud, ImageFolders.TouchesCloud(folder, [@"D:\Daten\Wolke"]));
+
     [Fact]
     public void SamePathOnTwoDrivesStaysTwoEntries()
     {

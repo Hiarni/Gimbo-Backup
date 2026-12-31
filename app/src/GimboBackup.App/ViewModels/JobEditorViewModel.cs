@@ -695,15 +695,11 @@ public sealed partial class JobEditorViewModel : ObservableObject
         SavePassword = !i.Encrypt || i.ProtectedPassword != null;
         VerifyAfterBackup = i.VerifyAfterBackup;
         SkipPageFiles = i.SkipPageFiles;
-        foreach (var f in i.SkipFolders)
-        {
-            // Laufwerk hat inzwischen einen anderen Buchstaben: den heutigen zeigen
-            var now = Volumes.FirstOrDefault(v => v.Letter.Length > 0 && v.Id.Equals(f.VolumeId, StringComparison.OrdinalIgnoreCase));
-            string path = now != null ? now.Root + Below(f.Path) : f.Path;
-            if (ImageFolders.Contains(path, StringComparer.OrdinalIgnoreCase)) path = f.Path;
-            if (!ImageFolders.Contains(path, StringComparer.OrdinalIgnoreCase)) ImageFolders.Add(path);
-            _imageFolderVolumes[path] = f.VolumeId;
-        }
+        // Laufwerk hat inzwischen einen anderen Buchstaben: den heutigen zeigen, außer er macht zwei Einträge gleich (das andere Laufwerk ist gerade nicht da)
+        var paths = i.SkipFolders.Select(f => Volumes.FirstOrDefault(v => v.Letter.Length > 0 && v.Id.Equals(f.VolumeId, StringComparison.OrdinalIgnoreCase)) is { } now ? now.Root + Below(f.Path) : f.Path).ToList();
+        if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() < paths.Count) paths = i.SkipFolders.Select(f => f.Path).ToList();
+        foreach (var (f, path) in i.SkipFolders.Zip(paths))
+            if (_imageFolderVolumes.TryAdd(path, f.VolumeId)) ImageFolders.Add(path);
         DeepVerifyWeeks = i.DeepVerifyWeeks;
         (KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly) = (i.Retention.KeepLast, i.Retention.KeepDaily, i.Retention.KeepWeekly, i.Retention.KeepMonthly, i.Retention.KeepYearly);
 

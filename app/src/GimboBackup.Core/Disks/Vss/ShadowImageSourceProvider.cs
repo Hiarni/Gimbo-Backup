@@ -217,7 +217,11 @@ public static class LiveImageBackup
         catalog ??= DiskCatalog.Read();
         var plan = ImagePlanner.Plan(settings, catalog);
         foreach (var note in plan.Notes) log.Info(note);
-        options.SkipFolders = ImageFolders.Resolve(settings.SkipFolders, catalog.Volumes, plan.Problems, byLetter: settings.Sources.Any(s => s.Kind != ImageSourceKind.Volume));
+        var cloud = ImageFolders.CloudRoots();
+        // seit dem Wählen dazugekommen: ein Cloud-Ordner im ausgelassenen Ordner
+        foreach (var f in settings.SkipFolders.Where(f => ImageFolders.TouchesCloud(f.Path, cloud)))
+            plan.Problems.Add(ImageFolders.Problem(f.Path, ImageFolders.Verdict.Cloud) + L.T(" Er wird mitgesichert.", " It is backed up."));
+        options.SkipFolders = ImageFolders.Resolve(settings.SkipFolders.Where(f => !ImageFolders.TouchesCloud(f.Path, cloud)), catalog.Volumes, plan.Problems, byLetter: settings.Sources.Any(s => s.Kind != ImageSourceKind.Volume));
         foreach (var problem in plan.Problems) log.Warn(problem);
         if (plan.IsEmpty)
             throw new InvalidOperationException(plan.Problems.Count > 0 ? string.Join(Environment.NewLine, plan.Problems) : L.T("Nichts zu sichern.", "Nothing to back up."));

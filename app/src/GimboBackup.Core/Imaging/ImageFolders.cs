@@ -101,9 +101,34 @@ public static class ImageFolders
     /// <summary>Kennung des Volumes, auf dem der Ordner wirklich liegt (auch bei einem im Ordner eingehängten Laufwerk); null, wenn nicht ermittelbar.</summary>
     public static string? VolumeOf(string folder) => Native.VolumeGuidForPath(folder);
 
-    /// <summary>Gehört der Ordner oder einer darüber einem Cloud-Programm (OneDrive und andere, die Windows das melden)? Fragt das Laufwerk.</summary>
+    /// <summary>Gleicht ein Cloud-Programm den Ordner, einen darüber oder einen darin ab? Fragt Windows nach den angemeldeten Cloud-Ordnern und das Laufwerk nach dem Kennzeichen.</summary>
     public static bool IsCloudFolder(string folder) =>
+        TouchesCloud(folder, CloudRoots()) ||
         Path.GetPathRoot(folder) is { Length: > 0 } root && ImageFolderFiles.OnCloud(root, folder[root.Length..].Trim('\\'));
+
+    internal static bool TouchesCloud(string folder, IEnumerable<string> roots) =>
+        roots.Any(r => SyncPaths.TryGetRelative(r, folder, out _) || SyncPaths.TryGetRelative(folder, r, out _));
+
+    /// <summary>Bei Windows angemeldete Cloud-Ordner aller Konten (OneDrive, Dropbox, iCloud, Nextcloud und andere).</summary>
+    internal static List<string> CloudRoots()
+    {
+        var result = new List<string>();
+        try
+        {
+            using var all = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager");
+            foreach (var name in all?.GetSubKeyNames() ?? [])
+            {
+                using var users = all!.OpenSubKey(name + @"\UserSyncRoots");
+                foreach (var sid in users?.GetValueNames() ?? [])
+                    if (users!.GetValue(sid) is string path && Path.IsPathFullyQualified(path)) result.Add(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // nicht lesbar: Name und Kennzeichen am Ordner bleiben
+        }
+        return result;
+    }
 
     /// <summary>Windows-Ordner auf diesem Volume, wenn das laufende Windows darauf liegt.</summary>
     public static string? WindowsOn(VolumeInfo v) =>
